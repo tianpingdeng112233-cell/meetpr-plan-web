@@ -1,3 +1,4 @@
+import { RemovedContent } from './RemovedContent'
 import MessagesPage, { type MessagesPageProps } from './MessagesPage'
 import { findChatVideo, parseSetRefMessage } from './setRef'
 import type { FeedbackEntry } from '../plan-editor/feedbackModel'
@@ -28,7 +29,7 @@ export function EditorChat({ communicationVisible = true, entries, active, feedb
     const label = entry ? videoReference(entry) : `${item.day_date ?? ''} · ${item.video_id || item.plan_exercise_id ? S.block.feedback : S.block.legacyDayFeedback}`
     return { id: `feedback:${item.id}`, created_at: item.posted_at, content: <article className="chat-message mine communication-feedback" data-feedback-id={item.id}>
       <div className="chat-message-meta">{S.chat.me} · {new Date(item.posted_at).toLocaleString(resolveLocale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
-      <div className="chat-bubble mine"><button type="button" disabled={!entry} onClick={() => entry && onOpenEntry(entry)}>{label}</button><p>{item.text}</p></div>
+      <div className={item.removed ? 'chat-bubble' : 'chat-bubble mine'}>{item.removed ? <RemovedContent/> : <><button type="button" disabled={!entry} onClick={() => entry && onOpenEntry(entry)}>{label}</button><p>{item.text}</p></>}</div>
       <small className="chat-send-state">{item.read_at ? S.block.feedbackRead : S.block.feedbackUnread}</small>
     </article> }
   })

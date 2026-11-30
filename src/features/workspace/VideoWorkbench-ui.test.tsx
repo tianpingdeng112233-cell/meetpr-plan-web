@@ -631,8 +631,11 @@ describe('Feedback history rail and shared portrait workbench', () => {
     expect(buttonWithText(host.querySelector('.video-speeds') as HTMLElement, '1×')?.classList.contains('active')).toBe(true)
   })
 
-  it('keeps written feedback when sending fails', async () => {
-    api.postCoachFeedback.mockRejectedValue(new Error('backend unavailable'))
+  it.each([
+    [new Error('backend unavailable'), '反馈发送失败，请稍后重试'],
+    [new ApiException(422, 'CONTENT_BLOCKED'), '内容含违规信息，无法发送'],
+  ] as const)('keeps written feedback when sending fails (%s)', async (error, expected) => {
+    api.postCoachFeedback.mockRejectedValue(error)
     await renderHarness()
     const feedback = host.querySelector<HTMLTextAreaElement>('.video-feedback textarea')!
     setTextarea(feedback, '不要丢掉这段反馈')
@@ -641,7 +644,7 @@ describe('Feedback history rail and shared portrait workbench', () => {
       await settle()
     })
     expect(feedback.value).toBe('不要丢掉这段反馈')
-    expect(host.querySelector('.video-feedback footer span')?.textContent).toBe('反馈发送失败，请稍后重试')
+    expect(host.querySelector('.video-feedback footer span')?.textContent).toBe(expected)
   })
 
   it.each(['en', 'zh'] as const)('013 repair 2 keeps compact accessible portrait controls in %s', async locale => {
@@ -787,6 +790,34 @@ describe('Feedback history rail and shared portrait workbench', () => {
     click(host.querySelector('.video-marker-save'))
     await act(settle)
     expect(api.createVideoMarker).toHaveBeenCalledWith('video-1', { time_ms: 0, note: '控制下放' })
+  })
+
+  it('edits a blocked annotation note at its frozen frame without sending the image twice', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      clearRect: vi.fn(), drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(),
+      moveTo: vi.fn(), lineTo: vi.fn(), arcTo: vi.fn(), closePath: vi.fn(), fill: vi.fn(),
+      fillText: vi.fn(), measureText: () => ({ width: 40 }),
+    } as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(cb => cb(new Blob(['jpeg'])))
+    api.createVideoMarker.mockRejectedValueOnce(new ApiException(422, 'CONTENT_BLOCKED'))
+    await renderHarness()
+    const video = host.querySelector('video')!
+    Object.defineProperties(video, { videoWidth: { value: 320 }, videoHeight: { value: 640 }, duration: { value: 40 } })
+    act(() => { video.currentTime = 3; video.dispatchEvent(new Event('durationchange')) })
+    click(host.querySelector('.video-annotate'))
+    setInput(host.querySelector<HTMLInputElement>('.video-annotation-note')!, ' 原说明 ')
+    click(host.querySelector('.video-annotation-send'))
+    await act(settle)
+    expect(host.textContent).toContain('内容含违规信息，无法发送')
+    const note = host.querySelector<HTMLInputElement>('.video-marker-editor input')!
+    expect(note.value).toBe(' 原说明 ')
+    act(() => { video.currentTime = 8; video.dispatchEvent(new Event('timeupdate')) })
+    setInput(note, '修改后')
+    click(host.querySelector('.video-marker-save'))
+    await act(settle)
+    expect(api.createVideoMarker).toHaveBeenLastCalledWith('video-1', { time_ms: 3000, note: '修改后', attachment_id: 'attachment' })
+    expect(api.sendChatImage).toHaveBeenCalledTimes(1)
+    expect(api.publishConfirmed).toHaveBeenCalledTimes(1)
   })
 
   it('captures a native frame, blocks global shortcuts, opens a conversation, and publishes the image', async () => {
@@ -1039,8 +1070,11 @@ describe('Feedback history rail and shared portrait workbench', () => {
     expect(host.querySelector('.video-markers-card')?.textContent).toContain('打点服务异常')
   })
 
-  it('keeps the marker draft visible when marker POST returns 422', async () => {
-    api.createVideoMarker.mockRejectedValue(new ApiException(422, 'MARKER_VALIDATION_FAILED'))
+  it.each([
+    ['MARKER_VALIDATION_FAILED', '打点保存失败，请稍后重试'],
+    ['CONTENT_BLOCKED', '内容含违规信息，无法发送'],
+  ])('keeps the marker draft visible for 422 %s', async (code, expected) => {
+    api.createVideoMarker.mockRejectedValue(new ApiException(422, code))
     await renderHarness()
     click(host.querySelector('.video-add-marker'))
     const note = host.querySelector<HTMLInputElement>('[aria-label="打点短评"]')!
@@ -1051,7 +1085,7 @@ describe('Feedback history rail and shared portrait workbench', () => {
     })
 
     expect(host.querySelector<HTMLInputElement>('[aria-label="打点短评"]')?.value).toBe('这条短评需要保留')
-    expect(host.querySelector('.video-marker-error')?.textContent).toBe('打点保存失败，请稍后重试')
+    expect(host.querySelector('.video-marker-error')?.textContent).toBe(expected)
   })
 
   it('updates the marker list immediately after a successful POST and Cancel discards the inline editor', async () => {

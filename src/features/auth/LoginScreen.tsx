@@ -1,6 +1,7 @@
 import { Wordmark } from '../../components/Wordmark'
 import { useEffect, useState } from 'react'
 import { AuthRoleError, clearLoginNotice, emailLogin, login, peekLoginNotice } from '../../api/auth'
+import { isAccountSuspended } from '../../api/errors'
 import { ApiException } from '../../api/client'
 import type { AuthUser } from '../../api/types'
 import { ForgotPasswordScreen } from './ForgotPasswordScreen'
@@ -11,6 +12,7 @@ import { text } from '../onboarding/text'
 interface Props {
   onLogin: (user: AuthUser) => void
   onSampleMode?: () => void
+  initiallySuspended?: boolean
   coachOnboarding?: boolean
 }
 
@@ -23,12 +25,13 @@ const EMAIL_VALIDATION_ERROR = S.auth.enterValidEmailCredentials
 const EMAIL_CREDENTIALS_ERROR = S.auth.invalidEmailCredentials
 export { isValidLoginEmail } from './validation'
 
-export function LoginScreen({ onLogin, onSampleMode, coachOnboarding = false }: Props) {
+export function LoginScreen({ onLogin, onSampleMode, coachOnboarding = false, initiallySuspended = false }: Props) {
   const [recovering, setRecovering] = useState(false)
   const [account, setAccount] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [suspended, setSuspended] = useState(initiallySuspended)
   // Handed over by a forced sign-out (e.g. a password change) that had nowhere
   // left to report success. Read (peek) and clear are split so StrictMode's
   // double-invoked effect is safe: a destructive read would blank the notice
@@ -53,6 +56,7 @@ export function LoginScreen({ onLogin, onSampleMode, coachOnboarding = false }: 
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
+    setSuspended(false)
     const emailMode = account.includes('@')
     const email = account.trim()
     if (emailMode && !isValidLoginEmail(email)) {
@@ -66,6 +70,11 @@ export function LoginScreen({ onLogin, onSampleMode, coachOnboarding = false }: 
         : await login(toE164(account), password, 'coach')
       onLogin(user)
     } catch (e2) {
+      if (isAccountSuspended(e2)) {
+        setSuspended(true)
+        setBusy(false)
+        return
+      }
       if (e2 instanceof AuthRoleError) {
         setErr(S.auth.coachOnly)
         setBusy(false)
@@ -123,6 +132,9 @@ export function LoginScreen({ onLogin, onSampleMode, coachOnboarding = false }: 
         <label style={{ display: 'block', fontSize: 12, color: 'var(--fg-secondary)', marginBottom: 6 }}>{S.common.password}</label>
         <input style={field} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" placeholder={S.common.password} />
 
+        {suspended && <div role="alert" style={{ color: 'var(--bad)', marginTop: 14 }}>
+          <strong>{S.auth.suspended}</strong><p>{S.auth.suspendedContact}</p>
+        </div>}
         {err && <div style={{ color: 'var(--bad)', fontSize: 13, marginTop: 14 }}>{err}</div>}
 
         <button type="submit" disabled={busy || !account || !password} style={{

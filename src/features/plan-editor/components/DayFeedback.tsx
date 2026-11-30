@@ -1,3 +1,5 @@
+import { isContentBlocked } from '../../../api/errors'
+import { RemovedContent } from '../../chat/RemovedContent'
 import { useEffect, useRef, useState } from 'react'
 import { postCoachFeedback } from '../../../api/coach'
 import type { CoachFeedbackResponse } from '../../../api/types'
@@ -20,7 +22,7 @@ export function DayFeedbackMarker({ day, onOpen }: { day?: FeedbackDay; onOpen: 
       <FeedbackBubble />{S.block.feedbackBadge(day.feedback.length)}
     </button>
     <span role="tooltip" className="day-feedback-tooltip"><b>{S.block.dayFeedbackHint(`${feedbackDayPlace(day)} ${day.weekday == null ? '' : S.common.weekdaysMondayFirst[day.weekday]}`, day.feedback.length)}</b>
-      {day.feedback.map(item => <span key={item.feedback.id}><small>{feedbackTime(item.feedback.posted_at)} · {feedbackSource(item)}</small><span>{item.feedback.text}</span></span>)}
+      {day.feedback.map(item => <span key={item.feedback.id}><small>{feedbackTime(item.feedback.posted_at)} · {feedbackSource(item)}</small><span>{item.feedback.removed ? <RemovedContent/> : item.feedback.text}</span></span>)}
     </span>
   </span>
 }
@@ -31,29 +33,29 @@ export function DayFeedbackDetail({ readOnly = false, day, studentId, onSent, da
   const sending = useRef(false)
   const mounted = useRef(true)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(false)
+  const [error, setError] = useState('')
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const send = async () => {
     const submitted = draft.current
     if (readOnly || !day.date || sending.current || !submitted.trim() || submitted.trim().length > 2000) return
-    sending.current = true; setBusy(true); setError(false)
+    sending.current = true; setBusy(true); setError('')
     try {
       const result = await postCoachFeedback({ student_id: studentId, day_date: day.date, plan_exercise_id: null, video_id: null, text: submitted.trim() })
       onSent(result)
       if (mounted.current && draft.current === submitted) { draft.current = ''; setText('') }
-    } catch { if (mounted.current) setError(true) }
+    } catch (cause) { if (mounted.current) setError(isContentBlocked(cause) ? S.chat.contentBlocked : S.video.feedbackFailed) }
     finally { sending.current = false; if (mounted.current) setBusy(false) }
   }
   return <section className="day-feedback-detail feedback-workbench">
     <h4>{S.block.dayFeedback} · {feedbackDayPlace(day)} {feedbackDayDate(day)}</h4>
     <div className="day-feedback-cards">{day.feedback.map(item => <article key={item.feedback.id}>
       <header><span>{feedbackTime(item.feedback.posted_at)} · {feedbackSource(item)}</span><small>{item.feedback.read_at ? S.block.feedbackRead : S.block.feedbackUnread}</small></header>
-      <p>{item.feedback.text}</p>
+      <p>{item.feedback.removed ? <RemovedContent/> : item.feedback.text}</p>
     </article>)}</div>
     {!day.date && <p role="status">{S.block.trainingDateUnavailable}{datesFailed && <button onClick={onRetryDates}>{S.common.retry}</button>}</p>}
     <textarea disabled={readOnly || !day.date} aria-label={S.block.dayFeedback} value={text} maxLength={2000} placeholder={S.block.dayFeedbackPlaceholder(feedbackDayPlace(day))}
-      onChange={event => { draft.current = event.target.value; setText(event.target.value); setError(false) }}
+      onChange={event => { draft.current = event.target.value; setText(event.target.value); setError('') }}
       onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) { event.preventDefault(); void send() } }} />
-    <footer>{error && <p role="alert">{S.video.feedbackFailed}</p>}<button disabled={readOnly || !day.date || busy || !text.trim()} onClick={() => void send()}>{busy ? S.video.sending : S.video.sendFeedback} <small>⌘↵</small></button></footer>
+    <footer>{error && <p role="alert">{error}</p>}<button disabled={readOnly || !day.date || busy || !text.trim()} onClick={() => void send()}>{busy ? S.video.sending : S.video.sendFeedback} <small>⌘↵</small></button></footer>
   </section>
 }

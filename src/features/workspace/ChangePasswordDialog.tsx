@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { ApiException } from '../../api/client'
-import { isSessionExpired } from '../../api/errors'
+import { ApiException, SessionReplacedError } from '../../api/client'
+import { isAccountSuspended, isSessionExpired } from '../../api/errors'
 import { changePassword, logout, setLoginNotice } from '../../api/auth'
 import { useGlobalKeyboardHandler } from './globalKeyboard'
 import { S } from '../../i18n/strings'
@@ -176,6 +176,13 @@ export function ChangePasswordDialog({ open, onClose, onSessionInvalidated, onBe
       logout()
       leaveDeadSession()
     } catch (e) {
+      if (e instanceof SessionReplacedError) {
+        forgetPasswords()
+        setSaving(false)
+        onClose()
+        return
+      }
+      if (isAccountSuspended(e)) { setSaving(false); return }
       if (isSessionExpired(e)) { leaveDeadSession(); return }
       setError(changePasswordErrorText(e))
       setSaving(false)

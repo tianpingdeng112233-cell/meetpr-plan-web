@@ -2,7 +2,8 @@ import type { Translations } from './types'
 import { countUnit } from './plural'
 
 export const zhAdmin = {
-  page: { overview: '总览', applications: '教练申请', users: '用户', exercises: '动作库', coachReviews: '教练点评' },
+  page: { overview: '总览', applications: '教练申请', users: '用户', exercises: '动作库', coachReviews: '教练点评', reports: '举报' },
+  reports: { reasons: { harassment: '骚扰辱骂', sexual: '色情低俗', ad_fraud: '广告诈骗', illegal: '违法违规', other: '其他' }, overdue: '超时', explanation: '学员说明', reported: '举报', image: '图片', video: '视频', removed: '已移除', deleteItems: (n: number) => `删除这 ${n} 条`, alreadyHandled: '这条举报已处理。' },
   coachReviews: {
     pages: { roster: '名录教练', submissions: '待审核', reports: '举报', words: '拦截词表' },
     status: { published: '已上线', hidden: '已下架', pending: '待审核', rejected: '已拒绝' },
@@ -55,7 +56,7 @@ export const zhAdmin = {
     adminNoRelation: '管理员账号，无绑定关系。', selfNoCoach: '自主训练学员，无教练绑定。', noStudents: '暂无绑定学员。', noCoach: '尚未绑定教练。',
   },
   danger: {
-    title: 'DANGER // 管理操作', hint: '危险操作需要二次确认。操作清单后续扩充。', deactivateAccount: '停用账号', deactivateHint: '用户将无法登录，数据保留', deactivate: '停用', unbindRelation: '解绑关系', unbindHint: '解除现有绑定，双方都会收到通知', unbind: '解绑', confirmTitle: 'DANGER // 二次确认',
+    suspended: '已停用', restore: '恢复账号', restored: (name: string) => `已恢复 ${name} 的账号`, title: 'DANGER // 管理操作', hint: '危险操作需要二次确认。操作清单后续扩充。', deactivateAccount: '停用账号', deactivateHint: '用户将无法登录，数据保留', deactivate: '停用', unbindRelation: '解绑关系', unbindHint: '解除现有绑定，双方都会收到通知', unbind: '解绑', confirmTitle: 'DANGER // 二次确认',
     deactivateTitle: (name: string) => `停用 ${name} 的账号`, unbindTitle: (name: string) => `解除 ${name} 的绑定关系`, deactivateBody: '停用后该用户将无法登录 MeetPR。历史训练数据与计划保留，可随时恢复。', unbindBody: '解绑立即生效，双方都会收到通知。', impact: '进行中的计划将暂停或失去教练访问能力，请确认影响范围。', typeToConfirm: '输入', confirmSuffix: '以确认：', confirmUnbind: '确认解绑', deactivated: (name: string) => `已停用 ${name} 的账号`, unbound: (name: string) => `已解除 ${name} 的绑定`,
   },
   bindings: { title: '绑定记录', summary: (active: number, total: number) => `生效 ${active} · 共 ${total} 条`, coach: '教练', student: '学员', status: '状态', submittedAt: '发起', respondedAt: '响应' },
@@ -87,7 +88,8 @@ export const zhAdmin = {
 } as const
 
 export const enAdmin = {
-  page: { overview: 'Overview', applications: 'Coach applications', users: 'Users', exercises: 'Exercise library', coachReviews: 'Coach reviews' },
+  page: { overview: 'Overview', applications: 'Coach applications', users: 'Users', exercises: 'Exercise library', coachReviews: 'Coach reviews', reports: 'Reports' },
+  reports: { reasons: { harassment: 'Harassment or abuse', sexual: 'Sexual content', ad_fraud: 'Spam or fraud', illegal: 'Illegal activity', other: 'Other' }, overdue: 'Overdue', explanation: 'Athlete’s note', reported: 'reported', image: 'Image', video: 'Video', removed: 'Removed', deleteItems: n => `Delete ${countUnit(n, 'item', 'items')}`, alreadyHandled: 'This report has already been handled.' },
   coachReviews: {
     pages: { roster: 'Coach roster', submissions: 'Pending review', reports: 'Reports', words: 'Blocked words' },
     status: { published: 'Published', hidden: 'Hidden', pending: 'Pending', rejected: 'Rejected' },
@@ -134,7 +136,7 @@ export const enAdmin = {
     recentUsers: 'Recently registered', noUsers: 'No registered users yet.',
   },
   users: { coachStudents: (count) => countUnit(count, 'athlete', 'athletes'), coachRelation: (name) => `Coach: ${name}`, unbound: 'Not linked', search: 'Search name, email or phone number', count: (count) => countUnit(count, 'user', 'users'), name: 'Name', role: 'Role', email: 'Email', phone: 'Phone number', registeredAt: 'Registered', keyRelation: 'Key relationship', noMatch: 'No matching users.', rowsHint: (count) => `${countUnit(count, 'row', 'rows')} · All beta users · Pagination fallback reserved at 50 per page`, registeredOn: (date) => `Registered ${date}`, basicInfo: 'Basic information', adminNoRelation: 'Admin account; no links.', selfNoCoach: 'Self-coached athlete; no coach link.', noStudents: 'No linked athletes.', noCoach: 'No coach linked yet.' },
-  danger: { title: 'DANGER // Admin actions', hint: 'Dangerous actions require confirmation. More actions will be added later.', deactivateAccount: 'Deactivate account', deactivateHint: 'The user will be unable to sign in; data is retained', deactivate: 'Deactivate', unbindRelation: 'Remove link', unbindHint: 'Remove the existing link and notify both parties', unbind: 'Unlink', confirmTitle: 'DANGER // Confirm action', deactivateTitle: (name) => `Deactivate ${name}’s account`, unbindTitle: (name) => `Remove ${name}’s link`, deactivateBody: 'This user will no longer be able to sign in to MeetPR. Training history and plans are retained and the account can be restored.', unbindBody: 'The link is removed immediately and both parties are notified.', impact: 'Active plans may be paused or lose coach access. Confirm the scope of the impact.', typeToConfirm: 'Type', confirmSuffix: 'to confirm:', confirmUnbind: 'Confirm unlink', deactivated: (name) => `Deactivated ${name}’s account`, unbound: (name) => `Removed ${name}’s link` },
+  danger: { suspended: 'Suspended', restore: 'Restore account', restored: name => `Restored ${name}’s account`, title: 'DANGER // Admin actions', hint: 'Dangerous actions require confirmation. More actions will be added later.', deactivateAccount: 'Deactivate account', deactivateHint: 'The user will be unable to sign in; data is retained', deactivate: 'Deactivate', unbindRelation: 'Remove link', unbindHint: 'Remove the existing link and notify both parties', unbind: 'Unlink', confirmTitle: 'DANGER // Confirm action', deactivateTitle: (name) => `Deactivate ${name}’s account`, unbindTitle: (name) => `Remove ${name}’s link`, deactivateBody: 'This user will no longer be able to sign in to MeetPR. Training history and plans are retained and the account can be restored.', unbindBody: 'The link is removed immediately and both parties are notified.', impact: 'Active plans may be paused or lose coach access. Confirm the scope of the impact.', typeToConfirm: 'Type', confirmSuffix: 'to confirm:', confirmUnbind: 'Confirm unlink', deactivated: (name) => `Deactivated ${name}’s account`, unbound: (name) => `Removed ${name}’s link` },
   bindings: { title: 'Link history', summary: (active, total) => `Active ${active} · Total ${total}`, coach: 'Coach', student: 'Athlete', status: 'Status', submittedAt: 'Requested', respondedAt: 'Responded' },
   adoption: {
     title: (name) => `Adopt “${name}”`,

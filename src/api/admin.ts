@@ -33,6 +33,7 @@ export interface AdminUser {
   phone: string | null
   email: string | null
   createdAt: string
+  suspendedAt?: string | null
   relation: AdminUserRelation
 }
 
@@ -202,3 +203,30 @@ export const getAdminCoachReviewWords = () => api.get<{ words: CoachReviewWord[]
 export const addAdminCoachReviewWord = (word: string) => api.post<CoachReviewWord>(`${coachReviewsPath}/words`, { word })
 
 export const deleteAdminCoachReviewWord = (id: string) => api.del<void>(`${coachReviewsPath}/words/${encodeURIComponent(id)}`)
+
+export type ReportDecision = 'keep' | 'delete' | 'close'
+export interface ContentReport {
+  id: string
+  reporter: { id: string; display_name: string | null; role: AdminManagedRole }
+  reported: { id: string; display_name: string | null; role: AdminManagedRole }
+  reason: 'harassment' | 'sexual' | 'ad_fraud' | 'illegal' | 'other'
+  explanation: string | null
+  created_at: string
+  age_seconds: number
+  overdue: boolean
+  items: Array<{
+    kind: 'message' | 'feedback'
+    id: string
+    sent_at: string
+    text: string | null
+    image_url: string | null
+    video_url: string | null
+    removed: boolean
+  }>
+}
+
+export const getAdminReports = () => api.get<{ reports: ContentReport[] }>('/admin/reports')
+export const decideAdminReport = (id: string, action: ReportDecision) =>
+  api.post<unknown>(`/admin/reports/${encodeURIComponent(id)}/decision`, { action })
+export const suspendAdminUser = (id: string) => api.post<unknown>(`/admin/users/${encodeURIComponent(id)}/suspend`)
+export const restoreAdminUser = (id: string) => api.post<unknown>(`/admin/users/${encodeURIComponent(id)}/restore`)
