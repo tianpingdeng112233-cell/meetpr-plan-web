@@ -10,7 +10,7 @@ Codex 接手时按 `~/.codex/AGENTS.md` 与 `~/CodexConfig/docs/engineering-work
 |---|---|
 | 路径 / 栈 | `~/Projects/apps/meetpr-plan-web`；React 18 + Vite 5 + TS + Tailwind；`npm run dev` @ 5180 |
 | trunk | 默认分支 = `main`（2026-07-04 已归一切换，`origin/HEAD → main`）。`feat/002-xlsx-import` = 死血脉退休中（删除归 **去重波收尾**，别在此删、别动 PR #3） |
-| 部署 | 后端**同源** serve，教练访问 `http://121.40.160.241:3000/`（Vercel 方案已弃用）；dev 默认本地后端，见 README |
+| 部署 | 后端**同源** serve，教练访问 `https://app.meetpr.cn/`（2026-11-30 起；老入口 `http://121.40.160.241:3000/` 长期保留；Vercel 方案已弃用）；dev 默认本地后端，见 README |
 | 测试账号 | 教练 `+8613900000001` / 学员 吕子豪（详见 ③）；**密码在 Bitwarden，永不入库**；⚠️ 部分早期测试号直写过 prod RDS |
 | 主 worktree | 与 dedup / autosave 等波共享 → 动仓前 `git worktree list`，被占则另开独立树 |
 
@@ -31,7 +31,7 @@ Codex 接手时按 `~/.codex/AGENTS.md` 与 `~/CodexConfig/docs/engineering-work
 
 - 也就是说：**main 有 002 缺的 429 退避 + binding 修复；002 有 main 缺的 PR #2 删别名。** 谁也不是对方的超集，直接 merge 任一方向都会漏或回退。
 - 上面的 tip / 条数是**审计快照，会过期**。真要动之前用 `git log --oneline origin/main origin/feat/002-xlsx-import` 复核，别信这张表的绝对值。
-- **判断 prod 现在到底跑哪套命名，唯一可靠方法是带 token 实测线上后端**：`GET /exercises`（经站点 `/api/exercises` 代理，或直连 `http://121.40.160.241:3000/exercises`），看动作名实际叫什么，再决定别名该指向谁。别拿本地任一分支的 catalog 当准。
+- **判断 prod 现在到底跑哪套命名，唯一可靠方法是带 token 实测线上后端**：`GET /exercises`（经站点 `/api/exercises` 代理，或直连 `https://app.meetpr.cn/exercises`），看动作名实际叫什么，再决定别名该指向谁。别拿本地任一分支的 catalog 当准。
 
 **本 docs 分支已 rebase 到 `main`（归一后）：纯新增文档 + 顶部身份卡，零代码改动；不含 feat/002 的死别名 commit。**
 

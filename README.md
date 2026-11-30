@@ -43,11 +43,11 @@ npm run build      # tsc --noEmit && vite build，产物进 dist/
 
 ## 部署
 
-**后端同源 serve**（2026-07-04 起）：站点由 MeetPR 后端直接 serve（`express.static('web')` + 内容协商 SPA fallback），教练**免 VPN** 访问 **http://121.40.160.241:3000/**。
+**后端同源 serve**（2026-07-04 起）：站点由 MeetPR 后端直接 serve（`express.static('web')` + 内容协商 SPA fallback），教练**免 VPN** 访问 **https://app.meetpr.cn/**（2026-11-30 起；老入口 `http://121.40.160.241:3000/` 长期保留，已装 App 与已发出的邀请链接仍走它）。
 
 - 从已验证的 `main` 构建 `VITE_API_BASE='' npm run build`，将产物换入后端 `web/`（同源，无需 `/api` 代理）；后端 PR 合入 `staging` 后，等待该 SHA 的 build-push 完成。按 backend `deploy-staging.yml` 和迁移账本执行部署，再核对线上页面入口哈希与 API；SAE 控制台是 fallback。
 - ⚠️ **Vercel 方案（`meetpr-plan-web.vercel.app`）已弃用**：其 `/api/*` 代理明文 HTTP 后端已坏（502）。2026-07-09 起该域名已改为纯 307 跳转到正式入口（redirect-only 部署，不在本仓）；仓内 `api/proxy.js`、`vercel.json`、`deploy` 脚本已删，**别再对本仓跑 `vercel --prod`**（会把跳转覆盖回死代理）。
-- 本地开发：`npm run dev` @ 5180。dev 代理默认指向 `http://127.0.0.1:3000`（本地后端）；要直连线上后端，设 `MEETPR_DEV_BACKEND_TARGET=http://121.40.160.241:3000`（`.env.local` 或环境变量，明文 HTTP 会有警告）。
+- 本地开发：`npm run dev` @ 5180。dev 代理默认指向 `http://127.0.0.1:3000`（本地后端）；要直连线上后端，设 `MEETPR_DEV_BACKEND_TARGET=https://app.meetpr.cn`（`.env.local` 或环境变量）。
 
 > 分支已归一到 `main`（2026-07-04，`origin/HEAD → main`，默认分支即生产血脉）；仅剩 `feat/002-xlsx-import` 死血脉退休中。细节见 [`CLAUDE.md`](CLAUDE.md) §①「分支现状：双血脉已解」。
 
