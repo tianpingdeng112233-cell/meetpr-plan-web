@@ -185,6 +185,7 @@ vi.mock('../catalog/CatalogPage', () => ({
   ),
 }))
 
+import { VipProvider } from '../vip/VipWorkspace'
 import { PlanWorkspace } from './PlanWorkspace'
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -331,6 +332,25 @@ async function playback(host: HTMLElement, seconds = 10) {
 describe('PlanWorkspace editor remount', () => {
   let host: HTMLDivElement
   let root: Root
+
+  it('034 opens the historical plan and plays its video in the legacy free month', async () => {
+    api.realEditor = true
+    const existing = { ...plan('旧备注'), name:'原有周期' }
+    api.getPlan.mockResolvedValue(existing)
+    api.getStudentPlans.mockResolvedValue([existing])
+    api.getStudentVideos.mockResolvedValue([video('v1', '深蹲')])
+    const http = vi.spyOn(globalThis, 'fetch').mockImplementation(async url =>
+      String(url).endsWith('/entitlement')
+        ? Response.json({ status:'legacy_free', tier:null, studentLimit:50, boundStudents:1, daysLeft:28, until:'2027-01-01', lastTier:null, lastDates:{legacyFreeUntil:'2027-01-01',vipUntil:null,trialUntil:null} })
+        : Response.json({enabled:true,rule:'per_student_daily',daily_limit:5,remaining_today:5}))
+    await act(async () => { root.render(<VipProvider><PlanWorkspace onLogout={vi.fn()} me={me}/></VipProvider>); await settle() })
+    expect(host.querySelector('.vip-pill')?.textContent).toBe('免费 · 剩 28 天')
+    expect(host.textContent).toContain('原有周期')
+    await act(async () => { host.querySelector<HTMLButtonElement>('[data-video-marker]')!.click(); await settle() })
+    expect(api.getUploadUrl).toHaveBeenCalledWith('v1')
+    expect(host.querySelector('video')).not.toBeNull()
+    expect(http.mock.calls.some(([url]) => String(url).includes('/vip/orders'))).toBe(false)
+  })
 
   it('026 reopens communication for the same video after hiding or switching to history', async () => {
     api.realEditor = true
@@ -2243,7 +2263,7 @@ describe('PlanWorkspace editor remount', () => {
     expect(host.querySelector('.roster-overview-row')?.textContent).toContain('新学员')
     expect(host.querySelector('.roster-overview-row')?.textContent).toContain('未排计划')
     expect(host.textContent).toContain('已接受 新学员')
-    expect(api.acceptBindRequest).toHaveBeenCalledWith('request', undefined)
+    expect(api.acceptBindRequest).toHaveBeenCalledWith('request', undefined, expect.any(String))
     expect(api.refreshCoachStudents).toHaveBeenCalledTimes(2)
     expect(api.getBindRequests).toHaveBeenCalledTimes(2)
     expect(host.querySelector('.requests-count')).toBeNull()

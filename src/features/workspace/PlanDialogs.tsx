@@ -1,3 +1,5 @@
+import { ApiException } from '../../api/client'
+import { useVip } from '../vip/context'
 import { planOverlapMessage } from '../plan-editor/planOverlap'
 import { WeekdayPicker } from '../plan-editor/import/WeekdayPicker'
 import { getImportStatus, type ImportStatus } from '../../api/planImports'
@@ -66,15 +68,18 @@ export function NewPlanDialog({ open, studentName, onClose, onCreate, settings, 
   calendarLocked?: boolean
   weeksLocked?: boolean
 }) {
+  const { paidVersion } = useVip()
   const [importStatus, setImportStatus] = useState<ImportStatus | null>(null)
   const [method, setMethod] = useState<'manual' | 'import'>('manual')
   useEffect(() => {
     setMethod('manual'); setImportStatus(null)
-    if (!open || settings || !traineeId) return
-    let alive = true
-    void getImportStatus(traineeId).then(status => { if (alive) setImportStatus(status) }).catch(() => {})
-    return () => { alive = false }
   }, [open, traineeId, !!settings])
+  useEffect(() => {
+    if (!open || settings || !traineeId) return
+    let live = true
+    void getImportStatus(traineeId).then(status => { if (live) setImportStatus(status) }).catch(() => {})
+    return () => { live = false }
+  }, [open, traineeId, !!settings, paidVersion])
   const [name, setName] = useState(S.workspace.dialogs.newPlan)
   const [weeks, setWeeks] = useState(4)
   const [days, setDays] = useState<number[]>([0, 2, 4, 5])
@@ -116,6 +121,7 @@ export function NewPlanDialog({ open, studentName, onClose, onCreate, settings, 
         if (!valid || creating) return
         setCreating(true); setError('')
         void onCreate(name.trim(), weeks, startDate, weekdayIndex(startDate) + 1, ordered).catch((reason: unknown) => {
+          if (reason instanceof ApiException && reason.code === 'ENTITLEMENT_REQUIRED') return
           setError(planOverlapMessage(reason) ?? (reason instanceof Error && reason.message === 'PATTERN_CONFLICT' ? S.block.patternConflict : reason instanceof Error && reason.message === 'PATTERN_STORAGE_FAILED' ? S.block.patternFailed : settings ? S.block.settingsFailed : S.workspace.dialogs.createFailed))
         }).finally(() => setCreating(false))
       }} style={{ ...panel, width: importStatus?.enabled ? 620 : 540, borderRadius: 14 }}>

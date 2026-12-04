@@ -1,3 +1,4 @@
+import { VipProvider } from './features/vip/VipWorkspace'
 import { CoachApplicationPage } from './features/onboarding/OnboardingPages'
 import { InviteLandingPage } from './features/onboarding/InviteLandingPage'
 import { SetCoachPasswordPage } from './features/onboarding/SetCoachPasswordPage'
@@ -65,7 +66,7 @@ function WorkspaceApp({ requireCoachLogin = false }: { requireCoachLogin?: boole
   } else if (view === 'workspace' && user) {
     const onLogout = () => { chatOutbox.reset(); logout(); setUser(null); setView('login') }
     if (user.role === 'admin') content = <AdminWorkspace onLogout={onLogout} />
-    else if (user.role === 'coach') content = <PlanWorkspace onLogout={onLogout} me={user} />
+    else if (user.role === 'coach') content = <VipProvider key={user.id}><PlanWorkspace onLogout={onLogout} me={user} /></VipProvider>
     else content = null
   } else {
     content = (

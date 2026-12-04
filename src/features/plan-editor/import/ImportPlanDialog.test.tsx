@@ -45,6 +45,19 @@ it('hides import when disabled and disables recognition when the quota is zero',
   expect(button('今天的次数用完了，明天再来').disabled).toBe(true)
 })
 
+it('offers VIP at the trial import limit without discarding the source form', async () => {
+  vi.mocked(imports.getImportStatus).mockResolvedValue({enabled:true, rule:'trial_total',daily_limit:10,remaining_today:0})
+  await render(); await click('从表格导入')
+  expect(host.textContent).toContain('试用期导入已用 10 / 10 次')
+  const gate = vi.fn()
+  window.addEventListener('meetpr:vip-required', gate)
+  try {
+    expect(button('开始识别').disabled).toBe(false)
+    await click('开始识别')
+    expect(gate.mock.calls[0][0].detail).toMatchObject({action:'import',limit:10})
+    expect(imports.outlineImport).not.toHaveBeenCalled()
+  } finally { window.removeEventListener('meetpr:vip-required', gate) }
+})
 async function click(text: string) { await act(async () => button(text).click()) }
 async function uploadBlocks() {
   const workbook = XLSX.utils.book_new()

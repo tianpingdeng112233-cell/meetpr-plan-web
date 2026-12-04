@@ -1,3 +1,4 @@
+import { useVip, blockPlan } from '../vip/context'
 import { selectPreviousCycle } from './previousCycle'
 import { communicationDraftKey, type CommunicationDrafts } from '../chat/CommunicationComposer'
 import { registerReloadBlocker } from '../../reloadSafety'
@@ -79,11 +80,14 @@ function rejectsCreateAnchorWeekday(error: unknown): error is ApiException {
 }
 
 export function PlanWorkspace({ onLogout, me }: Props) {
+  const vip = useVip()
   const [catalog, setCatalog] = useState<Catalog | null>(null)
   const [exerciseList, setExerciseList] = useState<ExerciseResponse[]>([])
   const [index, setIndex] = useState<ExerciseIndex | null>(null)
   const [students, setStudents] = useState<CoachStudent[]>([])
   const activeStudents = useMemo(() => students.filter(student => student.bond_status !== 'ended'), [students])
+  const firstBound = activeStudents[0]?.id ?? ''
+  useEffect(() => vip.observeStudent(firstBound), [vip.observeStudent, firstBound])
   const [studentId, setStudentId] = useState<string>('')
   const [editorFeedback, setEditorFeedback] = useState<{ studentId: string; session: FeedbackSession | null } | null>(null)
   // Card B can call editorFeedbackRef.current.openFeedbackVideo(id), or omit id for first pending.
@@ -772,6 +776,7 @@ export function PlanWorkspace({ onLogout, me }: Props) {
     setStudentId(id)
   }
   const refreshStudentsAfterAccept = async (request: CoachBindRequest) => {
+    vip.refresh()
     setAccepted(request)
     const previousIds = new Set(activeStudents.map((student) => student.id))
     const version = ++rosterVersion.current
@@ -812,6 +817,7 @@ export function PlanWorkspace({ onLogout, me }: Props) {
     }
   }
   const newPlan = () => {
+    if (vip.enforced && blockPlan(vip.state)) return
     if (!catalog || !studentId || students.find(student => student.id === studentId)?.bond_status === 'ended') return
     const lastEnd = plans.map(plan => plan.end_date).sort().at(-1)
     const start = lastEnd ? new Date(`${lastEnd}T12:00:00Z`) : null
@@ -1097,6 +1103,16 @@ export function PlanWorkspace({ onLogout, me }: Props) {
     setExerciseNoteIntent(null)
   }, [exerciseNoteIntent, studentSwitching, studentId, view, loaded])
 
+  useEffect(() => {
+    if (!vip.paidVersion) return
+    const ids = Object.keys(videosByStudent).filter(id => videosByStudent[id]?.some(v => v.video_locked))
+    if (studentId && !ids.includes(studentId)) ids.unshift(studentId)
+    let live = true
+    void (async () => { for (const id of ids) { if (live) await refreshStudentVideos(id, () => live) } })()
+    return () => { live = false }
+  }, [vip.paidVersion])
+  useEffect(() => { if (vip.overviewVersion) void changeView('board') }, [vip.overviewVersion])
+
   if (error) {
     return (
       <Centered>
@@ -1200,6 +1216,7 @@ export function PlanWorkspace({ onLogout, me }: Props) {
     const sequence = intentSequence.current
     if (!(await openStudentEditor(id, true, tag.target?.plan_day_id)) || sequence !== intentSequence.current || !catalog) return
     if (tag.kind === 'plan_ending') {
+      if (vip.enforced && blockPlan(vip.state)) return
       const date = tag.endDate ? new Date(`${tag.endDate}T12:00:00Z`) : null
       if (date) date.setUTCDate(date.getUTCDate() + 1)
       setNewPlanStart(date?.toISOString().slice(0, 10))
@@ -1337,6 +1354,7 @@ export function PlanWorkspace({ onLogout, me }: Props) {
           ++rosterVersion.current
           setStudents(previous => previous.map(student => student.id === updated.id ? { ...student, ...updated } : student))
           if (updated.bond_status === 'ended') {
+            vip.refresh()
             void refreshAlerts()
           }
         }}

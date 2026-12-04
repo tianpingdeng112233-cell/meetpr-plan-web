@@ -2,7 +2,7 @@ import { api } from './client'
 import type { ImportSheet, SheetCell, SheetRegion } from '../features/plan-editor/import/sheets'
 import type { LiftFamily } from './types'
 
-export interface ImportStatus { enabled: boolean; daily_limit: number; remaining_today: number }
+export interface ImportStatus { rule?: 'trial_total' | 'per_student_daily' | 'blocked'; enabled: boolean; daily_limit: number; remaining_today: number }
 export interface OutlineWeek { index: number; label: string; start_date: string | null; training_days: number; region: SheetRegion & { sheet?: string } }
 export interface ImportBlock { id: string; label: string; sheets: string[]; weeks: OutlineWeek[]; header_region_by_sheet: Record<string, SheetRegion | null> }
 export interface ImportOutline { import_id: string; sheet: string; truncated_rows: number; header_region: SheetRegion | null; weeks: OutlineWeek[]; blocks?: ImportBlock[]; skipped_sheets?: string[] }

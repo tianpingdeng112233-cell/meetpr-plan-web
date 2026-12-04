@@ -118,7 +118,7 @@ describe('024 accept with an optional service term', () => {
     expect(dialog().querySelectorAll('[aria-pressed]')).toHaveLength(4)
     expect(post).not.toHaveBeenCalled()
     await click(dialog(), accept)
-    expect(post).toHaveBeenLastCalledWith('/coach/bind-requests/term-request/accept', { skip_evaluation: true })
+    expect(post).toHaveBeenLastCalledWith('/coach/bind-requests/term-request/accept', { skip_evaluation: true }, { vipStudent:request.display_name })
     expect(accepted).toHaveBeenCalledWith(request)
     await click(host, accept)
     await click(dialog(), custom)
@@ -128,7 +128,7 @@ describe('024 accept with an optional service term', () => {
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
     await click(dialog(), accept)
-    expect(post).toHaveBeenLastCalledWith('/coach/bind-requests/term-request/accept', { skip_evaluation: true, service_until: '2026-11-07' })
+    expect(post).toHaveBeenLastCalledWith('/coach/bind-requests/term-request/accept', { skip_evaluation: true, service_until: '2026-11-07' }, { vipStudent:request.display_name })
     expect(changed).toHaveBeenCalledWith([])
   })
   it('shows month-end presets and confirms rejection in the workspace', async () => {

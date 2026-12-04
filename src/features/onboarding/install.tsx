@@ -26,16 +26,16 @@ export async function copyText(value: string) {
   try { if (!document.execCommand('copy')) throw new Error('CLIPBOARD_UNAVAILABLE') }
   finally { field.remove(); focused?.focus() }
 }
-export function QrImage({ value, label, downloadable = false, downloadLabel, downloadContainer }: { value: string; label: string; downloadable?: boolean; downloadLabel?: string; downloadContainer?: HTMLElement | null }) {
+export function QrImage({ value, label, margin = 4, downloadable = false, downloadLabel, downloadContainer }: { value: string; label: string; margin?: number; downloadable?: boolean; downloadLabel?: string; downloadContainer?: HTMLElement | null }) {
   const [url, setUrl] = useState('')
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     let cancelled = false; setUrl(''); setFailed(false)
-    void QRCode.toString(value, { type: 'svg', margin: 4, errorCorrectionLevel: 'M' }).then(svg => {
+    void QRCode.toString(value, { type: 'svg', margin, errorCorrectionLevel: 'M' }).then(svg => {
       if (!cancelled) setUrl(`data:image/svg+xml;base64,${btoa(svg)}`)
     }, () => { if (!cancelled) setFailed(true) })
     return () => { cancelled = true }
-  }, [value])
+  }, [value, margin])
   const download = downloadable && url ? <a href={url} download="meetpr-invite.svg">{downloadLabel ?? text('保存二维码图片', 'Save QR image')}</a> : null
   return <div className="onboarding-qr">{url ? <img src={url} alt={label} width={192} height={192} /> : <span>{failed ? text('二维码暂不可用，请复制链接。', 'QR unavailable. Copy the link instead.') : text('正在生成二维码…', 'Generating QR…')}</span>}{downloadContainer ? createPortal(download, downloadContainer) : download}</div>
 }

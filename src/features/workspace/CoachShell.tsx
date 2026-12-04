@@ -1,3 +1,4 @@
+import { WorkspaceVipEntry } from '../vip/VipWorkspace'
 import { Wordmark } from '../../components/Wordmark'
 import { text } from '../onboarding/text'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -115,6 +116,7 @@ export function CoachShell({
         onOpenCommand={() => setCommandOpen(true)}
         commandTriggerRef={commandTriggerRef}
       />
+      <WorkspaceVipEntry banner/>
       <div className="coach-shell-body">
         <CoachNavigation
           view={view}
@@ -223,6 +225,7 @@ function CoachTopBar({
         <span>{S.workspace.commandPlaceholder}</span>
         <kbd>⌘K</kbd>
       </button>
+      <WorkspaceVipEntry/>
       <div className="coach-account" ref={accountRef}>
         <button
           ref={avatarRef}
