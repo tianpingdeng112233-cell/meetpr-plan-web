@@ -10,7 +10,7 @@ export function CoachAccessFrame({ children, action }: { children: ReactNode; ac
       <header className="au-top">
         <a href="https://meetpr.cn/"><img src="/meetpr-wordmark.svg" alt="MeetPR" /></a>
         {action === 'login' && <a className="au-nbtn" href="/coach/login">登录</a>}
-        {action === 'signup' && <a className="au-nbtn au-nbtn--gold" href="/coach">免费试用</a>}
+        {action === 'signup' && <a className="au-nbtn au-nbtn--gold" href="/coach/register">免费试用</a>}
       </header>
       <div className="au-mid">{children}</div>
     </section>

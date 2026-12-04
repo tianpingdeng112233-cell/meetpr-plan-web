@@ -5,7 +5,9 @@ import App from '../../App'
 
 vi.mock('../admin/AdminWorkspace', () => ({ AdminWorkspace: () => <main>管理后台</main> }))
 vi.mock('../workspace/PlanWorkspace', () => ({
-  PlanWorkspace: ({ tourPending }: { tourPending?: boolean }) => <main>工作台{tourPending ? ' · 首次总览' : ''}</main>,
+  PlanWorkspace: ({ tourPending, onLogout }: { tourPending?: boolean; onLogout: () => void }) => <main>
+    工作台{tourPending ? ' · 首次总览' : ''}<button aria-label="退出登录" onClick={onLogout} />
+  </main>,
 }))
 
 let host: HTMLDivElement
@@ -64,19 +66,26 @@ function fill(name: string, value: string) {
 function button(text: string) { return [...host.querySelectorAll('button')].find(b => b.textContent === text)! }
 async function click(text: string) { await act(async () => button(text).click()) }
 
+it('shows the new login at the signed-out coach workspace', async () => {
+  await open('/coach')
+  expect(host.querySelector('h1')?.textContent).toBe('登录')
+  expect(host.querySelector('a[href="/coach/register"]')?.textContent).toBe('免费试用')
+})
+
 it('keeps the original application when self-signup is closed', async () => {
   enabled = false
-  await open('/coach')
+  await open('/coach/register')
   expect(host.querySelector('h1')?.textContent).toBe('申请成为 MeetPR 内测教练')
+  expect(host.querySelector('a[href="/coach/login"]')?.textContent).toBe('已有账号？登录网页')
 })
 
 it('serves the legacy coach application when config is offline', async () => {
   config.mockRejectedValue(new TypeError('offline'))
-  await open('/coach')
+  await open('/coach/register')
   expect(host.querySelector('h1')?.textContent).toBe('申请成为 MeetPR 内测教练')
 })
 
-it.each(['/', '/coach/login'])('serves legacy login at %s when config returns 503', async path => {
+it.each(['/', '/coach', '/coach/login'])('serves legacy login at %s when config returns 503', async path => {
   config.mockImplementation(() => json({}, 503))
   await open(path)
   expect(host.querySelector('#login-account')).not.toBeNull()
@@ -86,7 +95,7 @@ it('opens the existing coach workspace when config is offline', async () => {
   localStorage.setItem('mpw.user', JSON.stringify(session.user))
   localStorage.setItem('mpw.accessToken', session.accessToken)
   config.mockRejectedValue(new TypeError('offline'))
-  await open('/')
+  await open('/coach')
   expect(host.textContent).toBe('工作台')
   expect(api).not.toHaveBeenCalledWith('/me', expect.anything())
   expect(entitlement).toHaveBeenCalledOnce()
@@ -133,7 +142,7 @@ it('registers with consent and opens the new coach overview', async () => {
     if (path === '/me') return json({ user: { ...session.user, tourPending: true } })
     throw Error(path)
   })
-  await open('/coach')
+  await open('/coach/register')
   expect(host.querySelector('h1')?.textContent).toBe('注册教练账号')
   fill('phone', '138 0013 8000')
   await click('获取验证码')
@@ -147,7 +156,7 @@ it('registers with consent and opens the new coach overview', async () => {
   expect(api).toHaveBeenCalledWith('/auth/coach/register', {
     phone, code: '123456', password: 'test-password', displayName: '周砚', agreed: true,
   })
-  expect(location.pathname).toBe('/')
+  expect(location.pathname).toBe('/coach')
   expect(host.textContent).toContain('工作台 · 首次总览')
 })
 
@@ -163,7 +172,7 @@ function registration(password = 'test-password', confirmation = password) {
 it('sends one code, counts down 60 seconds and allows resend afterwards', async () => {
   vi.useFakeTimers()
   api.mockImplementation(() => json({ trialAvailable: true }))
-  await open('/coach')
+  await open('/coach/register')
   fill('phone', '138 0013 8000')
   await act(async () => { const send = button('获取验证码'); send.click(); send.click() })
   expect(api.mock.calls).toEqual([['/auth/coach/sms', { phone, purpose: 'register' }]])
@@ -178,7 +187,7 @@ it.each([
   ['SMS_RATE_LIMITED', 429, 'code', '发送太频繁，请稍后再试'],
 ] as const)('shows %s beneath the relevant field without repeating the SMS', async (error, status, name, message) => {
   api.mockImplementation(() => json({ error }, status))
-  await open('/coach')
+  await open('/coach/register')
   fill('phone', phone.slice(3))
   await click('获取验证码')
   expect(document.getElementById(field(name).getAttribute('aria-describedby')!)?.textContent).toBe(message)
@@ -187,7 +196,7 @@ it.each([
 })
 it('releases resend immediately when the submitted code was rejected', async () => {
   api.mockImplementation(path => path.endsWith('/sms') ? json({ trialAvailable: true }) : json({ error: 'INVALID_OTP' }, 422))
-  await open('/coach')
+  await open('/coach/register')
   registration()
   await click('获取验证码')
   await click('注册并开始试用')
@@ -199,7 +208,7 @@ it.each([
   ['test-password', 'different', 'confirmation', '两次输入的密码不一致'],
 ])('validates %s on submit', async (password, confirmation, name, error) => {
   api.mockImplementation(() => json({ trialAvailable: true }))
-  await open('/coach')
+  await open('/coach/register')
   registration(password, confirmation)
   await click('获取验证码')
   expect(host.textContent).not.toContain(error)
@@ -212,7 +221,7 @@ it('explains a spent trial and still submits registration once', async () => {
     if (path.endsWith('/sms')) return json({ trialAvailable: false })
     return path === '/me' ? json({ user: session.user }) : json(session, 201)
   })
-  await open('/coach')
+  await open('/coach/register')
   registration()
   await click('获取验证码')
   expect(host.textContent).toContain('这个手机号已用过免费试用。注册后需开通 VIP 才能新建和发布计划。')
@@ -222,16 +231,17 @@ it('explains a spent trial and still submits registration once', async () => {
 })
 
 it.each([
-  ['138 0013 8000', '/auth/login', { phone }],
-  ['coach@example.test', '/auth/email/login', { email: 'coach@example.test' }],
-])('signs in with %s and explicitly selects coach', async (account, endpoint, identity) => {
+  ['/coach', '138 0013 8000', '/auth/login', { phone }],
+  ['/coach/login', 'coach@example.test', '/auth/email/login', { email: 'coach@example.test' }],
+] as const)('signs in from %s and explicitly selects coach', async (path, account, endpoint, identity) => {
   api.mockImplementation(path => path === '/me' ? json({ user: { ...session.user, tourPending: false } }) : json(session))
-  await open('/coach/login')
-  fill('account', String(account))
+  await open(path)
+  fill('account', account)
   fill('password', 'test-password')
   await click('登录')
-  expect(api).toHaveBeenCalledWith(endpoint, { ...identity as object, password: 'test-password', role: 'coach' })
+  expect(api).toHaveBeenCalledWith(endpoint, { ...identity, password: 'test-password', role: 'coach' })
   expect(host.textContent).toBe('工作台')
+  expect(location.pathname).toBe('/coach')
 })
 it('signs in by SMS and links a missing coach to free registration', async () => {
   let found = false
@@ -244,7 +254,7 @@ it('signs in by SMS and links a missing coach to free registration', async () =>
   fill('phone', phone.slice(3))
   await click('获取验证码')
   expect(host.querySelector('[role=alert]')?.textContent).toBe('这个手机号还没有教练账号。免费注册')
-  expect(host.querySelector('[role=alert] a')?.getAttribute('href')).toBe('/coach')
+  expect(host.querySelector('[role=alert] a')?.getAttribute('href')).toBe('/coach/register')
   found = true
   fill('phone', '13900138000')
   await click('获取验证码')
@@ -252,7 +262,7 @@ it('signs in by SMS and links a missing coach to free registration', async () =>
   await click('登录')
   expect(api).toHaveBeenCalledWith('/auth/coach/sms', { phone: '+8613900138000', purpose: 'login' })
   expect(api).toHaveBeenCalledWith('/auth/coach/sms-login', { phone: '+8613900138000', code: '123456', role: 'coach' })
-  expect(location.pathname).toBe('/')
+  expect(location.pathname).toBe('/coach')
 })
 it('uses the existing email recovery flow and returns from SMS reset to login with confirmation', async () => {
   api.mockImplementation(() => new Response(null, { status: 204 }))
@@ -308,13 +318,24 @@ it('blocks a phone-less email coach until binding succeeds, including after relo
   await click('绑定并继续')
   expect(api).toHaveBeenCalledWith('/coach/phone', { phone, code: '654321' })
   expect(entitlement).toHaveBeenCalledOnce()
-  expect(location.pathname).toBe('/')
+  expect(location.pathname).toBe('/coach')
   expect(host.textContent).toBe('工作台')
   act(() => root.unmount())
   root = createRoot(host)
   await open('/coach/phone')
-  expect(location.pathname).toBe('/')
+  expect(location.pathname).toBe('/coach')
   expect(host.textContent).toBe('工作台')
+})
+
+it('shows coach login after signing out of a workspace restored from the binding URL', async () => {
+  localStorage.setItem('mpw.accessToken', session.accessToken)
+  localStorage.setItem('mpw.user', JSON.stringify(session.user))
+  api.mockImplementation(() => json({ user: session.user }))
+  await open('/coach/phone')
+  expect(location.pathname).toBe('/coach')
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="退出登录"]')!.click())
+  expect(location.pathname).toBe('/coach')
+  expect(button('验证码登录')).toBeDefined()
 })
 
 it('requires binding when a rotated session reports needsPhone', async () => {
@@ -334,7 +355,7 @@ it('requires binding when a rotated session reports needsPhone', async () => {
 
 it('keeps the spent-trial decision and cooldown for the same phone after editing and reload', async () => {
   api.mockImplementation(() => json({ trialAvailable: false }))
-  await open('/coach')
+  await open('/coach/register')
   fill('phone', phone.slice(3))
   await click('获取验证码')
   fill('phone', '13900000000')
@@ -343,7 +364,7 @@ it('keeps the spent-trial decision and cooldown for the same phone after editing
   expect(host.textContent).toContain('已用过免费试用')
   act(() => root.unmount())
   root = createRoot(host)
-  await open('/coach')
+  await open('/coach/register')
   fill('phone', phone.slice(3))
   expect(host.textContent).toContain('已用过免费试用')
   expect(button('60 秒后重发').disabled).toBe(true)
@@ -363,6 +384,14 @@ it('keeps a verified workspace mounted during a normal token rotation', async ()
   expect(host.querySelector('main')).toBe(workspace)
   expect(api.mock.calls.filter(([path]) => path === '/me')).toHaveLength(1)
 })
+it('opens a student invitation directly without loading coach configuration', async () => {
+  api.mockImplementation(() => json({ valid: true, coach_display_name: '周教练' }))
+  await open('/i/abcd234567')
+  expect(host.querySelector('h1')?.textContent).toBe('周教练 邀请你加入 MeetPR')
+  expect(location.pathname).toBe('/i/abcd234567')
+  expect(config).not.toHaveBeenCalled()
+})
+
 it('removes a one-use setup token even if configuration is unavailable', async () => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
   await open('/coach/set-password#email=coach%40example.test&token=' + 'a'.repeat(64))
@@ -371,7 +400,7 @@ it('removes a one-use setup token even if configuration is unavailable', async (
 })
 
 it('waits for the current number’s trial decision before accepting a registration code from another session', async () => {
-  await open('/coach')
+  await open('/coach/register')
   registration()
   expect(button('注册并开始试用').disabled).toBe(true)
   expect(button('获取验证码').disabled).toBe(false)
@@ -398,7 +427,7 @@ it.each([
 
 it('groups phone digits as the coach types and sends the unspaced number', async () => {
   api.mockImplementation(() => json({ trialAvailable: true }))
-  await open('/coach')
+  await open('/coach/register')
   const input = field('phone')
   for (const digit of '1380') fill('phone', input.value + digit)
   expect(input.value).toBe('138 0')

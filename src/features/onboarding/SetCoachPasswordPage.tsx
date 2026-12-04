@@ -30,7 +30,7 @@ export function SetCoachPasswordPage({ navigate = (url: string) => window.locati
       await setCoachPassword(link.email, link.token, password)
       setSaved(true); trackOnboarding('coach_password_set')
       await emailLogin(link.email, password, 'coach', await coachSelfSignupEnabled())
-      navigate('/')
+      navigate('/coach')
     } catch (err) {
       setError(errorText(err))
       if (err && typeof err === 'object' && 'code' in err && err.code === 'AUTH_INVALID_RESET_CODE') setExpired(true)
@@ -43,7 +43,7 @@ export function SetCoachPasswordPage({ navigate = (url: string) => window.locati
       // The setup token is already consumed. Authenticate its target email again;
       // never reuse an unrelated coach/admin session left in this browser.
       await emailLogin(link.email, password, 'coach', await coachSelfSignupEnabled())
-      navigate('/')
+      navigate('/coach')
     } catch (err) { setError(errorText(err)) } finally { setBusy(false) }
   }
   async function resend() {

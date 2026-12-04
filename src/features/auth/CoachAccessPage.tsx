@@ -70,7 +70,7 @@ export function CoachAccessPage(props: Props) {
           if (props.purpose === 'bind') { props.onBound(); return }
           break
         case 'COACH_NOT_FOUND':
-          setError({ field: 'phone', message: <>这个手机号还没有教练账号。{purpose === 'login' && <a href="/coach">免费注册</a>}</> })
+          setError({ field: 'phone', message: <>这个手机号还没有教练账号。{purpose === 'login' && <a href="/coach/register">免费注册</a>}</> })
           return
         case 'INVALID_OTP':
           remember({ ...receipt, sent: true, retryAt: 0, expiresAt: Date.now() + 300000 })
