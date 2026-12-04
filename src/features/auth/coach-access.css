@@ -1,0 +1,77 @@
+/* Dimensions and colors from the approved 033 frames. */
+.au-page {
+  --ink: #111827; --body: #4b5563; --mute: #6b7280; --paper: #fbf9f6;
+  --cream-1: #efddc7; --cream-2: #f6eadb; --cream-line: #e6dacb;
+  --gold: #f5a623; --gold-soft: #fdf4e3; --line: #e9ebee; --bad: #b91c1c;
+  --gold-grad: linear-gradient(100deg,#fee3a4 0%,#fdd47c 38%,#f8b740 74%,#f09c1e 100%);
+  --sans: -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  color-scheme: light;
+  min-height: 100%;
+  line-height: normal;
+}
+.au-page{position:relative;display:flex;flex-direction:column;background:var(--paper) linear-gradient(180deg,var(--cream-1) 0,var(--cream-2) 30%,var(--paper) 62%) no-repeat;font-family:var(--sans);color:var(--ink)}
+.au-top{flex:none;display:flex;align-items:center;justify-content:space-between;height:74px;padding:0 130px}
+.au-top img{height:24px;width:auto;display:block}
+.au-nbtn{display:inline-flex;align-items:center;height:38px;padding:0 24px;border-radius:999px;font-size:14px;font-weight:600;color:var(--ink);box-shadow:inset 0 0 0 1px rgba(17,24,39,.22)}
+.au-nbtn--gold{background:var(--gold-grad);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 10px 22px -12px rgba(217,119,6,.8)}
+.au-mid{flex:1;display:grid;place-items:center;padding:8px 16px 56px}
+.au-card{width:440px;max-width:100%;padding:40px;background:#fff;border:1px solid var(--cream-line);border-radius:24px;box-shadow:0 30px 60px -40px rgba(120,84,40,.35);color:var(--ink);font-family:var(--sans)}
+.au-card h1{font-size:28px;line-height:1.3;font-weight:600;letter-spacing:.02em}
+.au-sub{font-size:15px;color:var(--body);margin-top:8px}
+.au-card h1+.au-f,.au-sub+.au-f,.au-tabs+.au-f{margin-top:26px}
+.au-card h1+.au-tabs{margin-top:20px}
+.au-f{margin-top:18px}
+.au-f label{display:block;font-size:14px;font-weight:600;color:var(--ink);margin-bottom:8px}
+.au-in{display:flex;align-items:center;height:50px;padding:0 16px;border:1px solid #d9dde3;border-radius:12px;background:#fff;font-size:16px;min-width:0;flex:1}
+.au-row{display:flex;gap:10px}
+.au-ghost{flex:none;height:50px;min-width:124px;padding:0 18px;border:0;border-radius:999px;background:#fff;color:var(--ink);font:600 14px var(--sans);box-shadow:inset 0 0 0 1px #d1d5db}
+.au-ghost:disabled{color:var(--mute);background:var(--paper)}
+.au-f.bad .au-in{border-color:#dc2626}
+.au-err{margin-top:8px;font-size:13px;line-height:1.5;color:var(--bad)}
+.au-err a{color:var(--ink);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.au-agree{display:flex;gap:10px;align-items:flex-start;margin-top:22px;font-size:13px;line-height:1.55;color:var(--body)}
+.au-agree a{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.au-check{flex:none;width:18px;height:18px;margin-top:1px;border:1px solid #c4c9d0;border-radius:6px;background:#fff}
+.au-check:checked{background:var(--gold);border-color:var(--gold);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.4l3 3 6-6.4' fill='none' stroke='%23111827' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+.au-btn{display:block;width:100%;height:52px;margin-top:24px;border:0;border-radius:999px;background:var(--gold-grad);color:var(--ink);font:600 16px var(--sans);letter-spacing:.02em;box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 10px 22px -12px rgba(217,119,6,.8)}
+.au-btn:disabled{opacity:.5;box-shadow:none}
+.au-link{display:block;margin:18px auto 0;width:max-content;font-size:14px;color:var(--body);text-decoration:underline;text-underline-offset:3px}
+.au-note{margin-top:20px;padding:14px 16px;border:1px solid #f3dfb8;border-radius:14px;background:var(--gold-soft);font-size:14px;line-height:1.6;color:#4b3a24}
+.au-tabs{display:flex;gap:28px;margin-top:22px;border-bottom:1px solid var(--line)}
+.au-tabs button{padding-bottom:12px;font-size:16px;color:var(--mute);border-bottom:2px solid transparent;margin-bottom:-1px}
+.au-tabs button.on{color:var(--ink);font-weight:600;border-bottom-color:var(--gold)}
+.au-page{flex-direction:row;padding:16px;background:var(--cream-2) linear-gradient(160deg,var(--cream-1) 0%,var(--cream-2) 46%,var(--paper) 100%)}
+.au-left{flex:0 0 46%;display:flex;flex-direction:column;background:#fff;border-radius:24px;box-shadow:0 30px 60px -40px rgba(120,84,40,.35)}
+.au-left .au-top{padding:0 36px}
+.au-left .au-mid{padding:0 16px 74px}
+.au-left .au-card{width:400px;padding:0;border:0;border-radius:0;box-shadow:none}
+.au-right{flex:1;position:relative;overflow:hidden;border-radius:24px}
+.au-right::before{content:"";position:absolute;left:0;right:-20%;top:18%;height:64%;background:radial-gradient(closest-side,rgba(248,181,60,.34),rgba(248,181,60,0));filter:blur(40px)}
+/* 两个完整的网页窗口叠放：追踪页在后靠右上，计划编排器在前靠左下；白边加一圈金色细边（官网首页那块屏幕的样子），不倾斜、不出血 */
+.au-win{position:absolute;overflow:hidden;border-radius:14px;border:2px solid #fff;background:#fff;box-shadow:0 0 0 1.5px rgba(245,166,35,.55),0 0 30px rgba(245,166,35,.28),0 30px 60px -28px rgba(60,40,10,.5)}
+.au-win img{display:block;width:100%;height:auto}
+
+/* 学员 App：一台正放的手机叠在最上面，放右下角，机身样式照官网学员端那台（墨色边框、大圆角） */
+.au-phone{position:absolute;right:30px;bottom:40px;height:400px;box-sizing:border-box;padding:8px;border-radius:40px;background:var(--ink);box-shadow:0 0 0 1px rgba(255,255,255,.12) inset,0 40px 60px -30px rgba(60,40,10,.6),0 14px 30px -14px rgba(17,24,39,.45)}
+.au-phone img{display:block;height:100%;width:auto;aspect-ratio:390/844;border-radius:32px}
+
+
+.au-in::placeholder { color: #9ca3af; opacity: 1; }
+.au-in:is([type=tel], [inputmode=numeric], [type=password]) { font-family: "Archivo", var(--sans); font-variant-numeric: tabular-nums; }
+.au-check { appearance: none; }
+.au-page :focus-visible { outline: 2px solid #9a4a06; outline-offset: 2px; }
+.au-right { container-type: inline-size; }
+.au-win--track { width: min(560px, 75cqw); right: min(36px, 5cqw); top: 10.6%; }
+.au-win--plan { width: min(600px, 80cqw); left: min(36px, 5cqw); top: 34.6%; }
+.au-phone { height: min(400px, 49%, 58cqw); bottom: 4.6%; }
+@media (max-width: 740px) {
+  .au-page { flex-direction: column; padding: 0; background: linear-gradient(180deg,var(--cream-1),var(--cream-2) 30%,var(--paper) 62%); }
+  .au-left { background: transparent; border-radius: 0; box-shadow: none; }
+  .au-left .au-top { height: 60px; padding: 0 16px; }
+  .au-top img { height: 22px; }
+  .au-nbtn { height: 36px; padding: 0 18px; }
+  .au-left .au-mid { display: block; padding: 12px 16px 24px; }
+  .au-left .au-card { width: 100%; max-width: 440px; margin: 0 auto; padding: 26px 20px; border: 1px solid var(--cream-line); border-radius: 20px; box-shadow: 0 30px 60px -40px rgba(120,84,40,.35); }
+  .au-ghost { min-width: 108px; padding: 0 12px; }
+  .au-right { display: none; }
+}

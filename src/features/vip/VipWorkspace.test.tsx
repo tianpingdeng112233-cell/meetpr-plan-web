@@ -47,7 +47,7 @@ it('opens checkout over the preserved workspace on a trial video 402', async () 
   }
 })
 
-it('keeps accept available before billing enforcement, then preserves a full-tier application through paid upgrade', async () => {
+it.each(['workspace', 'accept endpoint'] as const)('keeps accept available before billing enforcement, then preserves a full-tier application through paid upgrade (limit from %s)', async (limitSource) => {
   const { RequestsPanel } = await import('../workspace/RequestsPage')
   const { useVip } = await import('./context')
   const { useEffect, useState } = await import('react')
@@ -74,6 +74,7 @@ it('keeps accept available before billing enforcement, then preserves a full-tie
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   installLocalStorageMock()
   vi.useFakeTimers()
+  let boundStudents = limitSource === 'workspace' ? 10 : 9
   let enforced = false,
     paid = false,
     accepts = 0
@@ -88,7 +89,7 @@ it('keeps accept available before billing enforcement, then preserves a full-tie
           status: enforced ? 'vip' : 'expired',
           tier: paid ? 'growth' : 'starter',
           studentLimit: paid ? 25 : 10,
-          boundStudents: 10,
+          boundStudents,
           daysLeft: 15,
           until: '2026-12-18',
           lastDates: { vipUntil: '2026-12-18' },
@@ -124,6 +125,10 @@ it('keeps accept available before billing enforcement, then preserves a full-tie
         })
       }
       if (url.endsWith('/accept')) {
+        if (!paid && enforced && limitSource === 'accept endpoint') {
+          boundStudents = 10
+          return Response.json({ error: 'ENTITLEMENT_REQUIRED', reason: 'student_limit', status: 'vip', limit: 10 }, { status: 402 })
+        }
         accepts++
         return Response.json({})
       }
@@ -154,6 +159,11 @@ it('keeps accept available before billing enforcement, then preserves a full-tie
       ),
     )
     await click('接受')
+    if (limitSource === 'accept endpoint') {
+      await act(async () => host.querySelector<HTMLFormElement>('.request-dialog form')!.requestSubmit())
+      expect(host.querySelector('.request-dialog')).toBeNull()
+    }
+    expect(host.querySelector('.request-card')).not.toBeNull()
     expect(host.querySelector('.pm-reason')?.textContent).toContain('升档后可接受学员 G，申请会保留')
     await act(async () => vi.advanceTimersByTimeAsync(2000))
     expect(host.textContent).toContain('已升到成长版')

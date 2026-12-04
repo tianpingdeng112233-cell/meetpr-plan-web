@@ -19,6 +19,13 @@ describe('email login wire contract', () => {
 
   afterEach(() => vi.restoreAllMocks())
 
+  it('sends the explicit coach role on the enabled email route', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify(coachResponse)))
+    vi.stubGlobal('fetch', fetcher)
+    await emailLogin('coach@example.com', 'secret', 'coach', true)
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({ email: 'coach@example.com', password: 'secret', role: 'coach' })
+  })
+
   it('posts email credentials and persists the shared session', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(coachResponse), {
       status: 200,
@@ -37,7 +44,7 @@ describe('email login wire contract', () => {
     expect(localStorage.getItem('mpw.user')).toBe(JSON.stringify(coachResponse.user))
   })
 
-  it('keeps the phone request path and payload unchanged', async () => {
+  it('selects the coach account when a student shares its phone', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(coachResponse), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
@@ -49,6 +56,6 @@ describe('email login wire contract', () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(String(url)).toContain('/auth/login')
     expect(String(url)).not.toContain('/auth/email/login')
-    expect(JSON.parse(init.body as string)).toEqual({ phone: '+8613900000001', password: 'secret' })
+    expect(JSON.parse(init.body as string)).toEqual({ phone: '+8613900000001', password: 'secret', role: 'coach' })
   })
 })

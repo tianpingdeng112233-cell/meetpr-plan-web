@@ -82,7 +82,7 @@ describe('LoginScreen account routing', () => {
 
     await submit()
 
-    expect(auth.emailLogin).toHaveBeenCalledWith('coach@example.com', 'secret', 'coach')
+    expect(auth.emailLogin).toHaveBeenCalledWith('coach@example.com', 'secret', 'coach', false)
     expect(auth.login).not.toHaveBeenCalled()
     expect(onLogin).toHaveBeenCalledWith(coach)
   })

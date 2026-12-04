@@ -1375,6 +1375,36 @@ describe('PlanWorkspace editor remount', () => {
     expect(api.publicInvite).toHaveBeenCalledTimes(2)
   })
 
+  it('033 visits all five tour targets and saves completion before closing', async () => {
+    api.refreshCoachStudents.mockResolvedValue([])
+    await act(async () => { root.render(<PlanWorkspace me={me} tourPending onLogout={() => {}} />); await settle() })
+    const headings = ['总览', '计划编排', '动作库', '追踪', '先邀请学员']
+    for (let i = 0; i < headings.length; i++) {
+      const tour = host.querySelector('[role="dialog"][aria-label="首次引导"]')!
+      expect(tour?.querySelector('h3')?.textContent).toBe(headings[i])
+      expect(tour.textContent).toContain(`${i + 1} / 5`)
+      expect(host.querySelector('.coach-nav-item[aria-current=page]')?.textContent).toContain(i === 4 ? '总览' : headings[i])
+      if (i === 4) expect(host.querySelector('.overview-page .overview-invite')).not.toBeNull()
+      const next = [...tour.querySelectorAll('button')].find(b => b.textContent === (i === 4 ? '完成' : '下一步'))!
+      await act(async () => { next.click(); await settle() })
+    }
+    expect(api.meRequest.mock.calls.filter(([path]) => path === '/coach/tour/complete')).toHaveLength(1)
+    expect(host.querySelector('[aria-label="首次引导"]')).toBeNull()
+    await act(async () => { root.render(<PlanWorkspace key="later-session" me={me} tourPending={false} onLogout={() => {}} />); await settle() })
+    expect(host.querySelector('[aria-label="首次引导"]')).toBeNull()
+  })
+
+  it('033 lets a coach retry a failed skip and closes after the server acknowledges it', async () => {
+    api.refreshCoachStudents.mockResolvedValue([])
+    await act(async () => { root.render(<PlanWorkspace me={me} tourPending onLogout={() => {}} />); await settle() })
+    const skip = () => [...host.querySelectorAll('button')].find(b => b.textContent === '跳过')!
+    api.meRequest.mockRejectedValueOnce(new Error('offline'))
+    await act(async () => { skip().click(); await settle() })
+    expect(host.querySelector('[aria-label="首次引导"] [role="alert"]')).not.toBeNull()
+    await act(async () => { skip().click(); await settle() })
+    expect(host.querySelector('[aria-label="首次引导"]')).toBeNull()
+  })
+
   it('019 R1 retries failed invitations and caches the successful retry', async () => {
     api.getPlan.mockResolvedValue(plan('重试邀请'))
     api.getInviteCodes.mockResolvedValue([{ code: 'INVITE', type: 'personal_permanent', revoked_at: null }])
@@ -2263,7 +2293,7 @@ describe('PlanWorkspace editor remount', () => {
     expect(host.querySelector('.roster-overview-row')?.textContent).toContain('新学员')
     expect(host.querySelector('.roster-overview-row')?.textContent).toContain('未排计划')
     expect(host.textContent).toContain('已接受 新学员')
-    expect(api.acceptBindRequest).toHaveBeenCalledWith('request', undefined, expect.any(String))
+    expect(api.acceptBindRequest).toHaveBeenCalledWith('request', undefined, '新学员')
     expect(api.refreshCoachStudents).toHaveBeenCalledTimes(2)
     expect(api.getBindRequests).toHaveBeenCalledTimes(2)
     expect(host.querySelector('.requests-count')).toBeNull()

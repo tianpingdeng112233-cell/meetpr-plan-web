@@ -18,8 +18,23 @@ function persistLogin(res: LoginResponse, expectedRole?: AuthUser['role']): Auth
     || (expectedRole === 'coach' && res.user.role === 'admin')
   if (!roleAllowed) throw new AuthRoleError(expectedRole)
   setTokens({ accessToken: res.accessToken, refreshToken: res.refreshToken })
+  const user = res.needsPhone === undefined ? res.user : { ...res.user, needsPhone: res.needsPhone }
   localStorage.setItem(USER_KEY, JSON.stringify(res.user))
-  return res.user
+  return user
+}
+
+export async function registerCoach(body: { phone: string; code: string; password: string; displayName: string; agreed: true }) {
+  const res = await request<LoginResponse>('/auth/coach/register', {
+    method: 'POST', auth: false, retryRateLimit: false, body,
+  })
+  return persistLogin(res, 'coach')
+}
+
+export async function smsLogin(verification: { phone: string; code: string }) {
+  const res = await request<LoginResponse>('/auth/coach/sms-login', {
+    method: 'POST', auth: false, retryRateLimit: false, body: { ...verification, role: 'coach' },
+  })
+  return persistLogin(res, 'coach')
 }
 
 export async function login(
@@ -29,7 +44,7 @@ export async function login(
 ): Promise<AuthUser> {
   const res = await request<LoginResponse>('/auth/login', {
     method: 'POST',
-    body: { phone, password },
+    body: { phone, password, role: 'coach' },
     auth: false,
   })
   return persistLogin(res, expectedRole)
@@ -39,10 +54,12 @@ export async function emailLogin(
   email: string,
   password: string,
   expectedRole?: AuthUser['role'],
+  selfSignup = false,
 ): Promise<AuthUser> {
   const res = await request<LoginResponse>('/auth/email/login', {
     method: 'POST',
-    body: { email, password },
+    // The flag-off backend still validates this email payload strictly.
+    body: { email, password, role: selfSignup ? 'coach' : undefined },
     auth: false,
   })
   return persistLogin(res, expectedRole)
