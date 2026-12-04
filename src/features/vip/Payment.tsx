@@ -28,7 +28,7 @@ function ChannelIcon({ channel }: { channel: Channel }) {
       alt=""
       width="18"
       height="18"
-      src={'/payments/' + (channel === 'wechat' ? 'wechat-pay' : 'alipay') + '.svg'}
+      src={channel === 'wechat' ? '/payments/wechat-pay.png' : '/payments/alipay.png'}
     />
   )
 }

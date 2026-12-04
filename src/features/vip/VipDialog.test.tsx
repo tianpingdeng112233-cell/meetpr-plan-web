@@ -202,6 +202,8 @@ it('opens Alipay on selection and actively checks the order on 已完成付款',
   )
   await render()
   await click('去付款')
+  expect(button('微信支付').querySelector('img')?.getAttribute('src')).toBe('/payments/wechat-pay.png')
+  expect(button('支付宝').querySelector('img')?.getAttribute('src')).toBe('/payments/alipay.png')
   await click('支付宝')
   expect(replace).toHaveBeenCalledWith('https://stub.invalid/test')
   status = 'closed'
