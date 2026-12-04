@@ -3,11 +3,10 @@ import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { VipEntry } from './VipEntry'
-import { VipContext } from './context'
-import { WorkspaceVipEntry } from './VipWorkspace'
 import type { Entitlement } from '../../api/vip'
 
 const base: Entitlement = {
+  billingEnforced: true,
   status: 'vip',
   tier: 'growth',
   until: '2026-12-10',
@@ -88,24 +87,4 @@ describe('工作台 VIP 入口', () => {
     expect(renderToStaticMarkup(<VipEntry entitlement={e} banner={banner} onOpen={() => {}} />)).toContain(label)
     expect(renderToStaticMarkup(<VipEntry entitlement={e} banner={!banner} onOpen={() => {}} />)).toBe('')
   })
-})
-
-it.each([
-  [{ status: 'trial' }, '试用 · 剩 16 天'],
-  [{ status: 'legacy_free' }, '免费 · 剩 16 天'],
-  [{ status: 'vip' }, 'VIP · 成长版'],
-  [{ status: 'vip', daysLeft: 7 }, '12/10 到期'],
-] as const)('keeps voluntary payment available before enforcement for %j', (patch, label) => {
-  const value = {
-    state: { ...base, ...patch },
-    enforced: false,
-    observeStudent: () => {},
-    open: () => {},
-    refresh: () => {},
-    paidVersion: 0,
-    overviewVersion: 0,
-  }
-  expect(renderToStaticMarkup(
-    <VipContext.Provider value={value}><WorkspaceVipEntry /></VipContext.Provider>
-  )).toContain(label)
 })

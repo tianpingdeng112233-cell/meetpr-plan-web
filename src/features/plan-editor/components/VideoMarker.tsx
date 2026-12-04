@@ -1,3 +1,4 @@
+import { useVip } from '../../vip/context'
 import { S } from '../../../i18n/strings'
 import { firstGroupVideo, type VideoGroup } from '../feedbackModel'
 
@@ -6,8 +7,9 @@ export function LockIcon() {
 }
 
 export function VideoMarker({ group, onOpen }: { group?: VideoGroup; onOpen: (videoId: string) => void }) {
+  const { enforced } = useVip()
   if (!group?.total) return null
-  const locked = firstGroupVideo(group)?.video_locked
+  const locked = enforced && firstGroupVideo(group)?.video_locked
   const hint = locked ? 'VIP · 视频已锁定' : S.block.videoHint(group.total, group.pending)
   return <button type="button" data-video-marker="" className={`block-video-marker ${group.pending ? 'pending' : 'viewed'}`} aria-label={hint} title={hint} data-hint={hint}
     onMouseDown={event => { event.preventDefault(); event.stopPropagation() }}

@@ -141,6 +141,4 @@
 .vip-banner.locked { background:#fceceb; color:#923b32; border-color:#f2d1cd }
 
 .pm-wait a.pm-btn { display:inline-flex; align-items:center; text-decoration:none }
-.vip-retry { position:fixed; top:6px; right:54px; padding:4px 12px; border-radius:999px; z-index:90; background:white; border:1px solid #e6e4e0; font-size:12px }
-.vip-retry button { text-decoration:underline }
 .communication-video-list em.vip-video-label { display:inline-flex; align-items:center; gap:3px; color:#795821; background:#fdf4e3; border-radius:999px; padding:1px 6px }

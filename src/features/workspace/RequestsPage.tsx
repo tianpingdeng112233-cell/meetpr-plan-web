@@ -46,6 +46,7 @@ function RequestDecision({ request, decision, onClose, onConfirm }: {
   request: CoachBindRequest; decision: Decision; onClose: () => void
   onConfirm: (date?: string) => Promise<void>
 }) {
+  const { enforced } = useVip()
   const dialog = useRef<HTMLDialogElement>(null)
   const [term, setTerm] = useState<Term>('skip')
   const [custom, setCustom] = useState('')
@@ -63,8 +64,13 @@ function RequestDecision({ request, decision, onClose, onConfirm }: {
     setError('')
     try { await onConfirm(until || undefined) }
     catch (cause) {
-      if (cause instanceof ApiException && cause.code === 'ENTITLEMENT_REQUIRED') { onClose(); return }
-      setError(cause instanceof Error ? cause.message : S.common.retry); setBusy(false)
+      if (cause instanceof ApiException && cause.code === 'ENTITLEMENT_REQUIRED') {
+        if (enforced) { onClose(); return }
+        setError(S.editor.saveFailureReasons.rejected)
+      } else {
+        setError(cause instanceof Error ? cause.message : S.common.retry)
+      }
+      setBusy(false)
     }
   }
   return <dialog ref={dialog} role="dialog" aria-label={title} aria-modal="true" className={`request-dialog ${decision}`}

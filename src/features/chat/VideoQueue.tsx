@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useVip } from '../vip/context'
 import { LockIcon } from '../plan-editor/components/VideoMarker'
 import type { FeedbackEntry } from '../plan-editor/feedbackModel'
 import { fmt, S, resolveLocale } from '../../i18n/strings'
@@ -11,6 +12,7 @@ export function VideoQueue({ entries, activeId, onOpen, onHighlight }: {
   entries: readonly FeedbackEntry[]; activeId?: string | null
   onOpen: (entry: FeedbackEntry) => void; onHighlight?: (entry: FeedbackEntry | null) => void
 }) {
+  const { enforced } = useVip()
   const dates = [...new Set(entries.map(videoDate))].sort()
   const active = entries.find(entry => entry.video.id === activeId)
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
@@ -44,7 +46,7 @@ export function VideoQueue({ entries, activeId, onOpen, onHighlight }: {
             onFocus={() => onHighlight?.(entry)} onClick={() => onOpen(entry)}>
             <i aria-hidden="true">{viewed ? '✓' : '▷'}</i><span><b>{videoName(entry)} <small>{S.video.setNumber((entry.video.set_index ?? 0) + 1)}</small></b>
               <small>{entry.video.weight_kg ?? '—'} kg × {entry.video.reps ?? '—'}</small></span>
-            {entry.video.video_locked
+            {enforced && entry.video.video_locked
               ? <em className="vip-video-label"><LockIcon />VIP</em>
               : <em>{selected ? `${viewed ? `${S.block.viewed} · ` : ''}${S.block.replying}` : viewed ? S.block.viewed : S.block.toWatch}</em>}
           </button>

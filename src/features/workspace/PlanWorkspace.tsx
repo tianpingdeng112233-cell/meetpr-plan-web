@@ -87,8 +87,6 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const [index, setIndex] = useState<ExerciseIndex | null>(null)
   const [students, setStudents] = useState<CoachStudent[]>([])
   const activeStudents = useMemo(() => students.filter(student => student.bond_status !== 'ended'), [students])
-  const firstBound = activeStudents[0]?.id ?? ''
-  useEffect(() => vip.observeStudent(firstBound), [vip.observeStudent, firstBound])
   const [studentId, setStudentId] = useState<string>('')
   const [editorFeedback, setEditorFeedback] = useState<{ studentId: string; session: FeedbackSession | null } | null>(null)
   // Card B can call editorFeedbackRef.current.openFeedbackVideo(id), or omit id for first pending.

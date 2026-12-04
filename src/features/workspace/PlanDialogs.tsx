@@ -68,7 +68,7 @@ export function NewPlanDialog({ open, studentName, onClose, onCreate, settings, 
   calendarLocked?: boolean
   weeksLocked?: boolean
 }) {
-  const { paidVersion } = useVip()
+  const { enforced, paidVersion } = useVip()
   const [importStatus, setImportStatus] = useState<ImportStatus | null>(null)
   const [method, setMethod] = useState<'manual' | 'import'>('manual')
   useEffect(() => {
@@ -121,7 +121,7 @@ export function NewPlanDialog({ open, studentName, onClose, onCreate, settings, 
         if (!valid || creating) return
         setCreating(true); setError('')
         void onCreate(name.trim(), weeks, startDate, weekdayIndex(startDate) + 1, ordered).catch((reason: unknown) => {
-          if (reason instanceof ApiException && reason.code === 'ENTITLEMENT_REQUIRED') return
+          if (enforced && reason instanceof ApiException && reason.code === 'ENTITLEMENT_REQUIRED') return
           setError(planOverlapMessage(reason) ?? (reason instanceof Error && reason.message === 'PATTERN_CONFLICT' ? S.block.patternConflict : reason instanceof Error && reason.message === 'PATTERN_STORAGE_FAILED' ? S.block.patternFailed : settings ? S.block.settingsFailed : S.workspace.dialogs.createFailed))
         }).finally(() => setCreating(false))
       }} style={{ ...panel, width: importStatus?.enabled ? 620 : 540, borderRadius: 14 }}>

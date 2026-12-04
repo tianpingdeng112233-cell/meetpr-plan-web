@@ -770,7 +770,7 @@ export function PlanEditor(props: PlanEditorProps) {
   const playingEntry = feedback?.playerOpen ? videoFeedback.entries.find(entry => entry.video.id === feedback.videoId) : undefined
   const openFeedbackVideo = (videoId?: string) => {
     const id = videoId ?? videoFeedback.entries.find(entry => entry.video.viewed_at == null)?.video.id ?? null
-    if (blockVideo(videoFeedback.entries.find(entry => entry.video.id === id)?.video)) return
+    if (vip.enforced && blockVideo(videoFeedback.entries.find(entry => entry.video.id === id)?.video)) return
     changeFeedback({ videoId: id, pinnedVideoId: videoFeedback.entries.find(entry => entry.video.id === id)?.video.viewed_at != null ? id : null, playerOpen: !!id, includeViewed: feedback?.includeViewed ?? false })
   }
   const openFeedbackDay = (day: FeedbackDay) => {
@@ -2656,8 +2656,9 @@ export function PlanEditor(props: PlanEditorProps) {
             ? ` ${error.status}` : '')
         setStatusText(auto ? S.editor.autosaveFailedReason(reason) : S.editor.saveFailedReason(reason))
         setDraftSaveFailed(true)
+        const showTech = failure.kind !== 'network' && !(error instanceof ApiException && error.code === 'ENTITLEMENT_REQUIRED')
         lastSaveFailureAlert.current = S.editor.publishSaveFailure[failure.kind]
-          + (failure.kind === 'network' ? '' : `\n${S.editor.saveFailureTech(failure.tech)}`)
+          + (showTech ? `\n${S.editor.saveFailureTech(failure.tech)}` : '')
       }
       return false
     }
@@ -2887,7 +2888,11 @@ export function PlanEditor(props: PlanEditorProps) {
             break
           }
           catch (error) {
-            if (error instanceof ApiException && error.code === 'ENTITLEMENT_REQUIRED') { setStatusText(''); break }
+            if (error instanceof ApiException && error.code === 'ENTITLEMENT_REQUIRED') {
+              setStatusText(vip.enforced ? '' : S.editor.updateFailedRetry)
+              if (!vip.enforced) window.alert(S.editor.updateFailedAlert(studentName, S.editor.saveFailureReasons.rejected, remoteMirrorStateRef.current.status === 'saved'))
+              break
+            }
             const scoped = applySaveFailure(error)
             if (scoped) {
               setStatusText(scoped)
@@ -3021,7 +3026,7 @@ export function PlanEditor(props: PlanEditorProps) {
       // The status line gets repainted by later saves — a publish failure must explain itself
       // in a dialog the coach actually reads, in coach language, not a machine code.
       const code = e instanceof ApiException ? e.code : ''
-      if (code === 'ENTITLEMENT_REQUIRED') { setStatusText(''); return }
+      if (vip.enforced && code === 'ENTITLEMENT_REQUIRED') { setStatusText(''); return }
       const detail = e instanceof ApiException ? e.details : {}
       const overlap = planOverlapMessage(e)
       if (overlap) {
@@ -3036,7 +3041,7 @@ export function PlanEditor(props: PlanEditorProps) {
       } else if (code === 'PLAN_NOT_DRAFT') {
         window.alert(S.editor.alreadyPublishedAlert)
       } else {
-        window.alert(S.editor.publishFailedAlert(code))
+        window.alert(S.editor.publishFailedAlert(code === 'ENTITLEMENT_REQUIRED' ? '' : code))
       }
       setStatusText(overlap ?? S.editor.publishFailedRetry)
     } finally {

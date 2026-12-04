@@ -1,4 +1,4 @@
-import { blockVideo } from '../../vip/context'
+import { blockVideo, useVip } from '../../vip/context'
 import '../../chat/communication.css'
 import type { CommunicationContext } from '../../chat/EditorChat'
 import type { PreparedAnnotation } from '../../chat/CommunicationComposer'
@@ -56,6 +56,7 @@ export function BlockHistory({ renderCommunication, communicationOpen = true, on
 }) {
   const annotationEditing = useRef(false)
   const rail = useRef<HTMLElement>(null)
+  const { enforced } = useVip()
   const [tab, setTab] = useState<'communication' | 'history'>('communication')
   useEffect(() => { if (feedback?.playerOpen || feedback?.dayId) { setTab('communication'); onCommunicationOpenChange?.(true) } }, [feedback])
 
@@ -117,7 +118,7 @@ export function BlockHistory({ renderCommunication, communicationOpen = true, on
     onVideoVisibilityChange?.(false)
   }
   const videoButton = (set: ExerciseHistorySet, session: ExerciseHistorySession) => set.has_video || set.video_id ? <button className={isPlaying(set) ? 'playing' : ''} aria-label={set.video_id ? S.block.play : S.block.videos} onClick={() => {
-    if (blockVideo(videos?.find(v => v.id === set.video_id))) return
+    if (enforced && blockVideo(videos?.find(v => v.id === set.video_id))) return
     if (!set.video_id) { onVideos?.(); return }
     onVideoVisibilityChange?.(true)
     const video = videos?.find(video => video.id === set.video_id) ?? { id: set.video_id, set_log_id: null, plan_exercise_id: null, content_type: 'video/mp4', size_bytes: 0, filename: '', created_at: session.date, logged_at: session.date, exercise_name: row?.name, name_en: row?.nameEn, set_index: set.set_index, weight_kg: set.weight_kg, reps: set.reps, rpe: set.rpe }
@@ -131,7 +132,7 @@ export function BlockHistory({ renderCommunication, communicationOpen = true, on
   const visibleIndex = visibleEntries.findIndex(entry => entry.video.id === feedback?.videoId)
   const pending = entries.filter(entry => entry.video.viewed_at == null).length
   const openEntry = (entry?: FeedbackEntry) => {
-    if (blockVideo(entry?.video)) return
+    if (enforced && blockVideo(entry?.video)) return
     if (annotationEditing.current) { window.dispatchEvent(new CustomEvent('meetpr:toast', { detail: S.block.finishAnnotation })); return }
     if (document.activeElement && rail.current?.contains(document.activeElement)) rail.current.focus({ preventScroll: true })
     onFeedbackChange?.({ videoId: entry?.video.id ?? null, pinnedVideoId: entry?.video.viewed_at != null ? entry.video.id : null, historicalVideo: entry && !entries.some(item => item.video.id === entry.video.id) ? entry.video : undefined, playerOpen: !!entry, includeViewed: feedback?.includeViewed ?? false })
@@ -234,7 +235,7 @@ export function BlockHistory({ renderCommunication, communicationOpen = true, on
             className={`${entry.video.id === feedback.videoId ? 'selected' : ''}${entry.video.viewed_at != null ? ' viewed' : ''}`}
             onMouseEnter={() => onHighlight?.(entry)} onMouseLeave={() => onHighlight?.(activeEntry ?? null)}
             onFocus={() => onHighlight?.(entry)} onClick={() => openEntry(entry)}>
-            <i className="feedback-play-icon" aria-hidden="true">{entry.video.video_locked ? 'VIP' : '▶'}</i><time>{entryPlace(entry)}</time><span>{entryName(entry)}{entry.addedExerciseId && <small> · {S.block.added}</small>}{!inPlan && entry.video.plan_exercise_id && <small> · {S.block.previousBlock}</small>}</span><small>{S.video.setNumber((entry.video.set_index ?? 0) + 1)}</small>
+            <i className="feedback-play-icon" aria-hidden="true">{enforced && entry.video.video_locked ? 'VIP' : '▶'}</i><time>{entryPlace(entry)}</time><span>{entryName(entry)}{entry.addedExerciseId && <small> · {S.block.added}</small>}{!inPlan && entry.video.plan_exercise_id && <small> · {S.block.previousBlock}</small>}</span><small>{S.video.setNumber((entry.video.set_index ?? 0) + 1)}</small>
           </button>)}
         </section>)}
       </div>}

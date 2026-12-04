@@ -333,18 +333,29 @@ describe('PlanWorkspace editor remount', () => {
   let host: HTMLDivElement
   let root: Root
 
-  it('034 opens the historical plan and plays its video in the legacy free month', async () => {
+  it.each(['free month', 'billing off', 'entitlement offline'] as const)('034 opens the historical plan and plays video in the existing workspace (%s)', async mode => {
+    const billingEnforced = mode === 'free month'
     api.realEditor = true
     const existing = { ...plan('旧备注'), name:'原有周期' }
     api.getPlan.mockResolvedValue(existing)
     api.getStudentPlans.mockResolvedValue([existing])
-    api.getStudentVideos.mockResolvedValue([video('v1', '深蹲')])
-    const http = vi.spyOn(globalThis, 'fetch').mockImplementation(async url =>
-      String(url).endsWith('/entitlement')
-        ? Response.json({ status:'legacy_free', tier:null, studentLimit:50, boundStudents:1, daysLeft:28, until:'2027-01-01', lastTier:null, lastDates:{legacyFreeUntil:'2027-01-01',vipUntil:null,trialUntil:null} })
-        : Response.json({enabled:true,rule:'per_student_daily',daily_limit:5,remaining_today:5}))
+    api.getStudentVideos.mockResolvedValue([{ ...video('v1', '深蹲'), video_locked: !billingEnforced }])
+    const http = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
+      if (String(url).endsWith('/entitlement')) {
+        if (mode === 'entitlement offline') throw TypeError('offline')
+        return Response.json({
+          billingEnforced, status: billingEnforced ? 'legacy_free' : 'expired', tier: null,
+          studentLimit: billingEnforced ? 50 : null, boundStudents: 1, daysLeft: billingEnforced ? 28 : 0,
+          until: billingEnforced ? '2027-01-01' : null, lastTier: null,
+          lastDates: { legacyFreeUntil: billingEnforced ? '2027-01-01' : null, vipUntil: null, trialUntil: null },
+        })
+      }
+      throw Error(String(url))
+    })
     await act(async () => { root.render(<VipProvider><PlanWorkspace onLogout={vi.fn()} me={me}/></VipProvider>); await settle() })
-    expect(host.querySelector('.vip-pill')?.textContent).toBe('免费 · 剩 28 天')
+    expect(host.querySelector('.vip-pill')?.textContent).toBe(billingEnforced ? '免费 · 剩 28 天' : undefined)
+    expect(host.querySelector('.vip-banner, [data-video-marker] svg, .vip-video-label')).toBeNull()
+    expect(http.mock.calls.some(([url]) => String(url).includes('/plan-imports/status'))).toBe(false)
     expect(host.textContent).toContain('原有周期')
     await act(async () => { host.querySelector<HTMLButtonElement>('[data-video-marker]')!.click(); await settle() })
     expect(api.getUploadUrl).toHaveBeenCalledWith('v1')

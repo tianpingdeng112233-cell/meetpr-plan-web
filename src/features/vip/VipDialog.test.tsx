@@ -7,6 +7,7 @@ import type { Entitlement } from '../../api/vip'
 import { VipDialog } from './VipDialog'
 
 const trial: Entitlement = {
+  billingEnforced: true,
   status: 'trial',
   tier: null,
   studentLimit: null,

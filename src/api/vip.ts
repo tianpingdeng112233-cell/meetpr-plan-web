@@ -7,6 +7,7 @@ export const seats = { starter: 10, growth: 25, senior: 50 }
 export type Channel = 'wechat' | 'alipay'
 export type Kind = 'open' | 'upgrade' | 'renew'
 export interface Entitlement {
+  billingEnforced: boolean
   status: 'vip' | 'trial' | 'legacy_free' | 'vip_grace' | 'expired'
   tier: Tier | 'custom' | null
   studentLimit: number | null

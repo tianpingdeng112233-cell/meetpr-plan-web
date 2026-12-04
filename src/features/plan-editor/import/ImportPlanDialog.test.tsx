@@ -1,7 +1,9 @@
+import { installLocalStorageMock } from '../../../test/localStorageMock'
 import { act, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { GroupedTextFixes } from './GroupedTextFixes'
+import { VipProvider } from '../../vip/VipWorkspace'
 import { NewPlanDialog } from '../../workspace/PlanDialogs'
 import { ExerciseIndex } from '../exerciseIndex'
 import * as plans from '../../../api/plans'
@@ -45,18 +47,35 @@ it('hides import when disabled and disables recognition when the quota is zero',
   expect(button('今天的次数用完了，明天再来').disabled).toBe(true)
 })
 
-it('offers VIP at the trial import limit without discarding the source form', async () => {
+it.each([false, true])('uses trial billing copy and the import gate only with billing enabled (%s)', async billingEnforced => {
+  installLocalStorageMock()
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/entitlement')) return Response.json({ billingEnforced, status: 'trial', boundStudents: 0 })
+    if (url.endsWith('/tiers')) return Response.json({ tiers: [] })
+    if (url.endsWith('/quote')) return Response.json({ listCents: 44900, payableCents: 44900 })
+    throw Error(url)
+  }))
   vi.mocked(imports.getImportStatus).mockResolvedValue({enabled:true, rule:'trial_total',daily_limit:10,remaining_today:0})
-  await render(); await click('从表格导入')
-  expect(host.textContent).toContain('试用期导入已用 10 / 10 次')
   const gate = vi.fn()
   window.addEventListener('meetpr:vip-required', gate)
   try {
+    await act(async () => root.render(<VipProvider>
+      <NewPlanDialog open studentName="Synthetic trainee" traineeId="trainee" exerciseIndex={new ExerciseIndex([])} onImported={onImported} onClose={vi.fn()} onCreate={vi.fn()} />
+    </VipProvider>))
+    await click('从表格导入')
+    if (!billingEnforced) {
+      expect(host.textContent).not.toContain('试用期导入已用')
+      expect(button('今天的次数用完了，明天再来').disabled).toBe(true)
+      expect(gate).not.toHaveBeenCalled()
+      return
+    }
+    expect(host.textContent).toContain('试用期导入已用 10 / 10 次')
     expect(button('开始识别').disabled).toBe(false)
     await click('开始识别')
     expect(gate.mock.calls[0][0].detail).toMatchObject({action:'import',limit:10})
     expect(imports.outlineImport).not.toHaveBeenCalled()
-  } finally { window.removeEventListener('meetpr:vip-required', gate) }
+    expect(host.querySelector('dialog.pm')?.textContent).toContain('试用期 10 次表格导入已用完')
+  } finally { window.removeEventListener('meetpr:vip-required', gate); vi.unstubAllGlobals() }
 })
 async function click(text: string) { await act(async () => button(text).click()) }
 async function uploadBlocks() {

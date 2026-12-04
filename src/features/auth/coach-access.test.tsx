@@ -15,6 +15,7 @@ const config = vi.fn<() => Response | Promise<Response>>()
 const api = vi.fn<(path: string, body: Record<string, unknown>) => Response | Promise<Response>>()
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status })
 const entitlement = vi.fn(() => json({
+  billingEnforced: true,
   status: 'trial', tier: null, until: '2026-12-19', graceUntil: null, daysLeft: 12,
   studentLimit: null, boundStudents: 0, trialImports: { used: 0, limit: 10 },
   lastDates: { trialUntil: '2026-12-19', vipUntil: null, legacyFreeUntil: null }, lastTier: null,

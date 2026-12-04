@@ -4,16 +4,14 @@ import { showVipGate, type VipGate } from '../../api/vipGate'
 
 export const VipContext = createContext<{
   state: Entitlement | null
-  enforced: boolean | null
-  observeStudent: (studentId: string) => (() => void) | void
+  enforced: boolean
   open: (page: 'account' | 'pick') => void
   refresh: () => void
   paidVersion: number
   overviewVersion: number
 }>({
   state: null,
-  enforced: null,
-  observeStudent: () => {},
+  enforced: false,
   open: () => {},
   refresh: () => {},
   paidVersion: 0,

@@ -1,3 +1,4 @@
+import { useVip } from '../../vip/context'
 import { showVipGate } from '../../../api/vipGate'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { outlineImport, recognizeImportWeeks, type AIWeekResult, type AIWeek, type ImportOutline, type ImportBlock, type ImportStatus } from '../../../api/planImports'
@@ -71,7 +72,8 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
   const [error, setError] = useState('')
   const [stage, setStage] = useState<'source' | 'blocks' | 'weeks' | 'summary'>('source')
   const [busy, setBusy] = useState('')
-  const trialQuota = p.status.rule === 'trial_total'
+  const { enforced } = useVip()
+  const trialQuota = enforced && p.status.rule === 'trial_total'
   const [remaining, setRemaining] = useState(p.status.remaining_today)
   useEffect(() => setRemaining(p.status.remaining_today), [p.status.remaining_today, p.status.rule])
   const [outline, setOutline] = useState<ImportOutline | null>(null)
@@ -102,7 +104,7 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
       setRemaining(Math.max(0, remaining - 1)); p.onRemainingChange?.(Math.max(0, remaining - 1))
       setStage(nextBlocks.length > 1 ? 'blocks' : 'weeks')
     } catch (e) {
-      if (e instanceof ApiException && e.code === 'ENTITLEMENT_REQUIRED') {
+      if (enforced && e instanceof ApiException && e.code === 'ENTITLEMENT_REQUIRED') {
         if (e.details.reason === 'trial_import_limit') { setRemaining(0); p.onRemainingChange?.(0) }
         return
       }

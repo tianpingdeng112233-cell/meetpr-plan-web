@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 import { VipProvider, WorkspaceVipEntry } from './VipWorkspace'
 import { api } from '../../api/client'
+import { useVip } from './context'
 import { installLocalStorageMock } from '../../test/localStorageMock'
 
 it('opens checkout over the preserved workspace on a trial video 402', async () => {
@@ -21,7 +22,7 @@ it('opens checkout over the preserved workspace on a trial video 402', async () 
         )
       if (url.endsWith('/tiers'))
         return Response.json({ tiers: [{ tier: 'growth', listCents: 44900, studentLimit: 25 }] })
-      if (url.endsWith('/entitlement')) return Response.json({ status: 'trial', daysLeft: 16, boundStudents: 6 })
+      if (url.endsWith('/entitlement')) return Response.json({ billingEnforced: true, status: 'trial', daysLeft: 16, boundStudents: 6 })
       return Response.json({ listCents: 44900, payableCents: 44900 })
     }),
   )
@@ -47,10 +48,94 @@ it('opens checkout over the preserved workspace on a trial video 402', async () 
   }
 })
 
+it.each(['empty expired', 'trial', 'failed request'] as const)('keeps the workspace free of billing UI for %s, even after a 402', async mode => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  installLocalStorageMock()
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  const fetch = vi.fn(async (url: string) => {
+    if (url.endsWith('/entitlement')) {
+      if (mode === 'failed request') return new Response(null, { status: 503 })
+      return Response.json({
+        billingEnforced: false, status: mode === 'trial' ? 'trial' : 'expired', daysLeft: 0,
+        lastDates: { trialUntil: null, vipUntil: null, legacyFreeUntil: null }, lastTier: null,
+      })
+    }
+    if (url.endsWith('/uploads/v/url')) return Response.json({ error: 'ENTITLEMENT_REQUIRED', reason: 'video_requires_vip', status: 'expired' }, { status: 402 })
+    if (url.endsWith('/tiers')) return Response.json({ tiers: [] })
+    return Response.json({ listCents: 44900, payableCents: 44900 })
+  })
+  vi.stubGlobal('fetch', fetch)
+  try {
+    await act(async () => root.render(<VipProvider><WorkspaceVipEntry /><WorkspaceVipEntry banner /><main>工作台</main></VipProvider>))
+    expect(host.textContent).toBe('工作台')
+    await act(async () => { await api.get('/uploads/v/url').catch(() => {}) })
+    expect(host.textContent).toBe('工作台')
+    expect(host.querySelector('.vip-pill, .vip-banner, dialog')).toBeNull()
+  } finally {
+    act(() => root.unmount())
+    vi.unstubAllGlobals()
+  }
+})
+
+it.each([true, false])('waits for the initial billing flag (%s) before handling an early video 402', async billingEnforced => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  installLocalStorageMock()
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  let finish!: (r: Response) => void
+  const pending = new Promise<Response>(resolve => { finish = resolve })
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/entitlement')) return pending
+    if (url.endsWith('/uploads/v/url')) return Response.json({ error: 'ENTITLEMENT_REQUIRED', reason: 'video_requires_vip', status: 'trial' }, { status: 402 })
+    if (url.endsWith('/tiers')) return Response.json({ tiers: [] })
+    return Response.json({ listCents: 44900, payableCents: 44900 })
+  }))
+  try {
+    await act(async () => root.render(<VipProvider><WorkspaceVipEntry /></VipProvider>))
+    await act(async () => { await api.get('/uploads/v/url').catch(() => {}) })
+    expect(host.textContent).toBe('')
+    await act(async () => finish(Response.json({ billingEnforced, status: 'trial', boundStudents: 0 })))
+    expect(Boolean(host.querySelector('dialog'))).toBe(billingEnforced)
+  } finally {
+    act(() => root.unmount())
+    vi.unstubAllGlobals()
+  }
+})
+
+it.each(['disabled', 'unavailable'] as const)('dismisses an open billing dialog if the next entitlement read is %s', async mode => {
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  installLocalStorageMock()
+  let enabled = true
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/entitlement')) return !enabled && mode === 'unavailable'
+      ? new Response(null, { status: 503 })
+      : Response.json({ billingEnforced: enabled, status: 'trial', boundStudents: 0 })
+    if (url.endsWith('/tiers')) return Response.json({ tiers: [] })
+    return Response.json({ listCents: 44900, payableCents: 44900 })
+  }))
+  function Workspace() {
+    const { refresh } = useVip()
+    return <><button onClick={() => refresh()}>刷新工作台</button><WorkspaceVipEntry /><WorkspaceVipEntry banner /></>
+  }
+  try {
+    await act(async () => root.render(<VipProvider><Workspace /></VipProvider>))
+    await act(async () => host.querySelector<HTMLButtonElement>('.vip-pill')!.click())
+    expect(host.querySelector('dialog')).not.toBeNull()
+    enabled = false
+    await act(async () => host.querySelector('button')!.click())
+    expect(host.textContent).toBe('刷新工作台')
+  } finally {
+    act(() => root.unmount())
+    vi.unstubAllGlobals()
+  }
+})
+
 it.each(['workspace', 'accept endpoint'] as const)('keeps accept available before billing enforcement, then preserves a full-tier application through paid upgrade (limit from %s)', async (limitSource) => {
   const { RequestsPanel } = await import('../workspace/RequestsPage')
-  const { useVip } = await import('./context')
-  const { useEffect, useState } = await import('react')
+  const { useState } = await import('react')
   const makeRequest = () => ({
     id: 'req',
     display_name: '学员 G',
@@ -60,9 +145,7 @@ it.each(['workspace', 'accept endpoint'] as const)('keeps accept available befor
   })
   type Request = import('../../api/types').CoachBindRequest
   function Workspace() {
-    const { observeStudent } = useVip()
     const [rows, setRows] = useState([makeRequest() as Request])
-    useEffect(() => observeStudent('bound'), [observeStudent])
     return (
       <>
         <WorkspaceVipEntry />
@@ -86,6 +169,7 @@ it.each(['workspace', 'accept endpoint'] as const)('keeps accept available befor
     vi.fn(async (url: string) => {
       if (url.endsWith('/entitlement'))
         return Response.json({
+          billingEnforced: enforced,
           status: enforced ? 'vip' : 'expired',
           tier: paid ? 'growth' : 'starter',
           studentLimit: paid ? 25 : 10,
@@ -95,8 +179,6 @@ it.each(['workspace', 'accept endpoint'] as const)('keeps accept available befor
           lastDates: { vipUntil: '2026-12-18' },
           lastTier: 'starter',
         })
-      if (url.includes('/plan-imports/status'))
-        return Response.json({ enabled: true, ...(enforced && { rule: 'per_student_daily' }) })
       if (url.endsWith('/quote'))
         return Response.json({
           listCents: 44900,

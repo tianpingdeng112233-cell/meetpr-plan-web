@@ -131,6 +131,17 @@ describe('024 accept with an optional service term', () => {
     expect(post).toHaveBeenLastCalledWith('/coach/bind-requests/term-request/accept', { skip_evaluation: true, service_until: '2026-11-07' }, { vipStudent:request.display_name })
     expect(changed).toHaveBeenCalledWith([])
   })
+  it('keeps the application available after a rejected accept when billing UI is off', async () => {
+    const { api, ApiException } = await import('../../api/client')
+    vi.spyOn(api, 'post').mockRejectedValue(new ApiException(402, 'ENTITLEMENT_REQUIRED', { reason: 'student_limit' }))
+    const changed = vi.fn()
+    await act(async () => root.render(<RequestsPanel requests={[request]} onRequestsChanged={changed} onAccepted={vi.fn()} />))
+    await click(host, '接受')
+    await click(host.querySelector('[role=dialog]')!, '接受')
+    expect(host.querySelector('[role=alert]')?.textContent).toBe('服务器未接受')
+    expect(host.textContent).not.toContain('ENTITLEMENT_REQUIRED')
+    expect(changed).not.toHaveBeenCalled()
+  })
   it('shows month-end presets and confirms rejection in the workspace', async () => {
     const { api } = await import('../../api/client')
     const post = vi.spyOn(api, 'post').mockResolvedValue({})
