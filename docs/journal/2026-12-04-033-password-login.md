@@ -51,3 +51,8 @@
 - 复跑：`npm run lint` 通过；`npm test` 134 个文件 1770/1770；`npm run build` 成功。
 - 本地后端（MeetPR-backend staging `b23f987`，`COACH_SELF_SIGNUP_ENABLED=false`）+ 临时 PG17 库（全部迁移）：邮箱教练、手机号教练各登录一次进工作台；邮箱找回发码→重置→新密码登录成功；管理员手机号登录进管理后台。邮箱登录请求体不带 `role`（实测开关关时带 `role` 会 400）。
 - 截图比对（左定稿、右实现）：[1440](evidence/033-password-login/compare-1440.png)、[390](evidence/033-password-login/compare-390.png)。差别仅为开关关时没有「密码登录/验证码登录」页签（预期）；两种宽度均无横向滚动。
+
+## 上线（2026-12-04）
+
+- plan-web `main@de46c35`（#202，含 #201 付款图标）按国内安装链接变量构建，整体替换后端 `web/`：tianpingdeng112233-cell/MeetPR-backend#472 合入 staging `9fb097b`；build-push-staging run 47315611811 成功；deploy-staging run 47316166291（`migrations_applied=true`，无迁移）成功。
+- 线上核对：`/coach/login`、`/coach`、`/coach/register` 入口均为 `assets/index-BAwjl-FE.js`，线上文件 sha256 与构建一致；`/app/config` 仍为 `coachSelfSignup:false`；`/coach/login` 无页签、只有密码登录（[1440](evidence/033-password-login/live-1440.png)、[390](evidence/033-password-login/live-390.png)，均无横向滚动）；`/coach/register` 仍为「申请成为 MeetPR 内测教练」；`/payments/wechat-pay.png`、`/payments/alipay.png` 均 200。
