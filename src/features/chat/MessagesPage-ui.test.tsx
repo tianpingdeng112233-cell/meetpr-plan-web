@@ -142,6 +142,14 @@ describe('MessagesPage', () => {
   let host: HTMLDivElement
   let root: Root
 
+  it('renders a removed message in its timeline position using local copy', async () => {
+    chatApi.getMessages.mockResolvedValue({ messages: [message({ removed: true, body: 'server placeholder' })],
+      meta: { other_last_read: null, has_more: false } })
+    await act(async () => { root.render(<Harness/>); await settle() })
+    expect(host.querySelector('.chat-bubble')?.textContent).toBe('该内容已被移除')
+    expect(host.textContent).not.toContain('server placeholder')
+  })
+
   it('opens an exercise note in that student’s plan with its stable target', async () => {
     chatApi.getMessages.mockResolvedValue({ messages: [message(exerciseFixture)], meta: { other_last_read: null, has_more: false } })
     const onOpenPlan = vi.fn()
@@ -733,6 +741,88 @@ describe('MessagesPage', () => {
     })
     expect(chatApi.sendTextMessage).toHaveBeenCalledTimes(1)
     expect(chatApi.sendTextMessage.mock.calls[0]?.[1]).toBe('明天深蹲 RPE7')
+  })
+
+  it('restores an edited blocked draft after suspension and lets the coach discard a held message', async () => {
+    chatApi.sendTextMessage.mockRejectedValueOnce(new ApiException(422, 'CONTENT_BLOCKED'))
+      .mockRejectedValueOnce(new TypeError('offline'))
+    await act(async () => { root.render(<Harness/>); await settle() })
+    await act(async () => {
+      chatOutbox.enqueue('conversation', 'blocked')
+      await settle()
+    })
+    act(() => inputTextarea(host.querySelector('textarea')!, 'edited blocked draft'))
+    await act(async () => { chatOutbox.enqueue('conversation', 'unsent'); await settle() })
+    act(() => { chatOutbox.suspend(); root.render(null) })
+    chatOutbox.resume()
+    await act(async () => { root.render(<Harness/>); await settle() })
+    expect(host.querySelector('textarea')?.value).toBe('edited blocked draft')
+    const discard = [...host.querySelectorAll<HTMLButtonElement>('.chat-send-state button')].find(button => button.textContent === '丢弃')
+    expect(discard).toBeDefined()
+    act(() => discard!.click())
+    expect(host.querySelector('.chat-message.pending')).toBeNull()
+    expect(chatApi.sendTextMessage).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([true, false])('returns consecutive blocked drafts in send order (thread open: %s)', async open => {
+    const blocked = new ApiException(422, 'CONTENT_BLOCKED')
+    chatApi.sendTextMessage.mockRejectedValue(blocked)
+    if (open) await act(async () => { root.render(<Harness/>); await settle() })
+    await act(async () => {
+      chatOutbox.enqueue('conversation', ' A ')
+      chatOutbox.enqueue('conversation', ' B ')
+      await settle()
+    })
+    if (!open) await act(async () => { root.render(<Harness/>); await settle() })
+    expect(host.querySelector('textarea')?.value).toBe(' A \n B ')
+  })
+
+  it('shows the 4000 character limit when two rejected drafts are restored', async () => {
+    chatApi.sendTextMessage.mockRejectedValue(new ApiException(422, 'CONTENT_BLOCKED'))
+    await act(async () => { root.render(<Harness/>); await settle() })
+    await act(async () => {
+      chatOutbox.enqueue('conversation', '甲'.repeat(2500))
+      chatOutbox.enqueue('conversation', '乙'.repeat(2500))
+      await settle()
+    })
+    const input = host.querySelector('textarea')!
+    const submit = input.form!.querySelector<HTMLButtonElement>('[type=submit]')!
+    expect(input.value).toHaveLength(5001)
+    expect(input.form!.textContent).toContain('超过 4000 字，请分条发送')
+    expect(submit.disabled).toBe(true)
+    act(() => inputTextarea(input, '乙'.repeat(4000)))
+    expect(input.form!.textContent).not.toContain('请分条发送')
+    expect(submit.disabled).toBe(false)
+  })
+
+  it('displays the transmitted trimmed body in pending and failed bubbles', async () => {
+    let reject!: (error: Error) => void
+    chatApi.sendTextMessage.mockImplementationOnce(() => new Promise((_, no) => { reject = no }))
+    await act(async () => { root.render(<Harness/>); await settle() })
+    act(() => chatOutbox.enqueue('conversation', '\n 训练 \n'))
+    const bubble = () => host.querySelector('.chat-message.pending .chat-bubble p')?.textContent
+    expect(chatApi.sendTextMessage.mock.calls[0][1]).toBe('训练')
+    expect(bubble()).toBe('训练')
+    await act(async () => { reject(new Error('offline')); await settle() })
+    expect(bubble()).toBe('训练')
+  })
+
+  it('returns blocked text to the composer and sends the edited draft normally', async () => {
+    chatApi.sendTextMessage.mockRejectedValueOnce(new ApiException(422, 'CONTENT_BLOCKED'))
+    await act(async () => { root.render(<Harness/>); await settle() })
+    const input = host.querySelector('textarea')!
+    const send = (text: string) => act(async () => {
+      inputTextarea(input, text)
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      await settle()
+    })
+    await send(' 原稿 ')
+    expect(input.value).toBe(' 原稿 ')
+    expect(host.textContent).toContain('内容含违规信息，无法发送')
+    expect(host.querySelector('.chat-message.pending')).toBeNull()
+    await send('13900000000 https://example.test')
+    expect(chatApi.sendTextMessage).toHaveBeenCalledTimes(2)
+    expect(input.value).toBe('')
   })
 
   it('发送遇到绑定失效后禁用输入框，失败气泡不提供重试', async () => {

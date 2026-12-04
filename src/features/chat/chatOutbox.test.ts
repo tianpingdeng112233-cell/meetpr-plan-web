@@ -32,6 +32,19 @@ const settle = async () => {
 }
 
 describe('chatOutbox', () => {
+  it('exposes the outgoing body to bubbles and returns the original draft only on a block', async () => {
+    const response = deferred<ChatMessage>()
+    const send = vi.fn(() => response.promise)
+    const outbox = createChatOutbox({ send })
+    outbox.enqueue('conversation', '  收到\n')
+    const [item] = outbox.itemsFor('conversation')
+    expect(item.body).toBe('收到')
+    expect(send).toHaveBeenCalledWith('conversation', item.body, item.clientId)
+    response.reject(new ApiException(422, 'CONTENT_BLOCKED'))
+    await settle()
+    expect(outbox.takeBlockedDraft('conversation')).toBe('  收到\n')
+  })
+
   it('失败后重试复用首次发送的 clientId', async () => {
     const send = vi.fn()
       .mockRejectedValueOnce(new TypeError('offline'))
@@ -111,6 +124,29 @@ describe('chatOutbox', () => {
 
     expect(send).toHaveBeenCalledTimes(3)
     expect(send.mock.calls[1]?.[2]).toBe(send.mock.calls[2]?.[2])
+  })
+
+  it('丢弃队首后迟到的 409 不阻塞下一条的重试与丢弃', async () => {
+    const first = deferred<ChatMessage>()
+    const send = vi.fn().mockImplementationOnce(() => first.promise).mockRejectedValue(new Error('offline'))
+    const outbox = createChatOutbox({ send })
+    outbox.enqueue('conversation', 'A')
+    outbox.enqueue('conversation', 'B')
+    outbox.suspend()
+    outbox.resume()
+    const [a, b] = outbox.itemsFor('conversation')
+    outbox.discard(a.clientId)
+    outbox.retry(b.clientId)
+    first.reject(new ApiException(409, 'CHAT_SEQUENCE_CONFLICT'))
+    await settle()
+    expect(send.mock.calls.map(call => call[1])).toEqual(['A', 'B'])
+    expect(outbox.itemsFor('conversation')[0].status).toMatchObject({ state: 'failed', retryable: true })
+    outbox.retry(b.clientId)
+    await settle()
+    expect(send).toHaveBeenLastCalledWith('conversation', 'B', b.clientId)
+    expect(send).toHaveBeenCalledTimes(3)
+    outbox.discard(b.clientId)
+    expect(outbox.itemsFor('conversation')).toEqual([])
   })
 
   it('前一条失败时不让后一条越过，重试成功后才继续', async () => {

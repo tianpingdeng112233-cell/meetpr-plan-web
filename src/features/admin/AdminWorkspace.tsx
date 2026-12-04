@@ -1,3 +1,5 @@
+import { currentUser } from '../../api/auth'
+import { ApiException } from '../../api/client'
 import { errorText } from '../onboarding/text'
 import { CustomExercisesPage } from './CustomExercisesPage'
 import { useResource, type ResourceState } from './useAdminResource'
@@ -11,6 +13,7 @@ import {
   getAdminCoachSubmissions, decideAdminCoachSubmission,
   importCoachRoster, getAdminListedCoaches, updateAdminListedCoach, setAdminListedCoachStatus,
   type AdminListedCoach, type ListedCoachInput, type CoachRosterImportResult,
+  suspendAdminUser, restoreAdminUser, getAdminReports, decideAdminReport, type ContentReport, type ReportDecision,
   getAdminBindings,
   getAdminExerciseUsage,
   getAdminOverview,
@@ -27,12 +30,12 @@ import { EmptyState, ErrorState, SkeletonRows } from '../../components/states'
 
 interface Props { onLogout: () => void }
 
-type AdminPage = 'applications' | 'overview' | 'users' | 'userDetail' | 'exercises' | 'coachReviews'
+type AdminPage = 'applications' | 'overview' | 'users' | 'userDetail' | 'exercises' | 'coachReviews' | 'reports'
 type RootPage = Exclude<AdminPage, 'userDetail'>
 type BadgeSpec = { label: string; color: string; background: string; border: string; weight?: number }
 
-export const ADMIN_WRITE_ENABLED = false
-// Independently enabled for spec 063; the legacy account danger actions stay disabled.
+const ADMIN_ACCOUNT_ACCESS_ENABLED = true
+const ADMIN_UNBIND_ENABLED = false
 export const ADMIN_COACH_REVIEWS_WRITE_ENABLED = true
 
 const pageTitle = (page: RootPage) => S.admin.page[page]
@@ -75,10 +78,11 @@ function Badge({ spec }: { spec: BadgeSpec }) {
   )
 }
 
-type IconName = 'applications' | 'overview' | 'users' | 'exercises' | 'logout' | 'back' | 'chevron' | 'search'
+type IconName = 'reports' | 'applications' | 'overview' | 'users' | 'exercises' | 'logout' | 'back' | 'chevron' | 'search'
 
 function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
   const common = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true as const }
+  if (name === 'reports') return <svg {...common}><path d="M5 21V3h14l-3 4 3 4H5"/></svg>
   if (name === 'overview') return <svg {...common}><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
   if (name === 'users') return <svg {...common}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
   if (name === 'applications') return <svg {...common}><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M9 14l2 2 4-4"/></svg>
@@ -215,7 +219,7 @@ function UsersPage({ state, openUser }: { state: ResourceState<Awaited<ReturnTyp
         <div className="min-w-[1100px]">
           <div className="grid h-10 grid-cols-[minmax(120px,1.1fr)_130px_minmax(220px,1.4fr)_160px_140px_minmax(150px,1.3fr)_24px] items-center gap-3 border-b border-border px-4 font-mono text-[10.5px] uppercase tracking-[0.08em] text-fg-tertiary"><span>{S.admin.users.name}</span><span>{S.admin.users.role}</span><span>{S.admin.users.email}</span><span>{S.admin.users.phone}</span><button type="button" onClick={() => setDescending((value) => !value)} className="flex items-center gap-1 text-left hover:text-fg">{S.admin.users.registeredAt} <span className="text-[9px]">{descending ? '▼' : '▲'}</span></button><span>{S.admin.users.keyRelation}</span><span/></div>
           {state.loading ? <SkeletonRows/> : state.error ? <ErrorState retry={state.retry}/> : users.length === 0 ? <EmptyState text={filtered ? S.admin.users.noMatch : S.admin.overview.noUsers} clear={filtered ? () => { setFilter('all'); setSearch('') } : undefined}/> : <>
-            {users.map((user) => { const name = displayName(user.displayName, user.phone); return <button type="button" key={user.id} onClick={() => openUser(user.id, name)} className="grid h-12 w-full grid-cols-[minmax(120px,1.1fr)_130px_minmax(220px,1.4fr)_160px_140px_minmax(150px,1.3fr)_24px] items-center gap-3 border-b border-[#EEF0F3] px-4 text-left hover:bg-s2"><span className="truncate font-medium">{name}</span><span><Badge spec={roleBadge(user.role)}/></span><span className="truncate font-mono text-[12.5px] text-fg-secondary" title={user.email ?? undefined}>{user.email || '—'}</span><span className="font-mono text-[12.5px] text-fg-secondary tabular-nums">{user.phone || '—'}</span><span className="font-mono text-[12.5px] text-fg-tertiary tabular-nums">{dateOnly(user.createdAt)}</span><span className="truncate text-[12.5px] text-fg-secondary">{userRelation(user)}</span><span className="text-fg-tertiary"><Icon name="chevron" size={14}/></span></button> })}
+            {users.map((user) => { const name = displayName(user.displayName, user.phone); return <button type="button" key={user.id} onClick={() => openUser(user.id, name)} className="grid h-12 w-full grid-cols-[minmax(120px,1.1fr)_130px_minmax(220px,1.4fr)_160px_140px_minmax(150px,1.3fr)_24px] items-center gap-3 border-b border-[#EEF0F3] px-4 text-left hover:bg-s2"><span className="truncate font-medium">{name}</span><span className="flex flex-wrap gap-1"><Badge spec={roleBadge(user.role)}/>{user.suspendedAt && <SuspendedBadge/>}</span><span className="truncate font-mono text-[12.5px] text-fg-secondary" title={user.email ?? undefined}>{user.email || '—'}</span><span className="font-mono text-[12.5px] text-fg-secondary tabular-nums">{user.phone || '—'}</span><span className="font-mono text-[12.5px] text-fg-tertiary tabular-nums">{dateOnly(user.createdAt)}</span><span className="truncate text-[12.5px] text-fg-secondary">{userRelation(user)}</span><span className="text-fg-tertiary"><Icon name="chevron" size={14}/></span></button> })}
             <div className="px-4 py-2.5 text-[11.5px] text-fg-tertiary tabular-nums">{S.admin.users.rowsHint(users.length)}</div>
           </>}
         </div>
@@ -224,14 +228,66 @@ function UsersPage({ state, openUser }: { state: ResourceState<Awaited<ReturnTyp
   )
 }
 
-function DangerCard({ detail, onToast }: { detail: AdminUserDetailResponse; onToast: (text: string) => void }) {
-  const [modal, setModal] = useState<'deactivate' | 'unbind' | null>(null)
+function SuspendedBadge() {
+  return <Badge spec={{ label: S.admin.danger.suspended, color: '#A81E17', background: '#FFFFFF', border: '#E0B4B0' }}/>
+}
+
+function DangerCard({ user, refresh, onToast }: { user: AdminUser; refresh: () => void; onToast: (text: string) => void }) {
+  const [confirming, setConfirming] = useState(false)
   const [typed, setTyped] = useState('')
-  const target = displayName(detail.user.displayName, detail.user.phone)
-  const unlocked = modal !== 'deactivate' || typed.trim() === target
+  const [busy, setBusy] = useState(false)
+  const writing = useRef(false)
+  const target = displayName(user.displayName, user.phone)
+  const labels = S.admin.danger
+  const suspended = !!user.suspendedAt
+  const available = ADMIN_ACCOUNT_ACCESS_ENABLED && user.role !== 'admin' && user.id !== currentUser()?.id
+  const changeAccess = async () => {
+    if (!available || writing.current || (!suspended && (!confirming || typed.trim() !== target))) return
+    writing.current = true
+    setBusy(true)
+    try {
+      if (suspended) await restoreAdminUser(user.id)
+      else await suspendAdminUser(user.id)
+      setConfirming(false)
+      onToast(suspended ? labels.restored(target) : labels.deactivated(target))
+      refresh()
+    } catch (error) { onToast(errorText(error)) }
+    finally { writing.current = false; setBusy(false) }
+  }
+  const actionClass = 'rounded-md border border-[#D1D5DB] px-3.5 py-1.5 text-[12.5px] font-medium text-brand hover:bg-brand-soft disabled:opacity-40'
   return <>
-    <div className="rounded-[10px] border border-border-strong bg-s1 p-4"><div className="mb-1.5 font-mono text-[10.5px] uppercase tracking-[0.08em] text-brand">{S.admin.danger.title}</div><div className="mb-3.5 text-xs text-fg-tertiary">{S.admin.danger.hint}</div><div className="flex items-center justify-between"><div><div className="text-[13px] font-medium">{S.admin.danger.deactivateAccount}</div><div className="mt-0.5 text-[11.5px] text-fg-tertiary">{S.admin.danger.deactivateHint}</div></div><button type="button" onClick={() => { setTyped(''); setModal('deactivate') }} className="rounded-md border border-[#D1D5DB] px-3.5 py-1.5 text-[12.5px] font-medium text-brand hover:bg-brand-soft">{S.admin.danger.deactivate}</button></div><div className="my-2 h-px bg-[#EEF0F3]"/><div className="flex items-center justify-between"><div><div className="text-[13px] font-medium">{S.admin.danger.unbindRelation}</div><div className="mt-0.5 text-[11.5px] text-fg-tertiary">{S.admin.danger.unbindHint}</div></div><button type="button" onClick={() => setModal('unbind')} className="rounded-md border border-[#D1D5DB] px-3.5 py-1.5 text-[12.5px] font-medium text-brand hover:bg-brand-soft">{S.admin.danger.unbind}</button></div></div>
-    {modal && <div role="presentation" onMouseDown={() => setModal(null)} className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(17,24,39,0.32)]"><div role="dialog" aria-modal="true" onMouseDown={(event) => event.stopPropagation()} className="w-[420px] max-w-[calc(100vw-48px)] rounded-xl border border-border-strong bg-s2 p-6"><div className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-brand">{S.admin.danger.confirmTitle}</div><div className="mt-2.5 text-lg font-bold">{modal === 'deactivate' ? S.admin.danger.deactivateTitle(target) : S.admin.danger.unbindTitle(target)}</div><div className="mt-2 text-[13px] leading-6 text-fg-secondary">{modal === 'deactivate' ? S.admin.danger.deactivateBody : S.admin.danger.unbindBody}</div><div className="mt-3 rounded-md border border-[#D1D5DB] bg-brand-soft px-3 py-2.5 text-[12.5px] leading-5">{S.admin.danger.impact}</div>{modal === 'deactivate' && <label className="mt-3.5 block text-xs text-fg-tertiary">{S.admin.danger.typeToConfirm} <span className="font-mono text-fg">{target}</span> {S.admin.danger.confirmSuffix}<input value={typed} onChange={(event) => setTyped(event.target.value)} placeholder={target} className="mt-1.5 h-[38px] w-full box-border rounded-md border border-border bg-s1 px-3 text-[13px] text-fg outline-none focus:border-[#111827]"/></label>}<div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => setModal(null)} className="rounded-md border border-border-strong px-4 py-2 text-[13px] hover:bg-s3">{S.common.cancel}</button><button type="button" disabled={!unlocked} onClick={() => { setModal(null); onToast(modal === 'deactivate' ? S.admin.danger.deactivated(target) : S.admin.danger.unbound(target)) }} className="rounded-md bg-brand px-4 py-2 text-[13px] font-semibold text-fg disabled:opacity-[0.35]">{modal === 'deactivate' ? S.admin.danger.deactivateAccount : S.admin.danger.confirmUnbind}</button></div></div></div>}
+    <div className="rounded-[10px] border border-border-strong bg-s1 p-4">
+      <div className="mb-1.5 font-mono text-[10.5px] uppercase tracking-[0.08em] text-brand">{labels.title}</div>
+      <div className="mb-3.5 text-xs text-fg-tertiary">{labels.hint}</div>
+      <div className="flex items-center justify-between">
+        <div><div className="text-[13px] font-medium">{suspended ? labels.suspended : labels.deactivateAccount}</div>
+          <div className="mt-0.5 text-[11.5px] text-fg-tertiary">{user.suspendedAt ? dateOnly(user.suspendedAt) : labels.deactivateHint}</div></div>
+        <button type="button" disabled={!available || busy} onClick={() => {
+          if (suspended) void changeAccess()
+          else { setTyped(''); setConfirming(true) }
+        }} className={actionClass}>{suspended ? labels.restore : labels.deactivate}</button>
+      </div>
+      <div className="my-2 h-px bg-[#EEF0F3]"/>
+      <div className="flex items-center justify-between">
+        <div><div className="text-[13px] font-medium">{labels.unbindRelation}</div><div className="mt-0.5 text-[11.5px] text-fg-tertiary">{labels.unbindHint}</div></div>
+        <button type="button" disabled={!ADMIN_UNBIND_ENABLED} className={actionClass}>{labels.unbind}</button>
+      </div>
+    </div>
+    {confirming && <div role="presentation" onMouseDown={() => !busy && setConfirming(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(17,24,39,0.32)]">
+      <div role="dialog" aria-modal="true" aria-labelledby="suspend-title" onMouseDown={event => event.stopPropagation()} className="w-[420px] max-w-[calc(100vw-48px)] rounded-xl border border-border-strong bg-s2 p-6">
+        <div className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-brand">{labels.confirmTitle}</div>
+        <h2 id="suspend-title" className="mt-2.5 text-lg font-bold">{labels.deactivateTitle(target)}</h2>
+        <p className="mt-2 text-[13px] leading-6 text-fg-secondary">{labels.deactivateBody}</p>
+        <div className="mt-3 rounded-md border border-[#D1D5DB] bg-brand-soft px-3 py-2.5 text-[12.5px] leading-5">{labels.impact}</div>
+        <label className="mt-3.5 block text-xs text-fg-tertiary">{labels.typeToConfirm} <span className="font-mono text-fg">{target}</span> {labels.confirmSuffix}
+          <input autoFocus disabled={busy} value={typed} onChange={event => setTyped(event.target.value)} placeholder={target} className="mt-1.5 h-[38px] w-full box-border rounded-md border border-border bg-s1 px-3 text-[13px] text-fg outline-none focus:border-[#111827]"/>
+        </label>
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" disabled={busy} onClick={() => setConfirming(false)} className="rounded-md border border-border-strong px-4 py-2 text-[13px] hover:bg-s3">{S.common.cancel}</button>
+          <button type="button" disabled={busy || typed.trim() !== target} onClick={() => void changeAccess()} className="rounded-md bg-brand px-4 py-2 text-[13px] font-semibold text-fg disabled:opacity-[0.35]">{labels.deactivateAccount}</button>
+        </div>
+      </div>
+    </div>}
   </>
 }
 
@@ -252,8 +308,8 @@ function UserDetailPage({ state, bindings, openUser, onToast }: {
   const activeCount = rows.filter(binding => binding.status === 'accepted').length
   const relationEmpty = user.role === 'admin' ? S.admin.users.adminNoRelation : user.role === 'self_train_student' ? S.admin.users.selfNoCoach : user.role === 'coach' ? S.admin.users.noStudents : S.admin.users.noCoach
   return <div className="flex flex-col gap-6" data-testid="admin-user-detail">
-    <div className="flex items-center gap-3.5"><div className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full bg-s3 text-xl font-bold">{name.slice(0, 1)}</div><div><div className="flex items-center gap-2.5"><h1 className="text-[26px] font-bold">{name}</h1><Badge spec={roleBadge(user.role)}/></div><div className="mt-1 font-mono text-xs text-fg-tertiary tabular-nums">{user.email || user.phone || '—'} · {S.admin.users.registeredOn(dateOnly(user.createdAt))}</div></div></div>
-    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))] items-start gap-4"><div className="flex min-w-0 flex-col gap-4"><Card className="px-5 py-4"><div className="mb-1.5 text-[15px] font-semibold">{S.admin.users.basicInfo}</div>{[[S.admin.users.name, name], [S.admin.users.role, roleBadge(user.role).label], [S.admin.users.email, user.email || '—'], [S.admin.users.phone, user.phone || '—'], [S.admin.users.registeredAt, dateOnly(user.createdAt)]].map(([key, value]) => <div key={key} className="flex items-center justify-between gap-3 border-b border-[#EEF0F3] py-2.5"><span className="text-[12.5px] text-fg-tertiary">{key}</span><span className="min-w-0 break-all text-right font-mono text-[13px] tabular-nums">{value}</span></div>)}</Card>{ADMIN_WRITE_ENABLED && <DangerCard detail={detail} onToast={onToast}/>}</div>
+    <div className="flex items-center gap-3.5"><div className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full bg-s3 text-xl font-bold">{name.slice(0, 1)}</div><div><div className="flex items-center gap-2.5"><h1 className="text-[26px] font-bold">{name}</h1><Badge spec={roleBadge(user.role)}/>{user.suspendedAt && <SuspendedBadge/>}</div><div className="mt-1 font-mono text-xs text-fg-tertiary tabular-nums">{user.email || user.phone || '—'} · {S.admin.users.registeredOn(dateOnly(user.createdAt))}</div></div></div>
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))] items-start gap-4"><div className="flex min-w-0 flex-col gap-4"><Card className="px-5 py-4"><div className="mb-1.5 text-[15px] font-semibold">{S.admin.users.basicInfo}</div>{[[S.admin.users.name, name], [S.admin.users.role, roleBadge(user.role).label], [S.admin.users.email, user.email || '—'], [S.admin.users.phone, user.phone || '—'], [S.admin.users.registeredAt, dateOnly(user.createdAt)]].map(([key, value]) => <div key={key} className="flex items-center justify-between gap-3 border-b border-[#EEF0F3] py-2.5"><span className="text-[12.5px] text-fg-tertiary">{key}</span><span className="min-w-0 break-all text-right font-mono text-[13px] tabular-nums">{value}</span></div>)}</Card><DangerCard key={user.id} user={user} refresh={state.retry} onToast={onToast}/></div>
       <Card className="min-w-0">
         <CardHeader title={S.admin.bindings.title} aside={!bindings.loading && !bindings.error && bindings.data && <span className="text-xs text-fg-tertiary tabular-nums">{S.admin.bindings.summary(activeCount, rows.length)}</span>}/>
         {bindings.loading ? <SkeletonRows/> : bindings.error ? <ErrorState retry={bindings.retry}/> : rows.length === 0 ? <EmptyState text={relationEmpty}/> : <div className="overflow-x-auto">
@@ -318,13 +374,75 @@ function ExerciseUsagePage({ state }: { state: ResourceState<Awaited<ReturnType<
   )
 }
 
-function AdminRail({ page, pending, navigate, onLogout }: { page: AdminPage; pending: number; navigate: (page: RootPage) => void; onLogout: () => void }) {
-  const tabs: RootPage[] = ['overview', 'applications', 'users', 'exercises', 'coachReviews']
+function ReportsPage({ state, openUser, onToast }: {
+  state: ResourceState<{ reports: ContentReport[] }>
+  openUser: (id: string, label: string) => void
+  onToast: (message: string) => void
+}) {
+  const deciding = useRef(false)
+  const [busy, setBusy] = useState(false)
+  const labels = S.admin.reports
+  const decide = async (id: string, action: ReportDecision) => {
+    if (deciding.current) return
+    deciding.current = true
+    setBusy(true)
+    try {
+      await decideAdminReport(id, action)
+      state.retry()
+    } catch (error) {
+      if (error instanceof ApiException && error.status === 409) {
+        onToast(labels.alreadyHandled)
+        state.retry()
+      } else onToast(errorText(error))
+    } finally {
+      deciding.current = false
+      setBusy(false)
+    }
+  }
+  const account = (user: ContentReport['reporter']) => {
+    const name = user.display_name || user.id
+    return <><button type="button" className="font-semibold underline" onClick={() => openUser(user.id, name)}>{name}</button><Badge spec={roleBadge(user.role)}/></>
+  }
+  const time = (iso: string) => <time dateTime={iso}>{new Date(iso).toLocaleString(resolveLocale(), { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>
+  if (state.loading) return <Card><SkeletonRows/></Card>
+  if (state.error) return <Card><ErrorState retry={state.retry}/></Card>
+  const reports = [...(state.data?.reports ?? [])].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
+  return <Card>{!reports.length && <EmptyState text={S.admin.coachReviews.empty.reports}/>}
+    {reports.map(report => <section key={report.id} className="space-y-3 border-b border-border p-5 last:border-0">
+      <div className="flex flex-wrap items-center gap-3">
+        <strong>{labels.reasons[report.reason]}</strong>
+        <span className="text-xs text-fg-tertiary">{time(report.created_at)} · {S.admin.coachReviews.waited(Math.floor(report.age_seconds / 86400), Math.floor(report.age_seconds % 86400 / 3600))}</span>
+        {report.overdue && <Badge spec={{ label: labels.overdue, color: '#A81E17', background: '#FFFFFF', border: '#E0B4B0' }}/>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">{account(report.reporter)} {labels.reported} {account(report.reported)}</div>
+      {report.explanation && <div className="max-w-[560px] rounded-lg bg-s2 p-3"><small className="text-fg-tertiary">{labels.explanation}</small><p className="whitespace-pre-wrap break-words">{report.explanation}</p></div>}
+      {report.items.map(item => <div key={item.kind + item.id} className="max-w-[560px] rounded-lg bg-s2 p-3">
+        <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-fg-tertiary">
+          {item.video_url ? labels.video : item.image_url ? labels.image : item.kind === 'feedback' ? S.block.feedback : S.chat.messages} · {time(item.sent_at)}
+          {item.removed && <span>{labels.removed}</span>}
+        </div>
+        {item.text && <p className="whitespace-pre-wrap break-words">{item.text}</p>}
+        {item.image_url && <a href={item.image_url} target="_blank" rel="noreferrer"><img src={item.image_url} alt={labels.image} className="max-h-40 max-w-full rounded-md"/></a>}
+        {item.video_url && <a href={item.video_url} target="_blank" rel="noreferrer" aria-label={labels.video} className="relative inline-flex overflow-hidden rounded-md bg-s3">
+          <video src={item.video_url} preload="metadata" className="h-28 w-52 object-contain"/>
+          <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-xl">▶</span>
+        </a>}
+      </div>)}
+      <div className="flex gap-2">{report.items.length ? <>
+        <button type="button" className="admin-secondary" disabled={busy} onClick={() => void decide(report.id, 'keep')}>{S.admin.coachReviews.keep}</button>
+        <button type="button" className="admin-primary" disabled={busy} onClick={() => void decide(report.id, 'delete')}>{labels.deleteItems(report.items.length)}</button>
+      </> : <button type="button" className="admin-secondary" disabled={busy} onClick={() => void decide(report.id, 'close')}>{S.common.close}</button>}</div>
+    </section>)}
+  </Card>
+}
+
+function AdminRail({ page, pending, reportCount, navigate, onLogout }: { page: AdminPage; pending: number; reportCount: number; navigate: (page: RootPage) => void; onLogout: () => void }) {
+  const tabs: RootPage[] = ['overview', 'applications', 'users', 'exercises', 'reports', 'coachReviews']
   const activeRoot = page === 'userDetail' ? 'users' : page
   return <nav aria-label={S.admin.navigation} className="flex w-24 flex-none flex-col items-center border-r border-border bg-s1 px-2.5 py-[18px]">
     <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-border-strong text-lg font-black">M</div>
     <div className="mt-2 rounded border border-[#E0B4B0] px-1.5 py-px font-mono text-[9.5px] tracking-[0.1em] text-[#A81E17]">ADMIN</div>
-    <div className="mt-[18px] flex w-full flex-col gap-1">{tabs.map(tab => <button type="button" key={tab} onClick={() => navigate(tab)} aria-current={activeRoot === tab ? 'page' : undefined} className={`relative flex flex-col items-center gap-[5px] rounded-lg py-[11px] text-[11.5px] ${activeRoot === tab ? 'bg-s3 font-semibold text-fg' : 'text-fg-tertiary hover:bg-s2 hover:text-fg'}`}><Icon name={tab === 'coachReviews' ? 'applications' : tab}/><span>{pageTitle(tab)}</span>{tab === 'applications' && pending > 0 && <span className="admin-count absolute left-[46px] top-1.5">{pending}</span>}</button>)}</div>
+    <div className="mt-[18px] flex w-full flex-col gap-1">{tabs.map(tab => <button type="button" key={tab} onClick={() => navigate(tab)} aria-current={activeRoot === tab ? 'page' : undefined} className={`relative flex flex-col items-center gap-[5px] rounded-lg py-[11px] text-[11.5px] ${activeRoot === tab ? 'bg-s3 font-semibold text-fg' : 'text-fg-tertiary hover:bg-s2 hover:text-fg'}`}><Icon name={tab === 'coachReviews' ? 'applications' : tab}/><span>{pageTitle(tab)}</span>{((tab === 'applications' && pending > 0) || (tab === 'reports' && reportCount > 0)) && <span className="admin-count absolute left-[46px] top-1.5" style={tab === 'reports' ? { background: '#A81E17' } : undefined}>{tab === 'reports' ? reportCount : pending}</span>}</button>)}</div>
     <div className="flex-1"/><div className="mt-4 h-px w-full bg-border"/><div className="mt-3.5 flex h-8 w-8 items-center justify-center rounded-full bg-s3 text-[13px] font-bold" title={S.admin.detail.founder}>{S.admin.detail.founderInitial}</div><button type="button" aria-label={S.common.signOut} onClick={onLogout} className="mt-2.5 flex h-11 w-11 items-center justify-center rounded-md text-fg-tertiary hover:bg-s2"><Icon name="logout" size={18}/></button>
   </nav>
 }
@@ -345,6 +463,7 @@ export function AdminWorkspace({ onLogout }: Props) {
   const [applications, setApplications] = useState<CoachApplication[] | null>(null)
   const applicationState = useResource('applications', getCoachApplications)
   useEffect(() => { if (applicationState.data) { setApplications(applicationState.data); setMailFailures({}) } }, [applicationState.data])
+  const reports = useResource(page === 'reports' ? 'reports' : 'report-count', getAdminReports)
   const overview = useResource(page === 'overview' ? 'overview' : null, getAdminOverview)
   // The overview endpoint omits email; the existing users endpoint supplies the recent-registration table.
   const users = useResource(page === 'users' || page === 'overview' ? 'users' : null, getAdminUsers)
@@ -353,20 +472,29 @@ export function AdminWorkspace({ onLogout }: Props) {
   const exercises = useResource(page === 'exercises' ? 'exercises' : null, getAdminExerciseUsage)
   const navigate = (next: RootPage) => { setPage(next); setUserId(null) }
   const openUser = (id: string, label: string) => { setBackPage(page === 'userDetail' ? backPage : page); setUserId(id); setUserLabel(label); setPage('userDetail') }
-  const active = page === 'overview' ? overview : page === 'users' ? users : page === 'userDetail' ? userDetail : page === 'exercises' ? exercises : applicationState
+  const active = page === 'reports' ? reports : page === 'overview' ? overview : page === 'users' ? users : page === 'userDetail' ? userDetail : page === 'exercises' ? exercises : applicationState
   const leaf = page === 'userDetail' ? (userDetail.data ? displayName(userDetail.data.user.displayName, userDetail.data.user.phone) : userLabel) : pageTitle(page)
   const pending = applications?.filter(item => item.status === 'pending').length ?? 0
   const subtitle = page === 'overview' ? S.admin.overview.updated(overview.updatedAt?.toLocaleTimeString(resolveLocale(), { hour: '2-digit', minute: '2-digit', hour12: false }) ?? '—') : page === 'applications' ? S.admin.applications.subtitle : ''
-  const refresh = () => { active.retry(); if (page === 'userDetail') bindings.retry(); if (page === 'overview') { applicationState.retry(); users.retry() } }
+  const refresh = () => {
+    active.retry()
+    if (page === 'userDetail') bindings.retry()
+    if (page === 'overview') {
+      applicationState.retry()
+      users.retry()
+      reports.retry()
+    }
+  }
   return <div className="flex h-screen overflow-hidden bg-bg font-sans text-sm leading-[1.4] text-fg" data-testid="admin-workspace">
-    <AdminRail page={page} pending={pending} navigate={navigate} onLogout={onLogout}/>
+    <AdminRail page={page} pending={pending} reportCount={reports.data?.reports?.length ?? 0} navigate={navigate} onLogout={onLogout}/>
     <div className="relative min-w-0 flex-1 overflow-y-auto">
       {active.loading && <div className="absolute inset-x-0 top-0 z-30 h-0.5 overflow-hidden"><div className="admin-loadbar absolute top-0 h-0.5 w-[30%] bg-[#111827]"/></div>}
       <main className={`flex min-w-0 max-w-[1240px] flex-col px-10 pb-12 ${page === 'userDetail' ? 'gap-6 pt-7' : page === 'overview' ? 'gap-7 pt-9' : 'gap-5 pt-9'}`}>
         {page !== 'users' && page !== 'exercises' && page !== 'coachReviews' && <header className="flex flex-wrap items-end justify-between gap-4">
-          {page === 'userDetail' ? <div className="flex items-center gap-2 text-[13px]"><button type="button" onClick={() => navigate(backPage)} className="flex items-center gap-1.5 text-fg-secondary"><Icon name="back" size={15}/>{S.admin.page.users}</button><span>/</span><span>{leaf}</span></div> : <div><h1 className="text-[26px] font-bold tracking-[-0.01em]">{leaf}</h1><p className="mt-1 text-[13px] text-fg-tertiary">{subtitle}</p></div>}
+          {page === 'userDetail' ? <div className="flex items-center gap-2 text-[13px]"><button type="button" onClick={() => navigate(backPage)} className="flex items-center gap-1.5 text-fg-secondary"><Icon name="back" size={15}/>{pageTitle(backPage)}</button><span>/</span><span>{leaf}</span></div> : <div><h1 className="text-[26px] font-bold tracking-[-0.01em]">{leaf}</h1><p className="mt-1 text-[13px] text-fg-tertiary">{subtitle}</p></div>}
           <button type="button" onClick={refresh} disabled={active.loading || reviewBusy} className="admin-secondary">{S.admin.refresh}</button>
         </header>}
+        {page === 'reports' && <ReportsPage state={reports} openUser={openUser} onToast={setToast}/>}
         {page === 'coachReviews' && <CoachReviewsPage onToast={setToast}/>}
         {page === 'applications' && <ApplicationsPage applications={applications} loading={applicationState.loading} error={applicationState.error} retry={applicationState.retry} onChange={setApplications} onToast={setToast} mailFailures={mailFailures} onMailResult={setMailFailures} busy={reviewBusy} onBusyChange={setReviewBusy}/>}
         {page === 'overview' && <OverviewPage state={overview} applications={applications} applicationsLoading={applicationState.loading} applicationsError={applicationState.error} retryApplications={applicationState.retry} users={users} openUser={openUser} navigate={navigate}/>}

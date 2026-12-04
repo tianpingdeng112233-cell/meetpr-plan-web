@@ -15,7 +15,8 @@ import type { zhVideo } from './strings-video'
 import type { zhWorkspace } from './strings-workspace'
 
 const hantAdmin = {
-    page: { overview: "\u7E3D\u89BD", applications: "\u6559\u7DF4\u7533\u8ACB", users: "\u4F7F\u7528\u8005", exercises: "\u52D5\u4F5C\u5EAB", coachReviews: "\u6559\u7DF4\u9EDE\u8A55" },
+    page: { overview: "\u7E3D\u89BD", applications: "\u6559\u7DF4\u7533\u8ACB", users: "\u4F7F\u7528\u8005", exercises: "\u52D5\u4F5C\u5EAB", coachReviews: "\u6559\u7DF4\u9EDE\u8A55", reports: "\u8209\u5831" },
+    reports: { reasons: { harassment: "\u9A37\u64FE\u8FB1\u7F75", sexual: "\u8272\u60C5\u4F4E\u4FD7", ad_fraud: "\u5EE3\u544A\u8A50\u9A19", illegal: "\u9055\u6CD5\u9055\u898F", other: "\u5176\u4ED6" }, overdue: "\u8D85\u6642", explanation: "\u5B78\u54E1\u8AAA\u660E", reported: "\u8209\u5831", image: "\u5716\u7247", video: "\u5F71\u7247", removed: "\u5DF2\u79FB\u9664", deleteItems: (n: number) => `\u522A\u9664\u9019 ${n} \u689D`, alreadyHandled: "\u9019\u689D\u8209\u5831\u5DF2\u8655\u7406\u3002" },
     coachReviews: {
         pages: { roster: "\u540D\u9304\u6559\u7DF4", submissions: "\u5F85\u7A3D\u6838", reports: "\u8209\u5831", words: "\u6514\u622A\u8A5E\u8868" },
         status: { published: "\u5DF2\u4E0A\u7DDA", hidden: "\u5DF2\u4E0B\u67B6", pending: "\u5F85\u7A3D\u6838", rejected: "\u5DF2\u62D2\u7D55" },
@@ -68,7 +69,7 @@ const hantAdmin = {
         adminNoRelation: "\u7BA1\u7406\u54E1\u5E33\u865F\uFF0C\u7121\u7E6B\u7D50\u95DC\u4FC2\u3002", selfNoCoach: "\u81EA\u4E3B\u8A13\u7DF4\u5B78\u54E1\uFF0C\u7121\u6559\u7DF4\u7E6B\u7D50\u3002", noStudents: "\u66AB\u7121\u7E6B\u7D50\u5B78\u54E1\u3002", noCoach: "\u5C1A\u672A\u7E6B\u7D50\u6559\u7DF4\u3002",
     },
     danger: {
-        title: "DANGER // \u7BA1\u7406\u64CD\u4F5C", hint: "\u5371\u96AA\u64CD\u4F5C\u9700\u8981\u4E8C\u6B21\u78BA\u8A8D\u3002\u64CD\u4F5C\u6E05\u55AE\u5F8C\u7E8C\u64F4\u5145\u3002", deactivateAccount: "\u505C\u7528\u5E33\u865F", deactivateHint: "\u4F7F\u7528\u8005\u5C07\u7121\u6CD5\u767B\u5165\uFF0C\u8CC7\u6599\u4FDD\u7559", deactivate: "\u505C\u7528", unbindRelation: "\u89E3\u7D81\u95DC\u4FC2", unbindHint: "\u89E3\u9664\u73FE\u6709\u7E6B\u7D50\uFF0C\u96D9\u65B9\u90FD\u6703\u6536\u5230\u901A\u77E5", unbind: "\u89E3\u7D81", confirmTitle: "DANGER // \u4E8C\u6B21\u78BA\u8A8D",
+        suspended: "\u5DF2\u505C\u7528", restore: "\u6062\u5FA9\u5E33\u865F", restored: (name: string) => `\u5DF2\u6062\u5FA9 ${name} \u7684\u5E33\u865F`, title: "DANGER // \u7BA1\u7406\u64CD\u4F5C", hint: "\u5371\u96AA\u64CD\u4F5C\u9700\u8981\u4E8C\u6B21\u78BA\u8A8D\u3002\u64CD\u4F5C\u6E05\u55AE\u5F8C\u7E8C\u64F4\u5145\u3002", deactivateAccount: "\u505C\u7528\u5E33\u865F", deactivateHint: "\u4F7F\u7528\u8005\u5C07\u7121\u6CD5\u767B\u5165\uFF0C\u8CC7\u6599\u4FDD\u7559", deactivate: "\u505C\u7528", unbindRelation: "\u89E3\u7D81\u95DC\u4FC2", unbindHint: "\u89E3\u9664\u73FE\u6709\u7E6B\u7D50\uFF0C\u96D9\u65B9\u90FD\u6703\u6536\u5230\u901A\u77E5", unbind: "\u89E3\u7D81", confirmTitle: "DANGER // \u4E8C\u6B21\u78BA\u8A8D",
         deactivateTitle: (name: string) => `\u505C\u7528 ${name} \u7684\u5E33\u865F`, unbindTitle: (name: string) => `\u89E3\u9664 ${name} \u7684\u7E6B\u7D50\u95DC\u4FC2`, deactivateBody: "\u505C\u7528\u5F8C\u8A72\u4F7F\u7528\u8005\u5C07\u7121\u6CD5\u767B\u5165 MeetPR\u3002\u6B77\u53F2\u8A13\u7DF4\u8CC7\u6599\u8207\u8AB2\u8868\u4FDD\u7559\uFF0C\u53EF\u96A8\u6642\u6062\u5FA9\u3002", unbindBody: "\u89E3\u7D81\u7ACB\u5373\u751F\u6548\uFF0C\u96D9\u65B9\u90FD\u6703\u6536\u5230\u901A\u77E5\u3002", impact: "\u9032\u884C\u4E2D\u7684\u8AB2\u8868\u5C07\u66AB\u505C\u6216\u5931\u53BB\u6559\u7DF4\u8A2A\u554F\u80FD\u529B\uFF0C\u8ACB\u78BA\u8A8D\u5F71\u97FF\u7BC4\u570D\u3002", typeToConfirm: "\u8F38\u5165", confirmSuffix: "\u4EE5\u78BA\u8A8D\uFF1A", confirmUnbind: "\u78BA\u8A8D\u89E3\u7D81", deactivated: (name: string) => `\u5DF2\u505C\u7528 ${name} \u7684\u5E33\u865F`, unbound: (name: string) => `\u5DF2\u89E3\u9664 ${name} \u7684\u7E6B\u7D50`,
     },
     bindings: { title: "\u7E6B\u7D50\u8A18\u9304", summary: (active: number, total: number) => `\u751F\u6548 ${active} \u00B7 \u5171 ${total} \u689D`, coach: "\u6559\u7DF4", student: "\u5B78\u54E1", status: "\u72C0\u614B", submittedAt: "\u767C\u8D77", respondedAt: "\u97FF\u61C9" },
@@ -109,6 +110,7 @@ const hantApp = {
 } as const satisfies Translations<typeof zhApp>
 
 const hantAuth = {
+    suspended: "\u5E33\u865F\u5DF2\u505C\u7528", suspendedContact: "\u5982\u6709\u7591\u554F\uFF0C\u8ACB\u806F\u7D61 support@meetpr.cn",
     forgotLink: "\u5FD8\u8A18\u5BC6\u78BC\uFF1F",
     forgotTitle: "\u627E\u56DE\u5BC6\u78BC",
     resetTitle: "\u91CD\u7F6E\u5BC6\u78BC",
@@ -280,6 +282,8 @@ const hantCatalog = {
 } as const satisfies Translations<typeof zhCatalog>
 
 const hantChat = {
+    messageTooLong: "\u8A0A\u606F\u8D85\u904E 4000 \u5B57\uFF0C\u8ACB\u5206\u689D\u50B3\u9001\u3002",
+    removed: "\u8A72\u5167\u5BB9\u5DF2\u88AB\u79FB\u9664", contentBlocked: "\u5167\u5BB9\u542B\u9055\u898F\u8CC7\u8A0A\uFF0C\u7121\u6CD5\u50B3\u9001",
     messagePlaceholder: "\u767C\u8A0A\u606F\u2026", unwatchedVideo: "\u5F85\u770B",
     quickReplies: ["\u6309\u8AB2\u8868\u5B8C\u6210\uFF0C\u5F88\u597D\uFF0C\u4E0B\u9031\u7E7C\u7E8C\u52A0\u3002", "\u9019\u7D44\u901F\u5EA6\u6389\u5F97\u592A\u591A\uFF0C\u4E0B\u9031\u964D 5% \u91CD\u91CF\u3002", "\u5F71\u7247\u6536\u5230\u4E86\uFF0C\u6211\u4ECA\u665A\u9010\u7D44\u7D66\u4F60\u53CD\u994B\u3002", "\u9019\u9031\u5148\u5225\u786C\u9802\uFF0C\u7761\u5920\u518D\u7DF4\u3002", "\u8DDD\u6BD4\u8CFD\u9084\u6709 5 \u9031\uFF0C\u6CE8\u610F\u63A7\u9AD4\u91CD\u3002"],
     unnamedStudent: "\u672A\u547D\u540D\u5B78\u54E1", bindLost: "\u8A72\u5B78\u54E1\u5DF2\u4E0D\u5728\u4F60\u7684\u540D\u4E0B", startFailed: "\u767C\u8D77\u5C0D\u8A71\u5931\u6557\uFF0C\u8ACB\u91CD\u8A66",

@@ -27,6 +27,20 @@ describe('admin API contract', () => {
   })
   afterEach(() => vi.restoreAllMocks())
 
+  it('lists content reports, decides them and changes account access using the admin session', async () => {
+    await reviews.getAdminReports()
+    await reviews.decideAdminReport('r/1', 'delete')
+    await reviews.suspendAdminUser('u/1')
+    await reviews.restoreAdminUser('u/1')
+    expect(vi.mocked(fetch).mock.calls.map(([url, init]) =>
+      [url, init?.method, init?.body, new Headers(init?.headers).get('Authorization')])).toEqual([
+      ['/api/admin/reports', 'GET', undefined, 'Bearer admin-token'],
+      ['/api/admin/reports/r%2F1/decision', 'POST', '{"action":"delete"}', 'Bearer admin-token'],
+      ['/api/admin/users/u%2F1/suspend', 'POST', undefined, 'Bearer admin-token'],
+      ['/api/admin/users/u%2F1/restore', 'POST', undefined, 'Bearer admin-token'],
+    ])
+  })
+
   it('uses the approved read-only endpoint paths and bearer auth', async () => {
     await getAdminOverview()
     await getAdminUsers()

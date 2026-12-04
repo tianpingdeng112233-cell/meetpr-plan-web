@@ -8,9 +8,10 @@ import { PlanWorkspace } from './features/workspace/PlanWorkspace'
 import { AdminWorkspace } from './features/admin/AdminWorkspace'
 import { PlanEditor } from './features/plan-editor/PlanEditor'
 import { buildWeeks } from './features/plan-editor/sampleData'
-import { currentUser, logout } from './api/auth'
+import { ACCOUNT_SUSPENDED_EVENT, listenForSuspensionInOtherTabs } from './api/client'
+import { clearSession, currentUser, logout } from './api/auth'
 import type { AuthUser } from './api/types'
-import { chatOutbox } from './features/chat/chatOutbox'
+import { chatOutbox, resumeChatOutbox, suspendChatOutbox } from './features/chat/chatOutbox'
 import { S } from './i18n/strings'
 import { BuildUpdateGuard } from './BuildUpdateGuard'
 
@@ -19,15 +20,16 @@ type View = 'login' | 'workspace' | 'sample'
 export default function App() {
   const path = window.location.pathname.replace(/\/+$/, '') || '/'
   if (path === '/coach') return <CoachApplicationPage />
-  if (path === '/coach/set-password') return <SetCoachPasswordPage />
-  if (path === '/coach/welcome') return <CoachWelcomePage />
   if (path.startsWith('/i/')) return <InviteLandingPage code={path.slice(3).toUpperCase()} />
-  return <WorkspaceApp requireCoachLogin={path === '/coach/login'} />
+  return <WorkspaceApp />
 }
 
-function WorkspaceApp({ requireCoachLogin = false }: { requireCoachLogin?: boolean }) {
+function WorkspaceApp() {
+  const path = window.location.pathname.replace(/\/+$/, '') || '/'
+  const requireCoachLogin = path === '/coach/login'
+  const onboarding = path === '/coach/welcome' || path === '/coach/set-password'
   const [user, setUser] = useState<AuthUser | null>(() => {
-    if (requireCoachLogin) return null
+    if (requireCoachLogin || onboarding) return null
     const cached = currentUser()
     if (!cached || cached.role === 'coach' || cached.role === 'admin') return cached
     // Clear a stale student session written by an older client version rather
@@ -43,6 +45,30 @@ function WorkspaceApp({ requireCoachLogin = false }: { requireCoachLogin?: boole
     setUser(null)
     setView('login')
   }, [user])
+
+  const [suspended, setSuspended] = useState(false)
+  useEffect(() => {
+    const onSuspended = () => {
+      suspendChatOutbox(user?.id)
+      clearSession()
+      if (onboarding) window.history.replaceState(null, '', '/coach/login')
+      setUser(null)
+      setSuspended(true)
+      setView('login')
+    }
+    window.addEventListener(ACCOUNT_SUSPENDED_EVENT, onSuspended)
+    const stopListening = listenForSuspensionInOtherTabs()
+    return () => {
+      stopListening()
+      window.removeEventListener(ACCOUNT_SUSPENDED_EVENT, onSuspended)
+    }
+  }, [onboarding, user])
+
+  if (path === '/coach/set-password') return <SetCoachPasswordPage onSuspended={() => {
+    window.history.replaceState(null, '', '/coach/login')
+    setSuspended(true)
+  }} />
+  if (path === '/coach/welcome') return <CoachWelcomePage />
 
   let content
   if (view === 'sample') {
@@ -70,9 +96,11 @@ function WorkspaceApp({ requireCoachLogin = false }: { requireCoachLogin?: boole
   } else {
     content = (
       <LoginScreen
+        initiallySuspended={suspended}
         onLogin={(u) => {
           if (requireCoachLogin) window.history.replaceState(null, '', '/')
-          setUser(u); setView('workspace')
+          resumeChatOutbox(u.id)
+          setSuspended(false); setUser(u); setView('workspace')
         }}
         onSampleMode={requireCoachLogin ? undefined : () => setView('sample')}
         coachOnboarding={requireCoachLogin}

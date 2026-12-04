@@ -1,3 +1,4 @@
+import { isContentBlocked } from '../../api/errors'
 import type { PreparedAnnotation } from '../chat/CommunicationComposer'
 import { createPortal } from 'react-dom'
 import { PortraitVideoWindow } from '../plan-editor/components/PortraitVideoWindow'
@@ -141,6 +142,7 @@ export function VideoWorkbench({
   const [markers, setMarkers] = useState<VideoMarker[]>([])
   const [markerOpen, setMarkerOpen] = useState(false)
   const [markerNote, setMarkerNote] = useState('')
+  const [annotationMarker, setAnnotationMarker] = useState<{ timeMs: number; attachmentId?: string } | null>(null)
   const [markerSaving, setMarkerSaving] = useState(false)
   const [markerError, setMarkerError] = useState('')
   const [deletingMarkerIds, setDeletingMarkerIds] = useState<ReadonlySet<string>>(new Set())
@@ -264,6 +266,7 @@ export function VideoWorkbench({
     setMarkers([])
     setMarkerOpen(false)
     setMarkerNote('')
+    setAnnotationMarker(null)
     setMarkerSaving(false)
     setMarkerError('')
     if (!active) {
@@ -318,6 +321,8 @@ export function VideoWorkbench({
       if (event.key === 'Escape' && markerOpen) {
         event.preventDefault()
         setMarkerOpen(false)
+        setAnnotationMarker(null)
+        setMarkerNote('')
         setMarkerError('')
         return true
       }
@@ -718,7 +723,8 @@ export function VideoWorkbench({
       setMarkers((current) => (current.some((item) => item.id === marker.id)
         ? current
         : [...current, marker].sort((left, right) => left.time_ms - right.time_ms)))
-    } catch {
+    } catch (error) {
+      if (isContentBlocked(error)) throw error
       if (activeVideoIdRef.current === videoId) {
         toast(S.video.annotationMarkerFailed)
       }
@@ -726,6 +732,7 @@ export function VideoWorkbench({
   }
 
   const sendAnnotation = async () => {
+    const outbox = chatOutbox
     if (readOnly) return
     if (annotationSending) return
     const videoId = activeVideoIdRef.current
@@ -744,7 +751,7 @@ export function VideoWorkbench({
       if (embedded.onAnnotationPrepared) {
         if (generation !== annotationGeneration.current) return
         const note = annotationNote
-        embedded.onAnnotationPrepared({ blob: image, session, onSent: attachmentId => dropAnnotationMarker(videoId, frozenTimeMs, note, attachmentId) })
+        embedded.onAnnotationPrepared({ blob: image, session, note, onSent: (attachmentId, edited = note) => dropAnnotationMarker(videoId, frozenTimeMs, edited, attachmentId) })
         annotationSession.current = null
         annotationExport.current = null
         setAnnotationOpen(false)
@@ -760,8 +767,17 @@ export function VideoWorkbench({
       const message = await sendChatImage(targetConversation.id, image, session)
       // Publishing belongs to the request that produced it — but the editing
       // state may already belong to a newer annotation; never touch that.
-      chatOutbox.publishConfirmed(message)
-      await dropAnnotationMarker(videoId, frozenTimeMs, annotationNote, session.attachmentId)
+      outbox.publishConfirmed(message)
+      try {
+        await dropAnnotationMarker(videoId, frozenTimeMs, annotationNote, session.attachmentId)
+      } catch (error) {
+        if (!isContentBlocked(error)) throw error
+        if (generation !== annotationGeneration.current) return
+        setAnnotationMarker({ timeMs: frozenTimeMs, attachmentId: session.attachmentId })
+        setMarkerNote(annotationNote)
+        setMarkerError(S.chat.contentBlocked)
+        setMarkerOpen(true)
+      }
       if (generation !== annotationGeneration.current) return
       annotationSession.current = null
       setAnnotationOpen(false)
@@ -809,10 +825,10 @@ export function VideoWorkbench({
       sentTimer.current = window.setTimeout(() => {
         if (request === feedbackRequest.current) setFeedbackState('idle')
       }, 2000)
-    } catch {
+    } catch (error) {
       if (request === feedbackRequest.current) {
         setFeedbackState('idle')
-        setFeedbackError(S.video.feedbackFailed)
+        setFeedbackError(isContentBlocked(error) ? S.chat.contentBlocked : S.video.feedbackFailed)
       }
     }
   }
@@ -853,7 +869,8 @@ export function VideoWorkbench({
     setMarkerError('')
     try {
       const marker = await createVideoMarker(videoId, {
-        time_ms: Math.max(0, Math.round(currentTime * 1000)),
+        time_ms: annotationMarker?.timeMs ?? Math.max(0, Math.round(currentTime * 1000)),
+        ...(annotationMarker?.attachmentId ? { attachment_id: annotationMarker.attachmentId } : {}),
         note,
       })
       if (activeVideoIdRef.current !== videoId) return
@@ -861,9 +878,10 @@ export function VideoWorkbench({
         ? current
         : [...current, marker].sort((left, right) => left.time_ms - right.time_ms)))
       setMarkerOpen(false)
+      setAnnotationMarker(null)
       setMarkerNote('')
-    } catch {
-      if (activeVideoIdRef.current === videoId) setMarkerError(S.video.markerSaveFailed)
+    } catch (error) {
+      if (activeVideoIdRef.current === videoId) setMarkerError(isContentBlocked(error) ? S.chat.contentBlocked : S.video.markerSaveFailed)
     } finally {
       if (activeVideoIdRef.current === videoId) setMarkerSaving(false)
     }
@@ -1107,7 +1125,7 @@ export function VideoWorkbench({
               </div>
               {markerServiceVisible && markerOpen && (
                 <div className="video-marker-editor">
-                  <span className="video-marker-editor-time">{timeLabel(currentTime)}</span>
+                  <span className="video-marker-editor-time">{timeLabel(annotationMarker ? annotationMarker.timeMs / 1000 : currentTime)}</span>
                   <input
                     autoFocus
                     maxLength={500}
@@ -1134,7 +1152,7 @@ export function VideoWorkbench({
                   <button
                     type="button"
                     className="video-marker-cancel"
-                    onClick={() => setMarkerOpen(false)}
+                    onClick={() => { setMarkerOpen(false); setAnnotationMarker(null); setMarkerNote(''); setMarkerError('') }}
                   >{S.common.cancel}</button>
                 </div>
               )}
