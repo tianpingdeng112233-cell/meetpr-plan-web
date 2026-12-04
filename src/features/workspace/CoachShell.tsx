@@ -315,6 +315,7 @@ function CoachNavigation({
             key={item.id}
             type="button"
             aria-label={collapsed ? collapsedLabel : undefined}
+            data-tour-nav={item.id}
             aria-current={view === item.id ? 'page' : undefined}
             className={`coach-nav-item${view === item.id ? ' active' : ''}`}
             onClick={() => onChange(item.id)}

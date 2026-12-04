@@ -1,0 +1,62 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { AuthRoleError, clearLoginNotice, emailLogin, login, peekLoginNotice } from '../../api/auth'
+import { ApiException } from '../../api/client'
+import type { AuthUser } from '../../api/types'
+import { CoachAccessFrame, Field } from './CoachAccessFrame'
+import { CoachAccessPage } from './CoachAccessPage'
+import { isValidLoginEmail } from './validation'
+
+export function CoachLoginPage({ onLogin }: { onLogin: (user: AuthUser) => void }) {
+  const [sms, setSms] = useState(false)
+  const [account, setAccount] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [notice] = useState(peekLoginNotice)
+  const pending = useRef(false)
+  useEffect(() => { clearLoginNotice() }, [])
+  const tabs = (locked: boolean) => <>
+    <h1>登录</h1>
+    {notice && <p role="status" className="au-note">{notice}</p>}
+    <div className="au-tabs">
+      {[false, true].map(mode => <button key={String(mode)} className={sms === mode ? 'on' : ''} type="button"
+        aria-pressed={sms === mode} disabled={locked} onClick={() => { setSms(mode); setError('') }}>
+        {mode ? '验证码登录' : '密码登录'}
+      </button>)}
+    </div>
+  </>
+
+  if (sms) return <CoachAccessPage purpose="login" header={tabs} onLogin={onLogin} />
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (pending.current || !account || !password) return
+    const email = account.includes('@')
+    if (email ? !isValidLoginEmail(account) : !/^1\d{10}$/.test(account)) {
+      setError('请输入正确的手机号或邮箱'); return
+    }
+    pending.current = true
+    setBusy(true)
+    setError('')
+    try {
+      onLogin(email ? await emailLogin(account, password, 'coach', true) : await login('+86' + account, password, 'coach'))
+    } catch (failure) {
+      if (failure instanceof AuthRoleError) setError('请使用教练账号登录')
+      else if (failure instanceof ApiException && failure.status === 401) setError('账号或密码不正确')
+      else setError('登录失败，请重试')
+    } finally { pending.current = false; setBusy(false) }
+  }
+
+  return <CoachAccessFrame action="signup">
+    <form className="au-card" onSubmit={submit}>
+      {tabs(busy)}
+      <Field name="account" label="手机号或邮箱" placeholder="手机号或邮箱" autoComplete="username" autoCapitalize="none"
+        spellCheck={false} disabled={busy} value={account} onChange={e => { setAccount(e.target.value.replace(/\s/g, '')); setError('') }} />
+      <Field name="password" label="密码" placeholder="密码" autoComplete="current-password" type="password"
+        disabled={busy} value={password} onChange={e => { setPassword(e.target.value); setError('') }} />
+      {error && <p className="au-err" role="alert">{error}</p>}
+      <button className="au-btn" disabled={!account || !password || busy}>登录</button>
+      <a className="au-link" href="/coach/reset">忘记密码？</a>
+    </form>
+  </CoachAccessFrame>
+}

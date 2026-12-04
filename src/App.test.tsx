@@ -24,6 +24,7 @@ describe('App role routing', () => {
   let root: Root
 
   beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ coachSelfSignup: false }))))
     host = document.createElement('div')
     document.body.appendChild(host)
     root = createRoot(host)
@@ -33,7 +34,16 @@ describe('App role routing', () => {
     act(() => root.unmount())
     host.remove()
     vi.clearAllMocks()
+    vi.unstubAllGlobals()
     history.replaceState(null, '', '/')
+  })
+
+  it('redirects the retired welcome page to the coach workspace', async () => {
+    auth.currentUser.mockReturnValue(user('coach'))
+    history.replaceState(null, '', '/coach/welcome')
+    await act(async () => root.render(<App />))
+    expect(location.pathname).toBe('/')
+    expect(host.querySelector('[data-testid="coach"]')).not.toBeNull()
   })
 
   it.each([['admin', 'admin'], ['coach', 'coach']] as const)('routes %s to its independent workspace', async (role, testId) => {
