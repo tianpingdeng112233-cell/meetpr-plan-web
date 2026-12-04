@@ -11,6 +11,7 @@ vi.mock('../workspace/PlanWorkspace', () => ({
 let host: HTMLDivElement
 let root: Root
 let enabled: boolean
+const config = vi.fn<() => Response | Promise<Response>>()
 const api = vi.fn<(path: string, body: Record<string, unknown>) => Response | Promise<Response>>()
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status })
 const phone = '+8613800138000'
@@ -27,10 +28,11 @@ beforeEach(() => {
     vi.stubGlobal(key, { getItem: (k: string) => values.get(k) ?? null,
       setItem: (k: string, v: string) => values.set(k, v), removeItem: (k: string) => values.delete(k) })
   }
+  config.mockReset().mockImplementation(() => json({ coachSelfSignup: enabled }))
   api.mockReset()
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     const path = url.replace(/^\/api/, '')
-    if (path === '/app/config') return json({ coachSelfSignup: enabled })
+    if (path === '/app/config') return config()
     return api(path, JSON.parse(String(init.body ?? '{}')))
   })
 })
@@ -58,6 +60,61 @@ it('keeps the original application when self-signup is closed', async () => {
   enabled = false
   await open('/coach')
   expect(host.querySelector('h1')?.textContent).toBe('申请成为 MeetPR 内测教练')
+})
+
+it('serves the legacy coach application when config is offline', async () => {
+  config.mockRejectedValue(new TypeError('offline'))
+  await open('/coach')
+  expect(host.querySelector('h1')?.textContent).toBe('申请成为 MeetPR 内测教练')
+})
+
+it.each(['/', '/coach/login'])('serves legacy login at %s when config returns 503', async path => {
+  config.mockImplementation(() => json({}, 503))
+  await open(path)
+  expect(host.querySelector('#login-account')).not.toBeNull()
+})
+
+it('opens the existing coach workspace when config is offline', async () => {
+  localStorage.setItem('mpw.user', JSON.stringify(session.user))
+  localStorage.setItem('mpw.accessToken', session.accessToken)
+  config.mockRejectedValue(new TypeError('offline'))
+  await open('/')
+  expect(host.textContent).toBe('工作台')
+  expect(api).not.toHaveBeenCalledWith('/me', expect.anything())
+})
+
+// Reload the document's React tree while keeping this browser tab's storage.
+async function reloadWithPendingConfig(path: string) {
+  act(() => root.unmount())
+  root = createRoot(host)
+  let finish!: (response: Response) => void
+  config.mockReturnValueOnce(new Promise<Response>(resolve => { finish = resolve }))
+  await open(path)
+  return (response: Response) => act(async () => finish(response))
+}
+
+it.each([
+  ['/', false, '#login-account'],
+  ['/coach/login', true, 'input[name=account]'],
+] as const)('shows cached login at %s while rechecking config', async (path, flag, selector) => {
+  enabled = flag
+  await open(path)
+  const finish = await reloadWithPendingConfig(path)
+  expect(host.querySelector(selector)).not.toBeNull()
+  await finish(json({}, 503))
+  expect(host.querySelector('#login-account')).not.toBeNull()
+})
+
+it('keeps the cached coach workspace mounted if rechecking config fails', async () => {
+  localStorage.setItem('mpw.user', JSON.stringify(session.user))
+  localStorage.setItem('mpw.accessToken', session.accessToken)
+  api.mockImplementation(() => json({ user: session.user }))
+  await open('/')
+  const finish = await reloadWithPendingConfig('/')
+  const workspace = host.querySelector('main')
+  expect(workspace?.textContent).toBe('工作台')
+  await finish(json({}, 503))
+  expect(host.querySelector('main')).toBe(workspace)
 })
 
 it('registers with consent and opens the new coach overview', async () => {

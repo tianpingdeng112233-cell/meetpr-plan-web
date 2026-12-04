@@ -37,20 +37,29 @@ function Redirect({ to, navigate }: { to: string; navigate: (to: string) => void
   return null
 }
 
+const signupCacheKey = 'mpw.coachSelfSignup'
+
+function cachedSignupFlag(): boolean | null {
+  try {
+    const value = sessionStorage.getItem(signupCacheKey)
+    if (value === 'true') return true
+    if (value === 'false') return false
+  } catch { /* Storage can be unavailable in restricted browser sessions. */ }
+  return null
+}
+
 function CoachEntry({ path, navigate }: { path: string; navigate: (to: string) => void }) {
-  const [enabled, setEnabled] = useState<boolean | null>(null)
-  const [failed, setFailed] = useState(false)
-  const [attempt, setAttempt] = useState(0)
+  const [enabled, setEnabled] = useState(cachedSignupFlag)
   useEffect(() => {
     let active = true
-    setFailed(false)
-    coachSelfSignupEnabled()
-      .then(value => { if (active) setEnabled(value) })
-      .catch(() => { if (active) setFailed(true) })
+    void coachSelfSignupEnabled().then(value => {
+      if (!active) return
+      setEnabled(value)
+      try { sessionStorage.setItem(signupCacheKey, String(value)) } catch { /* Use the in-memory state. */ }
+    })
     return () => { active = false }
-  }, [attempt])
-  if (failed) return <p role="alert">加载失败，<button onClick={() => setAttempt(n => n + 1)}>重试</button></p>
-  if (enabled === null) return null
+  }, [])
+  if (enabled === null) return <p role="status">{S.common.loadingEllipsis}</p>
   if (path === '/coach' && !enabled) return <CoachApplicationPage />
   if (enabled) {
     const enter = (user: AuthUser) => navigate(user.needsPhone ? '/coach/phone' : '/')
@@ -109,9 +118,7 @@ function WorkspaceApp({ enabled, path }: { enabled: boolean; path: string }) {
   } else if (view === 'workspace' && user) {
     const onLogout = () => { chatOutbox.reset(); logout(); setUser(null); setView('login') }
     if (user.role === 'admin') content = <AdminWorkspace onLogout={onLogout} />
-    else if (user.role === 'coach') content = enabled
-      ? <CoachSession key={user.id} me={user} onLogout={onLogout} />
-      : <PlanWorkspace onLogout={onLogout} me={user} />
+    else if (user.role === 'coach') content = <CoachSession key={user.id} enabled={enabled} me={user} onLogout={onLogout} />
     else content = null
   } else {
     content = (
@@ -131,22 +138,24 @@ function WorkspaceApp({ enabled, path }: { enabled: boolean; path: string }) {
   )
 }
 
-function CoachSession({ me, onLogout }: { me: AuthUser; onLogout: () => void }) {
+function CoachSession({ enabled, me, onLogout }: { enabled: boolean; me: AuthUser; onLogout: () => void }) {
   const [profile, setProfile] = useState<{ phone: string | null; tourPending?: boolean } | null>(null)
   const [needsPhone, setNeedsPhone] = useState(me.needsPhone === true)
   const [failure, setFailure] = useState<'load' | 'expired' | null>(null)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
+    if (!enabled) return
     function onStatus(event: Event) {
       if ((event as CustomEvent<boolean>).detail) setNeedsPhone(true)
       else if (needsPhone) setAttempt(n => n + 1)
     }
     window.addEventListener(PHONE_STATUS_EVENT, onStatus)
     return () => window.removeEventListener(PHONE_STATUS_EVENT, onStatus)
-  }, [needsPhone])
+  }, [enabled, needsPhone])
 
   useEffect(() => {
+    if (!enabled) return
     let active = true
     setFailure(null)
     request<{ user: NonNullable<typeof profile> }>('/me').then(({ user }) => {
@@ -157,13 +166,15 @@ function CoachSession({ me, onLogout }: { me: AuthUser; onLogout: () => void }) 
       if (active) setFailure(error instanceof ApiException && error.status === 401 ? 'expired' : 'load')
     })
     return () => { active = false }
-  }, [attempt])
+  }, [enabled, attempt])
 
   useEffect(() => {
+    if (!enabled) return
     if (needsPhone) window.history.replaceState(null, '', '/coach/phone')
     else if (profile && window.location.pathname === '/coach/phone') window.history.replaceState(null, '', '/')
-  }, [profile, needsPhone])
+  }, [enabled, profile, needsPhone])
 
+  if (!enabled) return <PlanWorkspace me={me} onLogout={onLogout} />
   if (failure === 'expired') return <p role="alert">登录已过期，<button onClick={onLogout}>重新登录</button></p>
   if (failure) return <p role="alert">加载失败，<button onClick={() => setAttempt(n => n + 1)}>重试</button></p>
   if (needsPhone) return <CoachAccessPage purpose="bind" onBound={() => {
@@ -171,6 +182,6 @@ function CoachSession({ me, onLogout }: { me: AuthUser; onLogout: () => void }) 
     setNeedsPhone(false)
     setAttempt(n => n + 1)
   }} />
-  if (!profile) return null
+  if (!profile) return <p role="status">{S.common.loadingEllipsis}</p>
   return <PlanWorkspace me={me} onLogout={onLogout} tourPending={profile.tourPending} />
 }
