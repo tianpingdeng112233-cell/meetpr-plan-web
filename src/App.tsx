@@ -1,3 +1,4 @@
+import { VipProvider } from './features/vip/VipWorkspace'
 import { CoachApplicationPage } from './features/onboarding/OnboardingPages'
 import { InviteLandingPage } from './features/onboarding/InviteLandingPage'
 import { SetCoachPasswordPage } from './features/onboarding/SetCoachPasswordPage'
@@ -174,14 +175,13 @@ function CoachSession({ enabled, me, onLogout }: { enabled: boolean; me: AuthUse
     else if (profile && window.location.pathname === '/coach/phone') window.history.replaceState(null, '', '/')
   }, [enabled, profile, needsPhone])
 
-  if (!enabled) return <PlanWorkspace me={me} onLogout={onLogout} />
-  if (failure === 'expired') return <p role="alert">登录已过期，<button onClick={onLogout}>重新登录</button></p>
-  if (failure) return <p role="alert">加载失败，<button onClick={() => setAttempt(n => n + 1)}>重试</button></p>
-  if (needsPhone) return <CoachAccessPage purpose="bind" onBound={() => {
+  if (enabled && failure === 'expired') return <p role="alert">登录已过期，<button onClick={onLogout}>重新登录</button></p>
+  if (enabled && failure) return <p role="alert">加载失败，<button onClick={() => setAttempt(n => n + 1)}>重试</button></p>
+  if (enabled && needsPhone) return <CoachAccessPage purpose="bind" onBound={() => {
     setProfile(null)
     setNeedsPhone(false)
     setAttempt(n => n + 1)
   }} />
-  if (!profile) return <p role="status">{S.common.loadingEllipsis}</p>
-  return <PlanWorkspace me={me} onLogout={onLogout} tourPending={profile.tourPending} />
+  if (enabled && !profile) return <p role="status">{S.common.loadingEllipsis}</p>
+  return <VipProvider><PlanWorkspace me={me} onLogout={onLogout} tourPending={enabled ? profile?.tourPending : undefined} /></VipProvider>
 }

@@ -14,6 +14,12 @@ let enabled: boolean
 const config = vi.fn<() => Response | Promise<Response>>()
 const api = vi.fn<(path: string, body: Record<string, unknown>) => Response | Promise<Response>>()
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status })
+const entitlement = vi.fn(() => json({
+  billingEnforced: true,
+  status: 'trial', tier: null, until: '2026-12-19', graceUntil: null, daysLeft: 12,
+  studentLimit: null, boundStudents: 0, trialImports: { used: 0, limit: 10 },
+  lastDates: { trialUntil: '2026-12-19', vipUntil: null, legacyFreeUntil: null }, lastTier: null,
+}))
 const phone = '+8613800138000'
 const session = { accessToken: 'access', refreshToken: 'refresh', user: { role: 'coach', id: 'coach', phone } }
 
@@ -30,9 +36,11 @@ beforeEach(() => {
   }
   config.mockReset().mockImplementation(() => json({ coachSelfSignup: enabled }))
   api.mockReset()
+  entitlement.mockClear()
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     const path = url.replace(/^\/api/, '')
     if (path === '/app/config') return config()
+    if (path === '/coach/entitlement') return entitlement()
     return api(path, JSON.parse(String(init.body ?? '{}')))
   })
 })
@@ -81,6 +89,7 @@ it('opens the existing coach workspace when config is offline', async () => {
   await open('/')
   expect(host.textContent).toBe('工作台')
   expect(api).not.toHaveBeenCalledWith('/me', expect.anything())
+  expect(entitlement).toHaveBeenCalledOnce()
 })
 
 // Reload the document's React tree while keeping this browser tab's storage.
@@ -286,6 +295,7 @@ it('blocks a phone-less email coach until binding succeeds, including after relo
   root = createRoot(host)
   await open('/')
   expect(host.querySelector('h1')?.textContent).toBe('绑定手机号')
+  expect(entitlement).not.toHaveBeenCalled()
   fill('phone', '13900138000')
   await click('获取验证码')
   expect(api).toHaveBeenCalledWith('/auth/coach/sms', { phone: '+8613900138000', purpose: 'bind' })
@@ -297,6 +307,7 @@ it('blocks a phone-less email coach until binding succeeds, including after relo
   fill('code', '654321')
   await click('绑定并继续')
   expect(api).toHaveBeenCalledWith('/coach/phone', { phone, code: '654321' })
+  expect(entitlement).toHaveBeenCalledOnce()
   expect(location.pathname).toBe('/')
   expect(host.textContent).toBe('工作台')
   act(() => root.unmount())

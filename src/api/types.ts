@@ -178,6 +178,7 @@ export interface CoachBindRequest {
   onboarding: BindRequestOnboarding
 }
 export interface StudentVideo {
+  video_locked?: boolean
   id: string
   set_log_id: string | null
   plan_exercise_id: string | null

@@ -1,3 +1,6 @@
+import { useVip, acceptGate } from '../vip/context'
+import { showVipGate } from '../../api/vipGate'
+import { ApiException } from '../../api/client'
 import { addServiceMonths, localDate } from './serviceTerm'
 import { previouslyEnded } from './studentRailModel'
 import { useEffect, useRef, useState } from 'react'
@@ -43,6 +46,7 @@ function RequestDecision({ request, decision, onClose, onConfirm }: {
   request: CoachBindRequest; decision: Decision; onClose: () => void
   onConfirm: (date?: string) => Promise<void>
 }) {
+  const { enforced } = useVip()
   const dialog = useRef<HTMLDialogElement>(null)
   const [term, setTerm] = useState<Term>('skip')
   const [custom, setCustom] = useState('')
@@ -59,7 +63,15 @@ function RequestDecision({ request, decision, onClose, onConfirm }: {
     setBusy(true)
     setError('')
     try { await onConfirm(until || undefined) }
-    catch (cause) { setError(cause instanceof Error ? cause.message : S.common.retry); setBusy(false) }
+    catch (cause) {
+      if (cause instanceof ApiException && cause.code === 'ENTITLEMENT_REQUIRED') {
+        if (enforced) { onClose(); return }
+        setError(S.editor.saveFailureReasons.rejected)
+      } else {
+        setError(cause instanceof Error ? cause.message : S.common.retry)
+      }
+      setBusy(false)
+    }
   }
   return <dialog ref={dialog} role="dialog" aria-label={title} aria-modal="true" className={`request-dialog ${decision}`}
     onCancel={event => { event.preventDefault(); if (!busy) onClose() }} onKeyDown={event => event.stopPropagation()}>
@@ -86,6 +98,7 @@ function RequestDecision({ request, decision, onClose, onConfirm }: {
 }
 
 export function RequestsPanel({ requests, onRequestsChanged, onAccepted }: Props) {
+  const vip = useVip()
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [choice, setChoice] = useState<{ id: string; decision: Decision } | null>(null)
   const request = requests.find(row => row.id === choice?.id)
@@ -93,7 +106,7 @@ export function RequestsPanel({ requests, onRequestsChanged, onAccepted }: Props
   latest.current = requests
   const confirm = async (date?: string) => {
     if (!request || !choice) return
-    if (choice.decision === 'accept') await acceptBindRequest(request.id, date)
+    if (choice.decision === 'accept') await acceptBindRequest(request.id, date, request.display_name)
     else await rejectBindRequest(request.id)
     onRequestsChanged(latest.current.filter(row => row.id !== request.id))
     setChoice(null)
@@ -168,7 +181,11 @@ export function RequestsPanel({ requests, onRequestsChanged, onAccepted }: Props
               )}
               <div className="request-actions request-decision-buttons">
                 <button type="button" className="request-reject" onClick={() => setChoice({ id: request.id, decision: 'reject' })}>{S.workspace.requests.reject}</button>
-                <button type="button" className="accept" onClick={() => setChoice({ id: request.id, decision: 'accept' })}>{S.workspace.requests.accept}</button>
+                <button type="button" className="accept" onClick={() => {
+                  const gate = vip.enforced && acceptGate(vip.state, request.display_name)
+                  if (gate) showVipGate(gate)
+                  else setChoice({ id: request.id, decision: 'accept' })
+                }}>{S.workspace.requests.accept}</button>
               </div>
             </section>
           )

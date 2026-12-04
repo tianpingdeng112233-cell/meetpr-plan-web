@@ -185,6 +185,7 @@ vi.mock('../catalog/CatalogPage', () => ({
   ),
 }))
 
+import { VipProvider } from '../vip/VipWorkspace'
 import { PlanWorkspace } from './PlanWorkspace'
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -331,6 +332,36 @@ async function playback(host: HTMLElement, seconds = 10) {
 describe('PlanWorkspace editor remount', () => {
   let host: HTMLDivElement
   let root: Root
+
+  it.each(['free month', 'billing off', 'entitlement offline'] as const)('034 opens the historical plan and plays video in the existing workspace (%s)', async mode => {
+    const billingEnforced = mode === 'free month'
+    api.realEditor = true
+    const existing = { ...plan('旧备注'), name:'原有周期' }
+    api.getPlan.mockResolvedValue(existing)
+    api.getStudentPlans.mockResolvedValue([existing])
+    api.getStudentVideos.mockResolvedValue([{ ...video('v1', '深蹲'), video_locked: !billingEnforced }])
+    const http = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
+      if (String(url).endsWith('/entitlement')) {
+        if (mode === 'entitlement offline') throw TypeError('offline')
+        return Response.json({
+          billingEnforced, status: billingEnforced ? 'legacy_free' : 'expired', tier: null,
+          studentLimit: billingEnforced ? 50 : null, boundStudents: 1, daysLeft: billingEnforced ? 28 : 0,
+          until: billingEnforced ? '2027-01-01' : null, lastTier: null,
+          lastDates: { legacyFreeUntil: billingEnforced ? '2027-01-01' : null, vipUntil: null, trialUntil: null },
+        })
+      }
+      throw Error(String(url))
+    })
+    await act(async () => { root.render(<VipProvider><PlanWorkspace onLogout={vi.fn()} me={me}/></VipProvider>); await settle() })
+    expect(host.querySelector('.vip-pill')?.textContent).toBe(billingEnforced ? '免费 · 剩 28 天' : undefined)
+    expect(host.querySelector('.vip-banner, [data-video-marker] svg, .vip-video-label')).toBeNull()
+    expect(http.mock.calls.some(([url]) => String(url).includes('/plan-imports/status'))).toBe(false)
+    expect(host.textContent).toContain('原有周期')
+    await act(async () => { host.querySelector<HTMLButtonElement>('[data-video-marker]')!.click(); await settle() })
+    expect(api.getUploadUrl).toHaveBeenCalledWith('v1')
+    expect(host.querySelector('video')).not.toBeNull()
+    expect(http.mock.calls.some(([url]) => String(url).includes('/vip/orders'))).toBe(false)
+  })
 
   it('026 reopens communication for the same video after hiding or switching to history', async () => {
     api.realEditor = true
@@ -2273,7 +2304,7 @@ describe('PlanWorkspace editor remount', () => {
     expect(host.querySelector('.roster-overview-row')?.textContent).toContain('新学员')
     expect(host.querySelector('.roster-overview-row')?.textContent).toContain('未排计划')
     expect(host.textContent).toContain('已接受 新学员')
-    expect(api.acceptBindRequest).toHaveBeenCalledWith('request', undefined)
+    expect(api.acceptBindRequest).toHaveBeenCalledWith('request', undefined, '新学员')
     expect(api.refreshCoachStudents).toHaveBeenCalledTimes(2)
     expect(api.getBindRequests).toHaveBeenCalledTimes(2)
     expect(host.querySelector('.requests-count')).toBeNull()

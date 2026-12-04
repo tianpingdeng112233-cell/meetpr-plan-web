@@ -102,6 +102,62 @@ describe('AdminWorkspace', () => {
     if (page !== '名录教练') await act(async () => { button(host, page).click(); await settle() })
   }
 
+  it('marks an already refunded payment with an operator note and leaves entitlement changes separate', async () => {
+    const http = vi.fn(async (url: string) => {
+      if (url.includes('/vip/orders')) return Response.json({ orders: [{ id:'ord1', coach_user_id:'c1', out_trade_no:'MP123', status:'paid', kind:'open', tier:'growth', channel:'wechat', payable_cents:44900 }] })
+      if (url.includes('/vip/coupons')) return Response.json({coupons:[]})
+      return Response.json({applications:[]})
+    })
+    vi.stubGlobal('fetch', http)
+    await act(async () => root.render(<AdminWorkspace onLogout={vi.fn()}/>))
+    await act(async () => button(host.querySelector('nav')!, 'VIP').click())
+    await act(async () => button(host, '订单').click())
+    await act(async () => button(host, '标记已退款').click())
+    const note = host.querySelector<HTMLInputElement>('[aria-label="退款备注"]')!
+    await act(async () => type(note, '商户后台已原路退款'))
+    await act(async () => button(host, '确认标记').click())
+    expect(http).toHaveBeenCalledWith('/api/admin/vip/orders/ord1/refund', expect.objectContaining({ method:'POST', body:JSON.stringify({note:'商户后台已原路退款'}) }))
+    expect(http.mock.calls.some(([url]) => url.includes('/entitlement'))).toBe(false)
+  })
+
+  it('generates a coupon and disables the returned code', async () => {
+    let created = false, disabled = false
+    const http = vi.fn(async (url:string, init?:RequestInit) => {
+      if (url.endsWith('/disable')) { disabled = true; return Response.json({}) }
+      if (url.endsWith('/coupons') && init?.method === 'POST') { created = true; return Response.json({}, {status:201}) }
+      if (url.includes('/vip/coupons?')) return Response.json({coupons:created ? [{id:'coupon1',code:'TEST20',percent_off:20,valid_from:'2026-12-01',valid_until:'2026-12-31',max_uses:2,disabled_at:disabled ? '2026-12-03' : null}] : []})
+      return Response.json({applications:[]})
+    })
+    vi.stubGlobal('fetch', http)
+    await act(async () => root.render(<AdminWorkspace onLogout={vi.fn()}/>))
+    await act(async () => button(host.querySelector('nav')!, 'VIP').click())
+    await act(async () => button(host,'优惠码').click())
+    const form = host.querySelector('form')!
+    for (const [key,value] of Object.entries({percent:'20',from:'2026-12-01',until:'2026-12-31',max:'2'})) (form.elements.namedItem(key) as HTMLInputElement).value = value
+    await act(async () => form.requestSubmit())
+    expect(http).toHaveBeenCalledWith('/api/admin/vip/coupons',expect.objectContaining({body:JSON.stringify({percent_off:20,valid_from:'2026-12-01',valid_until:'2026-12-31',max_uses:2,note:null})}))
+    expect(host.textContent).toContain('TEST20')
+    await act(async () => button(host,'停用').click())
+    expect(host.textContent).toContain('已停用')
+  })
+
+  it('changes a trial date without overwriting concurrently purchased VIP fields', async () => {
+    const http = vi.fn(async (url:string) => {
+      if (url.endsWith('/entitlement')) return Response.json({entitlement:{vip_tier:'growth',vip_student_limit:25,vip_until:'2026-12-10',trial_until:null,legacy_free_until:null},resolved:{status:'vip',studentLimit:25,until:'2026-12-10'},events:[]})
+      return Response.json({applications:[]})
+    })
+    vi.stubGlobal('fetch', http)
+    await act(async () => root.render(<AdminWorkspace onLogout={vi.fn()}/>))
+    await act(async () => button(host.querySelector('nav')!, 'VIP').click())
+    const coach = host.querySelector<HTMLSelectElement>('.vip-admin select')!
+    await act(async () => { coach.value='c1'; coach.dispatchEvent(new Event('change',{bubbles:true})) })
+    const form = host.querySelector('form')!
+    ;(form.elements.namedItem('trial') as HTMLInputElement).value = '2026-12-25'
+    ;(form.elements.namedItem('note') as HTMLInputElement).value = '补试用期限'
+    await act(async () => form.requestSubmit())
+    expect(http).toHaveBeenCalledWith('/api/admin/coaches/c1/entitlement',expect.objectContaining({method:'PUT',body:JSON.stringify({note:'补试用期限',trial_until:'2026-12-25'})}))
+  })
+
   it('imports a CSV roster and displays counts and expandable skip reasons', async () => {
     mockReviews()
     await openReviews()
@@ -594,7 +650,7 @@ describe('AdminWorkspace', () => {
   it('opens overview with four navigation items, shared pending counts and four key figures', async () => {
     await act(async () => { root.render(<AdminWorkspace onLogout={vi.fn()}/>); await settle() })
     const nav = host.querySelector('nav')!
-    expect([...nav.querySelectorAll('button')].filter(b => !b.getAttribute('aria-label')).map(b => b.textContent)).toEqual(['总览', '教练申请2', '用户', '动作库', '教练点评'])
+    expect([...nav.querySelectorAll('button')].filter(b => !b.getAttribute('aria-label')).map(b => b.textContent)).toEqual(['总览', '教练申请2', '用户', '动作库', '教练点评', 'VIP'])
     expect(host.textContent).not.toContain('计划总览')
     expect(nav.textContent).not.toContain('绑定关系')
     const overview = host.querySelector<HTMLElement>('[data-testid="admin-overview"]')!
