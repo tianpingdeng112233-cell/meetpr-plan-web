@@ -27,8 +27,8 @@ export function CoachWelcomePage() {
     })
     return () => { cancelled = true }
   }, [user, attempt])
-  if (!user) return <LoginScreen onLogin={setUser} onSampleMode={() => window.location.assign('/')} />
-  if (user.role !== 'coach') return <OnboardingFrame title={text('教练入驻指南', 'Coach onboarding')}><p>{text('此页面仅供教练使用。', 'This page is for coaches only.')}</p><a href="/">{text('返回工作台', 'Back to workspace')}</a></OnboardingFrame>
+  if (!user) return <LoginScreen onLogin={setUser} onSampleMode={() => window.location.assign('/coach')} />
+  if (user.role !== 'coach') return <OnboardingFrame title={text('教练入驻指南', 'Coach onboarding')}><p>{text('此页面仅供教练使用。', 'This page is for coaches only.')}</p><a href="/coach">{text('返回工作台', 'Back to workspace')}</a></OnboardingFrame>
   const link = data?.code ? invitationLink(data.code) : ''
   return <OnboardingFrame title={text('欢迎加入 MeetPR 内测', 'Welcome to the MeetPR beta')}>
     <p className="onboarding-lead">{text('装好 App，开始排计划，再把邀请发给学员。这份指南随时可以回来查看。', 'Install the app, start planning, and invite your students. You can return to this guide anytime.')}</p>

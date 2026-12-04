@@ -38,11 +38,21 @@ describe('App role routing', () => {
     history.replaceState(null, '', '/')
   })
 
+  it('replaces the root entry and preserves the workspace query and hash', async () => {
+    auth.currentUser.mockReturnValue(user('coach'))
+    history.replaceState(null, '', '/?view=messages&studentId=abc#inbox')
+    const length = history.length
+    await act(async () => root.render(<App />))
+    expect(location.pathname + location.search + location.hash).toBe('/coach?view=messages&studentId=abc#inbox')
+    expect(history.length).toBe(length)
+    expect(host.querySelector('[data-testid="coach"]')).not.toBeNull()
+  })
+
   it('redirects the retired welcome page to the coach workspace', async () => {
     auth.currentUser.mockReturnValue(user('coach'))
     history.replaceState(null, '', '/coach/welcome')
     await act(async () => root.render(<App />))
-    expect(location.pathname).toBe('/')
+    expect(location.pathname).toBe('/coach')
     expect(host.querySelector('[data-testid="coach"]')).not.toBeNull()
   })
 
@@ -59,7 +69,7 @@ describe('App role routing', () => {
     expect(host.querySelector(`[data-testid="${testId}"]`)).toBeNull()
     await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="login"]')!.click())
     expect(host.querySelector(`[data-testid="${testId}"]`)).not.toBeNull()
-    expect(location.pathname).toBe('/')
+    expect(location.pathname).toBe(role === 'admin' ? '/' : '/coach')
   })
 
   it.each(['coached_student', 'self_train_student'] as const)(

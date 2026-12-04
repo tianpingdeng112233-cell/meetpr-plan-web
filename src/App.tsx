@@ -27,7 +27,8 @@ export default function App() {
     setNavigation(n => n + 1)
   }, [])
   const path = window.location.pathname.replace(/\/+$/, '') || '/'
-  if (path === '/coach/welcome') return <Redirect to="/" navigate={navigate} />
+  if (path === '/') return <Redirect to={'/coach' + window.location.search + window.location.hash} navigate={navigate} />
+  if (path === '/coach/welcome') return <Redirect to="/coach" navigate={navigate} />
   if (path === '/coach/set-password') return <SetCoachPasswordPage />
   if (path.startsWith('/i/')) return <InviteLandingPage code={path.slice(3).toUpperCase()} />
   return <CoachEntry path={path} navigate={navigate} />
@@ -61,19 +62,18 @@ function CoachEntry({ path, navigate }: { path: string; navigate: (to: string) =
     return () => { active = false }
   }, [])
   if (enabled === null) return <p role="status">{S.common.loadingEllipsis}</p>
-  if (path === '/coach' && !enabled) return <CoachApplicationPage />
+  if (path === '/coach/register' && !enabled) return <CoachApplicationPage />
   if (enabled) {
-    const enter = (user: AuthUser) => navigate(user.needsPhone ? '/coach/phone' : '/')
-    if (path === '/coach') return <CoachAccessPage purpose="register" onLogin={enter} />
+    const enter = (user: AuthUser) => navigate(user.needsPhone ? '/coach/phone' : '/coach')
+    if (path === '/coach/register') return <CoachAccessPage purpose="register" onLogin={enter} />
     if (path === '/coach/phone' && !currentUser()) return <Redirect to="/coach/login" navigate={navigate} />
-    if (path === '/coach/login') return <CoachLoginPage onLogin={enter} />
     if (path === '/coach/reset') return <CoachAccessPage purpose="reset" onBack={() => navigate('/coach/login')}
       onReset={() => { setLoginNotice('密码已重置，请登录。'); navigate('/coach/login') }} />
   }
-  return <WorkspaceApp key={path} enabled={enabled} path={path} />
+  return <WorkspaceApp key={path} enabled={enabled} path={path} navigate={navigate} />
 }
 
-function WorkspaceApp({ enabled, path }: { enabled: boolean; path: string }) {
+function WorkspaceApp({ enabled, path, navigate }: { enabled: boolean; path: string; navigate: (to: string) => void }) {
   const requireCoachLogin = path === '/coach/login'
   const [user, setUser] = useState<AuthUser | null>(() => {
     if (requireCoachLogin) return null
@@ -94,7 +94,8 @@ function WorkspaceApp({ enabled, path }: { enabled: boolean; path: string }) {
   }, [user])
 
   const onLogin = (next: AuthUser) => {
-    window.history.replaceState(null, '', '/')
+    const destination = next.role === 'admin' ? '/' : '/coach'
+    if (window.location.pathname !== destination) window.history.replaceState(null, '', destination)
     setUser(next)
     setView('workspace')
   }
@@ -117,10 +118,18 @@ function WorkspaceApp({ enabled, path }: { enabled: boolean; path: string }) {
       </div>
     )
   } else if (view === 'workspace' && user) {
-    const onLogout = () => { chatOutbox.reset(); logout(); setUser(null); setView('login') }
+    const onLogout = () => {
+      chatOutbox.reset()
+      logout()
+      setUser(null)
+      setView('login')
+      navigate('/coach')
+    }
     if (user.role === 'admin') content = <AdminWorkspace onLogout={onLogout} />
     else if (user.role === 'coach') content = <CoachSession key={user.id} enabled={enabled} me={user} onLogout={onLogout} />
     else content = null
+  } else if (enabled && (path === '/coach' || requireCoachLogin)) {
+    content = <CoachLoginPage onLogin={onLogin} />
   } else {
     content = (
       <LoginScreen
@@ -172,7 +181,7 @@ function CoachSession({ enabled, me, onLogout }: { enabled: boolean; me: AuthUse
   useEffect(() => {
     if (!enabled) return
     if (needsPhone) window.history.replaceState(null, '', '/coach/phone')
-    else if (profile && window.location.pathname === '/coach/phone') window.history.replaceState(null, '', '/')
+    else if (profile && window.location.pathname === '/coach/phone') window.history.replaceState(null, '', '/coach')
   }, [enabled, profile, needsPhone])
 
   if (enabled && failure === 'expired') return <p role="alert">登录已过期，<button onClick={onLogout}>重新登录</button></p>

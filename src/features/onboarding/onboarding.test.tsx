@@ -59,7 +59,7 @@ it('sets the password using a fragment token, signs in, and removes the token fr
   input('password', 'SyntheticPass093!'); input('confirm', 'SyntheticPass093!')
   await act(async () => { host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
   expect(JSON.parse(fetcher.mock.calls.find(([url]) => url.endsWith('/auth/email/reset'))![1]!.body as string)).toEqual({ email: 'coach@example.test', token: 'a'.repeat(64), newPassword: 'SyntheticPass093!' })
-  expect(navigate).toHaveBeenCalledWith('/')
+  expect(navigate).toHaveBeenCalledWith('/coach')
   history.replaceState(null, '', '/')
 })
 it('shows the current permanent invite and copies the full invitation with the coach name', async () => {
@@ -192,7 +192,7 @@ it.each(['coach', 'admin'])('reauthenticates the target email after setup succee
   expect(host.textContent).toContain('newcoach@example.test')
   input('signInPassword', 'SyntheticOnly093!')
   await act(async () => { host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
-  expect(navigate).toHaveBeenCalledWith('/')
+  expect(navigate).toHaveBeenCalledWith('/coach')
   expect(JSON.parse(localStorage.getItem('mpw.user')!).id).toBe('new-user-b')
   const resets = fetcher.mock.calls.filter(([url]) => url.endsWith('/auth/email/reset'))
   expect(resets).toHaveLength(1)
