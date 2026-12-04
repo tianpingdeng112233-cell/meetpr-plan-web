@@ -1,0 +1,29 @@
+/* 总览表格重排（12/03 David 四条）：提醒收成「待处理 + 最多一个状态」，完成率改成练了几次，去掉周总量，力量一栏分 PR、e1RM 两排 */
+.roster-overview-grid{grid-template-columns:230px minmax(120px,1fr) 190px 290px 80px!important}
+.roster-overview-row{min-height:52px;align-items:center}
+.rd-todo{display:flex;align-items:center;gap:14px;min-width:0}
+.rd-acts{display:flex;gap:14px;font-size:13px;color:#111827}
+.rd-acts button{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.rd-acts button::before{content:"";width:6px;height:6px;border-radius:50%;background:#111827}
+.rd-acts b{font-family:var(--font-mono);font-weight:700}
+.rd-state{display:inline-flex;align-items:center;height:22px;padding:0 10px;border-radius:999px;font-size:12px;white-space:nowrap}
+.rd-state.bad{color:#a81e17;background:#fbeceb}
+.rd-state.warn{color:#8a5200;background:#fdf3dc}
+.rd-more{font-size:12px;color:#9ca3af}
+.rd-none{color:#c4c9d0}
+.rd-done{display:flex;align-items:center;gap:10px}
+.rd-done i{flex:none;width:84px;height:4px;border-radius:2px;background:#ece6dc;overflow:hidden;display:block}
+.rd-done i em{display:block;height:100%;border-radius:2px;background:#10715a}
+.rd-done.bad i em{background:#a81e17}
+.rd-done span{font-family:var(--font-mono);font-size:13px;color:#111827;white-space:nowrap}
+.rd-done span small{color:#6b7280;font-size:11px;margin-left:3px}
+.rd-lifts{display:grid;grid-template-columns:44px repeat(3,74px);row-gap:3px;align-items:baseline;font-family:var(--font-mono);font-size:13px}
+.rd-lifts>small{font-size:10.5px;letter-spacing:.06em;color:#8a7561;font-weight:600}
+.rd-lifts span{display:inline-flex;align-items:baseline;gap:5px;color:#111827}
+.rd-lifts span small{font-size:10px;color:#9ca3af}
+.rd-lifts span b{font-weight:600}
+.rd-lifts .pr b{font-weight:700}
+.rd-lifts .e1 b{font-weight:500;color:#4b5563}
+.rd-lifts .up{color:#10715a;font-style:normal;font-size:11px}.rd-lifts .down{color:#a81e17;font-style:normal;font-size:11px}.rd-lifts .flat{color:#9ca3af;font-style:normal;font-size:11px}
+.rd-lifts .nil b{color:#c4c9d0;font-weight:400}
+.roster-overview-head>span:nth-child(4){text-align:left!important;justify-self:start!important}

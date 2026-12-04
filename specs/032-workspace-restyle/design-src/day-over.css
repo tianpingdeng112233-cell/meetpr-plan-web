@@ -1,0 +1,13 @@
+/* 单日展开改成浮层（12/03 David）：编辑器盖在其他天上面，不把下面几周往下挤；宽度仍是看得见的宽度；行高从 58 压到 44。
+   --wk-h 是这一周收起时的高度，--day-left / --day-fit-w 是可见区的左边和宽度，实装时由组件量出来（这里由截图脚本量好写进去）。 */
+.block-week:has(.block-cell.is-editing){height:var(--wk-h)!important;min-height:0!important;overflow:visible!important;position:relative;z-index:6}
+.block-cell.is-editing{position:absolute!important;left:var(--day-left,56px)!important;top:0!important;width:var(--day-fit-w,826px)!important;z-index:7;border-radius:16px!important;overflow:hidden;
+  box-shadow:0 0 0 1px #e0d9ce,0 30px 60px -24px rgba(60,40,10,.45),0 10px 24px -12px rgba(17,24,39,.25)!important}
+.block-cell.is-editing,.block-cell.is-editing.is-selected{border:0!important;outline:0!important}
+.block-cell.is-editing .day,.block-cell.is-editing .day.sel{outline:0!important;border:0!important}
+.block-cell.is-editing .day{border:0!important;box-shadow:none!important}
+.block-cell.is-editing::before,.block-cell.is-editing::after,.block-cell.is-editing .day::before,.block-cell.is-editing .day::after{display:none!important}
+.block-grid:has(.block-cell.is-editing) .block-week:not(:has(.block-cell.is-editing)){opacity:.4;transition:opacity .2s}
+.week-band-day .exercise-row-main>.gcell{height:auto!important;min-height:44px!important;overflow:visible!important;padding-block:4px}
+.block-cell.is-editing .intensity-controls,.block-cell.is-editing .weight-controls{flex-wrap:wrap;row-gap:4px}
+.week-band-day .exrow.has-actuals .exercise-row-main>.gcell{height:auto!important;min-height:44px!important}
