@@ -162,7 +162,7 @@ it('024 keeps the profile, rail and overview in sync through save, clear, unbind
     expect(put).not.toHaveBeenCalled()
     await act(async () => button('保存').click())
     expect(host.querySelector('.student-rail-name .service-term-capsule')?.textContent).toBe('剩 30 天')
-    expect(host.querySelector('[data-alert-kind=service_term]')?.textContent).toBe('服务剩 30 天')
+    expect(host.querySelector('[data-alert-kind=service_term]')).toBeNull()
     // Re-read the contract through GET, then recreate the component (refresh).
     await act(async () => root.render(null))
     await act(async () => render((await refreshCoachStudents())[0]))

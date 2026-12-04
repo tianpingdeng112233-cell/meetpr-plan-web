@@ -5,8 +5,8 @@ import { text, errorText } from './text'
 import './onboarding.css'
 import { trackOnboarding } from './telemetry'
 
-export function OnboardingFrame({ title, children }: { title: string; children: ReactNode }) {
-  return <main className="onboarding"><div className="onboarding-wrap"><header className="onboarding-brand"><a href="/"><Wordmark /></a><span>{text('内测入驻', 'Beta onboarding')}</span></header><h1>{title}</h1>{children}</div></main>
+export function OnboardingFrame({ title, children, className = '' }: { title: string; children: ReactNode; className?: string }) {
+  return <main className={`onboarding ${className}`.trim()}><div className="onboarding-wrap"><header className="onboarding-brand"><a href="/"><Wordmark /></a><span>{text('内测入驻', 'Beta onboarding')}</span></header><h1>{title}</h1>{children}</div></main>
 }
 export function CoachApplicationPage() {
   const [busy, setBusy] = useState(false)

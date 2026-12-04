@@ -243,7 +243,7 @@ it('keeps the edit header compact and opens the date picker only on demand', asy
 })
 
 
-it('lays out intensity and weight controls as one horizontal prescription line', () => {
+it('keeps prescription controls horizontal and allows wrapping inside the day editor', () => {
   const style = document.createElement('style')
   style.textContent = readFileSync('src/features/plan-editor/components/block-grid.css', 'utf8')
   document.head.append(style)
@@ -253,7 +253,7 @@ it('lays out intensity and weight controls as one horizontal prescription line',
     for (const selector of ['.intensity-controls', '.weight-controls']) {
       const controls = cell(1,0).querySelector<HTMLElement>(selector)!
       expect(getComputedStyle(controls).display).toBe('flex')
-      expect(getComputedStyle(controls).flexWrap).toBe('nowrap')
+      expect(getComputedStyle(controls).flexWrap).toBe('wrap')
       expect(getComputedStyle(controls).flexDirection).toBe('row')
     }
     const weights = cell(1,0).querySelector('.weight-controls')!

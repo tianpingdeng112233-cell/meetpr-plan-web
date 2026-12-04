@@ -295,6 +295,15 @@ function clickButton(host: HTMLElement, label: string): void {
   button.dispatchEvent(new MouseEvent('click', { bubbles: true }))
 }
 
+// A lower-priority state remains actionable from the row's +N popover.
+async function revealRosterState(host: HTMLElement, kind: string) {
+  const selector = `[data-alert-kind="${kind}"]`
+  if (!host.querySelector(selector)) {
+    await act(async () => { host.querySelector<HTMLButtonElement>('.overview-more')?.click() })
+  }
+  return document.querySelector<HTMLButtonElement>(selector)
+}
+
 function clickNav(host: HTMLElement, label: string): void {
   const button = [...host.querySelectorAll<HTMLButtonElement>('.coach-nav-item')]
     .find((item) => item.firstElementChild?.textContent === label)
@@ -1362,7 +1371,7 @@ describe('PlanWorkspace editor remount', () => {
     expect(api.publicInvite).toHaveBeenCalledTimes(2)
   })
 
-  it('019 shows invitations and requests above the two-section six-column overview', async () => {
+  it('019 shows invitations and requests above the two-section five-column overview', async () => {
     api.getPlan.mockResolvedValue(plan('总览'))
     api.getBindRequests.mockResolvedValue([bindRequest])
     await act(async () => { root.render(<PlanWorkspace me={me} onLogout={() => {}} />); await settle() })
@@ -1370,14 +1379,14 @@ describe('PlanWorkspace editor remount', () => {
     expect(host.querySelector('.overview-invite')?.textContent).toContain('邀请学员')
     expect(host.querySelectorAll('.overview-invite li')).toHaveLength(4)
     expect(host.querySelector('.request-card')?.textContent).toContain('新学员')
-    expect(host.querySelectorAll('.roster-overview-head > *')).toHaveLength(6)
+    expect(host.querySelectorAll('.roster-overview-head > *')).toHaveLength(5)
     expect(host.querySelectorAll('.overview-section-head')).toHaveLength(2)
     expect(host.querySelector('.roster-segments')).toBeNull()
     expect([...host.querySelectorAll('.coach-nav-item')].some(el => el.textContent?.includes('学员申请'))).toBe(false)
     expect(host.querySelector('.coach-queue-heading')).toBeNull()
   })
 
-  it.each(['rpe_over', 'incomplete', 'behind'] as const)('019 opens the alert day from %s and marks the student viewed', async type => {
+  it.each(['rpe_over', 'incomplete', 'behind'] as const)('032 shows the RPE alert target and suppresses standalone incomplete and behind alerts (%s)', async type => {
     api.realEditor = true
     const target = plan('提醒训练日', 'published')
     api.getStudentPlans.mockResolvedValue([target])
@@ -1392,11 +1401,16 @@ describe('PlanWorkspace editor remount', () => {
     await act(async () => { root.render(<PlanWorkspace me={me} onLogout={() => {}} />); await settle() })
     await act(async () => { clickNav(host, '总览'); await settle() })
     expect(api.markPlanViewed).not.toHaveBeenCalled()
-    await act(async () => { host.querySelector<HTMLButtonElement>(`[data-alert-kind="${type}"]`)!.click(); await settle() })
+    const alert = await revealRosterState(host, type)
+    if (type !== 'rpe_over') {
+      expect(alert).toBeNull()
+      expect(api.markPlanViewed).not.toHaveBeenCalled()
+      return
+    }
+    await act(async () => { alert!.click(); await settle() })
     expect(api.markPlanViewed).toHaveBeenCalledWith('student')
     expect(host.querySelector('.block-edit-head')).not.toBeNull()
-    if (type === 'behind') expect(document.querySelector('[data-plan-shift-panel]')).not.toBeNull()
-    else expect(host.querySelector('[data-alert-set-index="0"] .overview-set-highlight')?.textContent).toBe('第 1 组')
+    expect(host.querySelector('[data-alert-set-index="0"] .overview-set-highlight')?.textContent).toBe('第 1 组')
     await act(async () => { clickNav(host, '总览'); await settle() })
     expect(host.querySelector(`[data-alert-kind="${type}"]`)).toBeNull()
   })
@@ -1406,12 +1420,13 @@ describe('PlanWorkspace editor remount', () => {
     const target = { ...plan('提醒训练日', 'published'), id: 'target' }
     api.getStudentPlans.mockResolvedValue([remembered, target])
     api.getPlan.mockImplementation(async id => id === 'draft' ? remembered : target)
-    api.getOverviewAlerts.mockResolvedValue({ generated_at: '', plan_ending: [], training: [{ student_id: 'student', latest_at: '2026-10-21', items: [{ type: 'incomplete', date: '2026-10-21', plan_day_id: 'day', plan_exercise_id: 'plan-exercise', exercise_id: 'exercise', set_index: 1, reason: 'missing' }] }] })
+    api.getOverviewAlerts.mockResolvedValue({ generated_at: '', plan_ending: [], training: [{ student_id: 'student', latest_at: '2026-10-21', items: [{ type: 'rpe_over', date: '2026-10-21', plan_day_id: 'day', plan_exercise_id: 'plan-exercise', exercise_id: 'exercise', set_index: 1, target_rpe: '7', actual_rpe: '9' }] }] })
     await act(async () => { root.render(<PlanWorkspace me={me} onLogout={() => {}} />); await settle() })
     await act(async () => { clickNav(host, '总览'); await settle() })
     let resolveTarget!: (value: PlanWithChildren) => void
     api.getPlan.mockImplementation(id => id === 'target' ? new Promise(resolve => { resolveTarget = resolve }) : Promise.resolve(remembered))
-    await act(async () => { host.querySelector<HTMLButtonElement>('[data-alert-kind="incomplete"]')!.click(); await settle() })
+    const alert = await revealRosterState(host, 'rpe_over')
+    await act(async () => { alert!.click(); await settle() })
     expect(host.querySelector('.overview-page')).not.toBeNull()
     expect(host.querySelector('[data-testid="current-student"]')).toBeNull()
     await act(async () => { resolveTarget(target); await settle() })
@@ -1423,10 +1438,11 @@ describe('PlanWorkspace editor remount', () => {
     api.getOverviewAlerts.mockResolvedValue({ generated_at: '', training: [], plan_ending: [{ student_id: 'student', plan_id: 'plan', plan_name: '计划', end_date: '2026-10-25', days_left: 3 }] })
     await act(async () => { root.render(<PlanWorkspace me={me} onLogout={() => {}} />); await settle() })
     await act(async () => { clickNav(host, '总览'); await settle() })
-    await act(async () => { host.querySelector<HTMLButtonElement>('[data-alert-kind="plan_ending"]')!.click(); await settle() })
+    const ending = await revealRosterState(host, 'plan_ending')
+    await act(async () => { ending!.click(); await settle() })
     expect(host.querySelector<HTMLInputElement>('[role="dialog"] input[type="date"]')?.value).toBe('2026-10-26')
     await act(async () => { clickButton(host, '取消'); clickNav(host, '总览'); await settle() })
-    expect(host.querySelector('[data-alert-kind="plan_ending"]')?.textContent).toBe('计划剩 3 天')
+    expect((await revealRosterState(host, 'plan_ending'))?.textContent).toBe('计划剩 3 天')
   })
 
   it('019 a low completion tag opens tracking with that student selected', async () => {
@@ -1447,7 +1463,7 @@ describe('PlanWorkspace editor remount', () => {
     expect(host.querySelector('.overview-invite')?.textContent).toContain('暂时没有有效的永久邀请码')
     expect(host.querySelector('.request-card')).not.toBeNull()
     expect(host.querySelector('[data-alert-kind="completion"]')).not.toBeNull()
-    expect(!!host.querySelector('[data-alert-kind="plan_ending"]')).toBe(status === 404)
+    expect(!!(await revealRosterState(host, 'plan_ending'))).toBe(status === 404)
     expect(!!host.querySelector('.overview-alert-error')).toBe(status === 500)
     if (status === 500) {
       api.getOverviewAlerts.mockResolvedValue({ generated_at: '', training: [], plan_ending: [] })
@@ -1478,11 +1494,11 @@ describe('PlanWorkspace editor remount', () => {
     api.getOverviewAlerts.mockImplementation(async () => ({ generated_at: '2026-10-22T12:00:00Z', training: [], plan_ending: published ? [] : [{ student_id: 'student', plan_id: 'ending', plan_name: '当前计划', end_date: '2026-10-24', days_left: 2 }] }))
     await act(async () => { root.render(<PlanWorkspace me={me} onLogout={() => {}} />); await settle() })
     await act(async () => { clickNav(host, '总览'); await settle() })
-    expect(host.querySelector('[data-alert-kind="plan_ending"]')).not.toBeNull()
+    expect(await revealRosterState(host, 'plan_ending')).not.toBeNull()
     await act(async () => { clickNav(host, '计划编排'); await settle() })
     await act(async () => { host.querySelector<HTMLButtonElement>('[data-testid="publish-plan"]')!.click(); await settle() })
     await act(async () => { clickNav(host, '总览'); await settle() })
-    expect(host.querySelector('[data-alert-kind="plan_ending"]')).toBeNull()
+    expect(await revealRosterState(host, 'plan_ending')).toBeNull()
   })
 
   it('019 refreshes alerts only while visible and plan-viewed failures never block editing', async () => {
@@ -1559,7 +1575,7 @@ describe('PlanWorkspace editor remount', () => {
 
     expect(api.getExerciseStatsOverview).toHaveBeenCalledTimes(2)
     expect(host.textContent).not.toContain('e1RM 拉取失败')
-    expect(host.querySelector('[data-student-id="student"] .roster-completion')?.textContent).toContain('75%')
+    expect(host.querySelector('[data-student-id="student"] .roster-completion')?.textContent).toContain('3 / 4 练')
   }, 15_000)
 
   it('silently boots with catalog ordering when usage stats are unavailable', async () => {
@@ -1810,7 +1826,7 @@ describe('PlanWorkspace editor remount', () => {
     })
   }, 15_000)
 
-  it('计划更新会拒绝在途旧周吨位，并只展示按需重拉的新值', async () => {
+  it('计划更新后编辑器保留重新拉取的学员进度，忽略较早的响应', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-07-27T12:00:00Z'))
     const summary = studentPlan({
@@ -1821,49 +1837,20 @@ describe('PlanWorkspace editor remount', () => {
       startDate: '2026-07-20',
       endDate: '2026-08-02',
     })
-    const tonnagePlan = (targetValue: string): PlanWithChildren => ({
+    const currentPlan = (dayId: string): PlanWithChildren => ({
       ...summary,
       plan_weeks: 2,
-      days: [{
-        id: 'week-two',
-        plan_id: summary.id,
-        day_of_week: 1,
-        week_number: 2,
-        sort_order: 0,
-        shifted_to_date: null,
-        exercises: [{
-          id: 'exercise-row',
-          plan_day_id: 'week-two',
-          exercise_id: exercise.id,
-          is_main_lift: true,
-          sort_order: 0,
-          target: null,
-          notes: null,
-          sets: [{
-            id: 'tonnage-set',
-            plan_exercise_id: 'exercise-row',
-            set_number: 1,
-            target_reps: 10,
-            target_reps_max: null,
-            intensity_mode: 'weight',
-            target_value: targetValue,
-            set_type: 'working',
-            rest_seconds: null,
-            coach_note: null,
-            created_at: '2026-07-20T00:00:00Z',
-          }],
-        }],
-      }],
+      days: [{ ...plan('动作').days[0], id: dayId, plan_id: summary.id, week_number: 2, completed_at: null }],
     })
     api.getStudentPlanHandoff.mockResolvedValue({ current_plan_id: summary.id, plans: [{ ...summary, handoff_status: 'current' }] })
-    const oldPlan = tonnagePlan('50')
-    const freshPlan = tonnagePlan('100')
-    let resolveOldTonnage!: (value: PlanWithChildren) => void
+    const oldPlan = currentPlan('old-day')
+    const freshPlan = currentPlan('fresh-day')
+    let resolveOld!: (value: PlanWithChildren) => void
     api.getStudentPlans.mockResolvedValue([summary])
     api.publishPlan.mockResolvedValue(summary)
     api.getPlan
       .mockResolvedValueOnce(oldPlan)
-      .mockImplementationOnce(() => new Promise<PlanWithChildren>((resolve) => { resolveOldTonnage = resolve }))
+      .mockImplementationOnce(() => new Promise<PlanWithChildren>((resolve) => { resolveOld = resolve }))
       .mockResolvedValueOnce(freshPlan)
 
     await act(async () => {
@@ -1878,17 +1865,12 @@ describe('PlanWorkspace editor remount', () => {
       await editorProps.onSave?.(editorProps.initialWeeks)
       await settle()
     })
+    expect(api.captureEditorProps.mock.calls.at(-1)?.[0].studentPlanCursor).toMatchObject({ kind: 'day', dayId: 'fresh-day' })
     await act(async () => {
-      clickButton(host, '总览')
+      resolveOld(oldPlan)
       await settle()
     })
-    expect(host.querySelector('[data-student-id="student"] .roster-number')?.textContent).toBe('1.0t')
-
-    await act(async () => {
-      resolveOldTonnage(oldPlan)
-      await settle()
-    })
-    expect(host.querySelector('[data-student-id="student"] .roster-number')?.textContent).toBe('1.0t')
+    expect(api.captureEditorProps.mock.calls.at(-1)?.[0].studentPlanCursor).toMatchObject({ kind: 'day', dayId: 'fresh-day' })
   }, 15_000)
 
   it('反馈刷新后的新视频不会被较早发出的后台响应覆盖', async () => {
@@ -2625,16 +2607,16 @@ describe('PlanWorkspace editor remount', () => {
     expect(options.filter(option => option.tag.includes('待接续'))).toHaveLength(upcomingCount)
   })
 
-  it('110 overview tonnage uses the old current plan even with a newer published plan', async () => {
+  it('110 editor progress uses the old current plan even with a newer published plan', async () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-19T12:00:00Z'))
     const [oldSummary, nextSummary] = handoffFixture.plans
     const old = { ...plan('old', 'published'), ...oldSummary, trainee_id: 'student', status: 'published' as const }
     const next = { ...plan('next', 'published'), ...nextSummary, trainee_id: 'student', status: 'published' as const }
+    old.days[0] = { ...old.days[0], id: 'old-current-day', completed_at: null }
     api.getStudentPlanHandoff.mockResolvedValue(handoffFixture)
     api.getStudentPlans.mockResolvedValue([next, old]); api.getPlan.mockImplementation(async (id: string) => id === old.id ? old : next)
     await act(async () => { root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle() })
-    await act(async () => { clickButton(host, '总览'); await settle() })
-    expect(host.querySelector('[data-student-id="student"] .roster-number')?.textContent).toBe('0.5t')
+    expect(api.captureEditorProps.mock.calls.at(-1)?.[0].studentPlanCursor).toMatchObject({ kind: 'day', dayId: 'old-current-day' })
   })
 
 })

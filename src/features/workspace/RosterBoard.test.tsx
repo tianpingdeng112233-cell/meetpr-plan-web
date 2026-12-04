@@ -144,21 +144,35 @@ describe('RosterBoard overview', () => {
     expect(onOpen).not.toHaveBeenCalled()
   })
 
-  it('019 shows all overflow tags in a viewport popover outside the scroll container', async () => {
-    onTestFinished(() => { vi.restoreAllMocks() })
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(110)
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ x: 100, y: 700, left: 100, right: 180, top: 700, bottom: 722, width: 80, height: 22, toJSON() {} })
-    await renderBoard()
-    const more = [...host.querySelectorAll<HTMLButtonElement>('.overview-overflow button')].find(button => button.textContent?.startsWith('+'))!
-    expect(more).toBeTruthy()
+  it('032 keeps actionable counts and shows only the most urgent state plus the remaining count', async () => {
+    const board = deriveOverviewBoard({ students, dataByStudent, plansByStudent: {}, conversations: [conversation] })
+    const row = board.attention.find(row => row.student.id === 'a')!
+    row.tags.push(
+      { kind: 'plan_ending', count: 1, daysLeft: 1, tone: 'yellow', at: null },
+      { kind: 'completion', count: 1, tone: 'red', at: null },
+      { kind: 'rpe_over', count: 1, tone: 'red', at: null },
+      { kind: 'service_term', count: 1, daysLeft: 7, tone: 'yellow', at: null },
+      { kind: 'incomplete', count: 3, tone: 'yellow', at: null },
+      { kind: 'behind', count: 2, tone: 'gray', at: null },
+    )
+    const render = () => act(async () => root.render(<RosterBoard students={students} selectedStudentId="a"
+      dataByStudent={dataByStudent} plansByStudent={{}} conversations={[conversation]} board={board}
+      onSelect={onSelect} onOpen={onOpen} />))
+    await render()
+    const visible = host.querySelector('[data-student-id="a"] .overview-tags')!
+    expect([...visible.querySelectorAll('button')].map(b => b.dataset.alertKind ?? b.textContent))
+      .toEqual(['chat', 'service_term', '+3'])
+    const more = visible.querySelector<HTMLButtonElement>('.overview-overflow button')!
     await act(async () => more.focus())
-    const popover = document.body.querySelector<HTMLElement>('.overview-tag-popover')!
-    expect(popover).not.toBeNull()
-    expect(host.querySelector('.roster-overview-scroll')?.contains(popover)).toBe(false)
-    expect(popover.querySelectorAll('button')).toHaveLength(2)
-    expect(Number.parseFloat(popover.style.top)).toBeLessThan(700)
+    const popover = document.body.querySelector('.overview-tag-popover')!
+    expect(host.contains(popover)).toBe(false)
+    expect(popover.querySelectorAll('button')).toHaveLength(3)
     await act(async () => popover.querySelector<HTMLButtonElement>('[data-alert-kind="plan_ending"]')!.click())
     expect(onOpen).toHaveBeenCalledWith('a')
+    row.tags.find(tag => tag.kind === 'service_term')!.daysLeft = 8
+    await render()
+    expect([...visible.querySelectorAll('button')].map(b => b.dataset.alertKind ?? b.textContent))
+      .toEqual(['chat', 'completion', '+2'])
   })
 
   it('019 groups the actual rows into attention and normal without filter tabs', async () => {
@@ -173,7 +187,7 @@ describe('RosterBoard overview', () => {
 
   it('019 fallback planning tags remain actionable only for pending students', async () => {
     await renderBoard()
-    expect(host.querySelectorAll('[data-alert-kind="plan_ending"]')).toHaveLength(2)
+    expect(host.querySelectorAll('[data-alert-kind="plan_ending"]')).toHaveLength(1)
     expect(host.querySelector('[data-student-id="b"] [data-alert-kind="plan_ending"]')).toBeNull()
 
     await act(async () => {
@@ -259,39 +273,23 @@ describe('RosterBoard overview', () => {
     })
     expect(host.querySelectorAll('[data-student-id="a"] .state-cell-skeleton')).toHaveLength(0)
     await act(async () => vi.advanceTimersByTime(150))
-    expect(host.querySelectorAll('[data-student-id="a"] .state-cell-skeleton').length).toBeGreaterThanOrEqual(4)
+    expect(host.querySelectorAll('[data-student-id="a"] .state-cell-skeleton').length).toBeGreaterThanOrEqual(3)
     expect(host.querySelector<HTMLElement>('[data-student-id="a"]')?.classList.contains('roster-overview-row')).toBe(true)
   })
 
-  it('isolates a failed field, retries its request, and restores successful content', async () => {
-    const retryTonnage = vi.fn()
-    const failed: RosterDataByStudent = {
-      a: { ...dataByStudent.a, weekTonnageKg: FAILED_ROSTER_DATUM },
-    }
-    const render = async (data: RosterDataByStudent) => act(async () => root.render(
-      <RosterBoard
-        students={[students[0]]}
-        selectedStudentId="a"
-        dataByStudent={data}
-        plansByStudent={{ a: [] }}
-        conversations={null}
-        onSelect={onSelect}
-        onOpen={onOpen}
-        onRetryWeekTonnage={retryTonnage}
-      />,
-    ))
-
-    await render(failed)
-    const row = host.querySelector('[data-student-id="a"]')!
-    expect(row.querySelector('.roster-completion')?.textContent).toContain('90%')
-    expect(row.querySelector('.state-inline-fail')?.textContent).toBe('↻失败')
-    await act(async () => row.querySelector<HTMLButtonElement>('.state-inline-fail')?.click())
-    expect(retryTonnage).toHaveBeenCalledWith('a')
-    expect(onSelect).not.toHaveBeenCalled()
-
-    await render({ a: { ...dataByStudent.a, weekTonnageKg: 6200 } })
-    expect(host.querySelector('[data-student-id="a"] .roster-number')?.textContent).toBe('6.2t')
-    expect(host.querySelector('[data-student-id="a"] .state-inline-fail')).toBeNull()
+  it('032 shows four-week training counts and omits weekly tonnage', async () => {
+    const render = (trained: number, planned: number) => act(async () => root.render(<RosterBoard
+      students={[students[0]]} selectedStudentId="a" dataByStudent={{ a: { ...dataByStudent.a,
+        overview: { ...overview(.75), recent_4w: { trained_days: trained, total_planned_days: planned, completion_rate: .75 } },
+      } }} plansByStudent={{}} conversations={null} onSelect={onSelect} onOpen={onOpen} />))
+    await render(9, 12)
+    expect(host.querySelector('.roster-overview-head')?.textContent).toContain('近 4 周训练')
+    expect(host.querySelector('.roster-completion')?.textContent).toBe('9 / 12 练')
+    expect(host.textContent).not.toMatch(/周总量|75%|7.4t/)
+    await render(0, 12)
+    expect(host.querySelector('.roster-completion')?.textContent).toBe('0 / 12 练')
+    await render(0, 0)
+    expect(host.querySelector('.roster-completion-missing')?.textContent).toBe('—')
   })
 
   it('keeps e1RM failure separate from an authoritative empty response', async () => {
@@ -305,7 +303,7 @@ describe('RosterBoard overview', () => {
     expect(retryOverview).toHaveBeenCalledTimes(1)
 
     await act(async () => root.render(<RosterE1rmBadges overview={overview(0)} />))
-    expect(host.textContent).toBe('尚无实测或登记值')
+    expect(host.textContent).toBe('PRS—B—D—e1RMS—B—D—')
   })
 
   it('moves the selected row with J/K, opens it with Enter, and exempts focused inputs', async () => {
@@ -366,7 +364,7 @@ describe('RosterBoard overview', () => {
     expect(onSelect).toHaveBeenCalledTimes(calls)
   })
 
-  it('renders e1RM badges from the backend trend, falling back to registered values', async () => {
+  it('032 displays PR above measured e1RM and keeps missing measurements separate', async () => {
     const original = { a: dataByStudent.a.overview, b: dataByStudent.b.overview }
     onTestFinished(() => {
       dataByStudent.a.overview = original.a
@@ -382,7 +380,7 @@ describe('RosterBoard overview', () => {
         deadlift: { trend: 'up', points: [{ date: '2026-07-20', value: '180.2' }] },
       },
     }
-    // 乙:老后端无 e1rm_series——回落登记值置灰;丙:两者皆无——显示明确空态。
+    // 老接口可只有登记值。
     dataByStudent.b.overview = { ...overview(.7), one_rm: { squat: '120', bench: '80', deadlift: '150' } }
     await renderBoard()
 
@@ -393,9 +391,10 @@ describe('RosterBoard overview', () => {
     expect(badge(0, 'squat').querySelector('.trend-down')).not.toBeNull()
     expect(badge(0, 'bench').textContent).toBe('B100')      // trend=new 不显示箭头
     expect(badge(0, 'deadlift').querySelector('.trend-up')?.textContent).toBe('↑')
-    expect(badge(1, 'squat').textContent).toBe('S120')
-    expect(badge(1, 'squat').classList.contains('registered')).toBe(true)
-    expect(badge(1, 'squat').getAttribute('title')).toContain('登记值')
-    expect(host.querySelector('[data-student-id="c"] .roster-e1rm-empty')?.textContent).toBe('尚无实测或登记值')
+    expect(badge(1, 'squat').textContent).toBe('S—')
+    expect(host.querySelector('[data-student-id="b"] .roster-lifts')?.textContent)
+      .toBe('PRS120B80D150e1RMS—B—D—')
+    expect(host.querySelector('[data-student-id="c"] .roster-lifts')?.textContent)
+      .toBe('PRS—B—D—e1RMS—B—D—')
   })
 })

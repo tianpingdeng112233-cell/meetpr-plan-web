@@ -62,16 +62,17 @@ export function deriveOverviewBoard(input: Parameters<typeof deriveRosterRows>[0
   return { attention, normal: rows.filter(row => !row.needsAttention), redCount: attention.length + (input.requestCount ?? 0) }
 }
 
-/** Widths are measured by the view; the pure split keeps overflow counting testable. */
-export function splitOverviewTags(tags: readonly OverviewTag[], widths: readonly number[], available: number, overflowWidth = 40) {
-  const total = widths.reduce((sum, width) => sum + width, 0) + Math.max(0, tags.length - 1) * 6
-  if (total <= available) return { visible: [...tags], hidden: [] as OverviewTag[] }
-  let used = 0, count = 0
-  while (count < tags.length && used + widths[count] + 6 + overflowWidth <= available) {
-    used += widths[count] + 6
-    count++
-  }
-  return { visible: tags.slice(0, count), hidden: tags.slice(count) }
+// Keep the source alerts intact for grouping, navigation and the student rail.
+export function splitOverviewTags(tags: readonly OverviewTag[]) {
+  const actions = tags.filter(tag => tag.kind === 'chat' || tag.kind === 'videos')
+  const priority = ['service_term', 'completion', 'rpe_over', 'plan_ending'] as const
+  const states = priority.flatMap(kind => {
+    const tag = tags.find(item => item.kind === kind)
+    if (!tag || (kind === 'service_term' && (tag.daysLeft ?? Infinity) > 7)) return []
+    return [tag]
+  })
+  const [first, ...overflow] = states
+  return { actions, first, overflow }
 }
 
 export function overviewTagLabel(tag: OverviewTag): string {

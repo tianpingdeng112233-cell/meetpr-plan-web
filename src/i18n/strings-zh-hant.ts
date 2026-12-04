@@ -847,7 +847,7 @@ const hantStats = {
     board: {
         e1rmBackend: "e1RM \u00B7 \u5F8C\u7AEF\u6EFE\u52D5\u503C", registered1rm: "\u767B\u8A18 1RM", weightRatioE1rm: (weight: number) => `${weight} \u00F7 e1RM`, playSetVideo: "\u64AD\u653E\u8A72\u7D44\u5F71\u7247", allStudents: "\u5168\u90E8\u5B78\u54E1",
         pending: "\u5F85\u6392", attention: "\u9700\u95DC\u6CE8", overview: "\u5B78\u54E1\u7E3D\u89BD", filter: "\u5B78\u54E1\u7BE9\u9078", levelWeight: "\u7D1A\u5225 / \u9AD4\u91CD",
-        completionRate: "\u5B8C\u6210\u7387", weeklyVolume: "\u9031\u7E3D\u91CF", meetDistance: "\u8DDD\u8CFD", nextWeekPlan: "\u4E0B\u9031\u8AB2\u8868", pendingVideos: "\u5F85\u770B\u5F71\u7247", unreadMessages: "\u672A\u8B80\u8A0A\u606F",
+        fourWeekTraining: "\u8FD1 4 \u9031\u8A13\u7DF4", sessionUnit: "\u7DF4", completionRate: "\u5B8C\u6210\u7387", weeklyVolume: "\u9031\u7E3D\u91CF", meetDistance: "\u8DDD\u8CFD", nextWeekPlan: "\u4E0B\u9031\u8AB2\u8868", pendingVideos: "\u5F85\u770B\u5F71\u7247", unreadMessages: "\u672A\u8B80\u8A0A\u606F",
         openPendingVideos: (name: string) => `\u958B\u555F${name}\u7684\u8AB2\u8868\u7DE8\u6392\uFF0C\u64AD\u653E\u7B2C\u4E00\u6BB5\u5F85\u770B \u2192`,
         openUnreadMessages: (name: string) => `\u958B\u555F${name}\u7684\u8AB2\u8868\u7DE8\u6392\uFF0C\u5C55\u958B\u804A\u5929 \u2192`, notRegistered: "\u672A\u5831\u540D",
         planned: "\u5DF2\u6392", planNextWeek: "\u6392\u4E0B\u9031 \u21B5", noMatchingStudents: "\u66AB\u7121\u7B26\u5408\u689D\u4EF6\u7684\u5B78\u54E1", dashboard: "\u5B78\u54E1\u770B\u677F",

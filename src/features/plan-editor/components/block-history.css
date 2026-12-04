@@ -37,7 +37,7 @@
 .block-plan-dialog label { display:grid; gap:7px; }
 .block-plan-name-weeks { display:flex; gap:16px; }
 .block-plan-name-weeks label { min-width:0; flex:1; }
-.block-plan-dialog input { max-width:100%; border:1px solid #e5e7eb; border-radius:8px; padding:8px; font:inherit; box-sizing:border-box; }
+.block-plan-dialog input { --r-md:12px; max-width:100%; border:1px solid var(--bd); border-radius:var(--r-md); padding:8px; font:inherit; box-sizing:border-box; }
 .block-plan-dialog fieldset input { width:110px; }
 .block-week-options,.block-training-days,.block-first-days { display:flex; gap:6px; }
 .block-plan-dialog fieldset button { border:1px solid #e5e7eb; background:#f5f6f8; color:#111827; border-radius:8px; padding:8px 10px; cursor:pointer; font:inherit; }
@@ -52,20 +52,39 @@
 .block-pattern-preview { display:flex; gap:6px; flex-wrap:wrap; }
 .block-pattern-preview span { background:#f5f6f8; border-radius:6px; padding:5px 7px; font:11px var(--font-mono); }
 .plan-editor,.block-plan-dialog,.block-plan-menu {
-  --page-bg:#f5f6f8; --card-bg:#fff; --panel-bg:#f5f6f8; --txt:#111827; --sec:#4b5563; --mut:#5c6371;
-  --faint:#9ca3af; --bd:#e5e7eb; --line:#e9ebee; --ink:#111827; --accent:#111827; --warn:#4b5563;
-  --warn-soft:#fef3c7; --gold:#111827; --amber:#111827; --tint:#fef3c7; --tint-bd:#e5e7eb;
-  --ink-soft:#4b5563; --border-strong:#e5e7eb; --fg-secondary:#4b5563; --fg-tertiary:#5c6371;
+  --txt:#111827; --sec:#4b5563; --mut:#5c6371;
+  --faint:#9ca3af; --accent:#111827; --warn:#4b5563;
+  --warn-soft:#fef3c7; --gold:#111827; --amber:#111827;
+  --fg-secondary:#4b5563; --fg-tertiary:#5c6371;
 }
 .block-topbar { background:#fff; gap:10px; padding:0 16px; }
 .block-topbar button { height:36px; border:1px solid #e5e7eb; border-radius:8px; background:white; color:#111827; padding:0 10px; font:600 14px var(--font-sans); cursor:pointer; flex-shrink:0; }
 .block-topbar small { color:#5c6371; font-size:12px; font-weight:400; }
 .block-topbar button[aria-expanded="true"] { border-color:#111827; }
-.block-topbar .block-primary { background:#111827; color:white; border-color:#111827; font-size:12px; }
+.block-topbar .block-primary { padding-inline:16px; border-radius:var(--r-pill); background:var(--ink); color:white; border-color:#111827; font-size:12px; }
 .block-topbar button:disabled { opacity:.5; cursor:default; }
-.block-topbar .plan-autosave-status { margin:0; font-size:12px; max-width:320px; overflow:hidden; text-overflow:ellipsis; }
+.block-topbar :is([data-plan-menu-trigger],[data-plan-handoff]) {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Reserve a hoverable status indicator. The period keeps its intrinsic width
+   until the bar can no longer fit even this much status text. */
+.block-topbar .plan-autosave-status {
+  display: block;
+  flex: 1 0 3em;
+  min-width: 0;
+  max-width: max-content;
+  white-space: nowrap;
+  margin: 0;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.block-topbar .plan-autosave-status > span { display:inline-block; margin-right:6px; vertical-align:middle; }
 .block-menu-backdrop { position:fixed; inset:0; z-index:70; }
-.block-plan-menu { position:fixed; width:300px; z-index:80; border:1px solid #e5e7eb; border-radius:10px; background:white; padding:6px; box-shadow:0 8px 30px #11182720; max-height:calc(100vh - 100px); overflow:auto; color:#111827; }
+.block-plan-menu { position:fixed; width:300px; z-index:80; border:1px solid var(--card-border); border-radius:14px; background:white; padding:6px; box-shadow:var(--menu-shadow); max-height:calc(100vh - 100px); overflow:auto; color:#111827; }
 .block-plan-menu header { padding:8px; color:#5c6371; font-size:12px; }
 .block-plan-menu button { width:100%; text-align:left; border:0; background:white; color:#111827; padding:9px 8px; border-radius:6px; cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:8px; font:13px var(--font-sans); }
 .block-plan-menu button:hover { background:#f5f6f8; }
@@ -76,7 +95,7 @@
 .block-shift-notice { padding:6px 16px; background:#fef3c7; color:#111827; font-size:12px; }
 .block-shift-notice button { margin-left:8px; border:0; background:none; text-decoration:underline; color:inherit; cursor:pointer; }
 .plan-editor .week-band-badge.deadlift { color:#4b5563; border-color:#e5e7eb; background:#f5f6f8; }
-.plan-editor :focus-visible,.block-plan-dialog :focus-visible,.block-plan-menu :focus-visible { outline:2px solid #111827; outline-offset:1px; }
+.plan-editor :focus-visible,.block-plan-dialog :focus-visible,.block-plan-menu :focus-visible { outline:2px solid var(--focus-ring); outline-offset:1px; }
 .plan-editor ::selection { background:#fef3c7; color:#111827; }
 
 .block-topbar .published-dirty { background:#fef3c7; color:#111827; border-radius:6px; padding:4px 6px; }
