@@ -1,0 +1,9 @@
+/* 单日展开（12/03 David：展开后太大，下拉框文字被挡）。
+   原因：展开的那一天横跨一周七列，宽 7×205≈1495px，可看得见的区域只有约 886px，右边 600 多像素（重量、备注）要横向滚动才看得到；动作名一列就占了 417px。
+   改法：展开的编辑器只占看得见的宽度并贴住左边，列宽按内容重新分；下拉框不再写死 54px，按文字撑开，字号从 8–9px 提到 11px。
+   实装时宽度应取滚动区的可见宽度（这里按 1440 宽窗口写成定值示意）。 */
+.block-cell.is-editing{position:sticky!important;left:56px;width:var(--day-fit-w,826px)!important;max-width:none;z-index:3}
+.block-cell.is-editing .day{width:100%!important}
+.week-band-day .exercise-row-main,.week-band-day .gridhead{grid-template-columns:28px minmax(140px,1.3fr) 44px 92px minmax(232px,1.5fr) minmax(150px,1fr) minmax(70px,.7fr)!important}
+.day select{width:auto!important;min-width:54px;font-size:11px!important;padding:0 16px 0 6px!important;text-overflow:clip}
+.day .intensity-controls,.day .weight-controls{gap:4px}
