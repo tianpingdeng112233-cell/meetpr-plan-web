@@ -121,6 +121,15 @@ describe('RosterBoard overview', () => {
     })
   }
 
+  it('keeps the five headers and displays a placeholder roster for a new coach', () => {
+    act(() => root.render(<RosterBoard students={[]} selectedStudentId="" dataByStudent={{}} plansByStudent={{}}
+      conversations={[]} onSelect={onSelect} onOpen={onOpen} />))
+    expect(host.querySelectorAll('.roster-overview-head > span')).toHaveLength(5)
+    expect(host.textContent).toContain('还没有学员')
+    expect(host.querySelector('.overview-section-head')).toBeNull()
+    expect(host.querySelector('.roster-overview button')).toBeNull()
+  })
+
   it('019 keeps video and chat counts actionable as reminder tags', async () => {
     const onOpenVideos = vi.fn(), onOpenChat = vi.fn()
     await act(async () => root.render(<RosterBoard students={students} selectedStudentId="a"

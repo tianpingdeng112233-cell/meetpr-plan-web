@@ -29,7 +29,6 @@ import { reconcileImportedPlan, resizeServerPlanWeeks } from '../plan-editor/rec
 import { saveBlockPlan } from '../plan-editor/saveBlockPlan'
 import { PlanEditor } from '../plan-editor/PlanEditor'
 import { buildWeeks as buildSampleWeeks } from '../plan-editor/sampleData'
-import { SamplePreviewBanner } from './SamplePreviewBanner'
 import type { Week } from '../plan-editor/types'
 import { planEndISO, todayISO, weekdayIndex } from '../plan-editor/components/PlanCalendarControls'
 import { BackfillHistoryDialog, CompletePlanDialog, DeletePlanDialog, NewPlanDialog } from './PlanDialogs'
@@ -99,6 +98,9 @@ export function PlanWorkspace({ onLogout, me }: Props) {
   const alertsVersion = useRef(0)
   const [newPlanStart, setNewPlanStart] = useState<string | undefined>()
   const [dayIntent, setDayIntent] = useState<import('../plan-editor/PlanEditor').PlanDayIntent | null>(null)
+  const [accepted, setAccepted] = useState<CoachBindRequest | null>(null)
+  useEffect(() => { if (view !== 'board') setAccepted(null) }, [view])
+  const [openedEndedId, setOpenedEndedId] = useState('')
   const [bindRequests, setBindRequests] = useState<CoachBindRequest[]>([])
   const [conversations, setConversations] = useState<ChatConversation[] | null>(null)
   const [sessionDead, setSessionDead] = useState(false)
@@ -734,12 +736,23 @@ export function PlanWorkspace({ onLogout, me }: Props) {
       const version = ++rosterVersion.current
       try {
         const next = await refreshCoachStudents({ include_ended: true })
-        if (alive && version === rosterVersion.current) setStudents(next)
+        if (!alive || version !== rosterVersion.current) return
+        setStudents(next)
+        const first = activeStudents.length === 0 && next.find(student => student.bond_status !== 'ended')
+        if (first && catalog) {
+          try {
+            await loadStudent(first.id, catalog)
+            void loadRosterBackground(next.filter(student => student.bond_status !== 'ended'), first.id)
+          } catch (cause) {
+            const fallback = S.workspace.plan.openStudentPlanFailed
+            setError({ message: errText(cause, fallback), retry: { kind: 'student', id: first.id, fallback, openEditor: false } })
+          }
+        }
       } catch { /* Keep the last roster available; retry on the next focus. */ }
     }
     window.addEventListener('focus', refresh)
     return () => { alive = false; window.removeEventListener('focus', refresh) }
-  }, [])
+  }, [activeStudents.length, catalog, loadStudent, loadRosterBackground])
 
   const cancelEditorIntent = () => { intentSequence.current += 1; setEditorIntent(null); setChatVideoIntent(null); setDayIntent(null); setExerciseNoteIntent(null) }
 
@@ -758,18 +771,30 @@ export function PlanWorkspace({ onLogout, me }: Props) {
     if (id === studentId) return
     setStudentId(id)
   }
-  const refreshStudentsAfterAccept = async () => {
+  const refreshStudentsAfterAccept = async (request: CoachBindRequest) => {
+    setAccepted(request)
     const previousIds = new Set(activeStudents.map((student) => student.id))
     const version = ++rosterVersion.current
     const [next] = await Promise.all([
       refreshCoachStudents({ include_ended: true }).catch(() => null),
       refreshBindRequests(),
     ])
-    if (!next || version !== rosterVersion.current) return
+    if (version !== rosterVersion.current) return
+    if (!next) {
+      const fallback = S.workspace.plan.reloadFailed
+      setError({ message: fallback, retry: { kind: 'boot', fallback } })
+      return
+    }
     setStudents(next)
     setBindLostIds(previous => new Set([...previous].filter(id => !next.some(student => student.id === conversations?.find(conversation => conversation.id === id)?.other_party.id && student.bond_status !== 'ended'))))
-    const firstStudentId = !studentId ? next[0]?.id : undefined
-    if (firstStudentId && catalog) await loadStudent(firstStudentId, catalog)
+    const firstStudentId = previousIds.size === 0 ? next.find(student => student.id === request.student_id)?.id : undefined
+    if (firstStudentId && catalog) {
+      try { await loadStudent(firstStudentId, catalog) }
+      catch (cause) {
+        const fallback = S.workspace.plan.openStudentPlanFailed
+        setError({ message: errText(cause, fallback), retry: { kind: 'student', id: firstStudentId, fallback, openEditor: false } })
+      }
+    }
     const addedStudents = next.filter((student) => !previousIds.has(student.id))
     if (addedStudents.length > 0) {
       void loadRosterBackground(next.filter(student => student.bond_status !== 'ended'), firstStudentId ?? studentId)
@@ -1006,10 +1031,15 @@ export function PlanWorkspace({ onLogout, me }: Props) {
     }
   }
 
-  const overviewBoard = useMemo(() => deriveOverviewBoard({
-    students: activeStudents, dataByStudent: rosterDataByStudent, plansByStudent, conversations, videosByStudent,
-    alerts, requestCount: bindRequests.length,
-  }), [activeStudents, rosterDataByStudent, plansByStudent, conversations, videosByStudent, alerts, bindRequests.length])
+  const overviewBoard = useMemo(() => {
+    const board = deriveOverviewBoard({
+      students: activeStudents, dataByStudent: rosterDataByStudent, plansByStudent, conversations, videosByStudent,
+      alerts, requestCount: bindRequests.length,
+    })
+    const fresh = accepted && [...board.attention, ...board.normal].find(row => row.student.id === accepted.student_id)
+    if (!fresh) return board
+    return { ...board, attention: [fresh, ...board.attention.filter(row => row !== fresh)], normal: board.normal.filter(row => row !== fresh) }
+  }, [accepted, activeStudents, rosterDataByStudent, plansByStudent, conversations, videosByStudent, alerts, bindRequests.length])
 
   const retryWorkspace = async () => {
     if (!error || errorRetrying) return
@@ -1082,8 +1112,9 @@ export function PlanWorkspace({ onLogout, me }: Props) {
   }
   if (booting) return <Centered><span style={{ color: 'var(--fg-tertiary)' }}>{S.common.loadingEllipsis}</span></Centered>
 
-  const hasStudents = students.length > 0
-  const sampleWeeks = hasStudents ? [] : buildSampleWeeks()
+  const hasActiveStudents = activeStudents.length > 0
+  const showEditorPreview = !hasActiveStudents && !(studentId && (openedEndedId === studentId || legacyStudentFromLocation() === studentId))
+  const sampleWeeks = showEditorPreview && view === 'editor' ? buildSampleWeeks() : []
   const selectedStudent = students.find(student => student.id === studentId)
   const studentEnded = selectedStudent?.bond_status === 'ended'
   const studentName = selectedStudent?.alias ?? selectedStudent?.display_name ?? ''
@@ -1099,6 +1130,7 @@ export function PlanWorkspace({ onLogout, me }: Props) {
     if (!preserveIntent) cancelEditorIntent()
     const sequence = intentSequence.current
     if (!catalog) return false
+    if (students.find(student => student.id === id)?.bond_status === 'ended') setOpenedEndedId(id)
     if (view === 'editor' && id === studentId) { acknowledgePlanView(id); return true }
     if (view === 'editor' && leaveGuardRef.current && !(await leaveGuardRef.current())) return false
     try {
@@ -1229,25 +1261,28 @@ export function PlanWorkspace({ onLogout, me }: Props) {
       }))}
       onCommandStudent={async id => { await openStudentEditor(id) }}
       onCommandExercise={openExerciseFromCommand}
-      studentRail={view === 'editor' && hasStudents ? <StudentRail students={students.map(student => Array.isArray(videosByStudent[student.id]) ? { ...student, pending_video_count: videosByStudent[student.id]!.filter(video => video.viewed_at == null).length } : student)} currentStudentId={studentId} onSelect={async id => { await openStudentEditor(id) }} /> : undefined}
+      studentRail={view === 'editor' && students.length > 0 ? <StudentRail students={students.map(student => Array.isArray(videosByStudent[student.id]) ? { ...student, pending_video_count: videosByStudent[student.id]!.filter(video => video.viewed_at == null).length } : student)} currentStudentId={studentId} onSelect={async id => { await openStudentEditor(id) }} /> : undefined}
     >
       {sessionDead && <div className="chat-session-banner">{S.workspace.plan.sessionExpired}</div>}
-      {view === 'editor' && !hasStudents && (
-        <div style={{ position: 'relative', height: '100%' }}>
-          <PlanEditor
-            key="sample-preview"
-            initialWeeks={sampleWeeks}
-            weeksCount={sampleWeeks.length}
-            studentName={S.workspace.plan.sampleStudent}
-            planName={S.workspace.plan.samplePlan}
-            exerciseIndex={index}
-            onOpenVideos={() => editorFeedbackRef.current?.openFeedbackVideo()}
-            onBackToBoard={() => { void changeView('board') }}
-          />
-          <SamplePreviewBanner onRefresh={() => window.location.reload()} />
+      {view === 'editor' && showEditorPreview && (
+        <div className="workspace-preview">
+          <div className="preview-content" {...{ inert: '' }}>
+            <PlanEditor
+              key="sample-preview" readOnly samplePreview
+              initialWeeks={sampleWeeks}
+              weeksCount={sampleWeeks.length}
+              studentName={S.workspace.plan.sampleStudent}
+              planName={S.workspace.plan.samplePlan}
+              exerciseIndex={index}
+            />
+          </div>
+          <button className="preview-invite-link" onClick={async () => {
+            if (await changeView('board')) requestAnimationFrame(() => document.querySelector<HTMLElement>('.overview-page .overview-invite')?.focus())
+          }}>{S.workspace.overview.invite}</button>
+          <OverviewInvite preview loadInvitation={loadOverviewInvitation} />
         </div>
       )}
-    {view === 'editor' && hasStudents && <div ref={editorShellRef} style={{ position: 'relative', height: '100%' }}>
+    {view === 'editor' && !showEditorPreview && <div ref={editorShellRef} style={{ position: 'relative', height: '100%' }}>
       <PlanEditor
         key={planId || `empty-${studentId}`}
         previousCycle={previousCycle}
@@ -1494,23 +1529,24 @@ export function PlanWorkspace({ onLogout, me }: Props) {
     {view === 'board' && <div className="overview-page">
       <div className="overview-top"><OverviewInvite loadInvitation={loadOverviewInvitation} /><RequestsPanel requests={bindRequests} onRequestsChanged={applyBindRequests} onAccepted={refreshStudentsAfterAccept} /></div>
       {alerts.status === 'failed' && <div className="overview-alert-error" role="alert">{S.workspace.overview.failed} · <button onClick={() => void refreshAlerts()}>{S.common.retry}</button></div>}
-      {activeStudents.length > 0 ? <StudentBoard
+      <StudentBoard acceptedId={accepted?.student_id}
           students={activeStudents} selectedStudentId={studentId} dataByStudent={rosterDataByStudent}
           plansByStudent={plansByStudent} conversations={conversations} board={overviewBoard}
           onSelect={selectBoardStudent} onOpen={(id) => { void openStudentEditor(id) }}
           videosByStudent={videosByStudent} onOpenTag={(id, tag) => { void openOverviewTag(id, tag) }}
           onRetryOverview={refreshRosterOverview} onRetryProfile={refreshRosterProfile}
-        /> : <div className="empty-page">{S.workspace.overview.empty}</div>}
+        />
+      {accepted && activeStudents.some(student => student.id === accepted.student_id) && <div className="accepted-notice" role="status"><i aria-hidden="true">✓</i>{S.workspace.requests.accepted(accepted.display_name)}
+        <button onClick={() => void openStudentEditor(accepted.student_id)}>{S.workspace.requests.writePlan}</button></div>}
     </div>}
-    {view === 'tracking' && (hasStudents
-      ? <TrackingDashboard
-          students={students}
+    {view === 'tracking' && <TrackingDashboard
+          loadInvitation={loadOverviewInvitation}
+          students={hasActiveStudents ? students : []}
           selectedStudentId={studentId}
           onStudentChange={setStudentId}
           overview={isFailedRosterDatum(rosterDataByStudent[studentId]?.overview) ? null : rosterDataByStudent[studentId]?.overview}
           onEnsureOverview={ensureTrackingOverview}
-        />
-      : <div className="empty-page">{S.workspace.plan.acceptForTracking}</div>)}
+        />}
     </CoachShell>
   )
 }

@@ -1056,8 +1056,11 @@ export function VideoWorkbench({
                 </div>
               </div>
               {embedded && <div className="history-progress-track">
+                <div className="history-timeline" aria-hidden="true">
+                  <span className="history-played" style={{ width: `${markerPositionPercent(currentTime * 1000, duration)}%` }} />
+                  {markers.map(marker => <i key={marker.id} className="history-marker-tick" style={{ left: `${markerPositionPercent(marker.time_ms, duration)}%` }} />)}
+                </div>
                 <input className="history-progress" type="range" aria-label={S.video.progress} min={0} max={Number.isFinite(duration) ? duration : 0} step="any" value={currentTime} disabled={!duration} onChange={event => seekTo(Number(event.target.value))} />
-                {markers.map(marker => <i key={marker.id} className={`history-marker-tick ${marker.level}`} style={{ left: `${markerPositionPercent(marker.time_ms, duration)}%` }} />)}
               </div>}
               <div className={embedded ? "video-controls history-transport" : "video-controls"} lang={embedded ? resolveLocale() : undefined}>
                 <button
@@ -1194,7 +1197,7 @@ export function VideoWorkbench({
                                   }
                                 }}
                               >
-                                <i className={`marker-level ${marker.level}`}>{S.block.markerLevel[marker.level]}</i>
+                                {!embedded && <i className={`marker-level ${marker.level}`}>{S.block.markerLevel[marker.level]}</i>}
                                 <time>{embedded ? `${timeLabel(marker.time_ms / 1000)}.${Math.floor(marker.time_ms % 1000 / 100)}` : timeLabel(marker.time_ms / 1000)}</time>
                                 <span>{marker.note}</span>
                                 {marker.annotation_url && <em className="video-marker-annotated" aria-label={S.video.hasAnnotation}>✏️</em>}

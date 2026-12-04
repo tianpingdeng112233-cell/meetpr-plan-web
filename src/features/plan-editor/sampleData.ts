@@ -1,18 +1,12 @@
 import type { Week, DayCol, ExerciseRow, SetBox, IntensityMode } from './types'
 import { fmt, S } from '../../i18n/strings'
 
-// Ported from the design bundle's buildWeeks() — xty 吕子豪 12-week sample.
-// Used until the backend plan API is wired in.
+// Five local example weeks for the workspace preview.
 
 const r2 = (n: number) => Math.round(n / 2.5) * 2.5
 const ramp = (s: number, inc: number, n: number) =>
   Array.from({ length: n }, (_, i) => s + inc * i)
 const fill = (v: number, n: number) => Array<number>(n).fill(v)
-
-function dlabel(w: number, d: number): string {
-  const dt = new Date(2026, 5, 2 + (w - 1) * 7 + d)
-  return fmt.monthDay(dt, () => `${dt.getMonth() + 1}/${dt.getDate()}`)
-}
 
 interface RowOpt {
   reps?: number | string
@@ -63,7 +57,12 @@ function mkRow(name: string, opt: RowOpt = {}): ExerciseRow {
   }
 }
 
-export function buildWeeks(): Week[] {
+export function buildWeeks(today = new Date()): Week[] {
+  const monday = today.getDate() - (today.getDay() + 6) % 7
+  function dlabel(week: number, dow: number) {
+    const date = new Date(today.getFullYear(), today.getMonth(), monday + (week - 1) * 7 + dow)
+    return fmt.monthDay(date, () => `${date.getMonth() + 1}/${date.getDate()}`)
+  }
   rid = 0
   const weeks: Week[] = []
   for (let w = 1; w <= 5; w++) {
@@ -119,7 +118,7 @@ export function buildWeeks(): Week[] {
       num: w,
       num2: String(w).padStart(2, '0'),
       range: `${dlabel(w, 0)} – ${dlabel(w, 6)}`,
-      isCurrent: isCur,
+      isCurrent: w === 1,
       vol: `SQ ${sq} / BP ${bp} / DL ${dl} KG`,
       days,
     })

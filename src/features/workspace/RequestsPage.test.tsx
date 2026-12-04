@@ -22,12 +22,12 @@ describe('Overview invitation (moved from RequestsPage)', () => {
     boundary.getPublicInvite.mockResolvedValue({ valid: true, coach_display_name: '李教练' })
   })
   afterEach(() => { act(() => root.unmount()); host.remove(); setLocale('zh'); vi.restoreAllMocks(); Reflect.deleteProperty(navigator, 'clipboard') })
-  async function render() { await act(async () => { root.render(<OverviewInvite />); for (let i = 0; i < 20; i++) await Promise.resolve() }) }
+  async function render(preview = false) { await act(async () => { root.render(<OverviewInvite preview={preview} />); for (let i = 0; i < 20; i++) await Promise.resolve() }) }
   function copy(label = '复制邀请消息') { return [...host.querySelectorAll('button')].find(button => button.textContent === label)! }
-  it('copies the same complete invitation as welcome and also copies its link', async () => {
+  it.each([false, true])('copies the complete invitation and its link (preview %s)', async preview => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
-    await render()
+    await render(preview)
     await act(async () => copy().click())
     const link = `${location.origin}/i/YLS72NJERE`
     expect(writeText).toHaveBeenCalledWith(invitationMessage(link, 'YLS72NJERE', '李教练'))
@@ -35,7 +35,7 @@ describe('Overview invitation (moved from RequestsPage)', () => {
     await act(async () => copy('复制链接').click())
     expect(writeText).toHaveBeenLastCalledWith(link)
     expect(host.querySelector('img[alt="学员邀请二维码"]')?.getAttribute('src')).toMatch(/^data:image\/svg\+xml/)
-    expect(host.querySelector('a[download]')?.getAttribute('download')).toBe('meetpr-invite.svg')
+    expect(host.querySelector('a[download]')?.getAttribute('download')).toBe(preview ? undefined : 'meetpr-invite.svg')
   })
   it.each([
     ['zh', '复制链接', '链接已复制'],
@@ -101,49 +101,53 @@ describe('024 accept with an optional service term', () => {
     onboarding: { completed: true, upload_count: 0, deadlift_style: null } }
   beforeEach(() => { host = document.createElement('div'); document.body.append(host); root = createRoot(host); vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(2026, 0, 31)) })
   afterEach(() => { act(() => root.unmount()); host.remove(); setLocale('zh'); vi.restoreAllMocks(); vi.useRealTimers() })
+  const click = async (scope: Element, label: string) => act(async () =>
+    [...scope.querySelectorAll('button')].find(button => button.textContent === label)!.click())
   it.each([
-    ['zh', '接受', '服务期可在学员资料栏随时修改。'],
-    ['zh-Hant', '接受', '服務期可在學員資料欄隨時修改。'],
-    ['en', 'Accept', 'You can change the term anytime in the student panel.'],
-  ] as const)('accepts with or without a date at the API boundary in %s', async (locale, accept, hint) => {
+    ['zh', '接受', '先不设', '自定'], ['zh-Hant', '接受', '先不設', '自定'], ['en', 'Accept', 'Skip for now', 'Custom'],
+  ] as const)('accepts with an optional term in %s', async (locale, accept, skip, custom) => {
     const { api } = await import('../../api/client')
     const post = vi.spyOn(api, 'post').mockResolvedValue({})
     const changed = vi.fn(), accepted = vi.fn()
     setLocale(locale)
     await act(async () => root.render(<RequestsPanel requests={[request]} onRequestsChanged={changed} onAccepted={accepted} />))
-    expect(host.textContent).toContain(hint)
-    const actions = host.querySelector('.request-actions')!
-    const decisions = actions.querySelector('.request-decision-buttons')!
-    expect(decisions).not.toBeNull()
-    expect([...decisions.querySelectorAll('button')].map(button => button.className)).toEqual(['request-reject', 'accept'])
-    const fields = actions.querySelector('.request-term-fields')!
-    expect(fields.querySelector('input[type=date]')).not.toBeNull()
-    expect(fields.querySelectorAll('.service-term-shortcuts button')).toHaveLength(2)
-    expect([...actions.children]).toEqual([fields, decisions])
-    const input = host.querySelector<HTMLInputElement>('input[type=date]')!
-    expect(input).not.toBeNull()
-    expect(input.value).toBe('') // A returning student's old term must not come back.
-    const click = async (label: string) => act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === label)!.click())
-    await click(accept)
+    expect(host.querySelector('input[type=date]')).toBeNull()
+    await click(host, accept)
+    const dialog = () => host.querySelector('[role=dialog]')!
+    expect(dialog().querySelector('[aria-pressed=true]')?.textContent).toBe(skip)
+    expect(dialog().querySelectorAll('[aria-pressed]')).toHaveLength(4)
+    expect(post).not.toHaveBeenCalled()
+    await click(dialog(), accept)
     expect(post).toHaveBeenLastCalledWith('/coach/bind-requests/term-request/accept', { skip_evaluation: true })
-    expect(accepted).toHaveBeenCalledTimes(1)
+    expect(accepted).toHaveBeenCalledWith(request)
+    await click(host, accept)
+    await click(dialog(), custom)
+    const input = dialog().querySelector('input')!
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '2026-11-07')
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    await click(accept)
+    await click(dialog(), accept)
     expect(post).toHaveBeenLastCalledWith('/coach/bind-requests/term-request/accept', { skip_evaluation: true, service_until: '2026-11-07' })
-    expect(changed).toHaveBeenLastCalledWith([])
+    expect(changed).toHaveBeenCalledWith([])
   })
-  it('month shortcuts only edit the input and always start from today', async () => {
+  it('shows month-end presets and confirms rejection in the workspace', async () => {
     const { api } = await import('../../api/client')
     const post = vi.spyOn(api, 'post').mockResolvedValue({})
-    await act(async () => root.render(<RequestsPanel requests={[request]} onRequestsChanged={vi.fn()} onAccepted={vi.fn()} />))
-    const click = async (label: string) => act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === label)!.click())
-    await click('+1 个月')
-    expect(host.querySelector<HTMLInputElement>('input[type=date]')?.value).toBe('2026-02-28')
-    await click('+3 个月')
-    expect(host.querySelector<HTMLInputElement>('input[type=date]')?.value).toBe('2026-04-30')
+    const changed = vi.fn()
+    await act(async () => root.render(<RequestsPanel requests={[request]} onRequestsChanged={changed} onAccepted={vi.fn()} />))
+    await click(host, '接受')
+    const dialog = () => host.querySelector('[role=dialog]')!
+    await click(dialog(), '1 个月')
+    expect(dialog().textContent).toContain('2026 年 2 月 28 日')
+    await click(dialog(), '3 个月')
+    expect(dialog().textContent).toContain('2026 年 4 月 30 日')
+    await click(dialog(), '取消')
+    await click(host, '拒绝')
+    expect(dialog().textContent).toContain('王明')
     expect(post).not.toHaveBeenCalled()
+    await click(dialog(), '拒绝')
+    expect(post).toHaveBeenCalledWith('/coach/bind-requests/term-request/reject', {})
+    expect(changed).toHaveBeenCalledWith([])
   })
 })

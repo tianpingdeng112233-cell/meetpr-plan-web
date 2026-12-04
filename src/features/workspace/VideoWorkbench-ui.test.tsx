@@ -668,7 +668,7 @@ describe('Feedback history rail and shared portrait workbench', () => {
       expect(marker.textContent).toBe(locale === 'en' ? '＋Mark' : '＋打点')
       expect(marker.getAttribute('aria-label')).toBe(locale === 'en' ? 'Add marker here' : '在此处打点')
       expect([...transport.querySelectorAll('.video-frame-step')].map(button => button.textContent)).toEqual(locale === 'en' ? ['‹', '›'] : ['‹ 帧', '帧 ›'])
-      expect(getComputedStyle(transport).flexWrap).toBe(locale === 'en' ? 'nowrap' : 'wrap')
+      expect(getComputedStyle(transport).flexWrap).toBe('nowrap')
       if (locale === 'en') {
         expect(getComputedStyle(transport.querySelector('.video-frame-step')!).width).toBe('24px')
         expect(getComputedStyle(transport.querySelector('.video-speeds button')!).paddingLeft).toBe('4px')
@@ -741,6 +741,23 @@ describe('Feedback history rail and shared portrait workbench', () => {
     await render(videos[0], false)
     expect(host.querySelector('.video-rpe-calibration')).toBeNull()
     expect(sidebar.querySelector('.video-rpe-calibration')).toBeNull()
+  })
+
+  it('keeps the played track and markers on the same timeline when seeking', async () => {
+    api.getVideoMarkers.mockResolvedValue([{ ...initialMarker, time_ms: 2000 }])
+    await act(async () => {
+      root.render(<VideoWorkbench studentId="student-1" videos={videos} onRefreshVideos={async () => {}}
+        embedded={{ video: videos[0], title: 'W1 · D1', anchor: { current: host }, onClose: () => {} }} />)
+      mounted = true
+      await settle()
+    })
+    const video = host.querySelector('video')!
+    Object.defineProperty(video, 'duration', { value: 8 })
+    act(() => video.dispatchEvent(new Event('loadedmetadata')))
+    setInput(host.querySelector<HTMLInputElement>('.history-progress')!, '4')
+    expect(video.currentTime).toBe(4)
+    expect(host.querySelector<HTMLElement>('.history-played')?.style.width).toBe('50%')
+    expect(host.querySelector<HTMLElement>('.history-marker-tick')?.style.left).toBe('25%')
   })
 
   it('013 portrait annotations use the approved yellow and keep the original frame aspect ratio', async () => {

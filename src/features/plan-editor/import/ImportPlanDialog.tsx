@@ -310,8 +310,8 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
           }}>{skippedUnreadable.has(w.index) ? S.sheetImport.undoSkipUnreadable : S.sheetImport.skipUnreadable}</button></div>
       </div>)}
       <div className="import-footnote"><b>{S.sheetImport.attention}</b><small>{S.sheetImport.attentionHint}</small></div>
-      <div className="import-doubts">{(Object.keys(counts) as (keyof typeof counts)[]).filter(kind => kind !== 'empty_week' || counts[kind]).map(kind => <div key={kind} data-doubt-count={kind}>
-        <span className="import-doubt-label">{S.sheetImport.doubts[kind]}</span><span>{kind === 'no_date' && !counts.no_date ? S.sheetImport.allDated : S.sheetImport.doubtHints[kind]}
+      <div className="import-doubts">{(Object.keys(counts) as (keyof typeof counts)[]).filter(kind => (kind !== 'empty_week' && kind !== 'no_date') || counts[kind]).map(kind => <div key={kind} data-doubt-count={kind}>
+        <span className="import-doubt-label">{S.sheetImport.doubts[kind]}</span><span>{S.sheetImport.doubtHints[kind]}
           {kind === 'inferred' && counts.inferred > 0 && <button type="button" className="import-confirm-all" aria-pressed={inferredConfirmed} onClick={() => setInferredConfirmed(value => !value)}>{inferredConfirmed ? S.sheetImport.undoConfirmAll : S.sheetImport.confirmAll}</button>}
         </span><b>{counts[kind]}</b>
         {kind === 'new_exercise' && <small>{newNames.join(' · ')}</small>}

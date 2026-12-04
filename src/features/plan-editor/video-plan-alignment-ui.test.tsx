@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { act, createRef, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -45,6 +46,29 @@ it('marks the playing day without selecting or opening it for editing, then clea
   await click(host.querySelector('.history-player header button')!)
   expect(host.querySelector('.video-day-selected')).toBeNull()
   expect(onSave).not.toHaveBeenCalled()
+})
+
+it('keeps the normal day frame around the highlighted video exercise, including on hover', async () => {
+  await render()
+  const style = document.createElement('style')
+  style.textContent = readFileSync('src/features/plan-editor/components/block-grid.css', 'utf8')
+  host.append(style)
+  const day = blockCell(host, 1, 0)
+  const frame = () => {
+    const css = getComputedStyle(day)
+    return [css.borderColor, css.boxShadow, css.outline]
+  }
+  const normal = frame()
+  await open('v-0')
+  expect.soft(frame()).toEqual(normal)
+  await act(async () => day.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
+  expect(frame()).toEqual(normal)
+  expect(getComputedStyle(day.querySelector('.block-brick.video-highlight')!).outline).toContain('solid')
+  await act(async () => {
+    day.focus()
+    day.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+  })
+  expect(getComputedStyle(day).outline).toContain('var(--focus-ring)')
 })
 
 it('aligns the first and last day to the player, preserves manual browsing across hover and rerender, and realigns on reopen', async () => {
