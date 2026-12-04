@@ -130,6 +130,41 @@ export function BlockGrid(props: Props) {
     scroller.addEventListener('scroll', onScroll)
     return () => { observer?.disconnect(); scroller.removeEventListener('scroll', onScroll) }
   }, [byDay, props.weeks.length, columnWidth, props.comparisonRows])
+  // Remember natural row heights while collapsed, including late font/data changes.
+  const weekCount = props.weeks.length
+  useLayoutEffect(() => {
+    if (byDay || !ref.current || typeof ResizeObserver === 'undefined') return
+    const weeks = ref.current.querySelectorAll<HTMLElement>('.block-week')
+    const record = (week: HTMLElement) => {
+      if (week.querySelector('.is-editing')) return
+      const height = week.getBoundingClientRect().height
+      if (height) week.style.setProperty('--collapsed-height', `${height}px`)
+    }
+    const observer = new ResizeObserver(entries => entries.forEach(entry => record(entry.target as HTMLElement)))
+    weeks.forEach(week => { record(week); observer.observe(week) })
+    return () => observer.disconnect()
+  }, [byDay, weekCount])
+
+  useLayoutEffect(() => {
+    if (byDay || !props.editing) return
+    const cell = ref.current?.querySelector<HTMLElement>('.block-cell.is-editing')
+    const week = cell?.closest<HTMLElement>('.block-week')
+    const scroller = week?.closest<HTMLElement>('.scroller')
+    if (!cell || !week || !scroller) return
+    const align = () => {
+      // The absolute cell spans grid lines 1 / -1, so its containing block
+      // starts at the week, even if the clicked day is several columns across.
+      const inset = 14
+      const left = scroller.getBoundingClientRect().left + scroller.clientLeft + inset - week.getBoundingClientRect().left
+      cell.style.setProperty('--editor-left', `${left}px`)
+      cell.style.setProperty('--editor-width', `${scroller.clientWidth - inset * 2}px`)
+    }
+    align()
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(align) : null
+    observer?.observe(scroller)
+    scroller.addEventListener('scroll', align, { passive: true })
+    return () => { observer?.disconnect(); scroller.removeEventListener('scroll', align) }
+  }, [byDay, props.editing?.wnum, props.editing?.dow])
   useEffect(() => { cleanup.current?.(); setInsertMenu(null); setColumnEditor(null) }, [props.layout])
   useEffect(() => {
     if (!props.editing) return
@@ -276,7 +311,8 @@ export function BlockGrid(props: Props) {
       const bounds = { left: Math.min(x, e.clientX), top: Math.min(y, e.clientY), right: Math.max(x, e.clientX), bottom: Math.max(y, e.clientY) }
       setRectangle({ left: bounds.left, top: bounds.top, width: bounds.right - bounds.left, height: bounds.bottom - bounds.top })
       const intersects = (el: Element) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.left < bounds.right && r.right > bounds.left && r.top < bounds.bottom && r.bottom > bounds.top }
-      const cells = [...(ref.current?.querySelectorAll<HTMLElement>('[data-block-week]') ?? [])].filter(el => el.style.visibility !== 'hidden' && intersects(el))
+      const candidates = origin.classList.contains('is-editing') ? [origin] : [...(ref.current?.querySelectorAll<HTMLElement>('[data-block-week]') ?? [])]
+      const cells = candidates.filter(el => el.style.visibility !== 'hidden' && intersects(el))
       const days = cells.flatMap(el => el.dataset.dow == null ? [] : [{ wnum: Number(el.dataset.blockWeek), dow: Number(el.dataset.dow) }])
       const rows = cells.length === 1 ? [...cells[0].querySelectorAll<HTMLElement>('[data-rowid]')].filter(intersects).map(el => el.dataset.rowid!) : []
       props.onSelectRectangle(days, rows)
@@ -348,7 +384,7 @@ export function BlockGrid(props: Props) {
             onMouseEnter={() => props.onHoverDay?.(day?.serverDayId ?? null)} onMouseLeave={() => props.onHoverDay?.(null)}
             data-block-day-id={day?.serverDayId ?? undefined} data-block-week={week.num} data-dx={cell.dx} data-dow={day?.dow} tabIndex={day ? 0 : -1}
             aria-label={cell.dayNumber ? `W${week.num} D${cell.dayNumber}` : `W${week.num} ${DOW_LABELS[grid.columns[cell.dx].weekday]}`}
-            style={{ gridColumn: editing && editColumns ? `${editColumns.start + 2} / ${byDay ? editColumns.end + 2 : -1}` : position.column + 2,
+            style={{ gridColumn: editing && editColumns ? (byDay ? `${editColumns.start + 2} / ${editColumns.end + 2}` : '1 / -1') : position.column + 2,
               gridRow: byDay ? position.row + 2 : 1, visibility: covered ? 'hidden' : undefined }}
             onClick={event => { if (day) props.onOpen(week, day, event) }}
             onContextMenu={event => { if (day) props.onContext(event, week, day) }}

@@ -451,15 +451,6 @@ export function PlanWorkspace({ onLogout, me }: Props) {
     return fetchRosterWeekTonnage(id)
   }, [fetchRosterWeekTonnage, updateRosterData])
 
-  const refreshRosterPlans = useCallback((id: string) => {
-    updateRosterData(id, { plansError: false })
-    void fetchStudentPlans(id).then((studentPlans) => {
-      if (studentPlans && rosterDataByStudentRef.current[id]?.weekTonnageKg === undefined) {
-        void fetchRosterWeekTonnage(id)
-      }
-    }).catch(() => undefined)
-  }, [fetchRosterWeekTonnage, fetchStudentPlans, updateRosterData])
-
   const updateStudentPlans = useCallback((
     id: string,
     update: (current: PlanResponse[]) => PlanResponse[],
@@ -1509,8 +1500,6 @@ export function PlanWorkspace({ onLogout, me }: Props) {
           onSelect={selectBoardStudent} onOpen={(id) => { void openStudentEditor(id) }}
           videosByStudent={videosByStudent} onOpenTag={(id, tag) => { void openOverviewTag(id, tag) }}
           onRetryOverview={refreshRosterOverview} onRetryProfile={refreshRosterProfile}
-          onRetryWeekTonnage={(id) => refreshRosterWeekTonnage(id, true)}
-          onRetryPlans={refreshRosterPlans}
         /> : <div className="empty-page">{S.workspace.overview.empty}</div>}
     </div>}
     {view === 'tracking' && (hasStudents

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deriveOverviewBoard } from './overviewBoard'
+import { deriveOverviewBoard, splitOverviewTags, type OverviewTag } from './overviewBoard'
 
 describe('overview board', () => {
   it('counts attention students once, keeps behind-only students normal, and sorts latest first', () => {
@@ -52,15 +52,6 @@ it('only falls back to next-week planning for a 404, never for errors or loading
   expect(deriveOverviewBoard({ ...input, alerts: { status: 'loading' } }).redCount).toBe(0)
 })
 
-it('splits overflow without losing reminders and fits exact widths', async () => {
-  const { splitOverviewTags } = await import('./overviewBoard')
-  const tags = ['rpe_over', 'incomplete', 'chat'].map(kind => ({ kind, tone: 'white', count: 1, at: null })) as import('./overviewBoard').OverviewTag[]
-  expect(splitOverviewTags(tags, [80, 60, 50], 202).hidden).toHaveLength(0)
-  expect(splitOverviewTags(tags, [80, 60, 50], 150).visible.map(tag => tag.kind)).toEqual(['rpe_over'])
-  expect(splitOverviewTags(tags, [80, 60, 50], 150).hidden).toHaveLength(2)
-  expect(splitOverviewTags(tags, [80, 60, 50], 40).hidden).toHaveLength(3)
-})
-
 it('orders plan-ending reminders by when the three-day window began, not the future deadline', () => {
   const board = deriveOverviewBoard({
     students: ['ending', 'message'].map(id => ({ id, display_name: id, status: 'active', evaluation: null })),
@@ -95,4 +86,19 @@ it('024 leaves unset terms and ended bindings without tags', () => {
   ], dataByStudent: {}, plansByStudent: {}, conversations: [], reference: new Date(2026, 10, 4) })
   expect([...board.normal, ...board.attention].flatMap(row => row.tags)).toEqual([])
   expect(board.redCount).toBe(0)
+})
+
+it('032 keeps hidden alerts available to the board and returns states in display priority order', () => {
+  const tags: OverviewTag[] = [
+    { kind: 'plan_ending', tone: 'yellow', count: 1, at: null },
+    { kind: 'behind', tone: 'gray', count: 2, at: null },
+    { kind: 'completion', tone: 'red', count: 1, at: null },
+    { kind: 'service_term', tone: 'red', count: 1, daysLeft: 0, at: null },
+    { kind: 'videos', tone: 'white', count: 3, at: null },
+  ]
+  const { actions, first, overflow } = splitOverviewTags(tags)
+  expect(actions).toEqual([tags[4]])
+  expect(first).toBe(tags[3])
+  expect(overflow).toEqual([tags[2], tags[0]])
+  expect(tags[1].kind).toBe('behind')
 })

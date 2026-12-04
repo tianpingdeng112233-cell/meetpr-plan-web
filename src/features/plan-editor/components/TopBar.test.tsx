@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -37,6 +38,37 @@ describe('plan editor context bar', () => {
     await act(async () => host.querySelector<HTMLButtonElement>('[data-plan-menu-trigger]')!.click())
     expect(document.body.textContent).not.toContain('← 总览')
     expect(document.body.textContent).not.toContain('修改学员姓名')
+  })
+
+  it.each([
+    [false, '草稿 · 已自动保存 · 8 个动作待填全或需修正（内容已云端暂存）', '发布给学员'],
+    [true, '已发布给 学员 C · 有未推送修改（暂存中…）', '更新计划'],
+  ] as const)('gives the status only the space left by identity and actions (published=%s)', async (published, statusText, action) => {
+    const css = readFileSync('src/index.css', 'utf8') + readFileSync('src/features/plan-editor/components/block-history.css', 'utf8')
+    await act(async () => root.render(<>
+      <style>{css}</style>
+      <TopBar studentName="学员 C" planName="力量积累 · 8 周" published={published} publishedDirty={published}
+        statusText={statusText} handoffLabel="学员正在练" studentProgress="学员进度 11/24"
+        issueCount={1} onPublish={vi.fn()} onSave={vi.fn()} />
+    </>))
+
+    const student = host.querySelector('.block-student-name')!
+    const period = getComputedStyle(host.querySelector('[data-plan-menu-trigger]')!)
+    const status = host.querySelector<HTMLElement>('[data-testid="plan-save-status"]')!
+    const statusStyle = getComputedStyle(status)
+    expect(getComputedStyle(student).flexShrink).toBe('0')
+    expect(getComputedStyle(buttonByText(host, action)).flexShrink).toBe('0')
+    expect(period.flexBasis).toBe('auto')
+    expect(period.flexShrink).toBe('1')
+    // The period starts at its content width. Only surplus space grows the status beyond its floor.
+    expect(statusStyle.flexBasis).toBe('3em')
+    expect(statusStyle.flexGrow).toBe('1')
+    expect(statusStyle.flexShrink).toBe('0')
+    expect(statusStyle.maxWidth).toBe('max-content')
+    expect(statusStyle.whiteSpace).toBe('nowrap')
+    expect(statusStyle.overflow).toBe('hidden')
+    expect(statusStyle.textOverflow).toBe('ellipsis')
+    expect(status.title).toBe(statusText)
   })
 
   it('keeps ended students read-only while allowing plan switching', async () => {
