@@ -128,15 +128,14 @@ function WorkspaceApp({ enabled, path, navigate }: { enabled: boolean; path: str
     if (user.role === 'admin') content = <AdminWorkspace onLogout={onLogout} />
     else if (user.role === 'coach') content = <CoachSession key={user.id} enabled={enabled} me={user} onLogout={onLogout} />
     else content = null
-  } else if (enabled && (path === '/coach' || requireCoachLogin)) {
-    content = <CoachLoginPage onLogin={onLogin} />
+  } else if (path === '/coach' || requireCoachLogin) {
+    content = <CoachLoginPage smsEnabled={enabled} onLogin={onLogin} />
   } else {
     content = (
       <LoginScreen
         selfSignup={enabled}
         onLogin={onLogin}
-        onSampleMode={requireCoachLogin ? undefined : () => setView('sample')}
-        coachOnboarding={requireCoachLogin}
+        onSampleMode={() => setView('sample')}
       />
     )
   }

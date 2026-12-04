@@ -6,7 +6,7 @@ import type { AuthUser } from './api/types'
 const auth = vi.hoisted(() => ({ currentUser: vi.fn(), logout: vi.fn() }))
 
 vi.mock('./api/auth', () => ({ currentUser: auth.currentUser, logout: auth.logout }))
-vi.mock('./features/auth/LoginScreen', () => ({ LoginScreen: ({ onLogin }: { onLogin: (user: AuthUser) => void }) => <button data-testid="login" onClick={() => onLogin(auth.currentUser())}>login</button> }))
+vi.mock('./features/auth/CoachLoginPage', () => ({ CoachLoginPage: ({ onLogin }: { onLogin: (user: AuthUser) => void }) => <button data-testid="login" onClick={() => onLogin(auth.currentUser())}>login</button> }))
 vi.mock('./features/workspace/PlanWorkspace', () => ({ PlanWorkspace: () => <div data-testid="coach">coach</div> }))
 vi.mock('./features/admin/AdminWorkspace', () => ({ AdminWorkspace: () => <div data-testid="admin">admin</div> }))
 vi.mock('./features/plan-editor/PlanEditor', () => ({ PlanEditor: () => <div>sample</div> }))
