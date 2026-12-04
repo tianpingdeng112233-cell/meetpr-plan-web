@@ -91,6 +91,7 @@ export interface RosterBoardProps {
   videosByStudent?: Readonly<Record<string, StudentVideo[] | null | undefined>>
   onOpenVideos?: (studentId: string) => void
   onOpenChat?: (studentId: string) => void
+  acceptedId?: string
   board?: OverviewBoard
   onOpenTag?: (studentId: string, tag: OverviewTag) => void
   onSelect: (studentId: string) => void
@@ -133,6 +134,7 @@ export function RosterBoard({
   videosByStudent,
   onOpenVideos,
   onOpenChat,
+  acceptedId,
   board: suppliedBoard,
   onOpenTag,
   onSelect,
@@ -175,11 +177,11 @@ export function RosterBoard({
   }, 10)
 
   return (
-    <section className="roster-overview" aria-label={S.stats.board.overview}>
+    <section className={`roster-overview${students.length ? '' : ' roster-preview'}`} aria-label={S.stats.board.overview}>
       <div className="roster-overview-scroll">
       <div
         className="roster-overview-grid roster-overview-head"
-        style={{ gridTemplateColumns: ROSTER_GRID_COLUMNS }}
+        style={students.length ? { gridTemplateColumns: ROSTER_GRID_COLUMNS } : undefined}
         data-grid-columns={ROSTER_GRID_COLUMNS}
       >
         <span>{S.stats.board.athlete}</span>
@@ -188,7 +190,7 @@ export function RosterBoard({
         <span>PR / e1RM</span>
         <span className="roster-cell-right">{S.stats.board.meetDistance}</span>
       </div>
-        {(['attention', 'normal'] as const).map(section => <section key={section} className={`overview-section ${section}`}>
+        {students.length > 0 && (['attention', 'normal'] as const).map(section => <section key={section} className={`overview-section ${section}`}>
           <header className="overview-section-head"><i />{S.workspace.overview[section]}<small>{board[section].length}</small></header>
           {board[section].map((row) => {
           const selected = row.student.id === selectedStudentId
@@ -204,7 +206,7 @@ export function RosterBoard({
           return (
             <div
               key={row.student.id}
-              className={`roster-overview-grid roster-overview-row${selected ? ' selected' : ''}`}
+              className={`roster-overview-grid roster-overview-row${row.student.id === acceptedId ? ' just-accepted' : ''}${selected ? ' selected' : ''}`}
               style={{ gridTemplateColumns: ROSTER_GRID_COLUMNS }}
               data-grid-columns={ROSTER_GRID_COLUMNS}
               data-student-id={row.student.id}
@@ -216,12 +218,14 @@ export function RosterBoard({
                 <b>{row.student.display_name}</b>
                 <small className="roster-overview-profile">{profileMetric(row.data.profile)}</small>
               </span>
-              <OverviewTags tags={row.tags} onOpen={tag => {
+              {row.student.id === acceptedId && !plansByStudent[row.student.id]?.length
+                ? <div className="overview-tags"><span className="overview-tag yellow">{S.workspace.requests.unscheduled}</span></div>
+                : <OverviewTags tags={row.tags} onOpen={tag => {
                 if (onOpenTag) onOpenTag(row.student.id, tag)
                 else if (tag.kind === 'videos') onOpenVideos?.(row.student.id)
                 else if (tag.kind === 'chat') onOpenChat?.(row.student.id)
                 else onOpen(row.student.id)
-              }} />
+              }} />}
               <RosterCellState loading={overviewLoading} width={56} align="left">
                 {overviewFailed
                   ? <InlineFail retry={() => onRetryOverview?.(row.student.id)} />
@@ -241,7 +245,11 @@ export function RosterBoard({
             </div>
           )
         })}</section>)}
-        {visibleRows.length === 0 && <div className="roster-overview-empty">{S.workspace.overview.empty}</div>}
+        {students.length === 0 && <>
+          <div className="roster-placeholder" aria-hidden="true">{Array.from({ length: 8 }, (_, i) =>
+            <div key={i}><i /><i /><i /><i /><i /></div>)}</div>
+          <strong className="roster-preview-message">{S.workspace.overview.noStudents}</strong>
+        </>}
       </div>
     </section>
   )

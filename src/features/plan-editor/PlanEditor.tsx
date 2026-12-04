@@ -191,6 +191,7 @@ export interface PlanEditorProps {
   studentPlanCursor?: StudentPlanCursor | null
   /** Completed/paused historical plans render as a true non-persisting viewer. */
   readOnly?: boolean
+  samplePreview?: boolean
   /** Real publish call; when omitted the button just toggles locally (sample mode). */
   onPublish?: () => Promise<string | void>
   onBackfillAfterPublish?: () => Promise<void>
@@ -830,7 +831,7 @@ export function PlanEditor(props: PlanEditorProps) {
   const [cellSelection, setCellSelection] = useState<PlanCellSelection | null>(null)
   // Authoritative published state, initialized from the backend plan status. Monotonic:
   // set true on a real publish and never cleared — there is no backend unpublish, so 发布后不可撤回.
-  // Published plans remain editable, but only through explicit confirmed updates;
+  // Published plans remain editable, but only through explicit updates;
   // rows with server-authoritative history are locked individually.
   const [published, setPublished] = useState(initialPublished)
   const [rowDragState, setRowDragState] = useState<'allowed' | 'blocked' | 'cross-section' | null>(null)
@@ -2131,6 +2132,7 @@ export function PlanEditor(props: PlanEditorProps) {
   }
 
   useGlobalKeyboardHandler(({ event: e, editable }) => {
+    if (props.samplePreview) return false
     if (suspendedRef.current) return false
     const saveShortcut = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && !e.altKey && !e.shiftKey
     if (props.embedded ? !props.embedded.active || saveShortcut : previousActive && !saveShortcut) return false
@@ -2682,7 +2684,7 @@ export function PlanEditor(props: PlanEditorProps) {
   useEffect(() => {
     const s = saver.current
     // Leaving this plan: persist any pending DRAFT edits to it. Never flush a published plan — its
-    // writes are explicit-confirm only, never a silent background reconcile.
+    // writes happen only when the coach selects Update.
     return () => { if (!publishedRef.current && !readOnly) void s.flush() }
   }, [readOnly])
 
@@ -2721,7 +2723,7 @@ export function PlanEditor(props: PlanEditorProps) {
     if (!canPersist.current) return true
     const unbound = countUnbound(latestWeeks.current)
     if (unbound > 0 && !window.confirm(S.editor.leaveUnboundConfirm(unbound))) return false
-    // Published changes require an explicit confirmed update and are never flushed on leave.
+    // Published changes require an explicit update and are never flushed on leave.
     if (publishedRef.current && publishedDirtyRef.current) {
       const message = remoteMirrorStateRef.current.status === 'saved'
         ? S.editor.leavePublishedDirtyStashedConfirm
@@ -2834,16 +2836,8 @@ export function PlanEditor(props: PlanEditorProps) {
         window.alert(S.editor.checkingRemoteBeforeUpdate)
         return
       }
-      // 更新计划: reconciles in place, changing what the student sees right now — confirm first.
-      // This is the ONLY way a published plan is persisted: an explicit, confirmed, one-shot write
-      // that never enters the autosave queue, so nothing can later replay it (e.g. an unmount flush).
-      // Unbound rows are silently skipped by reconcile, so that risk is folded into the same confirm.
-      const unboundRows = countUnbound(latestWeeks.current)
-      const unboundLine = unboundRows > 0
-        ? S.editor.updateUnboundNote(unboundRows)
-        : ''
-      const recoveryLine = recoveryMirror ? `\n${S.editor.updateRecoveryOverwriteNote}` : ''
-      if (!window.confirm(S.editor.updatePublishedConfirm(planName, studentName, `${unboundLine}${recoveryLine}${countImportDoubts(latestWeeks.current) ? `\n${S.sheetImport.publishDoubts(countImportDoubts(latestWeeks.current))}` : ''}`))) return
+      const unbound = countUnbound(latestWeeks.current)
+      if (unbound && !window.confirm(S.editor.updatePublishedConfirm(planName, studentName, S.editor.updateUnboundNote(unbound)))) return
       setSaving(true); setStatusText(S.editor.updating)
       // Transient failures (network, 5xx, exhausted 429 back-off) get ONE automatic
       // retry; reconcile re-baselines against the server first, so replaying it is
@@ -2892,10 +2886,7 @@ export function PlanEditor(props: PlanEditorProps) {
             const scoped = applySaveFailure(error)
             if (scoped) {
               setStatusText(scoped)
-              // History/lock conflicts are just as terminal as transport errors for
-              // this click. A status-line-only failure lets the coach mistake the
-              // confirmation dialog for delivery, so every unsuccessful published
-              // update must end with an explicit "student has not received it" modal.
+              // A history/lock conflict must surface the same delivery failure as a transport error.
               const stashed = remoteMirrorStateRef.current.status === 'saved'
               window.alert(S.editor.updateFailedAlert(studentName, scoped, stashed))
               break
@@ -3204,7 +3195,7 @@ export function PlanEditor(props: PlanEditorProps) {
     }}>
       {props.embedded?.header({ dirty: publishedDirty, saving: saving || otherSaving, readOnly, shiftNotice: <PlanShiftNotice totalShiftDays={totalShiftDays} latestShift={latestShift} undoingShift={undoingShift}
         undoNeedsRefresh={undoNeedsRefresh} onUndoShift={!readOnly && latestShift ? handleUndoPlanShift : undefined} />, update: () => { void handleSave() } })}
-      {!props.embedded && <TopBar feedbackOpen={!!feedback} pendingVideoCount={studentEnded ? 0 : videoFeedback.entries.filter(entry => entry.video.viewed_at == null).length} onToggleFeedback={() => feedback ? changeFeedback(null) : openFeedbackVideo()} showActuals={showActuals} onToggleActuals={toggleActuals}
+      {!props.embedded && <TopBar samplePreview={props.samplePreview} feedbackOpen={!!feedback} pendingVideoCount={studentEnded ? 0 : videoFeedback.entries.filter(entry => entry.video.viewed_at == null).length} onToggleFeedback={() => feedback ? changeFeedback(null) : openFeedbackVideo()} showActuals={showActuals} onToggleActuals={toggleActuals}
         studentName={studentName} planName={planName} published={published} publishedDirty={publishedDirty}
         readOnly={readOnly} studentEnded={studentEnded} statusText={studentEnded ? S.workspace.studentRail.readOnly : visibleStatusText} onPublish={() => void handlePublish()}
         students={props.students} currentStudentId={props.currentStudentId} onSwitchStudent={guardLeaveId(props.onSwitchStudent)}
@@ -3255,7 +3246,7 @@ export function PlanEditor(props: PlanEditorProps) {
         <h3>{S.sheetImport.publishTitle}</h3>
         {countImportDoubts(weeks) > 0 && <p>{S.sheetImport.publishDoubts(countImportDoubts(weeks))}</p>}
         {pastTrainingWeeks.length > 0 && <>
-          <label style={{ display: 'flex', alignItems: 'start' }}><input type="checkbox" checked={backfillOnPublish} onChange={e => setBackfillOnPublish(e.target.checked)} />{S.sheetImport.backfill(pastTrainingWeeks.length)}</label>
+          <label><input type="checkbox" checked={backfillOnPublish} onChange={e => setBackfillOnPublish(e.target.checked)} />{S.sheetImport.backfill(pastTrainingWeeks.length)}</label>
           {pastDoubtCount > 0 && <small>{S.sheetImport.pastDoubts(pastDoubtCount)}</small>}
         </>}
         <footer><button onClick={() => setPublishConfirmOpen(false)}>{S.common.cancel}</button><button className="primary" onClick={() => void handlePublish(true, true)}>{S.editor.publishToStudent}</button></footer>
@@ -3282,7 +3273,7 @@ export function PlanEditor(props: PlanEditorProps) {
       )}
       <div className={props.embedded ? "embedded-plan-layout" : "plan-with-rail block-layout"}>
         {!props.embedded?.collapsed && <div className={props.embedded ? "embedded-plan-grid" : "scroller"} hidden={props.embedded?.collapsed} ref={scrollerRef} aria-readonly={readOnly || undefined}>
-          {readOnly && !props.embedded && <div role="status" className="block-readonly">{studentEnded ? <><button disabled>{S.editor.newPlan}</button><button disabled>{S.workspace.studentRail.import}</button><span>{S.workspace.studentRail.readOnlyHint}</span></> : S.editor.historyReadOnlyBanner}</div>}
+          {readOnly && !props.embedded && !props.samplePreview && <div role="status" className="block-readonly">{studentEnded ? <><button disabled>{S.editor.newPlan}</button><button disabled>{S.workspace.studentRail.import}</button><span>{S.workspace.studentRail.readOnlyHint}</span></> : S.editor.historyReadOnlyBanner}</div>}
           <CycleComparison enabled={!!props.previousCycle} layout={blockLayout} rows={comparisonRows?.length ?? 7}>
           {props.previousCycle && <PreviousCycle key={props.previousCycle.plan.id} cycle={props.previousCycle} coachId={props.coachId}
             editorProps={{ studentName, studentId: props.studentId, student: props.student, exerciseIndex: props.exerciseIndex,

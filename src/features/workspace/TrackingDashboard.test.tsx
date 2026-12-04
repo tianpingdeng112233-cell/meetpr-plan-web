@@ -80,6 +80,17 @@ describe('TrackingDashboard', () => {
     vi.clearAllMocks()
   })
 
+  it('shows a read-only sample with local charts and never requests a student overview', async () => {
+    const ensure = vi.fn()
+    await act(async () => root.render(<TrackingDashboard loadInvitation={async () => ({ email: null, name: null, code: null })} students={[]} selectedStudentId="previous" onStudentChange={vi.fn()}
+      overview={undefined} onEnsureOverview={ensure} />))
+    expect(host.querySelector('select')?.textContent).toBe('示例学员')
+    expect(host.querySelector('select')?.closest('[inert]')).toBeTruthy()
+    expect(host.querySelectorAll('.tracking-card')).toHaveLength(8)
+    expect(host.querySelectorAll('.tracking-card:first-child polyline').length).toBeGreaterThanOrEqual(3)
+    expect(ensure).not.toHaveBeenCalled()
+  })
+
   it('draws all eight cards from the injected overview with the lift color contract', () => {
     const ensure = vi.fn()
     act(() => root.render(<Harness cache={{ 'student-a': overview() }} ensure={ensure} />))

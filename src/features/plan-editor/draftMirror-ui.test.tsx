@@ -827,7 +827,7 @@ describe('PlanEditor local draft recovery', () => {
       await Promise.resolve()
     })
 
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('页面内容将覆盖云端暂存的候选'))
+    expect(confirm).not.toHaveBeenCalled()
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(onSave.mock.calls[0][0][0].days[0].rows[0].note).toBe('server')
     expect(pendingApi.deletePendingRevision).toHaveBeenCalledWith('plan')

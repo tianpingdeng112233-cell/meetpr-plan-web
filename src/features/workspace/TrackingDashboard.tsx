@@ -8,6 +8,9 @@ import type {
   RepDistributionBucket,
   WeeklyFamilyMetric,
 } from '../../api/types'
+import { OverviewInvite } from './OverviewInvite'
+import { sampleTracking } from './sampleTracking'
+import type { loadCoachInvitation } from '../onboarding/invitation'
 import { PageTop } from './WorkspaceCommon'
 import { fmt, S } from '../../i18n/strings'
 
@@ -453,6 +456,7 @@ function VolumeShareCard({ data }: { data: ExerciseStatsOverview['weekly_family_
 }
 
 export interface TrackingDashboardProps {
+  loadInvitation?: typeof loadCoachInvitation
   students: CoachStudent[]
   selectedStudentId: string
   onStudentChange: (studentId: string) => void
@@ -462,22 +466,30 @@ export interface TrackingDashboardProps {
   onEnsureOverview: (studentId: string) => void
 }
 
-export function TrackingDashboard({ students, selectedStudentId, onStudentChange, overview, onEnsureOverview }: TrackingDashboardProps) {
+export function TrackingDashboard({ students, selectedStudentId, onStudentChange, overview, onEnsureOverview, loadInvitation }: TrackingDashboardProps) {
+  const preview = students.length === 0
+  const sample = useMemo(() => preview ? sampleTracking() : null, [preview])
   useEffect(() => {
-    if (selectedStudentId) onEnsureOverview(selectedStudentId)
-  }, [selectedStudentId, onEnsureOverview])
+    if (!preview && selectedStudentId) onEnsureOverview(selectedStudentId)
+  }, [preview, selectedStudentId, onEnsureOverview])
 
-  return <main className="tracking-page data-page" aria-label={S.stats.tracking.dashboard}>
-    <PageTop title={S.stats.tracking.tracking} students={students} studentId={selectedStudentId} onStudent={onStudentChange} tail={<span className="page-status">{S.stats.tracking.last90Days}</span>} />
-    {overview === null ? <div className="tracking-load-state">{S.stats.tracking.loadFailed}</div> : overview === undefined ? <div className="tracking-load-state">{S.stats.tracking.loading}</div> : <div className="tracking-card-list">
-      <E1rmCard data={overview.e1rm_series} />
-      <MetricCard data={overview.weekly_family_metrics} title={S.stats.tracking.volumeTrend} subtitle={S.stats.tracking.weeklyTonnage} field="volume_kg" chart="bar" />
-      <MetricCard data={overview.weekly_family_metrics} title={S.stats.tracking.averageRpe} subtitle={S.stats.tracking.averageRpeHint} field="avg_rpe" chart="line" />
-      <MetricCard data={overview.weekly_family_metrics} title={S.stats.tracking.intensityTrend} subtitle={S.stats.tracking.topSetE1rm} field="top_set_intensity" chart="line" />
-      <DistributionCard data={overview.intensity_distribution} title={S.stats.tracking.intensityDistribution} kind="intensity" />
-      <DistributionCard data={overview.rep_distribution} title={S.stats.tracking.repsDistribution} kind="reps" />
-      <VolumeShareCard data={overview.weekly_family_metrics} />
+  const data = sample ?? overview
+  const sampleStudent = { id: 'sample', display_name: S.workspace.plan.sampleStudent, status: 'active' as const, evaluation: null }
+  const dashboard = <main className="tracking-page data-page" aria-label={S.stats.tracking.dashboard}>
+    <PageTop title={S.stats.tracking.tracking} students={preview ? [sampleStudent] : students} studentId={preview ? sampleStudent.id : selectedStudentId} onStudent={onStudentChange} tail={<span className="page-status">{S.stats.tracking.last90Days}</span>} />
+    {data === null ? <div className="tracking-load-state">{S.stats.tracking.loadFailed}</div> : data === undefined ? <div className="tracking-load-state">{S.stats.tracking.loading}</div> : <div className="tracking-card-list">
+      <E1rmCard data={data.e1rm_series} />
+      <MetricCard data={data.weekly_family_metrics} title={S.stats.tracking.volumeTrend} subtitle={S.stats.tracking.weeklyTonnage} field="volume_kg" chart="bar" />
+      <MetricCard data={data.weekly_family_metrics} title={S.stats.tracking.averageRpe} subtitle={S.stats.tracking.averageRpeHint} field="avg_rpe" chart="line" />
+      <MetricCard data={data.weekly_family_metrics} title={S.stats.tracking.intensityTrend} subtitle={S.stats.tracking.topSetE1rm} field="top_set_intensity" chart="line" />
+      <DistributionCard data={data.intensity_distribution} title={S.stats.tracking.intensityDistribution} kind="intensity" />
+      <DistributionCard data={data.rep_distribution} title={S.stats.tracking.repsDistribution} kind="reps" />
+      <VolumeShareCard data={data.weekly_family_metrics} />
       <TrackingCard title={S.stats.tracking.bodyweight} subtitle={S.stats.tracking.bodyweightTrend}><div className="tracking-bodyweight-empty"><b>{S.stats.tracking.noBodyData}</b><span>{S.stats.tracking.wellnessPending}</span></div></TrackingCard>
     </div>}
   </main>
+  return preview ? <div className="workspace-preview">
+    <div className="preview-content" {...{ inert: '' }}>{dashboard}</div>
+    <OverviewInvite preview loadInvitation={loadInvitation} />
+  </div> : dashboard
 }

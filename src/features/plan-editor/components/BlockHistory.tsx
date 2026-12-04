@@ -164,7 +164,7 @@ export function BlockHistory({ renderCommunication, communicationOpen = true, on
   const entryPlace = (entry: FeedbackEntry) => entry.inPlan ? `W${entry.week} · D${entry.day}` : shortDate(entry.video.logged_at ?? entry.video.created_at)
   const title = activeEntry ? `${entryPlace(activeEntry)} · ${entryName(activeEntry)} · ${S.video.setNumber((activeVideo?.set_index ?? 0) + 1)} ${activeVideo?.weight_kg != null ? kg(activeVideo.weight_kg) : '—'}×${activeVideo?.reps ?? '—'}${activeVideo?.rpe ? ` @${Number(activeVideo.rpe)}` : ''}` : ''
   const currentPlayer = feedback && activeVideo ? { video: activeVideo, title } : null
-  const profileContent = <><Profile profile={profile} compact />
+  const profileContent = <>{(studentId || profile !== undefined) && <Profile profile={profile} compact />}
     <div className="history-metrics">{metricCells({ level: 1, profile, detail: null, overview, reps: 0, weight: null }).map(cell => <div key={cell.label}><b>{cell.value}</b><small>{cell.label}</small></div>)}</div>
     <p>{S.block.historyHint}</p></>
   const historyContent = <div className="block-history-body">

@@ -272,7 +272,7 @@ describe('exercise history lock UI', () => {
     expect(ids[1]).toBe('locked')
   })
 
-  it('published edits never autosave, require update confirmation, and arm the leave guard', async () => {
+  it('published edits never autosave, update directly, and arm the leave guard', async () => {
     vi.useFakeTimers()
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
     const onSave = vi.fn(async (weeks: Week[]) => ({ changedDays: 1, degradedRows: 0, skippedRows: 0, weeks }))
@@ -295,12 +295,12 @@ describe('exercise history lock UI', () => {
       await Promise.resolve()
       await Promise.resolve()
     })
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('保存会立即改变 ta 正在看的计划'))
+    expect(confirm).not.toHaveBeenCalled()
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(host.textContent).not.toContain('发布给学员')
   })
 
-  it('published update confirm folds in the unbound-row skip warning', async () => {
+  it('published update still warns before skipping unbound rows', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false) // cancel: only the message matters
     const onSave = vi.fn(async (weeks: Week[]) => ({ changedDays: 0, degradedRows: 0, skippedRows: 0, weeks }))
     act(() => root?.render(
