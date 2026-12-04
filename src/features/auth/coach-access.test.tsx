@@ -59,17 +59,41 @@ async function open(path: string) {
 }
 function field(name: string) { return host.querySelector<HTMLInputElement>(`[name="${name}"]`)! }
 function fill(name: string, value: string) {
-  const el = field(name)
+  fillInput(field(name), value)
+}
+function fillInput(el: HTMLInputElement, value: string) {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value)
   act(() => el.dispatchEvent(new Event('input', { bubbles: true })))
 }
 function button(text: string) { return [...host.querySelectorAll('button')].find(b => b.textContent === text)! }
 async function click(text: string) { await act(async () => button(text).click()) }
 
-it('shows the new login at the signed-out coach workspace', async () => {
-  await open('/coach')
+function expectPasswordPage() {
   expect(host.querySelector('h1')?.textContent).toBe('登录')
+  expect(field('account')?.labels?.[0].textContent).toBe('手机号或邮箱')
+  expect(field('password')?.labels?.[0].textContent).toBe('密码')
+  expect(button('登录')).toBeDefined()
   expect(host.querySelector('a[href="/coach/register"]')?.textContent).toBe('免费试用')
+}
+
+function expectPasswordOnly() {
+  expectPasswordPage()
+  expect(host.querySelector('.au-tabs')).toBeNull()
+  expect(host.textContent).not.toContain('验证码登录')
+  expect(button('忘记密码？')).toBeDefined()
+}
+
+it('shows both login methods and links to SMS reset when self-signup is open', async () => {
+  await open('/coach')
+  expectPasswordPage()
+  expect(host.querySelector('.au-tabs')?.textContent).toBe('密码登录验证码登录')
+  expect(host.querySelector('a[href="/coach/reset"]')?.textContent).toBe('忘记密码？')
+})
+
+it.each(['/coach', '/coach/login'])('shows only password login at %s when self-signup is closed', async path => {
+  enabled = false
+  await open(path)
+  expectPasswordOnly()
 })
 
 it('keeps the original application when self-signup is closed', async () => {
@@ -85,10 +109,17 @@ it('serves the legacy coach application when config is offline', async () => {
   expect(host.querySelector('h1')?.textContent).toBe('申请成为 MeetPR 内测教练')
 })
 
-it.each(['/', '/coach', '/coach/login'])('serves legacy login at %s when config returns 503', async path => {
-  config.mockImplementation(() => json({}, 503))
+it.each([
+  ['/', '503'], ['/coach', '503'], ['/coach/login', '503'], ['/coach/login', 'offline'],
+])('serves password-only login at %s on config failure (%s)', async (path, failure) => {
+  if (failure === 'offline') config.mockRejectedValue(new TypeError('offline'))
+  else config.mockImplementation(() => json({}, 503))
+  api.mockImplementation(() => json(session))
   await open(path)
-  expect(host.querySelector('#login-account')).not.toBeNull()
+  expectPasswordOnly()
+  await signIn('coach@example.test')
+  expect(api.mock.calls).toEqual([['/auth/email/login', { email: 'coach@example.test', password: 'test-password' }]])
+  expect(host.textContent).toBe('工作台')
 })
 
 it('opens the existing coach workspace when config is offline', async () => {
@@ -112,15 +143,17 @@ async function reloadWithPendingConfig(path: string) {
 }
 
 it.each([
-  ['/', false, '#login-account'],
-  ['/coach/login', true, 'input[name=account]'],
-] as const)('shows cached login at %s while rechecking config', async (path, flag, selector) => {
+  ['/', false],
+  ['/coach/login', true],
+] as const)('shows cached login at %s while rechecking config', async (path, flag) => {
   enabled = flag
   await open(path)
   const finish = await reloadWithPendingConfig(path)
-  expect(host.querySelector(selector)).not.toBeNull()
+  expectPasswordPage()
+  if (flag) await click('验证码登录')
+  else expectPasswordOnly()
   await finish(json({}, 503))
-  expect(host.querySelector('#login-account')).not.toBeNull()
+  expectPasswordOnly()
 })
 
 it('keeps the cached coach workspace mounted if rechecking config fails', async () => {
@@ -230,15 +263,58 @@ it('explains a spent trial and still submits registration once', async () => {
   expect(api.mock.calls.filter(([path]) => path.endsWith('/register'))).toHaveLength(1)
 })
 
+async function signIn(account: string) {
+  fill('account', account)
+  fill('password', 'test-password')
+  await click('登录')
+}
+
+it.each([
+  ['138 0013 8000', '/auth/login', { phone, role: 'coach' }],
+  ['coach@example.test', '/auth/email/login', { email: 'coach@example.test' }],
+] as const)('opens the workspace with the flag-off %s password payload', async (account, endpoint, identity) => {
+  enabled = false
+  api.mockImplementation(() => json(session))
+  await open('/coach/login')
+  await signIn(account)
+  expect(api.mock.calls).toEqual([[endpoint, { ...identity, password: 'test-password' }]])
+  expect(host.textContent).toBe('工作台')
+  expect(location.pathname).toBe('/coach')
+})
+
+it('returns from flag-off email recovery with the recovered email and confirmation', async () => {
+  enabled = false
+  api.mockImplementation(() => new Response(null, { status: 204 }))
+  await open('/coach/login')
+  await click('忘记密码？')
+  expect(host.querySelector('#reset-email')).not.toBeNull()
+  await click('返回登录')
+  expectPasswordOnly()
+  await click('忘记密码？')
+  const email = 'recovered@example.test'
+  fillInput(host.querySelector('#reset-email')!, email)
+  await click('发送验证码')
+  fillInput(host.querySelector('#reset-code')!, '123456')
+  fillInput(host.querySelector('#reset-password')!, 'new-password')
+  fillInput(host.querySelector('#reset-confirm')!, 'new-password')
+  await click('重置密码')
+  expect(api.mock.calls).toEqual([
+    ['/auth/email/forgot', { email }],
+    ['/auth/email/reset', { email, code: '123456', newPassword: 'new-password' }],
+  ])
+  expectPasswordOnly()
+  expect(field('account').value).toBe(email)
+  expect(field('password').value).toBe('')
+  expect(host.querySelector('[role=status]')?.textContent).toBe('密码已更新，请使用新密码登录')
+})
+
 it.each([
   ['/coach', '138 0013 8000', '/auth/login', { phone }],
   ['/coach/login', 'coach@example.test', '/auth/email/login', { email: 'coach@example.test' }],
 ] as const)('signs in from %s and explicitly selects coach', async (path, account, endpoint, identity) => {
   api.mockImplementation(path => path === '/me' ? json({ user: { ...session.user, tourPending: false } }) : json(session))
   await open(path)
-  fill('account', account)
-  fill('password', 'test-password')
-  await click('登录')
+  await signIn(account)
   expect(api).toHaveBeenCalledWith(endpoint, { ...identity, password: 'test-password', role: 'coach' })
   expect(host.textContent).toBe('工作台')
   expect(location.pathname).toBe('/coach')
@@ -413,13 +489,13 @@ it('sends a signed-out visitor at the protected binding URL to coach login', asy
 })
 
 it.each([
-  ['13800138000', '/auth/login'], ['admin@example.test', '/auth/email/login'],
-])('honors an admin session returned by the enabled coach login for %s', async (account, endpoint) => {
+  [true, '13800138000', '/auth/login'], [true, 'admin@example.test', '/auth/email/login'],
+  [false, '13800138000', '/auth/login'],
+] as const)('honors an admin session with self-signup %s for %s', async (flag, account, endpoint) => {
+  enabled = flag
   api.mockImplementation(() => json({ ...session, user: { ...session.user, role: 'admin' } }))
   await open('/coach/login')
-  fill('account', account)
-  fill('password', 'test-password')
-  await click('登录')
+  await signIn(account)
   expect(api).toHaveBeenCalledWith(endpoint, expect.objectContaining({ role: 'coach' }))
   expect(host.textContent).toBe('管理后台')
   expect(location.pathname).toBe('/')
