@@ -59,7 +59,7 @@ it('sets the password using a fragment token, signs in, and removes the token fr
   input('password', 'SyntheticPass093!'); input('confirm', 'SyntheticPass093!')
   await act(async () => { host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
   expect(JSON.parse(fetcher.mock.calls.find(([url]) => url.endsWith('/auth/email/reset'))![1]!.body as string)).toEqual({ email: 'coach@example.test', token: 'a'.repeat(64), newPassword: 'SyntheticPass093!' })
-  expect(navigate).toHaveBeenCalledWith('/coach/welcome')
+  expect(navigate).toHaveBeenCalledWith('/')
   history.replaceState(null, '', '/')
 })
 it('shows the current permanent invite and copies the full invitation with the coach name', async () => {
@@ -192,7 +192,7 @@ it.each(['coach', 'admin'])('reauthenticates the target email after setup succee
   expect(host.textContent).toContain('newcoach@example.test')
   input('signInPassword', 'SyntheticOnly093!')
   await act(async () => { host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
-  expect(navigate).toHaveBeenCalledWith('/coach/welcome')
+  expect(navigate).toHaveBeenCalledWith('/')
   expect(JSON.parse(localStorage.getItem('mpw.user')!).id).toBe('new-user-b')
   const resets = fetcher.mock.calls.filter(([url]) => url.endsWith('/auth/email/reset'))
   expect(resets).toHaveLength(1)
@@ -213,21 +213,12 @@ it('guides iPhone visitors to install TestFlight before returning to the invitat
   expect(host.querySelector('button')?.textContent).toContain('复制邀请码并去安装')
 })
 
-it('takes a welcomed coach to explicit web login even with a cached session, without a sample detour', async () => {
+it('keeps explicit flag-off login available to coaches with a cached session', async () => {
   localStorage.setItem('mpw.accessToken', 'synthetic-access')
   localStorage.setItem('mpw.user', JSON.stringify({ id: 'coach', role: 'coach' }))
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-    if (url.endsWith('/me')) return new Response(JSON.stringify({ user: { role: 'coach', email: 'coach@example.test' } }))
-    if (url.endsWith('/coach/invite-codes')) return new Response(JSON.stringify({ invite_codes: [] }))
-    return new Response(JSON.stringify({}))
-  }))
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ coachSelfSignup: false }))))
   const { default: App } = await import('../../App')
-  history.replaceState(null, '', '/coach/welcome')
-  await act(async () => root.render(<App />))
-  const webLogin = host.querySelector<HTMLAnchorElement>('a[href="/coach/login"]')
-  expect(webLogin).not.toBeNull()
-  expect(webLogin?.textContent).toBe('登录教练网页')
-  history.replaceState(null, '', webLogin!.pathname)
+  history.replaceState(null, '', '/coach/login')
   await act(async () => root.render(<App />))
   expect(host.querySelector('#login-account')).not.toBeNull()
   expect(host.textContent).toContain('申请内测时的邮箱')

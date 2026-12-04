@@ -8,6 +8,7 @@ import type { PlanAction } from '../plan-editor/components/TopBar'
 import { getOverviewAlerts, markPlanViewed } from '../../api/overviewAlerts'
 import { deriveOverviewBoard, type AlertsState, type OverviewTag } from './overviewBoard'
 import { loadCoachInvitation } from '../onboarding/invitation'
+import { CoachTour } from './CoachTour'
 import { OverviewInvite } from './OverviewInvite'
 import { findChatVideo, type ChatVideoTarget } from '../chat/setRef'
 import { EditorChat } from '../chat/EditorChat'
@@ -55,7 +56,7 @@ import {
   type RosterDataByStudent,
 } from './rosterOverview'
 
-interface Props { onLogout: () => void | Promise<void>; me: AuthUser }
+interface Props { onLogout: () => void | Promise<void>; me: AuthUser; tourPending?: boolean }
 type Loaded = { plan: PlanWithChildren; weeks: Week[]; weeksCount: number; serverWeeks?: Week[] }
 type WorkspaceRetry =
   | { kind: 'boot'; fallback: string }
@@ -78,7 +79,7 @@ function rejectsCreateAnchorWeekday(error: unknown): error is ApiException {
   })
 }
 
-export function PlanWorkspace({ onLogout, me }: Props) {
+export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const [catalog, setCatalog] = useState<Catalog | null>(null)
   const [exerciseList, setExerciseList] = useState<ExerciseResponse[]>([])
   const [index, setIndex] = useState<ExerciseIndex | null>(null)
@@ -93,7 +94,8 @@ export function PlanWorkspace({ onLogout, me }: Props) {
   useEffect(() => { setEditorFeedback(current => current?.studentId === studentId ? current : null) }, [studentId])
 
   const [onboarding, setOnboarding] = useState<StudentOnboardingProfile | null | undefined>(undefined)
-  const [view, setView] = useState<CoachView>('editor')
+  const [showTour, setShowTour] = useState(tourPending === true)
+  const [view, setView] = useState<CoachView>(tourPending ? 'board' : 'editor')
   const [alerts, setAlerts] = useState<AlertsState>({ status: 'loading' })
   const alertsVersion = useRef(0)
   const [newPlanStart, setNewPlanStart] = useState<string | undefined>()
@@ -1547,6 +1549,7 @@ export function PlanWorkspace({ onLogout, me }: Props) {
           overview={isFailedRosterDatum(rosterDataByStudent[studentId]?.overview) ? null : rosterDataByStudent[studentId]?.overview}
           onEnsureOverview={ensureTrackingOverview}
         />}
+      {showTour && <CoachTour onView={changeView} onComplete={() => setShowTour(false)} />}
     </CoachShell>
   )
 }

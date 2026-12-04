@@ -1,14 +1,17 @@
 import { CoachApplicationPage } from './features/onboarding/OnboardingPages'
 import { InviteLandingPage } from './features/onboarding/InviteLandingPage'
 import { SetCoachPasswordPage } from './features/onboarding/SetCoachPasswordPage'
-import { CoachWelcomePage } from './features/onboarding/CoachWelcomePage'
-import { useEffect, useState } from 'react'
+import { CoachLoginPage } from './features/auth/CoachLoginPage'
+import { CoachAccessPage } from './features/auth/CoachAccessPage'
+import { coachSelfSignupEnabled } from './api/coachSignupConfig'
+import { ApiException, PHONE_STATUS_EVENT, request } from './api/client'
+import { useCallback, useEffect, useState } from 'react'
 import { LoginScreen } from './features/auth/LoginScreen'
 import { PlanWorkspace } from './features/workspace/PlanWorkspace'
 import { AdminWorkspace } from './features/admin/AdminWorkspace'
 import { PlanEditor } from './features/plan-editor/PlanEditor'
 import { buildWeeks } from './features/plan-editor/sampleData'
-import { currentUser, logout } from './api/auth'
+import { currentUser, logout, setLoginNotice } from './api/auth'
 import type { AuthUser } from './api/types'
 import { chatOutbox } from './features/chat/chatOutbox'
 import { S } from './i18n/strings'
@@ -17,15 +20,51 @@ import { BuildUpdateGuard } from './BuildUpdateGuard'
 type View = 'login' | 'workspace' | 'sample'
 
 export default function App() {
+  const [, setNavigation] = useState(0)
+  const navigate = useCallback((to: string) => {
+    window.history.replaceState(null, '', to)
+    setNavigation(n => n + 1)
+  }, [])
   const path = window.location.pathname.replace(/\/+$/, '') || '/'
-  if (path === '/coach') return <CoachApplicationPage />
+  if (path === '/coach/welcome') return <Redirect to="/" navigate={navigate} />
   if (path === '/coach/set-password') return <SetCoachPasswordPage />
-  if (path === '/coach/welcome') return <CoachWelcomePage />
   if (path.startsWith('/i/')) return <InviteLandingPage code={path.slice(3).toUpperCase()} />
-  return <WorkspaceApp requireCoachLogin={path === '/coach/login'} />
+  return <CoachEntry path={path} navigate={navigate} />
 }
 
-function WorkspaceApp({ requireCoachLogin = false }: { requireCoachLogin?: boolean }) {
+function Redirect({ to, navigate }: { to: string; navigate: (to: string) => void }) {
+  useEffect(() => navigate(to), [to, navigate])
+  return null
+}
+
+function CoachEntry({ path, navigate }: { path: string; navigate: (to: string) => void }) {
+  const [enabled, setEnabled] = useState<boolean | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let active = true
+    setFailed(false)
+    coachSelfSignupEnabled()
+      .then(value => { if (active) setEnabled(value) })
+      .catch(() => { if (active) setFailed(true) })
+    return () => { active = false }
+  }, [attempt])
+  if (failed) return <p role="alert">加载失败，<button onClick={() => setAttempt(n => n + 1)}>重试</button></p>
+  if (enabled === null) return null
+  if (path === '/coach' && !enabled) return <CoachApplicationPage />
+  if (enabled) {
+    const enter = (user: AuthUser) => navigate(user.needsPhone ? '/coach/phone' : '/')
+    if (path === '/coach') return <CoachAccessPage purpose="register" onLogin={enter} />
+    if (path === '/coach/phone' && !currentUser()) return <Redirect to="/coach/login" navigate={navigate} />
+    if (path === '/coach/login') return <CoachLoginPage onLogin={enter} />
+    if (path === '/coach/reset') return <CoachAccessPage purpose="reset" onBack={() => navigate('/coach/login')}
+      onReset={() => { setLoginNotice('密码已重置，请登录。'); navigate('/coach/login') }} />
+  }
+  return <WorkspaceApp key={path} enabled={enabled} path={path} />
+}
+
+function WorkspaceApp({ enabled, path }: { enabled: boolean; path: string }) {
+  const requireCoachLogin = path === '/coach/login'
   const [user, setUser] = useState<AuthUser | null>(() => {
     if (requireCoachLogin) return null
     const cached = currentUser()
@@ -44,6 +83,11 @@ function WorkspaceApp({ requireCoachLogin = false }: { requireCoachLogin?: boole
     setView('login')
   }, [user])
 
+  const onLogin = (next: AuthUser) => {
+    window.history.replaceState(null, '', '/')
+    setUser(next)
+    setView('workspace')
+  }
   let content
   if (view === 'sample') {
     content = (
@@ -65,15 +109,15 @@ function WorkspaceApp({ requireCoachLogin = false }: { requireCoachLogin?: boole
   } else if (view === 'workspace' && user) {
     const onLogout = () => { chatOutbox.reset(); logout(); setUser(null); setView('login') }
     if (user.role === 'admin') content = <AdminWorkspace onLogout={onLogout} />
-    else if (user.role === 'coach') content = <PlanWorkspace onLogout={onLogout} me={user} />
+    else if (user.role === 'coach') content = enabled
+      ? <CoachSession key={user.id} me={user} onLogout={onLogout} />
+      : <PlanWorkspace onLogout={onLogout} me={user} />
     else content = null
   } else {
     content = (
       <LoginScreen
-        onLogin={(u) => {
-          if (requireCoachLogin) window.history.replaceState(null, '', '/')
-          setUser(u); setView('workspace')
-        }}
+        selfSignup={enabled}
+        onLogin={onLogin}
         onSampleMode={requireCoachLogin ? undefined : () => setView('sample')}
         coachOnboarding={requireCoachLogin}
       />
@@ -85,4 +129,48 @@ function WorkspaceApp({ requireCoachLogin = false }: { requireCoachLogin?: boole
       <BuildUpdateGuard />
     </>
   )
+}
+
+function CoachSession({ me, onLogout }: { me: AuthUser; onLogout: () => void }) {
+  const [profile, setProfile] = useState<{ phone: string | null; tourPending?: boolean } | null>(null)
+  const [needsPhone, setNeedsPhone] = useState(me.needsPhone === true)
+  const [failure, setFailure] = useState<'load' | 'expired' | null>(null)
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    function onStatus(event: Event) {
+      if ((event as CustomEvent<boolean>).detail) setNeedsPhone(true)
+      else if (needsPhone) setAttempt(n => n + 1)
+    }
+    window.addEventListener(PHONE_STATUS_EVENT, onStatus)
+    return () => window.removeEventListener(PHONE_STATUS_EVENT, onStatus)
+  }, [needsPhone])
+
+  useEffect(() => {
+    let active = true
+    setFailure(null)
+    request<{ user: NonNullable<typeof profile> }>('/me').then(({ user }) => {
+      if (!active) return
+      setProfile(user)
+      setNeedsPhone(user.phone === null)
+    }).catch(error => {
+      if (active) setFailure(error instanceof ApiException && error.status === 401 ? 'expired' : 'load')
+    })
+    return () => { active = false }
+  }, [attempt])
+
+  useEffect(() => {
+    if (needsPhone) window.history.replaceState(null, '', '/coach/phone')
+    else if (profile && window.location.pathname === '/coach/phone') window.history.replaceState(null, '', '/')
+  }, [profile, needsPhone])
+
+  if (failure === 'expired') return <p role="alert">登录已过期，<button onClick={onLogout}>重新登录</button></p>
+  if (failure) return <p role="alert">加载失败，<button onClick={() => setAttempt(n => n + 1)}>重试</button></p>
+  if (needsPhone) return <CoachAccessPage purpose="bind" onBound={() => {
+    setProfile(null)
+    setNeedsPhone(false)
+    setAttempt(n => n + 1)
+  }} />
+  if (!profile) return null
+  return <PlanWorkspace me={me} onLogout={onLogout} tourPending={profile.tourPending} />
 }

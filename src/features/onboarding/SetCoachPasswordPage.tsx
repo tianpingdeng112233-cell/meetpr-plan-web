@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { coachSelfSignupEnabled } from '../../api/coachSignupConfig'
 import { emailLogin } from '../../api/auth'
 import { resendCoachApplication, setCoachPassword } from '../../api/onboarding'
 import { OnboardingFrame } from './OnboardingPages'
@@ -28,8 +29,8 @@ export function SetCoachPasswordPage({ navigate = (url: string) => window.locati
     try {
       await setCoachPassword(link.email, link.token, password)
       setSaved(true); trackOnboarding('coach_password_set')
-      await emailLogin(link.email, password, 'coach')
-      navigate('/coach/welcome')
+      await emailLogin(link.email, password, 'coach', await coachSelfSignupEnabled())
+      navigate('/')
     } catch (err) {
       setError(errorText(err))
       if (err && typeof err === 'object' && 'code' in err && err.code === 'AUTH_INVALID_RESET_CODE') setExpired(true)
@@ -41,8 +42,8 @@ export function SetCoachPasswordPage({ navigate = (url: string) => window.locati
     try {
       // The setup token is already consumed. Authenticate its target email again;
       // never reuse an unrelated coach/admin session left in this browser.
-      await emailLogin(link.email, password, 'coach')
-      navigate('/coach/welcome')
+      await emailLogin(link.email, password, 'coach', await coachSelfSignupEnabled())
+      navigate('/')
     } catch (err) { setError(errorText(err)) } finally { setBusy(false) }
   }
   async function resend() {

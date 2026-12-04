@@ -1,0 +1,27 @@
+.coach-tour {
+  position: fixed; inset: 0; margin: 0; padding: 0; width: 100%; height: 100%;
+  max-width: none; max-height: none; overflow: hidden; border: 0;
+  background: transparent; color: #111827; color-scheme: light;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+.coach-tour::backdrop { background: transparent; }
+.coach-tour-spot {
+  position: absolute; border-radius: 8px;
+  box-shadow: 0 0 0 2px #f5a623, 0 0 22px 2px rgba(245,166,35,.55), 0 0 0 400vmax rgba(17,24,39,.56);
+}
+.coach-tour-pop {
+  position: absolute; width: min(340px, calc(100% - 16px)); padding: 24px;
+  border: 1px solid #e6dacb; border-radius: 20px; background: white;
+  box-shadow: 0 24px 50px -16px rgba(17,24,39,.5);
+}
+.coach-tour-pop::before {
+  content: ""; position: absolute; left: -7px; top: 22px; width: 14px; height: 14px; background: white; transform: rotate(45deg);
+}
+.coach-tour-pop.below::before { left: 34px; top: -7px; }
+.coach-tour-pop h3 { font-size: 19px; font-weight: 600; letter-spacing: .02em; }
+.coach-tour-pop p { margin-top: 8px; font-size: 15px; line-height: 1.7; color: #4b5563; }
+.coach-tour-pop [role=alert] { color: #b91c1c; }
+.coach-tour-pop footer { display: flex; align-items: center; gap: 18px; margin-top: 20px; }
+.coach-tour-pop footer span { margin-right: auto; color: #8a7561; font: 600 13px "Archivo", sans-serif; letter-spacing: .04em; }
+.coach-tour-pop button { color: #6b7280; font-size: 14px; }
+.coach-tour-pop button:last-child { height: 38px; padding: 0 22px; border-radius: 999px; background: #111827; color: white; font-weight: 600; }

@@ -107,6 +107,8 @@ async function rawRetrying(path: string, opts: ReqOpts): Promise<Response> {
   return res
 }
 
+export const PHONE_STATUS_EVENT = 'meetpr:phone-status'
+
 let refreshPromise: Promise<boolean> | null = null
 
 async function refreshTokens(): Promise<boolean> {
@@ -126,12 +128,15 @@ async function refreshTokens(): Promise<boolean> {
       if (getRefreshToken() === refreshToken) clearTokens()
       return false
     }
-    const tokens = (await res.json()) as TokenPair
+    const tokens = (await res.json()) as TokenPair & { needsPhone?: boolean }
     if (getRefreshToken() !== refreshToken) {
       // The caller will retry using the session which superseded this one.
       return getAccessToken() != null
     }
     setTokens(tokens)
+    if (typeof tokens.needsPhone === 'boolean') {
+      window.dispatchEvent(new CustomEvent(PHONE_STATUS_EVENT, { detail: tokens.needsPhone }))
+    }
     return true
   })()
   refreshPromise = task
