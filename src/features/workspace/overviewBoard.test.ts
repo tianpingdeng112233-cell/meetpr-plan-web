@@ -1,5 +1,6 @@
+import { setLocale } from '../../i18n/locale'
 import { describe, expect, it } from 'vitest'
-import { deriveOverviewBoard, splitOverviewTags, type OverviewTag } from './overviewBoard'
+import { deriveOverviewBoard, overviewTagLabel, splitOverviewTags, type OverviewTag } from './overviewBoard'
 
 describe('overview board', () => {
   it('counts attention students once, keeps behind-only students normal, and sorts latest first', () => {
@@ -8,7 +9,8 @@ describe('overview board', () => {
       dataByStudent: {}, plansByStudent: {}, conversations: [], requestCount: 2,
       alerts: { status: 'ready', data: { generated_at: '2026-10-22T09:00:00Z', plan_ending: [], training: [
         { student_id: 'a', latest_at: '2026-10-21T12:00:00Z', items: [{ type: 'behind', recommended_date: '2026-10-21', plan_day_id: 'day-a', week_number: 1 }] },
-        { student_id: 'b', latest_at: '2026-10-20T12:00:00Z', items: [{ type: 'incomplete', date: '2026-10-20', plan_day_id: 'day-b', plan_exercise_id: 'ex-b', exercise_id: 'squat', set_index: 2, reason: 'missing' }] },
+        { student_id: 'b', latest_at: '2026-10-20T12:00:00Z', items: [{ type: 'incomplete', date: '2026-10-20', plan_day_id: 'day-b', plan_exercise_id: 'ex-b', exercise_id: 'squat', set_index: 2, reason: 'missing' },
+          { type: 'incomplete', date: '2026-10-20', plan_day_id: 'day-b', plan_exercise_id: 'ex-b', exercise_id: 'squat', set_index: 1, reason: 'failed' }] },
         { student_id: 'c', latest_at: '2026-10-21T12:00:00Z', items: [{ type: 'rpe_over', date: '2026-10-21', plan_day_id: 'day-c', plan_exercise_id: 'ex-c', exercise_id: 'squat', set_index: 1, target_rpe: '8', actual_rpe: '9' }] },
       ] } },
     })
@@ -16,7 +18,15 @@ describe('overview board', () => {
     expect(board.normal.map(row => row.student.id)).toEqual(['a'])
     expect(board.redCount).toBe(4)
     expect(board.attention[0].tags[0]).toMatchObject({ kind: 'rpe_over', tone: 'red', count: 1 })
-    expect(board.attention[1].tags[0]).toMatchObject({ kind: 'incomplete', tone: 'yellow' })
+    const failure = board.attention[1].tags[0]
+    expect(failure).toMatchObject({ kind: 'incomplete', tone: 'red', count: 1, target: { set_index: 1 } })
+    expect(splitOverviewTags([failure]).first).toBe(failure)
+    try {
+      for (const [locale, label] of [['zh', '失败 1'], ['zh-Hant', '失敗 1'], ['en', 'Failed 1']] as const) {
+        setLocale(locale)
+        expect(overviewTagLabel(failure)).toBe(label)
+      }
+    } finally { setLocale(undefined) }
     expect(board.normal[0].tags[0]).toMatchObject({ kind: 'behind', tone: 'gray' })
   })
 })
@@ -74,7 +84,7 @@ it.each([
   expect(board.attention).toHaveLength(attention ? 1 : 0)
   expect(board.redCount).toBe(attention ? 1 : 0)
   const mixed = deriveOverviewBoard({ ...input, alerts: { status: 'ready', data: { generated_at: '', plan_ending: [], training: [
-    { student_id: 'a', latest_at: '2026-11-04T08:00:00Z', items: [{ type: 'incomplete', date: '2026-11-04', plan_day_id: 'd', plan_exercise_id: 'e', exercise_id: 'squat', set_index: 1, reason: 'missing' }] },
+    { student_id: 'a', latest_at: '2026-11-04T08:00:00Z', items: [{ type: 'incomplete', date: '2026-11-04', plan_day_id: 'd', plan_exercise_id: 'e', exercise_id: 'squat', set_index: 1, reason: 'failed' }] },
   ] } } })
   expect(mixed.attention[0].tags.map(tag => tag.kind)).toEqual(['service_term', 'incomplete'])
   expect(mixed.redCount).toBe(1)

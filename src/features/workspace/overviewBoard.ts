@@ -31,8 +31,8 @@ export function deriveOverviewBoard(input: Parameters<typeof deriveRosterRows>[0
     if (input.alerts?.status === 'ready') {
       const training = input.alerts.data.training.find(item => item.student_id === id)
       for (const kind of ['rpe_over', 'incomplete', 'behind'] as const) {
-        const items = training?.items.filter(item => item.type === kind) ?? []
-        if (items.length) tags.push({ kind, tone: kind === 'rpe_over' ? 'red' : kind === 'incomplete' ? 'yellow' : 'gray', count: items.length, at: training!.latest_at, target: items[0] })
+        const items = training?.items.filter(item => item.type === kind && (item.type !== 'incomplete' || item.reason === 'failed')) ?? []
+        if (items.length) tags.push({ kind, tone: kind === 'behind' ? 'gray' : 'red', count: items.length, at: training!.latest_at, target: items[0] })
       }
       const ending = input.alerts.data.plan_ending.find(item => item.student_id === id)
       if (ending) {
@@ -65,7 +65,7 @@ export function deriveOverviewBoard(input: Parameters<typeof deriveRosterRows>[0
 // Keep the source alerts intact for grouping, navigation and the student rail.
 export function splitOverviewTags(tags: readonly OverviewTag[]) {
   const actions = tags.filter(tag => tag.kind === 'chat' || tag.kind === 'videos')
-  const priority = ['service_term', 'completion', 'rpe_over', 'plan_ending'] as const
+  const priority = ['service_term', 'completion', 'rpe_over', 'incomplete', 'plan_ending'] as const
   const states = priority.flatMap(kind => {
     const tag = tags.find(item => item.kind === kind)
     if (!tag || (kind === 'service_term' && (tag.daysLeft ?? Infinity) > 7)) return []

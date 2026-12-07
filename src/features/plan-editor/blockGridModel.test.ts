@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { blockFillTargets, blockEditColumns, projectBlockGrid, insertBlockDay, blockInsertDates, deleteBlockDay, inferTrainingColumns, changeBlockPattern, buildBlockGrid, fillBlockDays, pasteBlockRows, changeBlockWeekday, changeBlockDate } from './blockGridModel'
+import { blockDayProgress, blockFillTargets, blockEditColumns, projectBlockGrid, insertBlockDay, blockInsertDates, deleteBlockDay, inferTrainingColumns, changeBlockPattern, buildBlockGrid, fillBlockDays, pasteBlockRows, changeBlockWeekday, changeBlockDate } from './blockGridModel'
 import { relabelWeeksForStartDate } from './mapping'
 import type { ExerciseRow, Week } from './types'
 
@@ -284,4 +284,28 @@ it('schedules an otherwise blank draft around a retained per-day rest override',
   expect(applied.map(week => week.days.filter(day => day.dayType === 'training').map(day => day.dow)))
     .toEqual([pattern,[0,3,4],pattern,pattern])
   expect(applied[1].days[1]).toBe(rest)
+})
+
+it('derives day labels in plan order from prescribed results and past handoff', () => {
+  const weeks = fixture([[0, 2, 4], [0]])
+  const [skipped, full, partial, next] = weeks.flatMap(week => week.days.filter(day => day.rows.length))
+  for (const day of [skipped, full, partial, next]) {
+    day.serverDayId = day.rows[0].id
+    day.rows[0].serverRowId = day.rows[0].id
+  }
+  skipped.completedAt = '2026-12-07T10:00:00Z'
+  const result = { set_index: 0, completed: true, failed: false, weight_kg: null, reps: 3, rpe: null, coach_rpe: null, assumed: true, filled_by: 'silent' as const }
+  full.rows[0].boxes.push({ val: '120', empty: false })
+  partial.rows[0].boxes.push({ val: '100', empty: false })
+  const logs = new Map([
+    [full.rows[0].id, [result, { ...result, set_index: 1, completed: false, failed: true, assumed: false, filled_by: null }]],
+    [partial.rows[0].id, [result, { ...result, set_index: 1, completed: false, filled_by: null }, { ...result, set_index: 2 }]],
+  ])
+  const lookup = (row: ExerciseRow) => logs.get(row.id) ?? null
+  const labels = blockDayProgress(weeks, lookup, new Map(), false)
+  expect(labels.get(skipped.serverDayId!)).toEqual({ kind: 'untrained' })
+  expect(labels.get(full.serverDayId!)).toEqual({ kind: 'full' })
+  expect(labels.get(partial.serverDayId!)).toEqual({ kind: 'partial', count: 1, total: 2 })
+  expect(labels.has(next.serverDayId!)).toBe(false)
+  expect(blockDayProgress(weeks, lookup, new Map(), true).get(next.serverDayId!)).toEqual({ kind: 'untrained' })
 })

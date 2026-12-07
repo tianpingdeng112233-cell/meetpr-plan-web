@@ -1,9 +1,9 @@
 import { STABLE_ZH } from '../../../i18n/stable-zh'
 import { activeImportDoubts } from '../import/doubts'
 import { actualShorthand, actualShorthandParts } from '../actualShorthand'
-import { actualWeightTone, splitActualSets, type ActualSet, type StudentAddedExercise } from '../actuals'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { blockFillTargets, projectBlockGrid, blockEditColumns, buildBlockGrid, blockTargetDay, blockInsertDates, type BlockLayout, type BlockAddress } from '../blockGridModel'
+import { actualWeightTone, filledSetPrescription, splitActualSets, type ActualSet, type StudentAddedExercise } from '../actuals'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { blockFillTargets, projectBlockGrid, blockEditColumns, buildBlockGrid, blockTargetDay, blockInsertDates, type DayProgress, type BlockLayout, type BlockAddress } from '../blockGridModel'
 import { isRestDay, type DayCol, type ExerciseRow, type Week } from '../types'
 import { displayedRowIntensity, rowIntensityBoxes, rowWeightBoxes } from '../intensityModel'
 import { addDays, DOW_LABELS, mdLabel } from '../mapping'
@@ -35,6 +35,7 @@ interface Props {
   onHoverDay?: (id: string | null) => void
   layout: BlockLayout
   onLayout: (layout: BlockLayout) => void
+  dayProgress?: ReadonlyMap<string, DayProgress>
   showActuals?: boolean
   actualsForRow?: (row: ExerciseRow) => ActualSet[] | null
   studentAddedByDay?: Map<string, StudentAddedExercise[]>
@@ -85,6 +86,27 @@ function shorthand(row: ExerciseRow): string {
     : intensity?.mode === 'weight_range' ? `${intensity.value}–${intensity.high}`
       : weights.some(w => w !== '—') ? (new Set(weights).size === 1 ? weights[0] : weights.join('/')) : ''
   return [`${row.boxes.length || '—'}×${row.reps === STABLE_ZH.failureReps ? S.editor.failureReps : row.reps}`, load, weight ? `· ${weight}` : ''].filter(Boolean).join(' ')
+}
+
+function DayProgressBadge({ progress }: { progress: DayProgress }) {
+  const text = progress.kind === 'full' ? S.editor.blockFull : progress.kind === 'partial'
+    ? S.editor.blockPartial(progress.count, progress.total) : S.editor.blockUntrained
+  return <span className={`day-progress ${progress.kind}`}>{text}</span>
+}
+
+function FilledShorthand({ row, sets }: { row: ExerciseRow; sets: ActualSet[] }) {
+  const values = sets.map(set => {
+    if (set.filled_by) return filledSetPrescription(row, set)
+    return { load: actualShorthandParts(row, [set]).weight ?? '—', reps: String(set.reps),
+      effort: set.rpe == null ? '—' : `@${Number(set.rpe)}` }
+  })
+  const compact = (parts: string[]) => new Set(parts).size === 1 ? parts[0] : parts.join('/')
+  const effort = compact(values.map(value => value.effort))
+  return <>{sets.length}×{compact(values.map(value => value.reps))}{effort !== '—' && ` ${effort}`} · {sets.map((set, i) =>
+    <Fragment key={set.set_index}>{i > 0 && '/'}{set.filled_by
+      ? <span className="system-filled" title={S.editor.systemFilled}>{values[i].load}</span>
+      : <span className={set.completed && actualWeightTone(row, set.set_index, set) === 'off' ? 'actual-weight-off' : undefined}>{values[i].load}</span>}
+    </Fragment>)}</>
 }
 
 export function CopyToNextWeekIcon() {
@@ -404,6 +426,7 @@ export function BlockGrid(props: Props) {
           const preview = incoming || (fill && fillTargets.some(target => target.weekNumber === week.num && target.dx === cell.dx))
           const resting = !!props.showRestDays && !!day && isRestDay(day)
           const rows = day && !resting ? orderRowsForDisplay(day.rows, props.rowTier) : []
+          const progress = day?.serverDayId && props.dayProgress?.get(day.serverDayId)
           const dragLocked = rows.some(row => row.hasLogs)
           const selectedCount = rows.filter(row => props.selectedRows.has(row.id)).length
           const fillRows = incoming ? incoming.day.rows : fill && preview ? grid.rows.find(row => row.week.num === fill.source.weekNumber)?.cells[cell.dx]?.day?.rows ?? [] : []
@@ -418,7 +441,7 @@ export function BlockGrid(props: Props) {
             onContextMenu={event => { if (day) props.onContext(event, week, day) }}
             onKeyDown={event => { if (day && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) { event.preventDefault(); const bounds = event.currentTarget.getBoundingClientRect(); props.onContext({ preventDefault() {}, clientX: bounds.left + 16, clientY: bounds.top + 24 } as React.MouseEvent, week, day); return }; if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); event.stopPropagation(); event.currentTarget.click() } }}>
             {editing && day ? props.renderDay(week, day, cell.dx, cell.dayNumber ?? cells.filter(c => c.day && c.day.dow < day.dow).length + 1) : <>
-              <div className="block-date"><span>{cell.dayNumber ? `D${cell.dayNumber} · ${day?.dateLabel}` : day?.dateLabel}</span>{day?.shiftBadge && <span data-shift-badge="">{S.editor.shifted}</span>}{(day?.completedAt || (rows.length > 0 && rows.every(row => row.hasLogs))) && <span>✓ {S.editor.blockDone}</span>}{day && props.feedbackDayMarker?.(day)}{day && !props.showActuals && props.addedDayMarkers?.(day)}</div>
+              <div className="block-date"><span>{cell.dayNumber ? `D${cell.dayNumber} · ${day?.dateLabel}` : day?.dateLabel}</span>{day?.shiftBadge && <span data-shift-badge="">{S.editor.shifted}</span>}{progress && <DayProgressBadge progress={progress} />}{day && props.feedbackDayMarker?.(day)}{day && !props.showActuals && props.addedDayMarkers?.(day)}</div>
               {props.showRestDays && day && <button type="button" data-day-menu className="block-day-menu" aria-label={S.editor.dayMenu} onClick={event => { event.stopPropagation(); props.onContext(event, week, day) }}>···</button>}
               {resting && <div className="block-rest"><span aria-hidden="true">—</span><strong>{S.editor.restDay}</strong>{!!day?.rows.length && <small>{S.editor.retainedActions(day.rows.length)}</small>}</div>}
               {day && !resting && rows.length === 0 && !props.readOnly && <span className="block-empty">
@@ -441,7 +464,7 @@ export function BlockGrid(props: Props) {
                 onDragStart={event => event.preventDefault()}
                 onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); event.currentTarget.click() } }}
                 onClick={event => { event.stopPropagation(); if (day) props.onSelectRow(week, day, row.id, { toggle: event.metaKey || event.ctrlKey, range: event.shiftKey }) }}>
-                <span>{name}</span><div className="block-brick-summary"><code>{actualParts ? <>{actualParts.setsAndEffort}{actualParts.weight != null && <> · <span className={weightOff ? 'actual-weight-off' : undefined}>{actualParts.weight}</span></>}</> : summary}</code><span className="block-brick-status">{row.hasLogs && <span>✓</span>}{props.videoMarker?.(row)}</span></div>
+                <span>{name}</span><div className="block-brick-summary"><code>{actual && actuals.some(set => set.filled_by) ? <FilledShorthand row={row} sets={actuals} /> : actualParts ? <>{actualParts.setsAndEffort}{actualParts.weight != null && <> · <span className={weightOff ? 'actual-weight-off' : undefined}>{actualParts.weight}</span></>}</> : summary}</code><span className="block-brick-status">{row.hasLogs && <span>✓</span>}{props.videoMarker?.(row)}</span></div>
               </div>})}
               {props.showActuals && day?.serverDayId && props.studentAddedByDay?.get(day.serverDayId)?.map(added => <div key={added.exerciseId}
                 className={`block-brick student-added-brick${props.highlightedVideo?.dayId === day.serverDayId && props.highlightedVideo?.addedExerciseId === added.exerciseId ? ' video-highlight' : ''}`}

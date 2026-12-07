@@ -1,3 +1,4 @@
+import type { ActualSet, StudentAddedExercise } from './actuals'
 import type { DayCol, ExerciseRow, Week } from './types'
 import { addDays, dowLabel, mdLabel, recommendedDateForDay, isoDate } from './mapping'
 
@@ -5,6 +6,40 @@ export interface BlockCell { weekNumber: number; dx: number; dayNumber: number |
 export interface BlockColumn { dx: number; weekday: number; patternIndex: number | null }
 export interface BlockGrid { columns: BlockColumn[]; rows: { week: Week; cells: BlockCell[] }[] }
 export type BlockLayout = 'by-week' | 'by-day'
+
+export type DayProgress = { kind: 'full' | 'untrained' } | { kind: 'partial'; count: number; total: number }
+
+/** Walk the plan backwards so later records can mark an untouched earlier day. */
+export function blockDayProgress(
+  weeks: readonly Week[],
+  actualsForRow: (row: ExerciseRow) => ActualSet[] | null,
+  studentAddedByDay: ReadonlyMap<string, StudentAddedExercise[]>,
+  pastPlan: boolean,
+) {
+  const labels = new Map<string, DayProgress>()
+  let passed = pastPlan
+  for (const week of [...weeks].sort((a, b) => b.num - a.num)) {
+    for (const day of [...week.days].sort((a, b) => b.dow - a.dow)) {
+      if (!day.serverDayId || !isBlockTrainingDay(day)) continue
+      let count = 0
+      let total = 0
+      let recorded = !!studentAddedByDay.get(day.serverDayId)?.length
+      for (const row of day.rows) {
+        if (!row.serverRowId) continue
+        const prescribed = row.opaqueSets?.length ?? row.boxes.length
+        total += prescribed
+        const sets = actualsForRow(row) ?? []
+        if (sets.length) recorded = true
+        count += sets.filter(set => set.set_index >= 0 && set.set_index < prescribed && (set.completed || set.failed)).length
+      }
+      if (total > 0 && count === total) labels.set(day.serverDayId, { kind: 'full' })
+      else if (count > 0) labels.set(day.serverDayId, { kind: 'partial', count, total })
+      else if (total > 0 && passed && !recorded) labels.set(day.serverDayId, { kind: 'untrained' })
+      if (recorded) passed = true
+    }
+  }
+  return labels
+}
 
 /** Zero-based, end-exclusive content columns (the header is not included). */
 export function blockEditColumns(layout: BlockLayout, column: number, count: number) {
