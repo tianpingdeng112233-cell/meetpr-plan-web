@@ -66,6 +66,8 @@ interface Props {
   onInsert: (weekNumber: number, date: string) => void
   onFill: (source: BlockAddress, endWeek: number) => void
   onWeekday: (dx: number, weekday: number) => void
+  canCopyWeekToNext: (week: Week) => boolean
+  onCopyWeekToNext: (wnum: number) => void
   onContext: (event: React.MouseEvent, week: Week, day: DayCol) => void
 }
 
@@ -85,7 +87,27 @@ function shorthand(row: ExerciseRow): string {
   return [`${row.boxes.length || '—'}×${row.reps === STABLE_ZH.failureReps ? S.editor.failureReps : row.reps}`, load, weight ? `· ${weight}` : ''].filter(Boolean).join(' ')
 }
 
+export function CopyToNextWeekIcon() {
+  return <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M9.5 2H3a1 1 0 0 0-1 1v6.5" />
+    <rect x="5" y="5" width="9" height="9" rx="1.5" />
+    <path d="M9.5 7v5m-2-2 2 2 2-2" />
+  </svg>
+}
+
+function CopyWeekButton({ onCopy }: { onCopy: () => void }) {
+  const [hovered, setHovered] = useState(false)
+  return <div className="block-copy-week">
+    <button type="button" aria-label={S.editor.copyToNextWeek} onClick={onCopy}
+      onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}><CopyToNextWeekIcon /></button>
+    {hovered && <span role="tooltip">{S.editor.copyToNextWeek}</span>}
+  </div>
+}
+
 export function BlockGrid(props: Props) {
+  const [hoveredWeek, setHoveredWeek] = useState<number | null>(null)
+  const [focusedLabel, setFocusedLabel] = useState<number | null>(null)
   const grid = buildBlockGrid(props.weeks, props.startDate, props.weekdays, props.extraWeekdays, props.showRestDays)
   const byDay = props.layout === 'by-day'
   const view = projectBlockGrid(grid, props.layout)
@@ -323,7 +345,7 @@ export function BlockGrid(props: Props) {
     window.addEventListener('mousemove', move); window.addEventListener('mouseup', finish); window.addEventListener('blur', finish)
   }
 
-  return <div className="block-grid" data-layout={props.layout} ref={ref} style={{ '--block-columns': totalColumns, ...(byDay ? { '--block-column-width': `${columnWidth}px`, width: `${84 + totalColumns * (columnWidth + 10)}px` } : {}) } as React.CSSProperties}
+  return <div className="block-grid" data-multi-day={props.selectedDays.size > 1 || undefined} data-layout={props.layout} ref={ref} style={{ '--block-columns': totalColumns, ...(byDay ? { '--block-column-width': `${columnWidth}px`, width: `${84 + totalColumns * (columnWidth + 10)}px` } : {}) } as React.CSSProperties}
     onMouseDown={startRectangle} onClickCapture={event => { if (suppressClick.current) { event.stopPropagation(); event.preventDefault() } }}>
     <div className="block-column-row"><div className="block-layout-switch">
       {byDay && hiddenWeeks > 0 && <span className="block-hidden-weeks">‹ W{props.weeks[hiddenWeeks - 1]?.num}</span>}
@@ -354,10 +376,16 @@ export function BlockGrid(props: Props) {
         const before = ordered[i - 1], after = ordered[i]
         return { before, after, dates: blockInsertDates(week, props.startDate!, before?.day?.dow ?? null, after?.day?.dow ?? null) }
       }).filter(gap => gap.dates.length > 0)
-      return <div key={week.num} className="block-week weekband" data-week-slot="" data-wnum={week.num}>
-        <div className="block-week-label" tabIndex={0} style={byDay ? { gridColumn: index + 2, gridRow: 1 } : undefined}>
+      const showCopy = props.canCopyWeekToNext(week) && (hoveredWeek === week.num || focusedLabel === week.num)
+      return <div key={week.num} className="block-week weekband" data-week-slot="" data-wnum={week.num}
+        onMouseEnter={() => setHoveredWeek(week.num)} onMouseLeave={() => setHoveredWeek(null)}>
+        <div className={`block-week-label${showCopy ? ' shows-copy' : ''}`} tabIndex={0}
+          onFocus={() => setFocusedLabel(week.num)}
+          onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocusedLabel(null) }}
+          style={byDay ? { gridColumn: index + 2, gridRow: 1 } : undefined}>
           <b>W{week.num}</b><span>{props.startDate ? mdLabel(addDays(props.startDate, (week.num - 1) * 7)) : week.range.split(/[–—~]/)[0]}</span>
           {week.isCurrent && <mark>{byDay ? S.editor.blockCurrentWeek : S.editor.currentWeek}</mark>}
+          {showCopy && <CopyWeekButton onCopy={() => props.onCopyWeekToNext(week.num)} />}
           {!!activeImportDoubts(week.importDoubts).length && !week.days.some(day => day.rows.length) && <div className="import-empty-week" data-import-week={week.num}>
             {activeImportDoubts(week.importDoubts).map(kind => <span key={kind} title={S.sheetImport.doubtHints[kind]}>{S.sheetImport.doubts[kind]}</span>)}
             <button disabled={props.readOnly} onClick={() => props.onConfirmWeekImport?.(week.num)}>{S.sheetImport.confirm}</button>
