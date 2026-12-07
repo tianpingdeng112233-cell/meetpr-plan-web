@@ -17,7 +17,7 @@ const prescription: ExerciseRow = {
   opaqueSets: Array.from({ length: 4 }, (_, i) => ({ set_number: i + 1, target_reps: 3, target_reps_max: null, load_mode: 'rpe', target_rpe: '8', target_weight: '200', set_type: 'working', rest_seconds: null, coach_note: null })),
 }
 const actual = (set_index: number, overrides: Partial<ActualSet> = {}): ActualSet => ({
-  set_index, weight_kg: '200', reps: 3, rpe: '8', coach_rpe: null, completed: true, failed: false, ...overrides,
+  set_index, weight_kg: '200', reps: 3, rpe: '8', coach_rpe: null, completed: true, failed: false, assumed: false, ...overrides,
 })
 let host: HTMLDivElement
 let root: Root

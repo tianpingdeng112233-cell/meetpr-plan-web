@@ -21,7 +21,7 @@ import { ApiException } from '../../api/client'
 import { clearDayDeletionIntent, loadDayDeletionIntent, saveDayDeletionIntent, type ExplicitDayDeletion } from './dayDeletionIntent'
 import { useBlockLayout } from './blockLayout'
 import { BlockGrid, CopyToNextWeekIcon, type CrossCycleFill, type IncomingFill } from './components/BlockGrid'
-import { switchBlockDayType, isBlockOccupiedDay, blockFillTargets, insertBlockDay, deleteBlockDay, blockDayDeletionLocked, isBlockTrainingDay, buildBlockGrid, inferTrainingColumns, changeBlockPattern, blockTargetDay, fillBlockDays, fillBlockDaysFromSource, changeBlockDate, changeBlockWeekday, type BlockAddress } from './blockGridModel'
+import { blockDayProgress, switchBlockDayType, isBlockOccupiedDay, blockFillTargets, insertBlockDay, deleteBlockDay, blockDayDeletionLocked, isBlockTrainingDay, buildBlockGrid, inferTrainingColumns, changeBlockPattern, blockTargetDay, fillBlockDays, fillBlockDaysFromSource, changeBlockDate, changeBlockWeekday, type BlockAddress } from './blockGridModel'
 import { NewPlanDialog } from '../workspace/PlanDialogs'
 import { loadBlockExtraWeekdays, saveBlockExtraWeekdays, loadBlockWeekdays, saveBlockWeekdays } from '../workspace/blockPlanSettings'
 import { deriveDayFeedback, deriveVideoFeedback, type FeedbackDay, type FeedbackEntry } from './feedbackModel'
@@ -136,7 +136,7 @@ export interface ExerciseNoteHandle {
   open: (target: ChatExerciseRefV1) => boolean
 }
 export interface PlanEditorProps {
-  previousCycle?: { plan: import('../../api/types').PlanResponse; weeks?: Week[]; restDaysEnabled?: boolean; failed?: boolean; onRetry: () => void; onSave?: PlanEditorProps['onSave']; onPlanRefreshed?: PlanEditorProps['onPlanRefreshed']; onPendingRevisionSavedAtChange?: PlanEditorProps['onPendingRevisionSavedAtChange'] }
+  previousCycle?: { pastPlan?: boolean; plan: import('../../api/types').PlanResponse; weeks?: Week[]; restDaysEnabled?: boolean; failed?: boolean; onRetry: () => void; onSave?: PlanEditorProps['onSave']; onPlanRefreshed?: PlanEditorProps['onPlanRefreshed']; onPendingRevisionSavedAtChange?: PlanEditorProps['onPendingRevisionSavedAtChange'] }
   /** A separate plan session, embedded in the comparison's presentation only. */
   embedded?: {
     crossCycleFill?: CrossCycleFill
@@ -146,7 +146,7 @@ export interface PlanEditorProps {
     comparisonRows?: number[]
     header: (state: { dirty: boolean; saving: boolean; readOnly: boolean; shiftNotice?: React.ReactNode; update: () => void }) => React.ReactNode
     showActuals: boolean; setLogs: StudentSetLog[]; studentFeedback: ReturnType<typeof useStudentFeedback>
-    logsFailed: boolean; retryLogs: () => void
+    logsReady: boolean; logsFailed: boolean; retryLogs: () => void
     beforeUnbind: () => Promise<boolean>
     historyTarget: HTMLElement | null
     onDirtyChange: (dirty: boolean) => void
@@ -218,6 +218,7 @@ export interface PlanEditorProps {
   plans?: Switcher[]
   studentProgress?: string
   onOpenStudentCurrent?: () => Promise<void>
+  pastPlan?: boolean
   handoffLabel?: string
   onRetryHandoff?: () => void
   currentPlanId?: string
@@ -432,6 +433,7 @@ export function PlanEditor(props: PlanEditorProps) {
     return row.isMain ? 'main' : 'aux'
   }, [props.exerciseIndex])
   const [weeks, setWeeks] = useState<Week[]>(initialWeeks)
+  const [prescribedWeeks, setPrescribedWeeks] = useState(props.initialServerWeeks ?? initialWeeks)
   const latestWeeks = useRef(weeks)
   latestWeeks.current = weeks
   const displayWeeks = useMemo(
@@ -686,6 +688,7 @@ export function PlanEditor(props: PlanEditorProps) {
   // SPEC-038:学员实际完成组,serverRowId → sets。失败静默(编排主流程不受影响)。
   const [setLogsRetry, setSetLogsRetry] = useState(0)
   const [setLogsFailed, setSetLogsFailed] = useState(false)
+  const [ownLogsReady, setLogsReady] = useState(false)
   const [ownSetLogs, setSetLogs] = useState<StudentSetLog[]>([])
   const setLogs = props.embedded?.setLogs ?? ownSetLogs
   const [ownActualsByExercise, setActualsByExercise] = useState<Map<string, ActualSet[]>>(() => new Map())
@@ -704,7 +707,7 @@ export function PlanEditor(props: PlanEditorProps) {
   const anyRowHasLogs = weeks.some((week) => week.days.some((day) => day.rows.some((row) => row.hasLogs)))
   const logsToday = isoDate(new Date())
   const hasCompletedDay = weeks.some(week => week.days.some(day => day.completedAt))
-  const currentLogsFrom = hasCompletedDay && planStartDate && planStartDate > logsToday ? logsToday : planStartDate
+  const currentLogsFrom = (hasCompletedDay || anyRowHasLogs || props.pastPlan) && planStartDate && planStartDate > logsToday ? logsToday : planStartDate
   const currentNeedsLogs = !!currentLogsFrom && currentLogsFrom <= logsToday && (anyRowHasLogs || hasServerDay)
   // Reuse the current request with a wider range. A future, untouched block
   // must not add a logs request merely by opening the read-only comparison.
@@ -718,30 +721,42 @@ export function PlanEditor(props: PlanEditorProps) {
   useEffect(() => {
     const studentId = props.studentId
     const from = logsFrom, today = logsToday
+    setLogsReady(false)
     if (props.embedded || !studentId || !from || from > today) return
     let cancelled = false
     setSetLogsFailed(false)
     const applyLogs = (logs: StudentSetLog[]) => {
       setSetLogs(logs)
-      setActualsByExercise(groupActualsByExercise(logs))
+      const grouped = groupActualsByExercise(logs)
+      setActualsByExercise(grouped)
       setStudentAddedByDay(groupStudentAddedByDay(logs))
+      return grouped
     }
     void getStudentSetLogs(studentId, from, isoDate(addDays(today, 1)))
       .then(async (logs) => {
         if (cancelled) return
-        applyLogs(logs)
-        const missingDate = weeks.some(week => week.days.some(day => day.completedAt && day.serverDayId
+        const grouped = applyLogs(logs)
+        const missingDate = prescribedWeeks.some(week => week.days.some(day => day.completedAt && day.serverDayId
           && !logs.some(log => log.plan_day_id === day.serverDayId || day.rows.some(row => row.serverRowId && row.serverRowId === log.plan_exercise_id))))
         // A recommendation is not a lower bound for training: a student can train early.
-        if (missingDate) {
+        const missingRow = [...prescribedWeeks, ...(props.previousCycle?.weeks ?? [])].some(week => week.days.some(day =>
+          day.rows.some(row => {
+            if (!row.serverRowId) return false
+            const sets = grouped.get(row.serverRowId)
+            if (!sets?.length) return row.hasLogs
+            const total = row.opaqueSets?.length ?? row.boxes.length
+            return sets.filter(set => set.set_index >= 0 && set.set_index < total).length < total
+          })))
+        if (missingDate || missingRow) {
           const earlier = await getStudentSetLogs(studentId, '1970-01-01', from)
           if (cancelled) return
-          applyLogs([...new Map([...earlier, ...logs].map(log => [log.id, log])).values()])
+          applyLogs([...earlier.filter(log => log.logged_date < from), ...logs])
         }
+        setLogsReady(true)
       })
       .catch(() => { if (!cancelled) setSetLogsFailed(true) })
     return () => { cancelled = true }
-  }, [props.studentId, planStartDate, anyRowHasLogs, hasServerDay, logsFrom, logsToday, setLogsRetry])
+  }, [props.studentId, planStartDate, anyRowHasLogs, hasServerDay, logsFrom, logsToday, setLogsRetry, prescribedWeeks, props.previousCycle?.weeks])
   const ownStudentFeedback = useStudentFeedback(props.embedded ? undefined : props.studentId)
   const studentFeedback = props.embedded?.studentFeedback ?? ownStudentFeedback
   const dayFeedback = useMemo(() => deriveDayFeedback(displayWeeks, setLogs, studentFeedback.items ?? [], props.videos ?? [], planStartDate), [displayWeeks, setLogs, studentFeedback.items, studentFeedback.failed, props.videos, planStartDate])
@@ -785,6 +800,10 @@ export function PlanEditor(props: PlanEditorProps) {
   const actualsForRow = useCallback((row: ExerciseRow): ActualSet[] | null => (
     row.serverRowId ? actualsByExercise.get(row.serverRowId) ?? null : null
   ), [actualsByExercise])
+  const logsReady = props.embedded?.logsReady ?? ownLogsReady
+  const dayProgress = useMemo(() => showActuals && logsReady
+    ? blockDayProgress(prescribedWeeks, actualsForRow, studentAddedByDay, !!props.pastPlan) : undefined,
+  [showActuals, logsReady, prescribedWeeks, actualsForRow, studentAddedByDay, props.pastPlan])
   const e1rmForRow = useCallback((row: ExerciseRow): number | null => {
     const metadata = row.exerciseId ? props.exerciseIndex?.bandMetadataById(row.exerciseId) : null
     const family = metadata && metadata.exercise_type !== 'accessory' ? metadata.main_lift_family : null
@@ -2554,6 +2573,7 @@ export function PlanEditor(props: PlanEditorProps) {
     }
   }
   const applySuccessfulSave = (res: SaveResult, savedWeeks: Week[]) => {
+    setPrescribedWeeks(res.weeks)
     for (const week of savedWeeks) for (const source of week.days) {
       if (source.rest) continue
       const saved = res.weeks.find(candidate => candidate.num === week.num)?.days.find(day => day.dow === source.dow)
@@ -3340,14 +3360,14 @@ export function PlanEditor(props: PlanEditorProps) {
               onAnnotationPrepared: props.onAnnotationPrepared, onStudentChanged: props.onStudentChanged, onVideoViewed: props.onVideoViewed,
               onRefreshVideos: props.onRefreshVideos, onOpenVideos: props.onOpenVideos }}
             presentation={{ crossCycleFill: readOnly ? undefined : crossCycleFill, active: previousActive, layout: blockLayout, onLayout: setBlockLayout, comparisonRows,
-              showActuals, setLogs, studentFeedback, logsFailed: setLogsFailed, retryLogs: () => setSetLogsRetry(value => value + 1), beforeUnbind: confirmLeave, historyTarget, onDirtyChange: setPreviousDirty, onSavingChange: setPreviousSaving, otherSaving: saving || publishingVisible, runWrite }} />}
+              showActuals, setLogs, studentFeedback, logsReady, logsFailed: setLogsFailed, retryLogs: () => setSetLogsRetry(value => value + 1), beforeUnbind: confirmLeave, historyTarget, onDirtyChange: setPreviousDirty, onSavingChange: setPreviousSaving, otherSaving: saving || publishingVisible, runWrite }} />}
           <div ref={weeksRef} data-current-cycle={props.previousCycle ? '' : undefined}>
             {props.previousCycle && <header className="cycle-bar"><CycleHeading name={props.planName} start={planStartDate} count={weeks.length} status={props.planStatus} /></header>}
             <BlockGrid crossCycleFill={props.embedded?.crossCycleFill} incomingFill={incomingFill} comparisonRows={comparisonRows} showRestDays={showRestDays} layout={blockLayout} onLayout={setBlockLayout} onConfirmWeekImport={num => setWeeksWithHistory(prev => prev.map(week => week.num === num ? { ...week, importDoubts: undefined } : week))} weeks={props.embedded ? weeks.slice(-props.embedded.shown) : weeks} startDate={planStartDate} weekdays={blockWeekdays} extraWeekdays={extraWeekdays} editing={editingDay}
               canCopyWeekToNext={canCopyWeekToNext} onCopyWeekToNext={copyWeekToNext}
               selectedDays={daySelection.days} selectedRows={selectedRowIds} readOnly={readOnly}
               rowTier={rowTier} onClose={closeBlockEditor} onReorderRow={reorderRow} onRowDragState={setRowDragState}
-              showActuals={showActuals} actualsForRow={actualsForRow} studentAddedByDay={studentAddedByDay}
+              dayProgress={dayProgress} showActuals={showActuals} actualsForRow={actualsForRow} studentAddedByDay={studentAddedByDay}
               exerciseName={id => { const names = props.exerciseIndex?.namesById(id); return names ? fmt.exerciseName(names) : id }}
               feedbackDayMarker={feedbackDayMarker} highlightedDayId={feedback ? hoveredFeedbackDay ?? feedback.dayId : null}
               onHoverDay={id => { if (feedback) setHoveredFeedbackDay(id) }}

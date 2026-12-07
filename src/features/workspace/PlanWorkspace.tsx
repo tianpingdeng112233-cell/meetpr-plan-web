@@ -185,6 +185,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const previousWeeks = useMemo(() => previousFull?.full && catalog ? mapPlanToWeeks(previousFull.full, catalog) : undefined, [previousFull?.full, catalog])
   const previousCycle: PlanEditorProps['previousCycle'] = previousPlan ? {
     plan: { ...(previousFull?.full ?? previousPlan), name: previousPlan.name, status: previousPlan.status, pending_revision_saved_at: previousPlan.pending_revision_saved_at }, weeks: previousWeeks,
+    pastPlan: handoffByStudent[studentId]?.plans.find(item => item.id === previousPlan.id)?.handoff_status === 'past',
     restDaysEnabled: previousFull?.full?.rest_days_enabled === true,
     failed: previousFull?.failed,
     onRetry: () => setPreviousAttempt(attempt => attempt + 1),
@@ -1319,6 +1320,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         planStartDate={loaded?.plan.start_date}
         planUpdatedAt={loaded?.plan.updated_at}
         planStatus={loaded?.plan.status}
+        pastPlan={handoff?.plans.find(item => item.id === loaded?.plan.id)?.handoff_status === 'past'}
         handoffLabel={handoff === null ? S.workspace.handoff.unknown : loaded ? handoffTag(loaded.plan) : undefined}
         onRetryHandoff={handoff === null || isFailedRosterDatum(rosterDataByStudent[studentId]?.weekTonnageKg) ? () => refreshRosterWeekTonnage(studentId, true) : undefined}
         restDaysEnabled={loaded?.plan.rest_days_enabled === true}

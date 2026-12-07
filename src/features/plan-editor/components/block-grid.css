@@ -34,6 +34,11 @@
 .block-grid[data-multi-day] .block-cell.is-selected { background: #fef3c7; border-color: #111827; }
 .block-cell.is-editing { z-index: 3; padding: 0; border-radius: 10px; cursor: default; }
 .block-date { display: flex; justify-content: space-between; gap: 4px; margin-bottom: 6px; font: 11px var(--font-mono); color: #5c6371; min-height: 14px; }
+.day-progress { align-self: start; margin-left: auto; padding: 1px 6px; border-radius: var(--r-pill); font: 600 10px/1.5 var(--font-sans); }
+.day-progress.full { color: var(--green); background: var(--green-soft); }
+.day-progress.partial { color: var(--warn); background: var(--warn-soft); }
+.day-progress.untrained { color: var(--mut); background: var(--line-2); }
+.block-cell .system-filled { color: var(--mut); text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
 .block-brick { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: 5px; row-gap: 0; border: 1px solid var(--line-2); border-radius: 9px; padding: 0 8px; margin-bottom: 3px; height: auto; min-height: 24px; box-sizing: border-box; background: #f4f4f2; font-size: 13px; user-select: none; min-width: 0; }
 /* Wrap at intrinsic text widths before either label can squeeze the name. */
 .block-brick > span { flex: 1 1 auto; min-width: min(6em, 100%); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; line-height: 22px; }

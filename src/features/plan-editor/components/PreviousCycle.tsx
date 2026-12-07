@@ -33,7 +33,7 @@ export function PreviousCycle({ cycle, coachId, editorProps, presentation }: {
     {weeks ? <PlanEditor {...editorProps} coachId={coachId} currentPlanId={plan.id} initialWeeks={weeks} weeksCount={plan.plan_weeks}
       planName={plan.name} planStartDate={plan.start_date} planStatus={plan.status} initialPublished={plan.status === 'published'}
       totalShiftDays={plan.total_shift_days} latestShift={plan.latest_shift}
-      restDaysEnabled={cycle.restDaysEnabled} onSave={cycle.onSave} onPlanRefreshed={cycle.onPlanRefreshed}
+      pastPlan={cycle.pastPlan} restDaysEnabled={cycle.restDaysEnabled} onSave={cycle.onSave} onPlanRefreshed={cycle.onPlanRefreshed}
       onPendingRevisionSavedAtChange={cycle.onPendingRevisionSavedAtChange}
       embedded={{ ...presentation, pendingRevisionSavedAt: plan.pending_revision_saved_at, shown, collapsed, header }} /> : <>
       {header({ dirty: false, saving: false, readOnly: plan.status !== 'published', update: () => {} })}

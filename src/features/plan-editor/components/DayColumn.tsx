@@ -25,7 +25,7 @@ import {
   rowPctAnchor,
   rowWeightBoxes,
 } from '../intensityModel'
-import { actualIntensityChip, actualRpe, actualWeightTone, formatActualWeight, splitActualSets, type ActualSet, type StudentAddedExercise } from '../actuals'
+import { actualIntensityChip, actualRpe, filledSetPrescription, actualWeightTone, formatActualWeight, splitActualSets, type ActualSet, type StudentAddedExercise } from '../actuals'
 import type { LoadMode, RowIntensity } from '../types'
 import { compactTonnage, summarizeDaySection, type DaySectionSummary } from '../weeklySummary'
 import {
@@ -457,6 +457,11 @@ function ActualLine({ row, actuals, kind, e1rm = null, highlightedSetIndex }: {
   // Legacy rows without provenance are locked once logged and retain that count.
   const { prescribed, extra } = splitActualSets(actuals, row ? row.opaqueSets?.length ?? row.boxes.length : 0)
   const renderChip = (set: ActualSet, added: boolean, position: number) => {
+    if (set.filled_by && row && !added) {
+      const { load, reps, effort } = filledSetPrescription(row, set)
+      return <span key={set.set_index} className={`actual-chip system-filled${set.set_index === highlightedSetIndex ? ' overview-set-highlight' : ''}`}
+        title={S.editor.systemFilled}>{kind === 'weight' ? `${load}×${reps}` : effort}</span>
+    }
     const rpe = actualRpe(set)
     const chip = kind === 'weight'
       ? { text: formatActualWeight(set), tone: row && !added ? actualWeightTone(row, set.set_index, set) : 'added' }

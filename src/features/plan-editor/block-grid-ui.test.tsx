@@ -1042,3 +1042,39 @@ it('switches rest cells in the seven-day grid and restores their bricks with con
   expect(cell(1, 2).querySelectorAll('.block-brick')).toHaveLength(4)
   expect(cell(1, 4).getAttribute('aria-label')).toBe('W1 D3')
 })
+
+it('121 shows group progress and distinguishes system-filled prescriptions from imported actuals', async () => {
+  installLocalStorageMock()
+  const weeks = fixture(1)
+  for (const day of weeks[0].days.filter(day => day.rows.length)) {
+    day.serverDayId = `day-${day.dow}`
+    day.rows.forEach(row => { row.serverRowId = row.id })
+  }
+  const day = weeks[0].days[2]
+  const row = day.rows[0]
+  day.rows = [row]
+  Object.assign(row, { hasLogs: true, serverRowId: row.id, weightMode: 'per_set',
+    boxes: ['120', '130'].map(val => ({ val, empty: false })),
+    intensity: { mode: 'rpe', value: '7', high: '' } })
+  const log = { id: 'import', plan_exercise_id: row.id, set_index: 0, weight_kg: '110', reps: 4,
+    rpe: '9', completed: true, failed: false, assumed: true, logged_date: '2026-01-05', logged_at: '2026-01-05T12:00:00Z' }
+  // One prescription straddles the plan start. The first GET only sees the filled set.
+  api.logs.mockImplementation(async (_id, from) => from === '1970-01-01'
+    ? [{ ...log, logged_date: '2026-01-04', logged_at: '2026-01-04T12:00:00Z' }]
+    : [{ ...log, id: 'fill', set_index: 1, filled_by: 'hold' }])
+  const draft = structuredClone(weeks)
+  draft[0].days[2].rows.push({ ...row, id: 'unsaved', serverRowId: null, hasLogs: false })
+  await act(async () => root.render(<PlanEditor initialServerWeeks={weeks} initialWeeks={draft} weeksCount={1} studentId="student"
+    studentName="学员" planName="Block" planStartDate="2026-01-05" />))
+  expect(cell(1, 1).textContent).not.toContain('全部完成')
+  click(host.querySelector('[role="switch"][aria-label="显示实际"]')!)
+  expect(cell(1, 0).querySelector('.block-date')?.textContent).toContain('未练')
+  expect(cell(1, 1).querySelector('.block-date')?.textContent).toContain('全部完成')
+  expect(cell(1, 2).querySelector('.block-date')?.textContent).not.toContain('未练')
+  expect(cell(1, 1).querySelector('[title="系统补齐"]')?.textContent).toBe('130')
+  click(cell(1, 1))
+  const weight = cell(1, 1).querySelector('[data-actuals="weight"]')!
+  expect(weight.querySelector('.system-filled[title="系统补齐"]')?.textContent).toBe('130×3')
+  expect(weight.querySelector('.tone-off')?.textContent).toBe('110×4')
+  expect(cell(1, 1).querySelector('[data-actuals="intensity"] .system-filled')?.textContent).toBe('@7')
+})

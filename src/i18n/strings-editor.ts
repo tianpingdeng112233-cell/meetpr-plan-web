@@ -4,7 +4,10 @@ import { countUnit } from './plural'
 export const zhEditor = {
   failureReps: '力竭',
   blockWeekday: '修改 Dx 星期',
-  blockDone: '已练',
+  blockFull: '全部完成',
+  blockPartial: (count: number, total: number) => `部分完成 ${count}/${total}`,
+  blockUntrained: '未练',
+  systemFilled: '系统补齐',
   blockClose: 'Esc 收起',
   blockNote: '备注',
   blockDate: '修改本日日期',
@@ -343,7 +346,10 @@ export const zhEditor = {
 export const enEditor = {
   failureReps: 'To failure',
   blockWeekday: 'Change Dx weekday',
-  blockDone: 'Completed',
+  blockFull: 'Fully completed',
+  blockPartial: (count, total) => `Partially completed ${count}/${total}`,
+  blockUntrained: 'Not trained',
+  systemFilled: 'System-filled',
   blockClose: 'Esc Collapse',
   blockNote: 'Notes',
   blockDate: 'Change this day’s date',

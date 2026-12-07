@@ -131,6 +131,7 @@ export interface StudentSetLog {
   completed: boolean
   failed: boolean
   assumed: boolean
+  filled_by?: 'hold' | 'silent' | null
   adhoc: boolean
   logged_date: string
   logged_at: string

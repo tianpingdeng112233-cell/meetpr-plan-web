@@ -161,7 +161,7 @@ describe('RosterBoard overview', () => {
       { kind: 'completion', count: 1, tone: 'red', at: null },
       { kind: 'rpe_over', count: 1, tone: 'red', at: null },
       { kind: 'service_term', count: 1, daysLeft: 7, tone: 'yellow', at: null },
-      { kind: 'incomplete', count: 3, tone: 'yellow', at: null },
+      { kind: 'incomplete', count: 3, tone: 'red', at: null },
       { kind: 'behind', count: 2, tone: 'gray', at: null },
     )
     const render = () => act(async () => root.render(<RosterBoard students={students} selectedStudentId="a"
@@ -170,18 +170,19 @@ describe('RosterBoard overview', () => {
     await render()
     const visible = host.querySelector('[data-student-id="a"] .overview-tags')!
     expect([...visible.querySelectorAll('button')].map(b => b.dataset.alertKind ?? b.textContent))
-      .toEqual(['chat', 'service_term', '+3'])
+      .toEqual(['chat', 'service_term', '+4'])
     const more = visible.querySelector<HTMLButtonElement>('.overview-overflow button')!
     await act(async () => more.focus())
     const popover = document.body.querySelector('.overview-tag-popover')!
     expect(host.contains(popover)).toBe(false)
-    expect(popover.querySelectorAll('button')).toHaveLength(3)
+    expect(popover.querySelectorAll('button')).toHaveLength(4)
+    expect(popover.querySelector('.red[data-alert-kind="incomplete"]')?.textContent).toBe('失败 3')
     await act(async () => popover.querySelector<HTMLButtonElement>('[data-alert-kind="plan_ending"]')!.click())
     expect(onOpen).toHaveBeenCalledWith('a')
     row.tags.find(tag => tag.kind === 'service_term')!.daysLeft = 8
     await render()
     expect([...visible.querySelectorAll('button')].map(b => b.dataset.alertKind ?? b.textContent))
-      .toEqual(['chat', 'completion', '+2'])
+      .toEqual(['chat', 'completion', '+3'])
   })
 
   it('019 groups the actual rows into attention and normal without filter tabs', async () => {

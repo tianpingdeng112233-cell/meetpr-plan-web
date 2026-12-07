@@ -1,3 +1,6 @@
+import { S } from '../../i18n/strings'
+import { STABLE_ZH } from '../../i18n/stable-zh'
+import { intensityFromSet } from './mapping'
 import type { StudentSetLog } from '../../api/types'
 import type { ExerciseRow } from './types'
 import { displayedWeightMode, rowIntensity, rowIntensityBoxes, rowWeightBoxes } from './intensityModel'
@@ -7,16 +10,8 @@ import { isLegacyBodyweightSet } from './legacyBodyweight'
 export const RPE_TOLERANCE = 1
 export const PCT_TOLERANCE_PP = 5
 
-export interface ActualSet {
-  set_index: number
-  weight_kg: string | null
-  reps: number
-  rpe: string | null
-  actual_rir?: number | null
-  coach_rpe: string | null
-  completed: boolean
-  failed: boolean
-}
+export type ActualSet = Pick<StudentSetLog,
+  'set_index' | 'weight_kg' | 'reps' | 'rpe' | 'actual_rir' | 'coach_rpe' | 'completed' | 'failed' | 'assumed' | 'filled_by'>
 
 const num = (value: string | null | undefined): number | null => {
   if (value == null || value.trim?.() === '') return null
@@ -38,8 +33,8 @@ export function groupActualsByExercise(logs: StudentSetLog[]): Map<string, Actua
   for (const [exerciseId, sets] of latest) {
     grouped.set(exerciseId, [...sets.values()]
       .sort((a, b) => a.set_index - b.set_index)
-      .map(({ set_index, weight_kg, reps, rpe, actual_rir, coach_rpe, completed, failed }) => (
-        { set_index, weight_kg, reps, rpe, actual_rir, coach_rpe, completed, failed }
+      .map(({ set_index, weight_kg, reps, rpe, actual_rir, coach_rpe, completed, failed, assumed, filled_by }) => (
+        { set_index, weight_kg, reps, rpe, actual_rir, coach_rpe, completed, failed, assumed, filled_by: filled_by ?? null }
       )))
   }
   return grouped
@@ -54,6 +49,30 @@ export function actualRpe(set: ActualSet): number | null {
 export function formatActualWeight(set: ActualSet): string {
   const weight = num(set.weight_kg)
   return `${weight == null ? '—' : String(weight)}×${set.reps}`
+}
+
+/** Format the individual prescription, including targets hidden by a row's uniform grid view. */
+export function filledSetPrescription(row: ExerciseRow, set: ActualSet) {
+  const index = set.set_index
+  const target = row.opaqueSets?.find(item => item.set_number === index + 1)
+  const intensity = target ? intensityFromSet(target) : rowIntensity(row)
+  const value = target ? intensity?.value : rowIntensityBoxes(row)[index]?.val
+  let effort = '—'
+  if (intensity?.mode === 'pct' && value) effort = `${value}%`
+  if (intensity?.mode === 'rpe' && value) effort = `@${value}`
+  if (intensity?.mode === 'rir' && value) effort = `RIR ${value}`
+  if (intensity?.mode === 'rpe_range') effort = `@${intensity.value}–${intensity.high}`
+  if (target && target.load_mode == null && target.intensity_mode === 'rpe' && !isLegacyBodyweightSet(target)) effort = `@${num(target.target_value)}`
+
+  const bodyweight = target ? target.load_mode === 'bodyweight' || isLegacyBodyweightSet(target) : row.mode === 'bodyweight'
+  const weight = target ? target.target_weight ?? (target.load_mode == null && target.intensity_mode === 'weight' ? target.target_value : null)
+    : rowWeightBoxes(row)[index]?.val
+  const load = bodyweight ? S.common.bodyweight : intensity?.mode === 'weight_range' ? `${intensity.value}–${intensity.high}`
+    : String(num(weight) ?? num(set.weight_kg) ?? '—')
+  const reps = target ? target.set_type === 'failed' ? S.editor.failureReps
+    : target.target_reps_max != null && target.target_reps_max > target.target_reps ? `${target.target_reps}-${target.target_reps_max}`
+    : `${target.target_reps}${target.set_type === 'amrap' ? '+' : ''}` : row.reps === STABLE_ZH.failureReps ? S.editor.failureReps : row.reps
+  return { load, reps, effort }
 }
 
 /** 配色三态:off=偏差红,ok=达标黄,na=无从比较中性。 */
