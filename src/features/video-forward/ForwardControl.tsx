@@ -79,13 +79,15 @@ function ConsentDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfir
   </div>
 }
 
+type WechatHint = { coachKey: string | null; phase: 'panel' | 'linger' | 'find' }
+
 export function ForwardControl({ video, url, student, hidden, deps = forwardBrowser }: {
   video: StudentVideo; url: string; student: string; hidden: boolean; deps?: ForwardDependencies
 }) {
   const [supported, setSupported] = useState(false)
   const [asking, setAsking] = useState(false)
   const [state, setState] = useState<'idle' | 'busy' | 'delivering' | 'failed'>('idle')
-  const [toast, setToast] = useState<{ coachKey: string | null } | 'downloaded' | null>(null)
+  const [toast, setToast] = useState<WechatHint | 'downloaded' | null>(null)
   const [percent, setPercent] = useState(0)
   const button = useRef<HTMLButtonElement>(null)
   const job = useRef<AbortController>()
@@ -93,7 +95,12 @@ export function ForwardControl({ video, url, student, hidden, deps = forwardBrow
   const cached = useRef<File | null>(null)
   const fetchFraction = useRef(0)
   const busy = useRef(false)
-  const toastTimer = useRef<number>()
+  useEffect(() => {
+    if (!toast || (toast !== 'downloaded' && toast.phase === 'panel')) return
+    const delay = toast === 'downloaded' ? 4000 : toast.phase === 'find' ? 15_000 : 8000
+    const timer = window.setTimeout(() => setToast(null), delay)
+    return () => clearTimeout(timer)
+  }, [toast])
 
   useLayoutEffect(() => {
     const lifetime = new AbortController()
@@ -102,7 +109,6 @@ export function ForwardControl({ video, url, student, hidden, deps = forwardBrow
       lifetime.abort()
       fetching.current = null
       cached.current = null
-      clearTimeout(toastTimer.current)
     }
   }, [])
   useEffect(() => {
@@ -158,7 +164,7 @@ export function ForwardControl({ video, url, student, hidden, deps = forwardBrow
           const mac = deps.isMac()
           showHint = mac && !!button.current && coachKey === wechatHintKey() && recordWechatHint(coachKey, 'show')
           // Commit the hint before the native panel takes focus, including on cached-file clicks.
-          if (showHint) flushSync(() => setToast({ coachKey }))
+          if (showHint) flushSync(() => setToast({ coachKey, phase: 'panel' }))
           await deps.share(file)
           shared = true
           if (mac) recordWechatHint(coachKey, 'close')
@@ -171,9 +177,9 @@ export function ForwardControl({ video, url, student, hidden, deps = forwardBrow
         setToast(null)
         deps.download(file)
         setToast('downloaded')
-        toastTimer.current = window.setTimeout(() => setToast(null), 4000)
       } else if (showHint) {
-        toastTimer.current = window.setTimeout(() => setToast(null), 8000)
+        setToast(current => current && current !== 'downloaded' && current.phase === 'panel'
+          ? { ...current, phase: 'linger' } : current)
       }
       setState('idle')
     } catch {
@@ -194,13 +200,13 @@ export function ForwardControl({ video, url, student, hidden, deps = forwardBrow
   const prefetch = () => { if (!cached.current && !busy.current) void source() }
   const dialogHost = document.fullscreenElement ?? button.current?.closest('.history-player')
   const downloaded = toast === 'downloaded'
+  const hint = toast && toast !== 'downloaded' && toast.coachKey === wechatHintKey() ? toast : null
   return <>
     <button ref={button} type="button" className={'forward-button ' + state}
       aria-label={state === 'busy' ? S.video.forwardProgress(percent) : undefined}
       aria-live="polite" disabled={state === 'busy' || state === 'delivering'}
       onMouseEnter={prefetch} onClick={() => {
-        clearTimeout(toastTimer.current)
-        setToast(null)
+        if (toast) flushSync(() => setToast(null))
         if (hasConsent()) void forward()
         else { prefetch(); setAsking(true) }
       }}>
@@ -209,11 +215,11 @@ export function ForwardControl({ video, url, student, hidden, deps = forwardBrow
           <path d="M9 2.5h4.5V7m0-4.5-6 6M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3" />
         </svg>{state === 'failed' ? S.common.retry : S.video.forward}</>}
     </button>
-    {toast && toast !== 'downloaded' && toast.coachKey === wechatHintKey() && <div className="forward-toast wechat-hint" role="status">
+    {hint?.phase === 'find' && <div className="forward-toast" role="status">{S.video.forwardWechatFind}</div>}
+    {hint && hint.phase !== 'find' && <div className="forward-toast wechat-hint" role="status">
       {S.video.forwardWechatHint}<button type="button" onClick={() => {
-        recordWechatHint(toast.coachKey, 'close')
-        clearTimeout(toastTimer.current)
-        setToast(null)
+        recordWechatHint(hint.coachKey, 'close')
+        setToast({ ...hint, phase: 'find' })
         deps.openShareSettings()
       }}>{S.video.forwardWechatTurnOn}</button>
     </div>}

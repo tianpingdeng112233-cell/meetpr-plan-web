@@ -157,3 +157,17 @@ fatal: Unable to create '/Users/david/Projects/apps/meetpr-plan-web/.git/worktre
 - 微信收片：David 在系统面板里选「发送到微信」发到文件传输助手，确认正常；微信落盘文件为 720×1280、H.264 High + AAC、16 秒、480 帧，角标完整。
 - 事实记录：macOS 的第三方分享扩展默认不启用，面板里默认没有微信，需教练在系统设置里打开一次（§1.5 的提示即为此而设）。
 - 未验：Windows；Safari / Edge / Firefox 的实际表现（按探测结果走分享或下载）；老版本 macOS 上直达链接落在哪一页。
+
+## 返修第 3 轮
+
+按 §1.5 体验后修订、§4 文案表和验收 14，点「去开启」仍打开系统设置并记住该教练已点过。原位置随即显示无按钮的系统扩展名称提示，从点击起保留 15 秒。面板稍后关闭也不会重置计时。再次转发先收起，画线时隐藏，组件卸载时清理计时器。
+
+- 繁体覆盖沿用生成脚本已有的完整翻译键。现有 `*-zh-hant.json` 是生成产物。仅在 `translate` 中按 `video.forwardWechatFind` 覆盖整句为「往下滑，打開「傳送到WeChat」」，再重新生成词典。其余微信文案继续沿用原有转换。
+- 播放器回归先红 5 例，修改后 38/38 通过。覆盖三种语言的完整文案、无按钮、14,999 与 15,000 毫秒边界、下次分享面板打开前收起，以及跨播放器会话停显。
+- 独立 Standards、Spec 审查均为 0 项发现，无规格偏离。Chrome 在沙箱中启动即 SIGABRT，浏览器连接也不可用，本轮视觉效果未真机复验。
+- 沙箱拒绝创建 worktree 的 Git `index.lock`，改动保留在工作区。
+- 闸门结果。默认并发的 `npm test` 两次均仅拼音性能用例超出 1000 毫秒（1260、1064 毫秒）。用 `npm test -- --maxWorkers=2 --minWorkers=2` 全量复跑，136 个文件、1828/1828 通过。`npx tsc --noEmit`、`npm run build`、`git diff --check`、`npm run gen:zh-hant -- --check` 均退出 0。
+
+### Opus 收货（第 3 轮，沙箱外）
+
+`npx tsc --noEmit`、`npm run build`、`git diff --check`、`npm run gen:zh-hant -- --check` 通过；`npm test` 1827/1828，唯一失败是拼音性能用例在机器繁忙时超时，单独重跑 7/7 通过。真实 Chrome 里点「去开启」后提示条原位变成「往下滑，打开「发送到微信」」、无按钮，13.5 秒时还在、16 秒时已消失。
