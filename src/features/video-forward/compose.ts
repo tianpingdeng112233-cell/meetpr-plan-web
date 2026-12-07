@@ -20,7 +20,7 @@ export async function compose(source: Blob, data: BadgeData, signal: AbortSignal
     const [width, height, stats] = await Promise.all([track.getDisplayWidth(), track.getDisplayHeight(), track.computePacketStats()])
     const estimated = width * height * stats.averagePacketRate * .07
     const bits = Number.isFinite(stats.averageBitrate) && stats.averageBitrate > 0 ? stats.averageBitrate : estimated
-    const bitrate = Math.round(Math.min(16_000_000, Math.max(2_000_000, bits * 1.15)))
+    const bitrate = Math.round(Math.min(16_000_000, bits * 1.15))
     const badge = await makeBadge(width, height, data)
     signal.throwIfAborted()
     const canvas = document.createElement('canvas')
@@ -46,7 +46,7 @@ export async function compose(source: Blob, data: BadgeData, signal: AbortSignal
       conversion.onProgress = progress
       await conversion.execute()
       signal.throwIfAborted()
-      if (!target.buffer || target.buffer.byteLength > source.size * 1.5) throw Error('Output exceeds file size limit')
+      if (!target.buffer?.byteLength) throw Error('Empty video output')
       return new Blob([target.buffer], { type: 'video/mp4' })
     } finally {
       signal.removeEventListener('abort', cancel)

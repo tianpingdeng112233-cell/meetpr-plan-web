@@ -27,7 +27,7 @@
 | 第一条 9.5 秒 | 原型首条共 9516 ms，转码 9268 ms（其中画布绘制提交 22 ms）、角标 246 ms、解复用 1 ms、封装 2 ms。瓶颈已定位到含编解码器初始化的转码段。旧计时将配置探测、编解码和 flush 合并，且后续样例不同，无法单独证明首慢由编码器冷启动造成。 | 播放器打开即探测 H.264，并配置编码器、实际送一帧、flush 后关闭。支持探测按会话复用。首次预取原片时并行加载懒分块。B 单独打印预热时间，以同一输入连续执行两次完整合成，第一条必须 ≤ 第二条的 3 倍。该比值仍待实测。 |
 | 成片约为源的 3 倍 | 原型按宽 × 高 × 帧率 × 0.16 分配码率，最高可达 60 Mbps，没有读取源视频码率。原型有声训练样例成片为源文件的 3.06 倍。 | 用视频包总字节与展示时间计算视频轨平均码率，再乘 1.15 并限制为 2–16 Mbps；取不到时使用规格的分辨率、帧率估算。编码器接收显式 bitrate，AAC 默认直通，其他音轨转 AAC。交付前检查真实输出字节，超过 1.5 倍进入失败态。B 逐文件比较体积并检查 AAC 内部压缩包。 |
 
-**低码率边界。** 对高度压缩的原片，2 Mbps 的编码目标下限可能与 1.5 倍的成片体积上限冲突；浏览器可变码率编码的实际大小还取决于内容。实现同时执行指定目标码率和最终体积门禁。这类视频可能反复生成失败。未经成片比对，不能确认所有真实原片均能生成满足两项要求的文件。
+**低码率边界（返修第 1 轮已按 SPEC 修订解决）。** 上表记录初版实现。Opus 在真实 Chrome 中确认，1.25 Mbps 的 720p 和 0.28 Mbps 的 540p 训练视频都触发了 `Output exceeds file size limit`。本轮移除 2 Mbps 下限和运行时体积判断。1.5 倍只用于检查脚本验收视频轨码率 ≥ 1 Mbps 的样例。修订后成片的本地验证情况见文末。
 
 ## 验收清单
 
@@ -104,6 +104,35 @@ Node.js v25.9.0
 ## Git 交付状态
 
 执行 `git add` 时，沙箱拒绝创建该 worktree 的 Git 索引锁，退出 128。变更留在工作树，尚未 commit 或 push。
+
+```text
+fatal: Unable to create '/Users/david/Projects/apps/meetpr-plan-web/.git/worktrees/meetpr-plan-web-wt-040/index.lock': Operation not permitted
+```
+
+## 返修第 1 轮
+
+基线 `14aaa8e`。Opus 在沙箱外实测，旧脚本所有样例都能合成，但未标色彩空间的源在 ffmpeg 与 Chrome 中解码口径不同，背景差值达 14.1–15.2。两段带 BT.709 标签的真实低码率视频则在合成结束后被体积判断拒绝。
+
+- 先按验收 4、10 改脚本，将旧 1500k 样例换成 720×1280 @ 1200k、540×960 @ 300k，两条都走完整合成和成片检查。ffmpeg 用 BT.709 矩阵和 TV 范围编码，portrait 的 drawbox 与 scale 共用一条滤镜链。实测还需在滤镜末尾设置原色和传递函数才能保全标签。背景比较取同一帧、同一无角标区域，按 RGB 三通道的绝对差求平均，要求 < 6/255。体积断言按 ffprobe 实测的源视频轨码率执行，≥ 1 Mbps 时要求成片 ≤ 源文件的 1.5 倍。
+- 再改合成。视频目标码率为源码率 × 1.15，最高 16 Mbps；无法读取源码率时按宽 × 高 × 帧率 × 0.07 估算源码率。移除成片体积比报错，空输出仍失败。修前单独运行旧码率公式，300,000 bps 的目标实际为 2,000,000，期望 345,000。修后同一核对得到 345,000；1.2 Mbps、超过上限及缺少源码率三种输入也符合预期。
+- 核对 `video-forward-ui.test.tsx`，体积相关断言覆盖的是 300 MB 源文件限制。合成失败重试使用通用异常。本轮无需改动 UI 测试。
+
+| 本轮检查 | 结果 |
+|---|---|
+| `npm test` | 136 个测试文件，1809/1809 通过 |
+| `npx tsc --noEmit`、`npm run build`、`git diff --check` | 均退出 0，构建有既有的分块体积提示 |
+| ffprobe / ffmpeg 输入核对 | 8 个样例的矩阵、原色、传递函数均为 bt709，范围为 tv，首帧均可解码为预期字节数的 rgb24。两条新增样例实测视频轨分别为 1,244,344 和 341,456 bps，覆盖体积断言两侧 |
+| `npm run check:video-forward` | 修改合成前、修改后均已执行，退出 1。最终脚本生成 8 个样例并核对长片 1440 帧后，Chrome 在打开页面前退出。本轮未执行浏览器合成、色差、体积比与耗时断言，仍待沙箱外复跑 |
+
+最终一次 Chrome 启动的原始报错节选（移除终端色码）：
+
+```text
+browserType.launch: Target page, context or browser has been closed
+  - [pid=51586] exception while trying to kill process: Error: kill EPERM
+  - [pid=51586] <process did exit: exitCode=null, signal=SIGABRT>
+```
+
+本轮 `git add` 退出 128，三个文件的改动保留在工作区，未提交。原始报错如下。
 
 ```text
 fatal: Unable to create '/Users/david/Projects/apps/meetpr-plan-web/.git/worktrees/meetpr-plan-web-wt-040/index.lock': Operation not permitted

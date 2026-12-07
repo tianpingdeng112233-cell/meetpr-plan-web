@@ -16,7 +16,12 @@ function generate(name, size, duration, codec, audio, bitrate = '5M') {
   const args = ['-f', 'lavfi', '-i', 'testsrc2=size=' + size + ':rate=24']
   if (audio) args.push('-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-c:a', audio)
   // A neutral patch lets the check measure the actual right edge of cards with missing fields.
-  if (name === 'portrait') args.push('-vf', 'drawbox=x=0:y=560:w=iw:h=220:color=gray:t=fill')
+  const filters = []
+  if (name === 'portrait') filters.push('drawbox=x=0:y=560:w=iw:h=220:color=gray:t=fill')
+  filters.push('scale=out_color_matrix=bt709:out_range=tv')
+  // Preserve the primaries and transfer tags on the filtered frames handed to the encoder.
+  filters.push('setparams=color_primaries=bt709:color_trc=bt709')
+  args.push('-vf', filters.join(','), '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv')
   args.push('-t', String(duration), '-c:v', codec, '-preset', 'veryfast', '-b:v', bitrate, '-pix_fmt', 'yuv420p')
   if (codec === 'libx265') args.push('-tag:v', 'hvc1', '-x265-params', 'log-level=error')
   ffmpeg([...args, path])
@@ -46,6 +51,7 @@ function verifyFastStart(path) {
 function verify(name, source, output, logoOnly) {
   const a = probe(source), b = probe(output)
   const input = a.streams.find(s => s.codec_type === 'video'), out = b.streams.find(s => s.codec_type === 'video')
+  assert.deepEqual([input.color_space, input.color_primaries, input.color_transfer, input.color_range], ['bt709', 'bt709', 'bt709', 'tv'])
   const rotation = s => s.side_data_list?.find(d => d.rotation != null)?.rotation ?? 0
   const rotated = Math.abs(rotation(input)) % 180 === 90
   if (name === 'rotate90') assert(rotated)
@@ -76,19 +82,25 @@ function verify(name, source, output, logoOnly) {
     assert(pcm.some(x => x > 0), 'silent output')
   }
   const ratio = statSync(output).size / statSync(source).size
-  assert(ratio <= 1.5, name + ' file size ratio ' + ratio)
+  const sourceBitrate = Number(input.bit_rate)
+  assert(Number.isFinite(sourceBitrate) && sourceBitrate > 0, name + ' missing source video bitrate')
+  if (sourceBitrate >= 1_000_000) assert(ratio <= 1.5, name + ' file size ratio ' + ratio)
   verifyFastStart(output)
 
   // ffmpeg autorotates the source independently. Wrong rotation or an unrelated overlay fails the background check.
-  const frame = path => ffmpeg(['-i', path, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'])
+  const frame = path => ffmpeg(['-i', path, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])
   const before = frame(source), after = frame(output)
-  assert.equal(before.length, w * h)
+  assert.equal(before.length, w * h * 3)
   assert.equal(after.length, before.length)
   function difference(x, y, width, height) {
     let sum = 0, n = 0
     for (let row = Math.ceil(y); row < y + height; row++) {
       for (let col = Math.ceil(x); col < x + width; col++) {
-        sum += Math.abs(before[row * w + col] - after[row * w + col]); n++
+        const offset = (row * w + col) * 3
+        for (let channel = 0; channel < 3; channel++) {
+          sum += Math.abs(before[offset + channel] - after[offset + channel])
+        }
+        n += 3
       }
     }
     return sum / n
@@ -96,7 +108,7 @@ function verify(name, source, output, logoOnly) {
   const u = Math.min(w, h * 9 / 16) / 540
   const bottom = h - 214 * u
   const clean = difference(w * .25, h * .05, w * .55, h * .35)
-  assert(clean < 12, name + ' orientation/background difference ' + clean)
+  assert(clean < 6, name + ' orientation/background RGB difference ' + clean)
   // Search only the expected brand row. Font line metrics can vary slightly by platform.
   const yMin = bottom - (logoOnly ? 44 : 130) * u, yMax = bottom - (logoOnly ? 37 : 109) * u
   let logo = 0
@@ -121,7 +133,8 @@ try {
   generate('hevc', '720x1280', 3, 'libx265', 'aac')
   generate('long', '1080x1920', 60, 'libx264')
   generate('other-audio', '540x960', 3, 'libx264', 'libmp3lame')
-  generate('low-bitrate', '540x960', 4, 'libx264', null, '1500k')
+  generate('low-720p', '720x1280', 4, 'libx264', null, '1200k')
+  generate('low-540p', '540x960', 4, 'libx264', null, '300k')
   const rotated = join(dir, 'rotated.mp4')
   ffmpeg(['-display_rotation', '90', '-i', inputs.get('landscape'), '-c', 'copy', rotated])
   inputs.set('rotate90', rotated)
@@ -160,7 +173,7 @@ try {
   const rightEdges = {}
   const cases = [
     ['portrait', fields], ['portrait', fields], ['landscape', {}], ['hevc', fields], ['rotate90', fields],
-    ['long', fields], ['other-audio', fields], ['low-bitrate', fields],
+    ['long', fields], ['other-audio', fields], ['low-720p', fields], ['low-540p', fields],
     ['portrait', { ...fields, rpe: null }, 'no-rpe'], ['portrait', { ...fields, weight_kg: null }, 'no-weight'],
     ['portrait', {}, 'brand-only'],
   ]
