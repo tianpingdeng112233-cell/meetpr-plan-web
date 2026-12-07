@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>040 转发视频到微信 · 定稿屏幕稿（仓内版，视频画面用纯色占位）</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--page:#F5F6F8;--card:#fff;--ink:#111827;--mute:#6B7280;--line:#E5E7EB;--navy:#0F172A;--navy2:#1E293B;--orange:#F28C1E;--green:#07C160;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font-family:"IBM Plex Sans","PingFang SC",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:1380px;margin:0 auto;padding:36px 28px 80px}
+h1{font-size:24px;font-weight:600;margin:0 0 28px;letter-spacing:.01em}
+h2{font-size:13px;font-weight:600;color:var(--mute);margin:44px 0 14px;letter-spacing:.08em}
+.row{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start}
+.board{display:flex;flex-direction:column;gap:9px}
+.board>label{font:500 12px "IBM Plex Mono",monospace;color:var(--mute)}
+.stage{background:#E9EBEF;border-radius:14px;padding:18px;position:relative}
+
+/* ---------- 播放器（照 PortraitVideoWindow 现状缩到 320 宽） ---------- */
+.pv{width:381px;background:var(--navy);border-radius:10px;overflow:visible;position:relative;box-shadow:0 10px 30px rgba(15,23,42,.28)}
+.pv header{height:40px;display:flex;align-items:center;gap:7px;padding:0 8px 0 7px;color:#fff;font:600 11px "IBM Plex Mono",monospace;white-space:nowrap}
+.pv header b{overflow:hidden;text-overflow:ellipsis;flex:1;font-weight:600}
+.pv header small{color:#94A3B8;font-size:10px;font-weight:500;margin:0 3px}
+.hbtn{height:24px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:0 6px;border:1px solid rgba(255,255,255,.3);border-radius:5px;background:transparent;color:#fff;font:500 10px "IBM Plex Mono","PingFang SC",monospace;cursor:pointer}
+.hbtn kbd{font:inherit;border:1px solid rgba(255,255,255,.3);border-radius:3px;padding:0 3px;font-size:9px}
+.hbtn svg{width:13px;height:13px;display:block}
+.vfwd{position:absolute;top:12px;right:12px;height:40px;padding:0 15px 0 13px;display:inline-flex;align-items:center;gap:7px;border-radius:20px;border:1px solid rgba(255,255,255,.38);background:rgba(15,23,42,.30);color:rgba(255,255,255,.94);font:500 14px "IBM Plex Sans","PingFang SC",sans-serif;cursor:pointer;z-index:2}
+.vfwd svg{width:18px;height:18px;display:block}
+.vfwd:hover{background:rgba(15,23,42,.5)}
+.vfwd.busy{cursor:default;font-family:"IBM Plex Mono",monospace;font-size:13px}
+.vfwd.ready{background:#fff;border-color:#fff;color:#0F172A;font-weight:600}
+.vfwd.fail{border-color:rgba(248,113,113,.9);color:#FECACA;background:rgba(127,29,29,.38)}
+.ring{width:18px;height:18px;border-radius:50%;background:conic-gradient(#fff calc(var(--p,0)*1%),rgba(255,255,255,.22) 0)}
+.ring::after{content:"";display:block;width:13px;height:13px;margin:2.5px;border-radius:50%;background:#2a3142}
+.pv .video{height:680px;background-color:#000;background-position:center;background-size:cover;position:relative;overflow:hidden}
+.pv .scrub{height:3px;background:#334155;position:relative}
+.pv .scrub i{position:absolute;left:0;top:0;bottom:0;width:38%;background:#fff}
+.pv .scrub b{position:absolute;left:38%;top:-4px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:#fff}
+.pv .ctl{display:flex;align-items:center;gap:4px;padding:9px 6px 4px;white-space:nowrap;font:500 11px "IBM Plex Mono","PingFang SC",monospace;color:#CBD5E1}
+.pv .ctl span{height:26px;min-width:26px;padding:0 7px;display:inline-flex;align-items:center;justify-content:center;border-radius:5px;background:var(--navy2)}
+.pv .ctl span.on{background:#fff;color:var(--navy);font-weight:600}
+.pv .ctl .sp{flex:1;background:none}
+.pv .time{text-align:right;padding:2px 8px 8px;font:500 10px "IBM Plex Mono",monospace;color:#E2E8F0}
+
+/* 首次转发提醒 */
+.ask{position:absolute;inset:0;border-radius:10px;background:rgba(2,6,23,.55);display:flex;align-items:center;justify-content:center;z-index:6}
+.ask div{width:292px;background:#fff;border-radius:14px;padding:20px 20px 16px;color:var(--ink);box-shadow:0 20px 50px rgba(0,0,0,.4);font-family:"IBM Plex Sans","PingFang SC",sans-serif}
+.ask b{display:block;font-size:16px;font-weight:600}
+.ask p{margin:8px 0 18px;font-size:13.5px;line-height:1.55;color:#4B5563}
+.ask footer{display:flex;justify-content:flex-end;gap:8px}
+.ask button{height:34px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:#fff;color:var(--ink);font:500 13.5px "IBM Plex Sans","PingFang SC",sans-serif;cursor:pointer}
+.ask button.go{background:var(--ink);border-color:var(--ink);color:#fff}
+
+/* 提示条 */
+.toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;align-items:center;gap:7px;padding:8px 12px;border-radius:9px;background:rgba(15,23,42,.92);color:#fff;font:500 12px "IBM Plex Sans","PingFang SC",sans-serif;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.toast i{width:15px;height:15px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font:600 10px/1 sans-serif;font-style:normal}
+.toast.ok i{background:#22C55E;color:#052e12}
+.toast.bad i{background:#EF4444;color:#fff}
+.toast u{text-decoration:none;color:#94A3B8}
+
+/* 系统分享面板（macOS 系统界面，示意） */
+.sheet{position:absolute;top:98px;right:-10px;width:236px;background:rgba(250,250,250,.98);border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.35),0 0 0 .5px rgba(0,0,0,.2);padding:8px;z-index:5;color:#1f2937;font:400 12.5px -apple-system,"PingFang SC",sans-serif}
+.sheet .file{display:flex;gap:9px;align-items:center;padding:6px 6px 10px;border-bottom:1px solid #E5E7EB;margin-bottom:6px}
+.sheet .file em{width:30px;height:40px;border-radius:4px;background-color:#000;background-position:center;background-size:cover;flex:none}
+.sheet .file b{display:block;font-weight:600;font-size:11.5px;line-height:1.3;word-break:break-all}
+.sheet .file small{color:#6B7280;font-size:10.5px}
+.sheet .it{display:flex;align-items:center;gap:9px;padding:6px 7px;border-radius:7px;cursor:default}
+.sheet .it i{width:20px;height:20px;border-radius:5px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:#fff;font:600 10px sans-serif;font-style:normal}
+.sheet .it.wx{background:#2563EB;color:#fff;cursor:pointer}
+.sheet .it.wx i{background:var(--green)}
+
+/* 群里收到的 */
+.chat{width:320px;background:#EDEDED;border-radius:14px;padding:0 0 16px;overflow:hidden;font-family:-apple-system,"PingFang SC",sans-serif}
+.chat .bar{height:38px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:13px;background:#F7F7F7;border-bottom:1px solid #DDD}
+.chat .msg{display:flex;gap:8px;padding:14px 12px 0;justify-content:flex-end}
+.chat .av{width:32px;height:32px;border-radius:5px;background:#111827;color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center;flex:none}
+.chat .vid{width:150px;height:267px;border-radius:7px;background-color:#000;background-position:center;background-size:cover;position:relative;overflow:hidden;--u:calc(150px/540)}
+.chat .vid::after{content:"0:16";position:absolute;right:6px;bottom:5px;color:#fff;font:500 10px sans-serif;text-shadow:0 1px 2px #000}
+.chat .play{position:absolute;inset:0;margin:auto;width:34px;height:34px;border-radius:50%;border:1.5px solid #fff;background:rgba(0,0,0,.25)}
+.chat .play::after{content:"";position:absolute;left:13px;top:9px;border:7px solid transparent;border-left:11px solid #fff;border-right:0}
+.chat .txt{background:#95EC69;border-radius:6px;padding:8px 10px;font-size:13px;max-width:210px}
+
+/* 成片 + 角标（spec 116 外传视频，u = min(宽, 高×9/16) / 540） */
+.out{width:420px;height:747px;border-radius:10px;background-color:#000;background-position:center;background-size:cover;position:relative;overflow:hidden;--u:calc(420px/540)}
+.badge{position:absolute;left:calc(44*var(--u));bottom:calc(214*var(--u));max-width:calc(452*var(--u));padding:calc(17*var(--u)) calc(22*var(--u)) calc(19*var(--u));border-radius:calc(22*var(--u));background:rgba(12,12,14,.45);color:#fff;font-family:"IBM Plex Sans","PingFang SC",sans-serif;line-height:1}
+.badge .r1{height:calc(23*var(--u));display:flex;align-items:center;gap:calc(6*var(--u))}
+.badge .disc{width:calc(27*var(--u));height:calc(27*var(--u));border-radius:50%;background:var(--orange);box-shadow:inset 0 0 0 calc(2.5*var(--u)) rgba(12,12,14,.0);flex:none}
+.badge .wm{height:calc(21*var(--u));display:block}
+.badge .wm svg{height:100%;width:auto;display:block}
+.badge .r2{margin-top:calc(12*var(--u));font-size:calc(19*var(--u));font-weight:500;color:rgba(255,255,255,.74);white-space:nowrap}
+.badge .r3{margin-top:calc(5*var(--u));display:flex;align-items:baseline;white-space:nowrap;font-variant-numeric:tabular-nums}
+.badge .w{font-size:calc(38*var(--u));font-weight:600}
+.badge .kg{font-size:calc(20*var(--u));font-weight:500;color:rgba(255,255,255,.58);margin-left:calc(7*var(--u))}
+.badge .x{font-size:calc(29*var(--u));font-weight:600;margin-left:calc(7*var(--u))}
+.badge .rl{font-size:calc(17*var(--u));font-weight:500;color:rgba(255,255,255,.58);margin-left:calc(30*var(--u))}
+.badge .rv{font-size:calc(24*var(--u));font-weight:600;margin-left:calc(6*var(--u))}
+
+/* 原型控制（不是产品界面） */
+.seg{display:inline-flex;background:#E5E7EB;border-radius:8px;padding:3px;margin-bottom:12px}
+.seg button{border:0;background:transparent;padding:6px 12px;border-radius:6px;font:500 12.5px "IBM Plex Sans","PingFang SC",sans-serif;color:#374151;cursor:pointer}
+.seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>转发视频到微信 · 屏幕稿</h1>
+
+<h2>可点原型</h2>
+<div class="seg" id="seg">
+  <button data-m="share" class="on">能调系统分享</button>
+  <button data-m="download">不能，改下载</button>
+  <button data-m="fail">合成失败</button>
+</div>
+<div class="seg" style="margin-left:8px"><button id="again">重置为第一次转发</button></div>
+<div class="row">
+  <div class="stage"><div class="pv" id="live"></div></div>
+</div>
+
+<h2>各状态</h2>
+<div class="row">
+  <div class="board"><label>01 默认</label><div class="stage"><div class="pv" data-s="idle"></div></div></div>
+  <div class="board"><label>02 第一次转发 · 只提醒这一次</label><div class="stage"><div class="pv" data-s="ask"></div></div></div>
+  <div class="board"><label>03 合成中</label><div class="stage"><div class="pv" data-s="busy"></div></div></div>
+</div>
+
+<div class="row" style="margin-top:22px">
+  <div class="board"><label>04 系统分享面板</label><div class="stage"><div class="pv" data-s="sheet"></div></div></div>
+  <div class="board"><label>05 已下载</label><div class="stage"><div class="pv" data-s="done"></div></div></div>
+  <div class="board"><label>06 失败</label><div class="stage"><div class="pv" data-s="fail"></div></div></div>
+</div>
+
+<h2>发出去的视频</h2>
+<div class="row">
+  <div class="board"><label>07 成片 · 有训练组数据</label><div class="stage"><div class="out still">
+    <div class="badge"><div class="r1"><span class="disc"></span><span class="wm"><svg viewBox="0 0 2443 605" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M96.2 14H2242.53C2257.77 19.6913 2272.07 27.1823 2285.44 36.473C2318 59.1337 2342.47 88.6437 2358.84 125.003C2373.59 157.791 2380.96 192.784 2380.96 229.983C2380.96 272.358 2371.91 310.915 2353.82 345.654C2348.98 354.944 2343.67 363.761 2337.88 372.104L2383.54 476.834L2383.61 476.996L2435.93 597H36L96.2 14Z" fill="#F5F6F8"/>
+<path d="M189.266 96H330.838L393 348.657L455.162 96H596.734L640 515H523.087L499.169 283.502L442.235 515H343.765L286.831 283.502L262.913 515H146L189.266 96Z" fill="#111827"/>
+<path d="M639 515V96H962L951.571 197H755.5V254H924V351H755.5V414H962L951.571 515H639Z" fill="#111827"/>
+<path d="M961 515V96H1284L1273.57 197H1077.5V254H1246V351H1077.5V414H1284L1273.57 515H961Z" fill="#111827"/>
+<path d="M1379 515V197H1283V96H1608L1597.57 197H1495.5V515H1379Z" fill="#111827"/>
+<path d="M1607 515V96H1821.03C1843.87 96 1863.99 101.989 1881.38 113.966C1898.79 125.944 1912.41 142.488 1922.24 163.601C1932.08 184.712 1937 209.277 1937 237.291C1937 266.117 1932 291.189 1921.98 312.503C1911.97 333.819 1898.26 350.364 1880.86 362.138C1863.46 373.912 1843.52 379.8 1821.03 379.8H1723.5V515H1607ZM1723.5 281.749H1782.02C1794.31 281.749 1803.54 278.095 1809.69 270.786C1815.85 263.478 1818.92 252.719 1818.92 238.509C1818.92 228.765 1817.61 220.746 1814.97 214.453C1812.32 208.159 1808.28 203.389 1802.84 200.141C1797.39 196.893 1790.45 195.269 1782.02 195.269H1723.5V281.749Z" fill="#111827"/>
+<path d="M1936 515V96H2163.17C2190.23 96 2212.81 102.293 2230.91 114.879C2249 127.465 2262.62 143.909 2271.76 164.209C2280.89 184.51 2285.46 206.434 2285.46 229.983C2285.46 256.779 2280.01 280.632 2269.12 301.542C2258.23 322.451 2243.47 339.199 2224.84 351.785L2296 515H2165.28L2109.95 374.318H2052.49V515H1936ZM2052.49 281.139H2134.18C2143.32 281.139 2151.05 276.978 2157.37 268.655C2163.7 260.331 2166.86 249.268 2166.86 235.463C2166.86 226.937 2165.46 219.427 2162.65 212.93C2159.83 206.434 2155.97 201.258 2151.05 197.401C2146.13 193.544 2140.51 191.615 2134.18 191.615H2052.49V281.139Z" fill="#111827"/>
+</svg></span></div><div class="r2">竞技深蹲</div><div class="r3"><span class="w">162.5</span><span class="kg">kg</span><span class="x">× 4</span><span class="rl">RPE</span><span class="rv">7.5</span></div></div>
+  </div></div></div>
+  <div class="board"><label>08 成片 · 没有训练组数据</label><div class="stage"><div class="out still">
+    <div class="badge"><div class="r1"><span class="disc"></span><span class="wm"><svg viewBox="0 0 2443 605" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M96.2 14H2242.53C2257.77 19.6913 2272.07 27.1823 2285.44 36.473C2318 59.1337 2342.47 88.6437 2358.84 125.003C2373.59 157.791 2380.96 192.784 2380.96 229.983C2380.96 272.358 2371.91 310.915 2353.82 345.654C2348.98 354.944 2343.67 363.761 2337.88 372.104L2383.54 476.834L2383.61 476.996L2435.93 597H36L96.2 14Z" fill="#F5F6F8"/>
+<path d="M189.266 96H330.838L393 348.657L455.162 96H596.734L640 515H523.087L499.169 283.502L442.235 515H343.765L286.831 283.502L262.913 515H146L189.266 96Z" fill="#111827"/>
+<path d="M639 515V96H962L951.571 197H755.5V254H924V351H755.5V414H962L951.571 515H639Z" fill="#111827"/>
+<path d="M961 515V96H1284L1273.57 197H1077.5V254H1246V351H1077.5V414H1284L1273.57 515H961Z" fill="#111827"/>
+<path d="M1379 515V197H1283V96H1608L1597.57 197H1495.5V515H1379Z" fill="#111827"/>
+<path d="M1607 515V96H1821.03C1843.87 96 1863.99 101.989 1881.38 113.966C1898.79 125.944 1912.41 142.488 1922.24 163.601C1932.08 184.712 1937 209.277 1937 237.291C1937 266.117 1932 291.189 1921.98 312.503C1911.97 333.819 1898.26 350.364 1880.86 362.138C1863.46 373.912 1843.52 379.8 1821.03 379.8H1723.5V515H1607ZM1723.5 281.749H1782.02C1794.31 281.749 1803.54 278.095 1809.69 270.786C1815.85 263.478 1818.92 252.719 1818.92 238.509C1818.92 228.765 1817.61 220.746 1814.97 214.453C1812.32 208.159 1808.28 203.389 1802.84 200.141C1797.39 196.893 1790.45 195.269 1782.02 195.269H1723.5V281.749Z" fill="#111827"/>
+<path d="M1936 515V96H2163.17C2190.23 96 2212.81 102.293 2230.91 114.879C2249 127.465 2262.62 143.909 2271.76 164.209C2280.89 184.51 2285.46 206.434 2285.46 229.983C2285.46 256.779 2280.01 280.632 2269.12 301.542C2258.23 322.451 2243.47 339.199 2224.84 351.785L2296 515H2165.28L2109.95 374.318H2052.49V515H1936ZM2052.49 281.139H2134.18C2143.32 281.139 2151.05 276.978 2157.37 268.655C2163.7 260.331 2166.86 249.268 2166.86 235.463C2166.86 226.937 2165.46 219.427 2162.65 212.93C2159.83 206.434 2155.97 201.258 2151.05 197.401C2146.13 193.544 2140.51 191.615 2134.18 191.615H2052.49V281.139Z" fill="#111827"/>
+</svg></span></div></div>
+  </div></div></div>
+  <div class="board"><label>09 微信群里</label><div class="stage"><div class="chat">
+    <div class="bar">周砚力量举训练群（38）</div>
+    <div class="msg"><div class="vid still"><div class="badge"><div class="r1"><span class="disc"></span><span class="wm"><svg viewBox="0 0 2443 605" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M96.2 14H2242.53C2257.77 19.6913 2272.07 27.1823 2285.44 36.473C2318 59.1337 2342.47 88.6437 2358.84 125.003C2373.59 157.791 2380.96 192.784 2380.96 229.983C2380.96 272.358 2371.91 310.915 2353.82 345.654C2348.98 354.944 2343.67 363.761 2337.88 372.104L2383.54 476.834L2383.61 476.996L2435.93 597H36L96.2 14Z" fill="#F5F6F8"/>
+<path d="M189.266 96H330.838L393 348.657L455.162 96H596.734L640 515H523.087L499.169 283.502L442.235 515H343.765L286.831 283.502L262.913 515H146L189.266 96Z" fill="#111827"/>
+<path d="M639 515V96H962L951.571 197H755.5V254H924V351H755.5V414H962L951.571 515H639Z" fill="#111827"/>
+<path d="M961 515V96H1284L1273.57 197H1077.5V254H1246V351H1077.5V414H1284L1273.57 515H961Z" fill="#111827"/>
+<path d="M1379 515V197H1283V96H1608L1597.57 197H1495.5V515H1379Z" fill="#111827"/>
+<path d="M1607 515V96H1821.03C1843.87 96 1863.99 101.989 1881.38 113.966C1898.79 125.944 1912.41 142.488 1922.24 163.601C1932.08 184.712 1937 209.277 1937 237.291C1937 266.117 1932 291.189 1921.98 312.503C1911.97 333.819 1898.26 350.364 1880.86 362.138C1863.46 373.912 1843.52 379.8 1821.03 379.8H1723.5V515H1607ZM1723.5 281.749H1782.02C1794.31 281.749 1803.54 278.095 1809.69 270.786C1815.85 263.478 1818.92 252.719 1818.92 238.509C1818.92 228.765 1817.61 220.746 1814.97 214.453C1812.32 208.159 1808.28 203.389 1802.84 200.141C1797.39 196.893 1790.45 195.269 1782.02 195.269H1723.5V281.749Z" fill="#111827"/>
+<path d="M1936 515V96H2163.17C2190.23 96 2212.81 102.293 2230.91 114.879C2249 127.465 2262.62 143.909 2271.76 164.209C2280.89 184.51 2285.46 206.434 2285.46 229.983C2285.46 256.779 2280.01 280.632 2269.12 301.542C2258.23 322.451 2243.47 339.199 2224.84 351.785L2296 515H2165.28L2109.95 374.318H2052.49V515H1936ZM2052.49 281.139H2134.18C2143.32 281.139 2151.05 276.978 2157.37 268.655C2163.7 260.331 2166.86 249.268 2166.86 235.463C2166.86 226.937 2165.46 219.427 2162.65 212.93C2159.83 206.434 2155.97 201.258 2151.05 197.401C2146.13 193.544 2140.51 191.615 2134.18 191.615H2052.49V281.139Z" fill="#111827"/>
+</svg></span></div><div class="r2">竞技深蹲</div><div class="r3"><span class="w">162.5</span><span class="kg">kg</span><span class="x">× 4</span><span class="rl">RPE</span><span class="rv">7.5</span></div></div><div class="play"></div></div><div class="av">周</div></div>
+    <div class="msg"><div class="txt">陈屿这组蹲得很稳，大家看下底部位置</div><div class="av">周</div></div>
+  </div></div></div>
+</div>
+</main>
+
+<script>
+const ICON='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2.5h4.5V7"/><path d="M13.5 2.5 7.5 8.5"/><path d="M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/></svg>';
+const FILE='陈屿-竞技深蹲-162.5x4.mp4';
+function shell(){return `
+<header><b>W7 · D1 · 竞技深蹲 · 第 3 组 162.5×4 @7.5</b><small>1 / 1</small>
+<button class="hbtn"><kbd>Esc</kbd> ×</button></header>
+<div class="video still"><button class="vfwd" data-fwd>${ICON}<span>转发</span></button></div>
+<div class="scrub"><i></i><b></b></div>
+<div class="ctl"><span>▶</span><span>0.25×</span><span>0.5×</span><span class="on">1×</span><span>2×</span><span>‹ 帧</span><span>帧 ›</span><span class="sp"></span><span>画线</span><span>＋ 打点</span></div>
+<div class="time">0:06 / 0:16</div>`}
+const SHEET=`<div class="sheet"><div class="file"><em class="still"></em><div><b>${FILE}</b><small>视频 · 6.8 MB</small></div></div>
+<div class="it"><i style="background:#3B82F6">⌁</i>隔空投送</div><div class="it"><i style="background:#22C55E">✉</i>信息</div><div class="it"><i style="background:#60A5FA">@</i>邮件</div>
+<div class="it wx" data-wx><i>微</i>微信</div><div class="it"><i style="background:#FBBF24">✎</i>备忘录</div></div>`;
+function setBtn(pv,state,p){const b=pv.querySelector('[data-fwd]');b.className='vfwd'+(state==='busy'?' busy':state==='fail'?' fail':state==='ready'?' ready':'');
+  b.innerHTML=state==='busy'?`<span class="ring" style="--p:${p}"></span><span>${p}%</span>`:state==='fail'?`${ICON}<span>重试</span>`:state==='ready'?`${ICON}<span>发送</span>`:`${ICON}<span>转发</span>`}
+function toast(pv,kind,html){pv.querySelector('.toast')?.remove();if(!kind)return;const t=document.createElement('div');t.className='toast '+kind;t.innerHTML=html;pv.querySelector('.video').appendChild(t)}
+function sheet(pv,on){pv.querySelector('.sheet')?.remove();if(on)pv.insertAdjacentHTML('beforeend',SHEET)}
+const ASK='<div class="ask"><div><b>转发学员视频</b><p>转发前请确认已获学员同意</p><footer><button data-no>取消</button><button class="go" data-yes>确认并转发</button></footer></div></div>';
+function ask(pv,on){pv.querySelector('.ask')?.remove();if(on)pv.insertAdjacentHTML('beforeend',ASK)}
+const DONE='<i>✓</i>已下载<u>·</u>拖进微信发送', BAD='<i>!</i>没能生成视频';
+// 静态画板
+document.querySelectorAll('.pv[data-s]').forEach(pv=>{pv.innerHTML=shell();const s=pv.dataset.s;
+  if(s==='ask')ask(pv,true); if(s==='busy')setBtn(pv,'busy',38); if(s==='ready')setBtn(pv,'ready'); if(s==='sheet')sheet(pv,true); if(s==='done')toast(pv,'ok',DONE); if(s==='fail'){setBtn(pv,'fail');toast(pv,'bad',BAD)}});
+// 可点原型
+const live=document.getElementById('live');live.innerHTML=shell();let mode='share',timer=null,running=false,asked=false;
+document.getElementById('again').onclick=()=>{asked=false;reset()};
+document.getElementById('seg').onclick=e=>{const m=e.target.dataset.m;if(!m)return;mode=m;[...e.currentTarget.children].forEach(b=>b.classList.toggle('on',b===e.target));reset()};
+function reset(){clearInterval(timer);running=false;setBtn(live,'idle');toast(live);sheet(live,false);ask(live,false)}
+live.addEventListener('click',e=>{
+  if(e.target.closest('[data-wx]')){reset();return}
+  if(e.target.closest('[data-no]')){ask(live,false);return}
+  const yes=e.target.closest('[data-yes]');
+  if(e.target.closest('[data-fwd]')&&!running&&!asked){reset();ask(live,true);return}
+  if(yes)asked=true;
+  if((yes||e.target.closest('[data-fwd]'))&&!running){reset();running=true;let p=0;setBtn(live,'busy',0);
+    timer=setInterval(()=>{p+=4;if(mode==='fail'&&p>=44){clearInterval(timer);running=false;setBtn(live,'fail');toast(live,'bad',BAD);return}
+      if(p>=100){clearInterval(timer);running=false;setBtn(live,'idle');
+        if(mode==='share')sheet(live,true);else{toast(live,'ok',DONE);setTimeout(()=>toast(live),4000)}return}
+      setBtn(live,'busy',p)},90);return}
+  if(!e.target.closest('.sheet'))sheet(live,false)});
+</script>
+<style>.still{background-image:url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='16'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23475569'/%3E%3Cstop offset='1' stop-color='%231f2937'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='9' height='16' fill='url(%23g)'/%3E%3C/svg%3E")}</style>
+</body>
+</html>
