@@ -54,6 +54,8 @@ function translate(source, key) {
   // Mark glossary spans BEFORE conversion so longer overlapping terms win.
   let result = source.replace(pattern, term => `\uE000${saved.push(translations.get(term)) - 1}\uE001`)
   result = convert(result).replace(/\uE000(\d+)\uE001/g, (_, i) => saved[Number(i)])
+  // macOS lists the WeChat sharing extension under this localized name.
+  if (key === 'video.forwardWechatFind') result = '往下滑，打開「傳送到WeChat」'
   if (source === '邮箱') result = '電子郵件' // standalone input/table label
   if (JSON.stringify(placeholders(source)) !== JSON.stringify(placeholders(result))) throw Error(`Placeholder mismatch: ${source}`)
   return result

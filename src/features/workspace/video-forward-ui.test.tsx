@@ -327,6 +327,50 @@ it('dismisses the prior hint as soon as Forward is clicked again, before consent
   expect(button('去开启')).toBeUndefined()
 })
 
+const findWechat = '往下滑，打开「发送到微信」'
+
+it.each([
+  ['zh', '转发', '去开启', findWechat],
+  ['zh-Hant', '轉發', '去開啟', '往下滑，打開「傳送到WeChat」'],
+  ['en', 'Forward', 'Turn it on', 'Scroll down and turn on “Send to Chat”'],
+] as const)('shows the system extension name for 15 seconds from the settings click in %s', async (locale, forward, settings, message) => {
+  setLocale(locale)
+  consent()
+  deps.isMac.mockReturnValue(true)
+  vi.useFakeTimers()
+  let dismissPanel!: () => void
+  deps.share.mockImplementationOnce(() => new Promise((_, reject) => {
+    dismissPanel = () => reject(cancelShare())
+  }))
+  await render()
+  await click(forward)
+  await click(settings)
+  const hint = () => host.querySelector('.forward-toast')
+  expect(hint()?.textContent).toBe(message)
+  expect(hint()?.querySelector('button')).toBeNull()
+  act(() => vi.advanceTimersByTime(1000))
+  await act(async () => dismissPanel())
+  act(() => vi.advanceTimersByTime(13_999))
+  expect(hint()?.textContent).toBe(message)
+  act(() => vi.advanceTimersByTime(1))
+  expect(hint()).toBeNull()
+})
+
+it('clears the settings instructions before opening the next share panel', async () => {
+  consent()
+  deps.isMac.mockReturnValue(true)
+  deps.share.mockRejectedValueOnce(cancelShare())
+  await render()
+  await click('转发')
+  await click('去开启')
+  expect(host.textContent).toContain(findWechat)
+  let hintAtShare: Element | null | undefined
+  deps.share.mockImplementationOnce(async () => { hintAtShare = host.querySelector('.forward-toast') })
+  await click('转发')
+  expect(hintAtShare).toBeNull()
+  expect(host.querySelector('.forward-toast')).toBeNull()
+})
+
 it.each(['settings', 'shared', 'three cancellations'])('remembers %s across player sessions for that coach only', async reason => {
   consent()
   deps.isMac.mockReturnValue(true)
@@ -340,12 +384,14 @@ it.each(['settings', 'shared', 'three cancellations'])('remembers %s across play
   if (reason === 'settings') {
     await click('去开启')
     expect(deps.openShareSettings).toHaveBeenCalledOnce()
+    expect(host.querySelector('.forward-toast')?.textContent).toBe(findWechat)
     expect(button('去开启')).toBeUndefined()
   }
   await render(video, false)
   await render()
   await click('转发')
   expect(deps.share).toHaveBeenCalledTimes(attempts + 1)
+  expect(host.querySelector('.forward-toast')).toBeNull()
   expect(button('去开启')).toBeUndefined()
 
   api.user.mockReturnValue({ id: 'b' })
