@@ -1,6 +1,6 @@
 # 035 — 复制到下一周
 
-- **状态**: 定稿，待实装（2026-12-07）
+- **状态**: 已上线国内生产（2026-12-07：plan-web #209 → backend #481 dc06f08，deploy-staging run 47767925067；入口 `index-CPbYhHud.js`，app.meetpr.cn 与老入口均已换装）
 - **拍板**: David 2026-12-07 提「教练端网页加一个复制本周的按钮」；/grill 一轮 4 题（1A 2A 3A 4A）+ 追问 2 题（只放图标、鼠标进到这一周就出现）后「确认」；屏幕稿与可交互稿 2026-12-07 定稿，同时放行一路到上线。grill 记录：`~/Projects/scratch/copy-week-grill-20261207.md`。
 - **屏幕稿 / 可交互稿**: 画布 https://claude.ai/artifact/LFeHvaDappTTYERapxtvon（①a ①b ②–⑥ + 可交互稿）。结构与文案已转写在下方「屏幕稿转写」，实装以转写为准（外链 Codex 打不开）。
 - **级别 / 节奏**: T2（编辑器网格新交互，跨两种排版）/ P1。**只改网页**：后端、iOS、安卓都不改。本仓无 CI，合并闸门 = 本地全量测试 + `tsc --noEmit` + build + Opus 浏览器亲验。
