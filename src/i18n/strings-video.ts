@@ -2,6 +2,7 @@ import type { Translations } from './types'
 import { countUnit } from './plural'
 
 export const zhVideo = {
+  forwardWechatHint: '面板里没有微信？', forwardWechatTurnOn: '去开启',
   forward: '转发', forwardTitle: '转发学员视频', forwardConsent: '转发前请确认已获学员同意', forwardConfirm: '确认并转发',
   forwardDownloaded: '已下载 · 拖进微信发送', forwardFailed: '没能生成视频', forwardProgress: (n: number) => `正在生成视频 ${n}%`,
   setNumber: (number: number) => `第 ${number} 组`, pending: '待审', reviewed: '已反馈', repCount: (count: number) => `${count} 次`, trainingVideo: '训练视频',
@@ -10,6 +11,7 @@ export const zhVideo = {
 } as const
 
 export const enVideo = {
+  forwardWechatHint: 'WeChat not in the list?', forwardWechatTurnOn: 'Turn it on',
   forward: 'Forward', forwardTitle: 'Forward student video', forwardConsent: "Confirm you have the student's consent before forwarding",
   forwardConfirm: 'Confirm and forward', forwardDownloaded: 'Downloaded · drag it into WeChat to send',
   forwardFailed: "Couldn't create the video", forwardProgress: (n) => `Creating video ${n}%`,

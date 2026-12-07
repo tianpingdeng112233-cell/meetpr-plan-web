@@ -21,6 +21,7 @@ const bytes = new Blob(['video'])
 const deps = {
   fetchSource: vi.fn(async (_url: string, _renew: () => Promise<string>, _signal: AbortSignal, _progress: (n: number) => void) => bytes),
   compose: vi.fn(async (_blob: Blob, _video: StudentVideo, _signal: AbortSignal, _progress: (n: number) => void) => bytes),
+  isMac: vi.fn(() => false), openShareSettings: vi.fn(),
   share: vi.fn(async (_file: File) => {}), download: vi.fn(), isActive: vi.fn(() => true),
 }
 const refresh = vi.fn()
@@ -46,6 +47,7 @@ beforeEach(() => {
   document.body.append(host)
   root = createRoot(host)
   vi.clearAllMocks()
+  deps.isMac.mockReturnValue(false)
   deps.isActive.mockReturnValue(true)
   api.url.mockResolvedValue({ url: 'https://video.test/clip' })
   api.user.mockReturnValue({ id: 'a' })
@@ -262,4 +264,148 @@ it.each(['metadata', 'response header'])('rejects an oversized source from %s be
   expect(button('重试')).toBeDefined()
   expect(deps.compose).not.toHaveBeenCalled()
   expect(deps.share).not.toHaveBeenCalled()
+})
+
+it.each([true, false])('shows the WeChat hint at the share call only on macOS (isMac=%s)', async mac => {
+  consent()
+  deps.isMac.mockReturnValue(mac)
+  let hintAtShare: string | null | undefined
+  deps.share.mockImplementationOnce(async () => {
+    hintAtShare = button('去开启')?.parentElement?.textContent
+  })
+  await render()
+  expect(button('去开启')).toBeUndefined()
+  await click('转发')
+  expect(deps.share).toHaveBeenCalledOnce()
+  expect(hintAtShare).toBe(mac ? '面板里没有微信？去开启' : undefined)
+})
+
+const cancelShare = () => new DOMException('cancel', 'AbortError')
+
+it.each(['success', 'cancel'])('keeps the hint until 8 seconds after share %s', async outcome => {
+  consent()
+  deps.isMac.mockReturnValue(true)
+  vi.useFakeTimers()
+  let settle!: () => void
+  deps.share.mockImplementationOnce(() => new Promise((resolve, reject) => {
+    settle = () => outcome === 'success' ? resolve() : reject(cancelShare())
+  }))
+  await render()
+  await click('转发')
+  act(() => vi.advanceTimersByTime(20_000))
+  expect(button('去开启')).toBeDefined()
+  await act(async () => settle())
+  act(() => vi.advanceTimersByTime(7999))
+  expect(button('去开启')).toBeDefined()
+  act(() => vi.advanceTimersByTime(1))
+  expect(button('去开启')).toBeUndefined()
+})
+
+it.each(['expired', 'unsupported', 'share error'])('only shows the download toast on macOS for %s', async reason => {
+  consent()
+  deps.isMac.mockReturnValue(true)
+  if (reason === 'expired') deps.isActive.mockReturnValue(false)
+  if (reason === 'unsupported') vi.mocked(navigator.canShare).mockReturnValue(false)
+  if (reason === 'share error') deps.share.mockRejectedValueOnce(Error('unavailable'))
+  await render()
+  await click('转发')
+  expect(deps.download).toHaveBeenCalledOnce()
+  expect(host.textContent).toContain('已下载 · 拖进微信发送')
+  expect(button('去开启')).toBeUndefined()
+})
+
+it('dismisses the prior hint as soon as Forward is clicked again, before consent', async () => {
+  consent()
+  deps.isMac.mockReturnValue(true)
+  deps.share.mockRejectedValueOnce(cancelShare())
+  await render()
+  await click('转发')
+  expect(button('去开启')).toBeDefined()
+  localStorage.removeItem('mpw.videoForward.consent.a')
+  await click('转发')
+  expect(button('确认并转发')).toBeDefined()
+  expect(button('去开启')).toBeUndefined()
+})
+
+it.each(['settings', 'shared', 'three cancellations'])('remembers %s across player sessions for that coach only', async reason => {
+  consent()
+  deps.isMac.mockReturnValue(true)
+  await render()
+  const attempts = reason === 'three cancellations' ? 3 : 1
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (reason !== 'shared') deps.share.mockRejectedValueOnce(cancelShare())
+    await click('转发')
+    expect(button('去开启')).toBeDefined()
+  }
+  if (reason === 'settings') {
+    await click('去开启')
+    expect(deps.openShareSettings).toHaveBeenCalledOnce()
+    expect(button('去开启')).toBeUndefined()
+  }
+  await render(video, false)
+  await render()
+  await click('转发')
+  expect(deps.share).toHaveBeenCalledTimes(attempts + 1)
+  expect(button('去开启')).toBeUndefined()
+
+  api.user.mockReturnValue({ id: 'b' })
+  await click('转发')
+  await click('确认并转发')
+  expect(button('去开启')).toBeDefined()
+})
+
+it.each(['missing user', 'storage denied'])('shows the WeChat hint on every successful share with %s', async reason => {
+  deps.isMac.mockReturnValue(true)
+  await render()
+  if (reason === 'missing user') api.user.mockReturnValue(null)
+  else {
+    vi.spyOn(localStorage, 'getItem').mockImplementation(() => { throw Error('denied') })
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw Error('denied') })
+  }
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await click('转发')
+    await click('确认并转发')
+    expect(button('去开启')).toBeDefined()
+  }
+})
+
+it('finishes a share while drawing without showing or using up a hint', async () => {
+  consent()
+  deps.isMac.mockReturnValue(true)
+  deps.share.mockRejectedValueOnce(cancelShare())
+  let composed!: (blob: Blob) => void
+  deps.compose.mockImplementationOnce(() => new Promise(resolve => { composed = resolve }))
+  await render()
+  await click('转发')
+  const player = host.querySelector('video')!
+  Object.defineProperties(player, { duration: { value: 8 }, videoWidth: { value: 320 }, videoHeight: { value: 480 } })
+  await act(async () => { player.dispatchEvent(new Event('loadedmetadata')) })
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  await act(async () => host.querySelector<HTMLButtonElement>('.video-annotate')!.click())
+  await act(async () => composed(bytes))
+  expect(deps.share).toHaveBeenCalledOnce()
+  expect(button('去开启')).toBeUndefined()
+  await click('取消')
+  expect(button('去开启')).toBeUndefined()
+  for (let i = 0; i < 3; i++) {
+    deps.share.mockRejectedValueOnce(cancelShare())
+    await click('转发')
+    expect(button('去开启')).toBeDefined()
+  }
+})
+
+it('opens the macOS sharing extensions list from the hint in the current tab', async () => {
+  consent()
+  deps.isMac.mockImplementationOnce(forwardBrowser.isMac)
+  vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel')
+  deps.openShareSettings.mockImplementationOnce(forwardBrowser.openShareSettings)
+  let destination: string | undefined
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    destination = this.href
+    expect(this.target).toBe('')
+  })
+  await render()
+  await click('转发')
+  await click('去开启')
+  expect(destination).toBe('x-apple.systempreferences:com.apple.ExtensionsPreferences?extensionPointIdentifier=com.apple.share-services')
 })

@@ -7,6 +7,8 @@ export interface ForwardDependencies {
   compose(source: Blob, data: BadgeData, signal: AbortSignal, progress: Progress): Promise<Blob>
   share(file: File): Promise<void>
   download(file: File): void
+  isMac(): boolean
+  openShareSettings(): void
   isActive(): boolean
 }
 
@@ -97,6 +99,18 @@ export const forwardBrowser: ForwardDependencies = {
   },
   share: file => navigator.share({ files: [file] }),
   isActive: () => navigator.userActivation?.isActive === true,
+  isMac() {
+    const { userAgentData } = navigator as Navigator & { userAgentData?: { platform?: string } }
+    if (userAgentData?.platform) return userAgentData.platform === 'macOS'
+    // iPadOS in desktop mode also reports MacIntel.
+    return !(navigator.maxTouchPoints > 1) && /Mac/i.test(navigator.platform || navigator.userAgent)
+  },
+  openShareSettings() {
+    const link = document.createElement('a')
+    link.href = 'x-apple.systempreferences:com.apple.ExtensionsPreferences?extensionPointIdentifier=com.apple.share-services'
+    document.body.append(link)
+    try { link.click() } finally { link.remove() }
+  },
   download(file) {
     const link = document.createElement('a')
     link.href = URL.createObjectURL(file)

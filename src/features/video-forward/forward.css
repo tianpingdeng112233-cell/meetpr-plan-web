@@ -38,3 +38,8 @@
   background: #ef4444; font: 600 10px sans-serif;
 }
 .forward-toast.ok i { background: #22c55e; color: #052e12; }
+.forward-toast.wechat-hint { pointer-events: auto; }
+.history-player .wechat-hint button {
+  padding: 4px 9px; border: 1px solid rgba(255,255,255,.55); border-radius: 8px;
+  background: transparent; color: white; font: inherit; cursor: pointer;
+}
