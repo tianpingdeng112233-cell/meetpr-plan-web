@@ -1,3 +1,5 @@
+import { ForwardControl } from '../video-forward/ForwardControl'
+import type { ForwardDependencies } from '../video-forward/browser'
 import type { PreparedAnnotation } from '../chat/CommunicationComposer'
 import { createPortal } from 'react-dom'
 import { PortraitVideoWindow } from '../plan-editor/components/PortraitVideoWindow'
@@ -81,12 +83,14 @@ export const videoAssociation = (video: {
 
 export function VideoWorkbench({
   readOnly = false,
+  forwardDeps,
   studentId,
   onRefreshVideos,
   conversation = null,
   onConversationOpened,
   embedded,
 }: {
+  forwardDeps?: ForwardDependencies
   readOnly?: boolean
   embedded: {
     unified?: boolean
@@ -953,6 +957,10 @@ export function VideoWorkbench({
                   ) : (
                     <div className="video-loading">{playbackError || S.video.gettingLink}</div>
                   )}
+                  {!active.video_locked && <ForwardControl
+                    key={JSON.stringify([studentId, active.id, active.exercise_name, active.weight_kg, active.reps, active.rpe, embedded.studentName, active.created_at])}
+                    video={active} url={url} student={embedded.studentName ?? ''} hidden={annotationOpen} deps={forwardDeps}
+                  />}
                   {viewingAnnotation?.annotation_url && !annotationOpen && (
                     <button
                       type="button"

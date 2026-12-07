@@ -1,0 +1,40 @@
+.history-player .forward-button {
+  position: absolute; top: 12px; right: 12px; z-index: 2;
+  display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 15px 0 13px;
+  border: 1px solid rgba(255,255,255,.38); border-radius: 20px;
+  background: rgba(15,23,42,.30); color: rgba(255,255,255,.94);
+  font: 500 14px var(--font-sans); cursor: pointer;
+}
+.history-player .forward-button:hover { background: rgba(15,23,42,.50); }
+.history-player .forward-button:disabled { opacity: 1; cursor: default; }
+.history-player .forward-button.busy { font: 500 13px "IBM Plex Mono", monospace; }
+.history-player .forward-button.failed { border-color: #f87171e6; color: #fecaca; background: #7f1d1d61; }
+.history-player .forward-button svg, .forward-ring { width: 18px; height: 18px; }
+.forward-ring { border-radius: 50%; mask-image: radial-gradient(circle, transparent 48%, black 53%); }
+.forward-shade {
+  position: absolute; inset: 0; z-index: 12; border-radius: inherit; background: rgba(2,6,23,.55);
+  display: grid; place-items: center; padding: 8px;
+}
+.forward-dialog {
+  width: min(292px,100%); border-radius: 14px; padding: 20px 20px 16px; text-align: left;
+  background: white; color: var(--ink,#111827); font-family: var(--font-sans); box-shadow: 0 20px 50px #0006;
+}
+.forward-dialog strong { font-size: 16px; font-weight: 600; }
+.forward-dialog p { margin: 8px 0 18px; color: #4b5563; font-size: 13.5px; line-height: 1.55; }
+.forward-dialog footer { display: flex; justify-content: flex-end; gap: 8px; }
+.history-player .forward-dialog button {
+  height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line,#e5e7eb); color: var(--ink,#111827);
+  background: white; font: 500 13.5px var(--font-sans); cursor: pointer;
+}
+.history-player .forward-dialog button:last-child { background: var(--ink,#111827); color: white; border-color: transparent; }
+.forward-toast {
+  position: absolute; z-index: 2; left: 50%; bottom: 14px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 7px; width: max-content; max-width: 96%; padding: 8px 12px;
+  border-radius: 9px; background: rgba(15,23,42,.92); color: white;
+  font: 500 12px var(--font-sans); box-shadow: 0 6px 18px #0005; pointer-events: none;
+}
+.forward-toast i {
+  flex: none; display: grid; place-items: center; width: 15px; height: 15px; border-radius: 50%;
+  background: #ef4444; font: 600 10px sans-serif;
+}
+.forward-toast.ok i { background: #22c55e; color: #052e12; }

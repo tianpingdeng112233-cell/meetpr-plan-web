@@ -1,0 +1,187 @@
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { currentUser } from '../../api/auth'
+import { getUploadUrl } from '../../api/coach'
+import type { StudentVideo } from '../../api/types'
+import { S } from '../../i18n/strings'
+import { forwardBrowser, maxSourceBytes, probeForwardSupport, type ForwardDependencies } from './browser'
+import './forward.css'
+
+function consentKey() {
+  const id = currentUser()?.id
+  return id && 'mpw.videoForward.consent.' + id
+}
+function hasConsent() {
+  try { const key = consentKey(); return !!key && localStorage.getItem(key) === '1' }
+  catch { return false }
+}
+function rememberConsent() {
+  try { const key = consentKey(); if (key) localStorage.setItem(key, '1') }
+  catch { /* A restricted browser asks again next time. */ }
+}
+function fileName(video: StudentVideo, student: string) {
+  const name = video.exercise_name?.trim()
+  const weight = video.weight_kg?.trim()
+  const load = weight && Number.isFinite(+weight) ? String(+weight) + (video.reps == null ? '' : 'x' + video.reps) : ''
+  const hasSet = name || load || video.reps != null || video.rpe != null
+  return [student || S.common.student, hasSet ? name : video.created_at.slice(0, 10), load].filter(Boolean)
+    .join('-').replace(/[/\\:*?"<>|]/g, '-') + '.mp4'
+}
+
+function ConsentDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
+  const title = useId()
+  const description = useId()
+  const cancel = useRef<HTMLButtonElement>(null)
+  const confirm = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    cancel.current?.focus()
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); onCancel() }
+      if (event.key === 'Tab') {
+        event.preventDefault()
+        const next = document.activeElement === cancel.current ? confirm : cancel
+        next.current?.focus()
+      }
+      // Keep player shortcuts from acting underneath the modal. Preserve native button activation.
+      event.stopPropagation()
+    }
+    window.addEventListener('keydown', keydown, true)
+    return () => window.removeEventListener('keydown', keydown, true)
+  }, [onCancel])
+  return <div className="forward-shade">
+    <div className="forward-dialog" role="dialog" aria-modal="true" aria-labelledby={title} aria-describedby={description}>
+      <strong id={title}>{S.video.forwardTitle}</strong><p id={description}>{S.video.forwardConsent}</p>
+      <footer><button type="button" ref={cancel} onClick={onCancel}>{S.common.cancel}</button>
+        <button type="button" ref={confirm} onClick={onConfirm}>{S.video.forwardConfirm}</button></footer>
+    </div>
+  </div>
+}
+
+export function ForwardControl({ video, url, student, hidden, deps = forwardBrowser }: {
+  video: StudentVideo; url: string; student: string; hidden: boolean; deps?: ForwardDependencies
+}) {
+  const [supported, setSupported] = useState(false)
+  const [asking, setAsking] = useState(false)
+  const [state, setState] = useState<'idle' | 'busy' | 'delivering' | 'failed'>('idle')
+  const [downloaded, setDownloaded] = useState(false)
+  const [percent, setPercent] = useState(0)
+  const button = useRef<HTMLButtonElement>(null)
+  const job = useRef<AbortController>()
+  const fetching = useRef<Promise<Blob> | null>(null)
+  const cached = useRef<File | null>(null)
+  const fetchFraction = useRef(0)
+  const busy = useRef(false)
+  const toastTimer = useRef<number>()
+
+  useLayoutEffect(() => {
+    const lifetime = new AbortController()
+    job.current = lifetime
+    return () => {
+      lifetime.abort()
+      fetching.current = null
+      cached.current = null
+      clearTimeout(toastTimer.current)
+    }
+  }, [])
+  useEffect(() => {
+    const { signal } = job.current!
+    void probeForwardSupport().then(ok => { if (!signal.aborted) setSupported(ok) })
+  }, [])
+
+  function source() {
+    if (!fetching.current) {
+      const { signal } = job.current!
+      fetchFraction.current = 0
+      const request = video.size_bytes > maxSourceBytes ? Promise.reject(Error('Source exceeds 300 MB'))
+        : deps.fetchSource(url, async () => (await getUploadUrl(video.id)).url, signal, fraction => {
+          if (signal.aborted) return
+          fetchFraction.current = fraction
+          if (busy.current) setPercent(Math.round(40 * fraction))
+        })
+      fetching.current = request
+      // A hover failure stays silent. A subsequent click may start a fresh request.
+      void request.catch(() => { if (fetching.current === request) fetching.current = null })
+    }
+    return fetching.current
+  }
+
+  async function forward() {
+    if (busy.current) return
+    busy.current = true
+    const { signal } = job.current!
+    setAsking(false)
+    setDownloaded(false)
+    clearTimeout(toastTimer.current)
+    try {
+      let file = cached.current
+      if (!file) {
+        setState('busy')
+        setPercent(Math.round(40 * fetchFraction.current))
+        const blob = await source()
+        signal.throwIfAborted()
+        setPercent(40)
+        const output = await deps.compose(blob, video, signal, fraction => {
+          if (!signal.aborted) setPercent(40 + Math.round(60 * fraction))
+        })
+        signal.throwIfAborted()
+        file = new File([output], fileName(video, student), { type: 'video/mp4' })
+        cached.current = file
+        fetching.current = null
+      }
+      // No await between a cached-file click, checking activation, and opening the panel.
+      setState('delivering')
+      let shared = false
+      try {
+        if (deps.isActive() && navigator.canShare?.({ files: [file] })) {
+          await deps.share(file)
+          shared = true
+        }
+      } catch (error) {
+        if (typeof error === 'object' && error && 'name' in error && error.name === 'AbortError') shared = true
+      }
+      if (signal.aborted) return
+      if (!shared) {
+        deps.download(file)
+        setDownloaded(true)
+        toastTimer.current = window.setTimeout(() => setDownloaded(false), 4000)
+      }
+      setState('idle')
+    } catch {
+      if (!signal.aborted) {
+        fetching.current = null
+        setState('failed')
+      }
+    } finally {
+      busy.current = false
+    }
+  }
+
+  const dismiss = useCallback(() => {
+    setAsking(false)
+    button.current?.focus()
+  }, [])
+  if (!url || !supported || hidden) return null
+  const prefetch = () => { if (!cached.current && !busy.current) void source() }
+  const dialogHost = document.fullscreenElement ?? button.current?.closest('.history-player')
+  return <>
+    <button ref={button} type="button" className={'forward-button ' + state}
+      aria-label={state === 'busy' ? S.video.forwardProgress(percent) : undefined}
+      aria-live="polite" disabled={state === 'busy' || state === 'delivering'}
+      onMouseEnter={prefetch} onClick={() => {
+        if (hasConsent()) void forward()
+        else { prefetch(); setAsking(true) }
+      }}>
+      {state === 'busy' ? <><span className="forward-ring" style={{ background: `conic-gradient(white ${percent}%, #ffffff38 0)` }} />{percent}%</> : <>
+        <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M9 2.5h4.5V7m0-4.5-6 6M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3" />
+        </svg>{state === 'failed' ? S.common.retry : S.video.forward}</>}
+    </button>
+    {(downloaded || state === 'failed') && <div className={'forward-toast ' + (downloaded ? 'ok' : 'bad')} role="status">
+      <i aria-hidden="true">{downloaded ? '✓' : '!'}</i>{downloaded ? S.video.forwardDownloaded : S.video.forwardFailed}
+    </div>}
+    {asking && dialogHost && createPortal(<ConsentDialog onCancel={dismiss} onConfirm={() => {
+      rememberConsent()
+      void forward()
+    }} />, dialogHost)}
+  </>
+}
