@@ -399,8 +399,8 @@ function threeWeeks() {
     { index: 2, error: 'PARSE_FAILED', reason: 'MODEL_BUSY' },
   ] })
 }
-function inputValue(input: HTMLInputElement, value: string) {
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+function inputValue(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value)
   input.dispatchEvent(new Event('input', { bubbles: true }))
 }
 it('shows failed source cells and sends only the edited failed week on retry', async () => {
@@ -1122,9 +1122,9 @@ it('W4 retains edits made while publication is pending and reports them as unpub
     onPublish={() => publishing} />))
   await click('发布给学员')
   openBlockDay(host)
-  await act(async () => inputValue(host.querySelector<HTMLInputElement>('[data-c="note"] input')!, 'edit during publication'))
+  await act(async () => inputValue(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!, 'edit during publication'))
   await act(async () => finishPublish())
-  expect(host.querySelector<HTMLInputElement>('[data-c="note"] input')?.value).toBe('edit during publication')
+  expect(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('edit during publication')
   expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toBe(S.editor.publishedDirtyLocal('Synthetic trainee'))
   expect(button('更新计划').disabled).toBe(false)
 })

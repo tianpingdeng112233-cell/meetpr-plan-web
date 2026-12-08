@@ -33,7 +33,7 @@ function changeSelect(select: HTMLSelectElement, value: string): void {
   select.dispatchEvent(new Event('change', { bubbles: true }))
 }
 
-describe('pct anchor secondary selector', () => {
+describe('pct anchor merged selector', () => {
   let host: HTMLDivElement
   let root: Root
 
@@ -64,27 +64,39 @@ describe('pct anchor secondary selector', () => {
     vi.useRealTimers()
   })
 
-  it('keeps the five intensity choices and resets the pct anchor after a type switch', () => {
+  it('offers the three percentage references and resets the pct anchor after a type switch', () => {
     act(() => root.render(
       <PlanEditor initialWeeks={[week([row('深蹲', 'e1rm')])]} weeksCount={1} studentName="学员" planName="计划" />,
     ))
     openBlockDay(host)
 
-
     const intensityType = host.querySelector<HTMLSelectElement>('[aria-label="强度类型"]')!
     expect([...intensityType.options].map((option) => option.textContent)).toEqual([
-      '不设强度', '%', 'RPE', 'RIR', 'RPE 区间',
+      '不设强度', '%1RM', '%e1RM', '%顶组', 'RPE', 'RIR', 'RPE 区间',
     ])
-    expect(host.querySelector<HTMLSelectElement>('[aria-label="百分比锚点"]')?.value).toBe('e1rm')
+    expect(intensityType.value).toBe('e1rm')
 
     act(() => changeSelect(intensityType, 'rpe'))
     expect(host.querySelector('[aria-label="百分比锚点"]')).toBeNull()
 
-    act(() => changeSelect(host.querySelector<HTMLSelectElement>('[aria-label="强度类型"]')!, 'pct'))
-    expect(host.querySelector<HTMLSelectElement>('[aria-label="百分比锚点"]')?.value).toBe('one_rm')
+    act(() => changeSelect(host.querySelector<HTMLSelectElement>('[aria-label="强度类型"]')!, 'one_rm'))
+    expect(host.querySelector<HTMLSelectElement>('[aria-label="强度类型"]')?.value).toBe('one_rm')
   })
 
-  it('shows only explicit lightweight annotations in read-only scan mode', () => {
+  it('writes the chosen percentage reference to the draft without clearing its target', async () => {
+    vi.useFakeTimers()
+    const initial = row('深蹲', 'e1rm')
+    act(() => root.render(<PlanEditor initialWeeks={[week([initial])]} weeksCount={1}
+      studentName="学员" planName="计划" currentPlanId="edited-anchor" />))
+    const card = openBlockDay(host)
+    act(() => changeSelect(card.querySelector<HTMLSelectElement>('[aria-label="强度类型"]')!, 'top_set'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(800) })
+    const saved = loadDraftMirror('edited-anchor')?.content.weeks[0].days[0].rows[0]
+    expect(saved?.pctAnchor).toBe('top_set')
+    expect(saved?.intensity).toEqual(initial.intensity)
+  })
+
+  it('shows the saved references as disabled intensity choices in read-only scan mode', () => {
     act(() => root.render(
       <PlanEditor
         initialWeeks={[week([row('默认'), row('估算', 'e1rm'), row('顶组', 'top_set')])]}
@@ -96,23 +108,20 @@ describe('pct anchor secondary selector', () => {
     ))
     openBlockDay(host)
 
-
     expect(host.querySelector('[aria-label="百分比锚点"]')).toBeNull()
-    expect([...host.querySelectorAll<HTMLElement>('.pct-anchor-label')].map((item) => item.textContent))
-      .toEqual(['×e1RM', '×顶组'])
-    expect(host.querySelector('[data-rowid="默认"] .pct-anchor-label')).toBeNull()
+    expect([...host.querySelectorAll<HTMLSelectElement>('[aria-label="强度类型"]:disabled')].map(select => select.selectedOptions[0].textContent))
+      .toEqual(['%1RM', '%e1RM', '%顶组'])
   })
 
-  it('shows a locked anchor as an annotation without rendering a selector', () => {
+  it('shows a locked anchor in the disabled merged selector', () => {
     const locked = { ...row('锁定', 'e1rm'), hasLogs: true }
     act(() => root.render(
       <PlanEditor initialWeeks={[week([locked])]} weeksCount={1} studentName="学员" planName="计划" />,
     ))
     openBlockDay(host)
 
-
     expect(host.querySelector('[data-rowid="锁定"] [aria-label="百分比锚点"]')).toBeNull()
-    expect(host.querySelector('[data-rowid="锁定"] .pct-anchor-label')?.textContent).toBe('×e1RM')
+    expect(host.querySelector<HTMLSelectElement>('[data-rowid="锁定"] [aria-label="强度类型"]:disabled')?.selectedOptions[0].textContent).toBe('%e1RM')
   })
 
   it.each(['weight_range', 'bodyweight'] as const)(
@@ -125,7 +134,6 @@ describe('pct anchor secondary selector', () => {
     ))
     openBlockDay(host)
 
-
     act(() => changeSelect(host.querySelector<HTMLSelectElement>('[aria-label="重量模式"]')!, weightMode))
     await act(async () => { await vi.advanceTimersByTimeAsync(800) })
 
@@ -135,8 +143,8 @@ describe('pct anchor secondary selector', () => {
     if (weightMode === 'bodyweight') {
       act(() => changeSelect(host.querySelector<HTMLSelectElement>('[aria-label="重量模式"]')!, 'fixed_weight'))
     }
-    act(() => changeSelect(host.querySelector<HTMLSelectElement>('[aria-label="强度类型"]')!, 'pct'))
-    expect(host.querySelector<HTMLSelectElement>('[aria-label="百分比锚点"]')?.value).toBe('one_rm')
+    act(() => changeSelect(host.querySelector<HTMLSelectElement>('[aria-label="强度类型"]')!, 'one_rm'))
+    expect(host.querySelector<HTMLSelectElement>('[aria-label="强度类型"]')?.value).toBe('one_rm')
     },
   )
 })

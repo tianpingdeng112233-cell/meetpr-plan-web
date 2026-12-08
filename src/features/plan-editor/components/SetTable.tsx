@@ -1,0 +1,594 @@
+import { Fragment, useLayoutEffect, useRef } from 'react'
+import { S } from '../../../i18n/strings'
+import { WeightModeSelect } from './WeightModeSelect'
+import type { ExerciseRow } from '../types'
+import { filterStrengthInput, getBoundRowInputIssue, INPUT_GUARD_REASONS, intensityReason } from '../inputGuard'
+import {
+  cardIntensityOption, cardIntensityOptions, cardWeightMode, selectCardIntensity, type EmptyWeightChoice,
+  clearPctAnchor,
+  displayedRowIntensity,
+  displayedWeightMode,
+  inferredIntensityMode,
+  isSingleValueIntensity,
+  materializeIntensityRow,
+  rowIntensity,
+  rowIntensityBoxes,
+  rowPctAnchor,
+  rowWeightBoxes,
+} from '../intensityModel'
+import { actualIntensityChip, actualRpe, filledSetPrescription, actualWeightTone, formatActualWeight, splitActualSets, type ActualSet } from '../actuals'
+import type { LoadMode, RowIntensity } from '../types'
+
+const stop = (event: React.MouseEvent) => event.stopPropagation()
+interface Band { start: number; end: number; planEnd: number; span: number }
+/** Controlled input whose value passes through a character filter without breaking
+ *  typing ergonomics: IME composition is committed (and filtered) only on
+ *  compositionend so the candidate window keeps working, and when filtering drops
+ *  characters mid-value the caret is restored to the end of the kept prefix instead
+ *  of jumping to the end of the input. */
+export function GuardedInput({ value, filter, onValue, ...rest }: {
+  value: string
+  filter: (raw: string) => string
+  onValue: (filtered: string) => void
+} & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'filter'>) {
+  const ref = useRef<HTMLInputElement>(null)
+  const composing = useRef(false)
+  const pendingCaret = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    if (pendingCaret.current != null) {
+      ref.current?.setSelectionRange(pendingCaret.current, pendingCaret.current)
+      pendingCaret.current = null
+    }
+  })
+  const commit = (el: HTMLInputElement) => {
+    const raw = el.value
+    const filtered = filter(raw)
+    if (filtered !== raw) {
+      const caret = el.selectionStart ?? raw.length
+      pendingCaret.current = filter(raw.slice(0, caret)).length
+    }
+    onValue(filtered)
+  }
+  return (
+    <input
+      {...rest} ref={ref} value={value}
+      onCompositionStart={() => { composing.current = true }}
+      onCompositionEnd={(e) => { composing.current = false; commit(e.currentTarget) }}
+      onChange={(e) => {
+        // Mid-composition the controlled value must track the IME text verbatim,
+        // otherwise React snaps the DOM back and kills the candidate window.
+        // The guard predicate flags the transient text; compositionend filters it.
+        if (composing.current) { onValue(e.currentTarget.value); return }
+        commit(e.currentTarget)
+      }}
+    />
+  )
+}
+
+const INTENSITY_OPTIONS: { mode: LoadMode; label: string }[] = [
+  { mode: 'pct', label: '%' },
+  { mode: 'rpe', label: 'RPE' },
+  { mode: 'rir', label: 'RIR' },
+  { mode: 'rpe_range', get label() { return S.editor.rpeRange } },
+]
+
+const PCT_ANCHOR_OPTIONS = [
+  { value: 'one_rm', label: '1RM' },
+  { value: 'e1rm', label: 'e1RM' },
+  { value: 'top_set', get label() { return S.editor.topSetToday } },
+] as const
+
+function intensityPlaceholder(intensity: RowIntensity): string {
+  switch (intensity.mode) {
+    case 'pct': return '72.5'
+    case 'rpe': return '8'
+    case 'rir': return '2'
+    case 'rpe_range': return '7'
+    case 'weight_range': return '165'
+    case 'fixed_weight': return ''
+  }
+}
+
+/** SPEC-038 §3.2: 学员实际完成 chips,渲染在目标格正下方。
+ * tone-off = 偏差红,tone-ok = 达标黄,力竭强制红,未完成灰。 */
+export function ActualLine({ row, actuals, kind, e1rm = null, highlightedSetIndex, band }: {
+  row?: ExerciseRow
+  band?: Band
+  actuals: ActualSet[]
+  kind: 'intensity' | 'weight'
+  e1rm?: number | null
+  highlightedSetIndex?: number
+}) {
+  // opaqueSets is the original server prescription, not the editable grid count.
+  // Legacy rows without provenance are locked once logged and retain that count.
+  const { prescribed, extra } = splitActualSets(actuals, row ? row.opaqueSets?.length ?? row.boxes.length : 0)
+  const renderChip = (set: ActualSet, added: boolean, position: number) => {
+    if (set.filled_by && row && !added) {
+      const { load, reps, effort } = filledSetPrescription(row, set)
+      return <span key={set.set_index} className={`actual-chip system-filled${set.set_index === highlightedSetIndex ? ' overview-set-highlight' : ''}`}
+        title={S.editor.systemFilled}>{kind === 'weight' ? `${load}×${reps}` : band && effort === '—' ? '' : effort}</span>
+    }
+    const rpe = actualRpe(set)
+    const chip = kind === 'weight'
+      ? { text: formatActualWeight(set), tone: row && !added ? actualWeightTone(row, set.set_index, set) : 'added' }
+      : row && !added ? actualIntensityChip(row, band ? set.set_index : position, set, e1rm)
+        : { text: rpe == null ? '–' : `@${rpe}`, tone: 'added' }
+    const tone = set.failed ? 'off' : !set.completed ? 'missed' : chip.tone
+    return (
+      <span key={set.set_index} className={`actual-chip tone-${tone}${set.set_index === highlightedSetIndex ? ' overview-set-highlight' : ''}`}
+        title={kind === 'weight' ? set.failed ? S.common.failure : set.completed ? undefined : S.common.notCompleted : undefined}>
+        {band && kind === 'intensity' && /^[—–]$/.test(chip.text) ? '' : chip.text}{kind === 'weight' && set.failed ? ` ${S.common.failure}` : ''}
+      </span>
+    )
+  }
+  if (band) {
+    const count = row?.opaqueSets?.length ?? row?.boxes.length ?? 0
+    return <div className="actual-line set-line" data-actuals={kind} title={kind === 'intensity' ? S.editor.actualRpe : S.editor.actualWeightReps}>
+      <span className="actual-tag">{kind === 'intensity' && band.start === 0 && S.editor.actual}</span>
+      {Array.from({ length: band.end - band.start }, (_, offset) => {
+        const index = band.start + offset
+        const added = index >= count
+        const set = added ? extra[index - count] : prescribed.find(item => item.set_index === index)
+        return set ? renderChip(set, added, index) : <span key={`empty-${index}`} />
+      })}
+    </div>
+  }
+  return (
+    <span className="actual-line" data-actuals={kind} title={kind === 'intensity' ? S.editor.actualRpe : S.editor.actualWeightReps}>
+      <span className="actual-tag">{S.editor.actual}</span>
+      {prescribed.map((set, position) => renderChip(set, false, position))}
+      {extra.map((set, position) => row && position === 0 ? (
+        <span key={set.set_index} className="actual-added-first"
+          style={{ display: 'inline-flex', flex: 'none', flexWrap: 'nowrap', whiteSpace: 'nowrap', alignItems: 'center', gap: 3 }}>
+          <span className="actual-tag">{S.editor.addedByAthlete}</span>
+          {renderChip(set, true, position)}
+        </span>
+      ) : renderChip(set, true, position))}
+    </span>
+  )
+}
+
+export function EditableIntensity({ band, row, width, edit, selectedCell, selectCell, cellKey, readOnly, actuals, e1rm, highlightedSetIndex }: {
+  row: ExerciseRow
+  band?: Band
+  width?: number
+  edit: (u: (r: ExerciseRow) => ExerciseRow) => void
+  selectedCell: (setIndex?: number) => boolean
+  selectCell: (setIndex?: number) => void
+  cellKey: (setIndex?: number) => string
+  readOnly?: boolean
+  highlightedSetIndex?: number
+  actuals?: ActualSet[] | null
+  e1rm?: number | null
+}) {
+  const actualLine = actuals && actuals.length > 0
+    ? <ActualLine highlightedSetIndex={highlightedSetIndex} kind="intensity" row={row} actuals={actuals} e1rm={e1rm ?? null} />
+    : null
+  if (row.aux && !band) {
+    return (
+      <div className="gcell" data-c="int" style={{ width, padding: '4px 5px', display: 'flex', flexWrap: 'wrap', alignItems: 'center' }}>
+        <span style={{ color: 'var(--mut)', fontSize: 11 }}>—</span>
+        {actualLine}
+      </div>
+    )
+  }
+  const issue = getBoundRowInputIssue(row)
+  const intensity = displayedRowIntensity(row)
+  const singleValue = isSingleValueIntensity(intensity)
+  const intensityMode = inferredIntensityMode(row)
+  const intensityBoxes = rowIntensityBoxes(row)
+  const pctAnchor = rowPctAnchor(row)
+  const invalid = (issue?.invalidIntensity ?? false) && !singleValue
+  const title = invalid && intensity ? intensityReason(intensity.mode) ?? undefined : undefined
+  const updateIntensity = (updater: (current: RowIntensity | null) => RowIntensity | null) => {
+    edit((current) => {
+      const materialized = materializeIntensityRow(current)
+      return { ...materialized, intensity: updater(rowIntensity(materialized)) }
+    })
+  }
+  const editIntensityValue = (index: number, value: string) => edit((current) => {
+    const materialized = materializeIntensityRow(current)
+    const currentIntensity = rowIntensity(materialized)
+    if (!isSingleValueIntensity(currentIntensity)) return materialized
+    const mode = inferredIntensityMode(materialized)
+    const boxes = rowIntensityBoxes(materialized).map((box, boxIndex) => (
+      mode === 'uniform' || boxIndex === index ? { val: value, empty: value === '' } : box
+    ))
+    return {
+      ...materialized,
+      intensity: { ...currentIntensity, value: boxes[0]?.val ?? value },
+      intensityMode: mode,
+      intensityBoxes: boxes,
+    }
+  })
+  const toggleIntensityMode = () => edit((current) => {
+    const materialized = materializeIntensityRow(current)
+    const currentIntensity = rowIntensity(materialized)
+    if (!isSingleValueIntensity(currentIntensity)) return materialized
+    const next = inferredIntensityMode(materialized) === 'uniform' ? 'per_set' : 'uniform'
+    if (next === 'per_set') return {
+      ...materialized,
+      intensityMode: next,
+      intensityBoxes: rowIntensityBoxes(materialized).map((box) => ({ ...box })),
+    }
+    const first = rowIntensityBoxes(materialized).find((box) => !box.empty && box.val.trim() !== '')
+      ?? { val: '', empty: true }
+    return {
+      ...materialized,
+      intensity: { ...currentIntensity, value: first.val },
+      intensityMode: next,
+      intensityBoxes: materialized.boxes.map(() => ({ ...first })),
+    }
+  })
+  const perSet = singleValue && intensityMode === 'per_set'
+  if (band?.start && (!perSet || band.start >= band.planEnd)) return null
+  const RangeGroup = band ? 'span' : Fragment
+  const controls = <>
+    <select aria-label={S.editor.intensityType}
+      value={band ? cardIntensityOption(row) : intensity?.mode ?? ''}
+      disabled={readOnly || row.hasLogs} title={row.hasLogs ? S.editor.rowLocked : title}
+      onFocus={() => selectCell(singleValue ? 0 : undefined)}
+      onClick={event => { stop(event); selectCell(singleValue ? 0 : undefined) }}
+      onChange={event => {
+        const option = event.currentTarget.value as ReturnType<typeof cardIntensityOption>
+        edit(current => selectCardIntensity(current, option))
+      }}>
+      {band ? cardIntensityOptions(row).map(option =>
+        <option key={option} value={option}>{intensityLabel(option)}</option>) : <>
+        <option value="">{S.editor.noIntensity}</option>
+        {INTENSITY_OPTIONS.filter(option => option.mode !== 'rpe_range'
+          || (row.mode !== 'bodyweight' && row.weightMode !== 'free_weight'))
+          .map(option => <option value={option.mode} key={option.mode}>{option.label}</option>)}
+      </>}
+    </select>
+    {singleValue && (!band || !(readOnly || row.hasLogs) || perSet) && (
+      <button type="button" className="intensity-mode-toggle" aria-pressed={band ? perSet : undefined}
+        disabled={readOnly || row.hasLogs || row.boxes.length === 0}
+        title={perSet ? S.editor.switchUniformIntensity : S.editor.switchPerSetIntensity}
+        onClick={event => { stop(event); toggleIntensityMode() }}>
+        {band ? S.editor.cardPerSet : perSet ? S.editor.uniformValue : S.editor.perSet}
+      </button>
+    )}
+  </>
+  return (
+    <div
+      className={`gcell intcell plan-cell${selectedCell(singleValue ? 0 : undefined) ? ' plan-cell-selected' : ''}`}
+      data-c="int" data-plan-cell="intensity"
+      data-plan-cell-key={!singleValue ? cellKey() : band && !row.boxes.length ? cellKey(0) : undefined}
+      onClick={(event) => { stop(event); selectCell(singleValue ? 0 : undefined) }}
+      style={band ? undefined : { width, padding: '4px 4px', gap: 3, display: 'flex', flexWrap: 'wrap', alignItems: 'center' }}
+    >
+      <div className={`intensity-controls${perSet ? ' is-per-set' : ''}${band ? ' set-line' : ''}`}>
+        {band ? <span className="set-controls" data-muted={!row.boxes.length || !intensity || undefined}>{band.start === 0 && controls}</span> : controls}
+        {singleValue && intensity && (
+          <>
+            {(intensityMode === 'uniform' ? intensityBoxes.slice(0, 1) : intensityBoxes).map((box, index) => {
+              const sourceIndex = intensityMode === 'uniform' ? 0 : index
+              if (band && (index < band.start || index >= band.planEnd)) return null
+              const boxInvalid = intensityMode === 'uniform'
+                ? (issue?.invalidIntensityIndexes.length ?? 0) > 0
+                : issue?.invalidIntensityIndexes.includes(sourceIndex) ?? false
+              return (
+                <GuardedInput key={sourceIndex}
+                  style={band && !perSet ? { gridColumn: `span ${band.span}` } : undefined}
+                  data-uniform={band && !perSet && band.span > 1 && !box.empty || undefined}
+                  value={box.empty ? '' : box.val} inputMode="decimal" placeholder={intensityPlaceholder(intensity)}
+                  className={`${boxInvalid ? 'guard-invalid ' : ''}plan-cell${selectedCell(sourceIndex) ? ' plan-cell-selected' : ''}`}
+                  data-guard-field="intensity" data-set-index={sourceIndex} data-alert-highlight={sourceIndex === highlightedSetIndex || undefined}
+                  data-plan-cell="intensity" data-plan-cell-key={cellKey(sourceIndex)}
+                  data-input-invalid={boxInvalid ? 'true' : undefined}
+                  aria-label={intensityMode === 'uniform' ? S.editor.uniformIntensityValue : S.editor.setIntensityValue(sourceIndex + 1)}
+                  aria-invalid={boxInvalid || undefined} title={boxInvalid ? intensityReason(intensity.mode) ?? undefined : undefined}
+                  disabled={readOnly || row.hasLogs} filter={filterStrengthInput}
+                  onFocus={() => selectCell(sourceIndex)}
+                  onClick={(event) => { stop(event); selectCell(sourceIndex) }}
+                  onValue={(value) => editIntensityValue(sourceIndex, value)}
+                />
+              )
+            })}
+            {!band && <span className="intensity-unit">{intensity.mode === 'pct' ? '%' : ''}</span>}
+            {!band && intensity.mode === 'pct' && (readOnly || row.hasLogs) && pctAnchor !== 'one_rm' && (
+              <span className="pct-anchor-label" data-pct-anchor={pctAnchor}>
+                {pctAnchor === 'e1rm' ? '×e1RM' : S.editor.topSetMultiplier}
+              </span>
+            )}
+            {!band && intensity.mode === 'pct' && row.mode !== 'bodyweight' && row.weightMode !== 'free_weight' && !readOnly && !row.hasLogs && (
+              <select
+                className="pct-anchor-select"
+                aria-label={S.editor.percentAnchor}
+                value={pctAnchor}
+                title={S.editor.percentReference}
+                onClick={stop}
+                onChange={(event) => {
+                  const pctAnchor = event.currentTarget.value as ExerciseRow['pctAnchor']
+                  edit((current) => ({ ...materializeIntensityRow(current), pctAnchor }))
+                }}
+              >
+                {PCT_ANCHOR_OPTIONS.map((option) => (
+                  <option value={option.value} key={option.value}>{option.label}</option>
+                ))}
+              </select>
+            )}
+          </>
+        )}
+        {intensity && !singleValue && (!band || row.boxes.length > 0) && (
+          <RangeGroup {...(band ? { className: 'intensity-range-inputs' } : {})}>
+            <GuardedInput
+              value={intensity.value} inputMode="decimal" placeholder={intensityPlaceholder(intensity)}
+              className={invalid ? 'guard-invalid' : undefined}
+              data-guard-field="intensity" data-input-invalid={invalid ? 'true' : undefined}
+              aria-invalid={invalid || undefined} title={title}
+              disabled={readOnly || row.hasLogs} filter={filterStrengthInput}
+              onFocus={() => selectCell()} onClick={stop}
+              onValue={(value) => updateIntensity((current) => current ? { ...current, value } : current)}
+            />
+            <span className="range-separator">–</span>
+            <GuardedInput
+              value={intensity.high} inputMode="decimal"
+              placeholder="8"
+              className={invalid ? 'guard-invalid' : undefined}
+              data-guard-field="intensity-high" data-input-invalid={invalid ? 'true' : undefined}
+              aria-invalid={invalid || undefined} title={title}
+              disabled={readOnly || row.hasLogs} filter={filterStrengthInput}
+              onFocus={() => selectCell()} onClick={stop}
+              onValue={(high) => updateIntensity((current) => current ? { ...current, high } : current)}
+            />
+            <span className="intensity-unit" />
+          </RangeGroup>
+        )}
+      </div>
+      {actualLine}
+    </div>
+  )
+}
+
+export function EditableWeight({ band, emptyChoice, onWeightChoice, newRow, row, width, edit, selectedCell, selectCell, cellKey, readOnly, actuals, highlightedSetIndex }: {
+  row: ExerciseRow
+  band?: Band
+  width?: number
+  edit: (u: (r: ExerciseRow) => ExerciseRow) => void
+  emptyChoice?: EmptyWeightChoice
+  onWeightChoice?: (choice: EmptyWeightChoice) => void
+  newRow?: boolean
+  selectedCell: (setIndex: number) => boolean
+  selectCell: (setIndex: number) => void
+  cellKey: (setIndex: number) => string
+  readOnly?: boolean
+  highlightedSetIndex?: number
+  actuals?: ActualSet[] | null
+}) {
+  const actualLine = actuals && actuals.length > 0
+    ? <ActualLine highlightedSetIndex={highlightedSetIndex} kind="weight" row={row} actuals={actuals} />
+    : null
+  if (row.aux && !band) {
+    return (
+      <div className="gcell" data-c="weight" style={{ width, padding: '4px 5px', display: 'flex', flexWrap: 'wrap', alignItems: 'center' }}>
+        <span style={{ color: 'var(--mut)', fontSize: 11 }}>—</span>
+        {actualLine}
+      </div>
+    )
+  }
+  const issue = getBoundRowInputIssue(row)
+  const weights = rowWeightBoxes(row)
+  const displayMode = band ? cardWeightMode(row, emptyChoice) : displayedWeightMode(row)
+  const option = displayMode === 'per_set' ? 'fixed_weight' : displayMode
+  const displayed = displayMode === 'fixed_weight' ? weights.slice(0, 1)
+    : displayMode === 'per_set' ? weights
+      : []
+  const editWeight = (index: number, value: string) => edit((current) => {
+    const currentDisplayMode = band ? cardWeightMode(current, emptyChoice) : displayedWeightMode(current)
+    const materialized = materializeIntensityRow(current)
+    const boxes = materialized.boxes.map((box, boxIndex) => (
+      currentDisplayMode === 'fixed_weight' || boxIndex === index ? { val: value, empty: value === '' } : box
+    ))
+    return { ...materialized, boxes, weightMode: currentDisplayMode === 'per_set' ? 'per_set' : 'uniform' }
+  })
+  const setWeightMode = (next: ReturnType<typeof displayedWeightMode> | 'none') => edit((current) => {
+    if (displayedWeightMode(current) === next) return { ...current, weightModeSelected: true }
+    const materialized = { ...materializeIntensityRow(current), weightModeSelected: true }
+    const currentIntensity = rowIntensity(materialized)
+    if (next === 'bodyweight' || next === 'free_weight') return {
+      ...clearPctAnchor(materialized),
+      mode: next === 'bodyweight' ? 'bodyweight' : 'kg',
+      bodyweightIntensity: next === 'bodyweight',
+      weightMode: next === 'free_weight' ? 'free_weight' : 'uniform',
+      intensity: isSingleValueIntensity(currentIntensity) ? currentIntensity : null,
+      boxes: materialized.boxes.map(() => ({ val: '', empty: true })),
+    }
+    if (next === 'weight_range') return {
+      ...clearPctAnchor(materialized),
+      mode: 'kg',
+      intensity: { mode: 'weight_range', value: '', high: '' },
+      weightMode: 'uniform',
+      boxes: materialized.boxes.map(() => ({ val: '', empty: true })),
+    }
+    const intensity = currentIntensity?.mode === 'weight_range' || currentIntensity?.mode === 'fixed_weight'
+      ? null
+      : currentIntensity
+    if (next === 'none') return { ...materialized, mode: 'kg', intensity, weightMode: 'uniform',
+      boxes: materialized.boxes.map(() => ({ val: '', empty: true })) }
+    if (next === 'per_set') return { ...materialized, mode: 'kg', intensity, weightMode: 'per_set' }
+    const first = materialized.boxes.find((box) => !box.empty && box.val.trim() !== '') ?? { val: '', empty: true }
+    return {
+      ...materialized,
+      mode: 'kg',
+      intensity,
+      weightMode: 'uniform',
+      boxes: materialized.boxes.map(() => ({ ...first })),
+    }
+  })
+  const range = rowIntensity(row)?.mode === 'weight_range' ? rowIntensity(row) : null
+  const invalidRange = issue?.invalidIntensity ?? false
+  const updateRange = (field: 'value' | 'high', value: string) => edit((current) => {
+    const materialized = materializeIntensityRow(current)
+    const currentIntensity = rowIntensity(materialized)
+    if (currentIntensity?.mode !== 'weight_range') return materialized
+    return { ...materialized, intensity: { ...currentIntensity, [field]: value } }
+  })
+  if (band?.start && (option !== 'fixed_weight' || displayMode !== 'per_set' || band.start >= band.planEnd)) return null
+  const locked = !!(readOnly || row.hasLogs)
+  const weightControlCell = option === 'none' || (option === 'weight_range' && !weights.length)
+  return (
+    <div className="gcell weightcell" data-c="weight" style={band ? undefined : { width, padding: '3px 4px', display: 'flex', flexWrap: 'wrap', alignItems: 'center' }}>
+      <span className={`weight-controls${displayMode === 'per_set' ? ' is-per-set' : ''}${band ? ' set-line' : ''}`}>
+        {band ? <span
+          className={`set-controls${weightControlCell && selectedCell(0) ? ' plan-cell-selected' : ''}`}
+          data-plan-cell={weightControlCell ? 'weight' : undefined}
+          data-plan-cell-key={weightControlCell ? cellKey(0) : undefined}
+          onFocus={weightControlCell ? () => selectCell(0) : undefined}
+          data-muted={!weights.length || option === 'none' || undefined}>
+          {band.start === 0 && <>
+            <WeightModeSelect card value={option} disabled={locked} title={row.hasLogs ? S.editor.rowLocked : undefined}
+              onChange={next => {
+                if (next === 'fixed_weight') {
+                  if (option === 'none' || option === 'fixed_weight') {
+                    onWeightChoice?.(displayMode === 'per_set' ? 'per_set' : 'uniform')
+                    return
+                  }
+                  onWeightChoice?.('uniform')
+                } else if (next === 'none') {
+                  onWeightChoice?.('none')
+                }
+                setWeightMode(next)
+              }} />
+            {option === 'fixed_weight' && (!locked || displayMode === 'per_set') && (
+              <button type="button" className="weight-mode-toggle" disabled={locked || !weights.length}
+                aria-pressed={displayMode === 'per_set'}
+                title={displayMode === 'per_set' ? S.editor.switchUniformWeight : S.editor.switchPerSetWeight}
+                onClick={event => {
+                  stop(event)
+                  onWeightChoice?.(displayMode === 'per_set' ? 'uniform' : 'per_set')
+                  setWeightMode(displayMode === 'per_set' ? 'fixed_weight' : 'per_set')
+                }}>
+                {S.editor.cardPerSet}
+              </button>
+            )}
+          </>}
+        </span> : <WeightModeSelect value={displayedWeightMode(row)} disabled={locked}
+          title={row.hasLogs ? S.editor.rowLocked : undefined} onChange={setWeightMode} />}
+      {band && newRow && !weights.length && option === 'fixed_weight' &&
+        <input disabled aria-label={S.editor.cardWeight} placeholder="kg" />}
+      {!band && displayMode === 'bodyweight' && <span className="bodyweight-summary">{S.editor.eachSetBodyweight}</span>}
+      {displayMode === 'weight_range' && range && (!band || weights.length > 0) && (
+        <span className="weight-range-inputs">
+          <GuardedInput
+            value={range.value} inputMode="decimal" placeholder="165"
+            className={invalidRange ? 'guard-invalid' : undefined}
+            data-guard-field="weight-range-low" data-input-invalid={invalidRange ? 'true' : undefined}
+            data-plan-cell="weight" data-plan-cell-key={cellKey(0)}
+            aria-label={S.editor.weightRangeLow} aria-invalid={invalidRange || undefined}
+            title={invalidRange ? INPUT_GUARD_REASONS.weightRange : undefined}
+            disabled={readOnly || row.hasLogs} filter={filterStrengthInput}
+            onFocus={() => selectCell(0)} onClick={(event) => { stop(event); selectCell(0) }}
+            onValue={(value) => updateRange('value', value)}
+          />
+          <span className="range-separator">–</span>
+          <GuardedInput
+            value={range.high} inputMode="decimal" placeholder="175"
+            className={invalidRange ? 'guard-invalid' : undefined}
+            data-guard-field="weight-range-high" data-input-invalid={invalidRange ? 'true' : undefined}
+            aria-label={S.editor.weightRangeHigh} aria-invalid={invalidRange || undefined}
+            title={invalidRange ? INPUT_GUARD_REASONS.weightRange : undefined}
+            disabled={readOnly || row.hasLogs} filter={filterStrengthInput}
+            onFocus={() => selectCell(0)} onClick={(event) => { stop(event); selectCell(0) }}
+            onValue={(value) => updateRange('high', value)}
+          />
+          <span className="intensity-unit">kg</span>
+        </span>
+      )}
+      {displayed.map((box, index) => {
+        const sourceIndex = displayMode === 'fixed_weight' ? 0 : index
+        if (band && (index < band.start || index >= band.planEnd)) return null
+        const invalid = displayMode === 'fixed_weight'
+          ? (issue?.invalidWeightIndexes.length ?? 0) !== 0
+          : issue?.invalidWeightIndexes.includes(sourceIndex) ?? false
+        return (
+          <GuardedInput
+            style={band && displayMode === 'fixed_weight' ? { gridColumn: `span ${band.span}` } : undefined}
+            data-uniform={band && displayMode === 'fixed_weight' && band.span > 1 && !box.empty || undefined}
+            key={sourceIndex} value={box.empty ? '' : box.val} inputMode="decimal" placeholder="kg"
+            className={`${invalid ? 'guard-invalid ' : ''}plan-cell${selectedCell(sourceIndex) ? ' plan-cell-selected' : ''}`}
+            data-guard-field="weight" data-input-invalid={invalid ? 'true' : undefined}
+            data-plan-cell="weight" data-set-index={sourceIndex} data-alert-highlight={sourceIndex === highlightedSetIndex || undefined} data-plan-cell-key={cellKey(sourceIndex)}
+            aria-invalid={invalid || undefined} title={invalid ? INPUT_GUARD_REASONS.kg : undefined}
+            disabled={readOnly || row.hasLogs} filter={filterStrengthInput}
+            onFocus={() => selectCell(sourceIndex)} onClick={(event) => { stop(event); selectCell(sourceIndex) }}
+            onValue={(value) => editWeight(sourceIndex, value)}
+          />
+        )
+      })}
+      {!band && row.boxes.length === 0 && <span style={{ color: 'var(--mut)', fontSize: 10 }}>{S.editor.enterSets}</span>}
+      </span>
+      {actualLine}
+    </div>
+  )
+}
+
+
+function intensityLabel(option: ReturnType<typeof cardIntensityOption>) {
+  switch (option) {
+    case '': return S.editor.cardNoIntensity
+    case 'one_rm': return S.editor.pctOneRm
+    case 'e1rm': return S.editor.pctE1rm
+    case 'top_set': return S.editor.pctTopSet
+    case 'pct': return '%'
+    case 'rpe_range': return S.editor.rpeRange
+    default: return option.toUpperCase()
+  }
+}
+
+type PrescriptionField = 'intensity' | 'weight'
+interface SetTableProps {
+  row?: ExerciseRow
+  newRow?: boolean
+  emptyChoice?: EmptyWeightChoice
+  onWeightChoice?: (choice: EmptyWeightChoice) => void
+  actuals: ActualSet[]
+  e1rm?: number | null
+  highlightedSetIndex?: number
+  readOnly?: boolean
+  edit?: (update: (row: ExerciseRow) => ExerciseRow) => void
+  selectedCell?: (field: PrescriptionField, index?: number) => boolean
+  selectCell?: (field: PrescriptionField, index?: number) => void
+  cellKey?: (field: PrescriptionField, index?: number) => string
+}
+
+export function SetTable({ row, newRow = false, emptyChoice, onWeightChoice, actuals, e1rm, highlightedSetIndex,
+  readOnly, edit, selectedCell, selectCell, cellKey }: SetTableProps) {
+  const count = row?.boxes.length ?? 0
+  const prescribed = row?.opaqueSets?.length ?? count
+  const extra = actuals.filter(set => set.set_index >= prescribed).length
+  const perSet = row && ((isSingleValueIntensity(displayedRowIntensity(row)) && inferredIntensityMode(row) === 'per_set')
+    || cardWeightMode(row, emptyChoice) === 'per_set')
+  const plannedColumns = actuals.length ? prescribed : count
+  const columns = Math.max(1, perSet ? plannedColumns : 0, actuals.length ? prescribed + extra : 0)
+  const fieldProps = (field: PrescriptionField) => ({
+    selectedCell: (index?: number) => selectedCell?.(field, index) ?? false,
+    selectCell: (index?: number) => selectCell?.(field, index),
+    cellKey: (index?: number) => cellKey?.(field, index) ?? '',
+    readOnly, highlightedSetIndex,
+  })
+  return <div className="set-table">
+    {Array.from({ length: Math.ceil(columns / 6) }, (_, segment) => {
+      const start = segment * 6
+      const end = Math.min(start + 6, columns)
+      const planEnd = Math.min(end, plannedColumns)
+      const band = { start, end, planEnd, span: Math.max(1, planEnd - start) }
+      return <div key={segment} className="set-band">
+        {(columns > 1 || !row) && <div className="set-numbers set-line"><span />
+          {Array.from({ length: band.end - start }, (_, offset) => {
+            const index = start + offset
+            return <span key={index}>{row && index >= plannedColumns ? `+${index - plannedColumns + 1}` : index + 1}</span>
+          })}
+        </div>}
+        {row && edit && <>
+          <EditableIntensity row={row} band={band} edit={edit} {...fieldProps('intensity')} />
+          <EditableWeight row={row} band={band} edit={edit} newRow={newRow} emptyChoice={emptyChoice}
+            onWeightChoice={onWeightChoice} {...fieldProps('weight')} />
+        </>}
+        {actuals.length > 0 && (['intensity', 'weight'] as const).map(kind =>
+          <ActualLine key={kind} band={band} row={row} actuals={actuals} kind={kind} e1rm={e1rm} highlightedSetIndex={highlightedSetIndex} />)}
+      </div>
+    })}
+  </div>
+}

@@ -5,22 +5,30 @@ import { freeWeightEnabled } from '../intensityModel'
 import type { DisplayWeightMode } from '../types'
 
 /** Native keyboard/change fallback, with a rich popup for the two-line option. */
-export function WeightModeSelect({ value, disabled, title, onChange }: {
-  value: DisplayWeightMode
+type CardWeightOption = Exclude<DisplayWeightMode, 'per_set'> | 'none'
+type ModeProps = { card: true; value: CardWeightOption; onChange: (mode: CardWeightOption) => void }
+  | { card?: false; value: DisplayWeightMode; onChange: (mode: DisplayWeightMode) => void }
+
+export function WeightModeSelect(props: ModeProps & {
   disabled: boolean
   title?: string
-  onChange: (mode: DisplayWeightMode) => void
 }) {
+  const { value, disabled, title } = props
+  const choose = (mode: DisplayWeightMode | 'none') => {
+    if (props.card && mode !== 'per_set') props.onChange(mode)
+    if (!props.card && mode !== 'none') props.onChange(mode)
+  }
   const id = useId()
   const select = useRef<HTMLSelectElement>(null)
   const popup = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
-  const options: { value: DisplayWeightMode; label: string; hint?: string }[] = [
-    { value: 'fixed_weight', label: S.editor.fixedWeight },
-    { value: 'per_set', label: S.editor.perSetWeight },
-    { value: 'weight_range', label: S.editor.weightRange },
-    { value: 'bodyweight', label: S.common.bodyweight },
-    ...(freeWeightEnabled() ? [{ value: 'free_weight' as const, label: S.editor.freeWeight, hint: S.editor.freeWeightHint }] : []),
+  const options: { value: DisplayWeightMode | 'none'; label: string; hint?: string }[] = [
+    ...(props.card ? [{ value: 'none' as const, label: S.editor.noWeight }] : []),
+    { value: 'fixed_weight', label: props.card ? S.editor.cardWeight : S.editor.fixedWeight },
+    ...(!props.card ? [{ value: 'per_set' as const, label: S.editor.perSetWeight }] : []),
+    { value: 'weight_range', label: props.card ? S.editor.cardWeightRange : S.editor.weightRange },
+    { value: 'bodyweight', label: props.card ? S.editor.cardBodyweight : S.common.bodyweight },
+    ...(freeWeightEnabled() ? [{ value: 'free_weight' as const, label: props.card ? S.editor.cardFreeWeight : S.editor.freeWeight, hint: S.editor.freeWeightHint }] : []),
   ]
   useEffect(() => {
     if (!position) return
@@ -53,7 +61,7 @@ export function WeightModeSelect({ value, disabled, title, onChange }: {
       onKeyDown={event => {
         if (['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); open() }
       }}
-      onChange={event => onChange(event.currentTarget.value as DisplayWeightMode)}>
+      onChange={event => choose(event.currentTarget.value as DisplayWeightMode | 'none')}>
       {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
     </select>
     {position && createPortal(<div ref={popup} id={id} data-popover="" role="listbox" aria-label={S.editor.weightMode}
@@ -74,7 +82,7 @@ export function WeightModeSelect({ value, disabled, title, onChange }: {
       }}>
       {options.map(option => <button key={option.value} type="button" role="option" aria-selected={value === option.value}
         style={{ display: 'block', width: '100%', padding: '7px 10px', border: 0, borderRadius: 'var(--r-sm)', textAlign: 'left', fontSize: 12, color: 'inherit', background: value === option.value ? 'var(--tint)' : 'transparent' }}
-        onClick={() => { onChange(option.value); close() }}>
+        onClick={() => { choose(option.value); close() }}>
         {option.label}
         {option.hint && <small style={{ display: 'block', marginTop: 3, fontSize: 10, color: 'var(--mut)' }}>{option.hint}</small>}
       </button>)}

@@ -41,10 +41,68 @@ export function blockDayProgress(
   return labels
 }
 
-/** Zero-based, end-exclusive content columns (the header is not included). */
-export function blockEditColumns(layout: BlockLayout, column: number, count: number) {
-  if (layout === 'by-day') return { start: column, end: column + 3, extra: Math.max(0, column + 3 - count) }
-  return { start: Math.min(column, Math.max(0, count - 3)), end: count, extra: 0 }
+export const DAY_CARD_WIDTH = 888
+export const DAY_CARD_MAX_HEIGHT = 700
+export const DAY_CARD_INSET = 14
+
+type HorizontalBounds = Pick<DOMRect, 'left' | 'right'>
+
+export function byDayCardWidth(cardLeft: number, viewportRight: number) {
+  return Math.max(766, Math.min(DAY_CARD_WIDTH, viewportRight - DAY_CARD_INSET - cardLeft))
+}
+
+/** Sticky weekday label plus its gutter: where the first week column starts, and
+ * the leftmost position at which a week is still fully visible. */
+const BY_DAY_LABEL_EDGE = 16 + 52 + 10
+
+type ByDayCardFitInput = {
+  cardLeft: number
+  /** Left edge of the same day in the previous week; absent in the first week. */
+  previousLeft?: number
+  viewportLeft: number
+  viewportRight: number
+  scrollLeft: number
+  maxScrollLeft: number
+}
+
+/**
+ * By-day card width and the horizontal scroll (positive = right) that settles it.
+ * All positions use viewport coordinates measured before scrolling.
+ */
+export function byDayCardFit(input: ByDayCardFitInput) {
+  const { cardLeft, viewportLeft, viewportRight, scrollLeft, maxScrollLeft } = input
+  const anchor = input.previousLeft ?? cardLeft
+  const edge = viewportLeft + BY_DAY_LABEL_EDGE
+  // Scroll left until the previous week clears the sticky label...
+  const reveal = Math.min(scrollLeft, Math.max(0, edge - anchor))
+  // ...or right past earlier weeks, as far as the card needs to reach full width,
+  // without pushing the previous week under the sticky label.
+  const shortfall = DAY_CARD_WIDTH - (viewportRight - DAY_CARD_INSET - cardLeft)
+  const advance = reveal > 0 ? 0 : Math.max(0, Math.min(shortfall, anchor - edge, maxScrollLeft - scrollLeft))
+  const left = cardLeft + reveal - advance
+  const width = byDayCardWidth(left, viewportRight)
+  const rightInset = Math.min(DAY_CARD_INSET, Math.max(0, viewportRight - viewportLeft - width))
+  const overflow = Math.max(0, left + width + rightInset - viewportRight)
+  return { width, scrollBy: advance + overflow - reveal }
+}
+
+/** Both rectangles and the result use viewport coordinates. */
+export function dayCardLeft(cell: HorizontalBounds, viewport: HorizontalBounds, width: number) {
+  const minimum = viewport.left + DAY_CARD_INSET
+  const maximum = viewport.right - DAY_CARD_INSET - width
+  if (cell.left <= maximum) return Math.max(minimum, cell.left)
+  return Math.max(minimum, Math.min(maximum, cell.right - width))
+}
+
+export function dayCardColumnCount(cardWidth: number, columnWidth: number) {
+  const gap = 10
+  return Math.max(1, Math.ceil((cardWidth + gap) / (columnWidth + gap)))
+}
+
+/** Zero-based, end-exclusive week columns occupied by an in-flow card. */
+export function blockEditColumns(column: number, count: number, cardWidth: number, columnWidth: number) {
+  const end = column + dayCardColumnCount(cardWidth, columnWidth)
+  return { start: column, end, extra: Math.max(0, end - count) }
 }
 
 /** Change presentation axes only; every cell retains its storage address. */

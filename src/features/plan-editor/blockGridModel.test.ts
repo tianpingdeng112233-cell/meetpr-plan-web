@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { blockDayProgress, blockFillTargets, blockEditColumns, projectBlockGrid, insertBlockDay, blockInsertDates, deleteBlockDay, inferTrainingColumns, changeBlockPattern, buildBlockGrid, fillBlockDays, pasteBlockRows, changeBlockWeekday, changeBlockDate } from './blockGridModel'
+import { byDayCardFit, byDayCardWidth, dayCardLeft, dayCardColumnCount, blockEditColumns, blockDayProgress, blockFillTargets, projectBlockGrid, insertBlockDay, blockInsertDates, deleteBlockDay, inferTrainingColumns, changeBlockPattern, buildBlockGrid, fillBlockDays, pasteBlockRows, changeBlockWeekday, changeBlockDate } from './blockGridModel'
 import { relabelWeeksForStartDate } from './mapping'
 import type { ExerciseRow, Week } from './types'
 
@@ -198,14 +198,15 @@ it('projects weekday rows and week columns without changing single-week inserted
 
 
 it.each([
-  [0, 0, 3, 0], [1, 1, 4, 0], [2, 2, 5, 1], [3, 3, 6, 2],
+  [0, 0, 5, 1], [1, 1, 6, 2], [2, 2, 7, 3], [3, 3, 8, 4],
 ])('opens by-day W%s to the right and adds only the required columns', (column, start, end, extra) => {
-  expect(blockEditColumns('by-day', column, 4)).toEqual({ start, end, extra })
-})
-it.each([[0,0], [1,1], [2,1], [3,1]])('keeps by-week column %s left borrowing unchanged', (column, start) => {
-  expect(blockEditColumns('by-week', column, 4)).toEqual({ start, end: 4, extra: 0 })
+  expect(blockEditColumns(column, 4, 888, 205)).toEqual({ start, end, extra })
 })
 
+it.each([[0, 74], [1, 358], [2, 24], [3, 308]])('places a by-week card over day column %i', (column, expected) => {
+  const left = 74 + column * 284
+  expect(dayCardLeft({ left, right: left + 270 }, { left: 0, right: 1280 }, 888)).toBe(expected)
+})
 
 it.each(['by-week', 'by-day'] as const)('uses the same cross-week fill addresses in %s', layout => {
   const grid = buildBlockGrid(fixture([[0,2], [0], [0,2], [0,2]]), '2026-10-19')
@@ -308,4 +309,58 @@ it('derives day labels in plan order from prescribed results and past handoff', 
   expect(labels.get(partial.serverDayId!)).toEqual({ kind: 'partial', count: 1, total: 2 })
   expect(labels.has(next.serverDayId!)).toBe(false)
   expect(blockDayProgress(weeks, lookup, new Map(), true).get(next.serverDayId!)).toEqual({ kind: 'untrained' })
+})
+
+it.each([
+  [178, 378, 178], [1060, 1260, 372], [680, 880, 114],
+])('anchors the day card for a cell at %i..%i', (left, right, expected) => {
+  expect(dayCardLeft({ left, right }, { left: 100, right: 1460 }, 888)).toBe(expected)
+})
+
+it('reserves enough complete week columns including their 10px gutters', () => {
+  expect(dayCardColumnCount(888, 205)).toBe(5)
+  expect(dayCardColumnCount(888, 290)).toBe(3)
+  expect(dayCardColumnCount(635, 205)).toBe(3)
+})
+
+it.each([
+  [345, 1310, 888, 5],
+  [480, 1310, 816, 4],
+  [540, 1200, 766, 4],
+])('sizes the by-day card from its left edge %i to the scrollport right edge %i', (left, right, width, columns) => {
+  const actual = byDayCardWidth(left, right)
+  expect(actual).toBe(width)
+  expect(dayCardColumnCount(actual, 205)).toBe(columns)
+})
+
+describe('by-day card horizontal fit', () => {
+  const view = { viewportLeft: 184, maxScrollLeft: 5000 }
+  it('scrolls right past an extra earlier week so the card reaches full width', () => {
+    // Chat rail collapsed: W9 and W10 both show left of the card, leaving only 766.
+    expect(byDayCardFit({ ...view, viewportRight: 1636, cardLeft: 856, previousLeft: 514, scrollLeft: 2826 }))
+      .toEqual({ width: 888, scrollBy: 122 })
+  })
+  it('keeps the previous week fully visible and narrows the card instead', () => {
+    // Chat rail open: the previous week is 8px from the sticky label, so only 8px is gained.
+    expect(byDayCardFit({ ...view, viewportRight: 1310, cardLeft: 530, previousLeft: 270, scrollLeft: 2337 }))
+      .toEqual({ width: 774, scrollBy: 8 })
+    expect(byDayCardFit({ ...view, viewportRight: 1310, cardLeft: 522, previousLeft: 262, scrollLeft: 2345 }))
+      .toEqual({ width: 774, scrollBy: 0 })
+  })
+  it('scrolls left to reveal a clipped previous week before sizing the card', () => {
+    expect(byDayCardFit({ ...view, viewportRight: 1310, cardLeft: 400, previousLeft: 150, scrollLeft: 300 }))
+      .toEqual({ width: 784, scrollBy: -112 })
+  })
+  it('lets the previous week be partly hidden when even the minimum-width card does not fit', () => {
+    // 1440 with the chat rail open: settled position from the live page.
+    expect(byDayCardFit({ ...view, viewportRight: 1070, cardLeft: 290, previousLeft: 75, scrollLeft: 2122 }))
+      .toEqual({ width: 766, scrollBy: 0 })
+  })
+  it('does not scroll past the end of the grid', () => {
+    expect(byDayCardFit({ ...view, viewportRight: 1636, cardLeft: 856, previousLeft: 514, scrollLeft: 2826, maxScrollLeft: 2876 }))
+      .toEqual({ width: 816, scrollBy: 50 })
+  })
+  it('uses the card itself as the anchor in the first week', () => {
+    expect(byDayCardFit({ ...view, viewportRight: 1636, cardLeft: 262, scrollLeft: 0 })).toEqual({ width: 888, scrollBy: 0 })
+  })
 })
