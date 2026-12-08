@@ -5,8 +5,8 @@ import { text, errorText } from './text'
 import './onboarding.css'
 import { trackOnboarding } from './telemetry'
 
-export function OnboardingFrame({ title, children }: { title: string; children: ReactNode }) {
-  return <main className="onboarding"><div className="onboarding-wrap"><header className="onboarding-brand"><a href="/"><Wordmark /></a><span>{text('内测入驻', 'Beta onboarding')}</span></header><h1>{title}</h1>{children}</div></main>
+export function OnboardingFrame({ title, children, className = '' }: { title: string; children: ReactNode; className?: string }) {
+  return <main className={`onboarding ${className}`.trim()}><div className="onboarding-wrap"><header className="onboarding-brand"><a href="/coach"><Wordmark /></a><span>{text('内测入驻', 'Beta onboarding')}</span></header><h1>{title}</h1>{children}</div></main>
 }
 export function CoachApplicationPage() {
   const [busy, setBusy] = useState(false)
@@ -32,6 +32,6 @@ export function CoachApplicationPage() {
         <label>{text('学员主要用什么手机', 'What phones do most of your athletes use?')}<select name="device" defaultValue="iphone"><option value="iphone">iPhone</option><option value="android">{text('安卓', 'Android')}</option><option value="both">{text('都有', 'Both')}</option></select></label>
         <button type="submit" className="onboarding-primary" disabled={busy}>{busy ? text('提交中…', 'Submitting…') : text('提交申请', 'Submit application')}</button>
       </form></>}
-    {error && <p role="alert" className="onboarding-error">{error}</p>}<p className="onboarding-footnote"><a href="/">{text('已有账号？登录网页', 'Already have an account? Sign in')}</a></p>
+    {error && <p role="alert" className="onboarding-error">{error}</p>}<p className="onboarding-footnote"><a href="/coach/login">{text('已有账号？登录网页', 'Already have an account? Sign in')}</a></p>
   </OnboardingFrame>
 }

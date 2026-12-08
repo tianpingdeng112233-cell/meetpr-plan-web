@@ -82,14 +82,14 @@ it('does not offer past-training backfill for future or fully logged days', asyn
   await render(blockWeeks([[0]]), { planStartDate: '2099-01-05', onPublish: publish, onBackfillAfterPublish: vi.fn() })
   await click('发布给学员'); expect(host.querySelector('[data-publish-confirm] input')).toBeNull(); expect(publish).toHaveBeenCalledOnce()
 })
-it('asks once about import doubts when updating a published plan', async () => {
+it('keeps import doubts visible while updating a published plan directly', async () => {
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-  const save = vi.fn()
+  const save = vi.fn(async (weeks: Week[]) => ({ weeks, changedDays: 1, degradedRows: 0, skippedRows: 0 }))
   await render(makeWeeks(), { initialPublished: true, onSave: save })
   await click('更新计划')
-  expect(confirm).toHaveBeenCalledTimes(1)
-  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('还有 1 行导入存疑没看'))
-  expect(save).not.toHaveBeenCalled()
+  expect(confirm).not.toHaveBeenCalled()
+  expect(save).toHaveBeenCalledOnce()
+  expect(host.textContent).toContain('1 处待核对')
 })
 
 it('does not let older local review metadata hide newer remote draft edits', async () => {

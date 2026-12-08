@@ -1,6 +1,9 @@
+import { installLocalStorageMock } from '../../../test/localStorageMock'
 import { act, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { GroupedTextFixes } from './GroupedTextFixes'
+import { VipProvider } from '../../vip/VipWorkspace'
 import { NewPlanDialog } from '../../workspace/PlanDialogs'
 import { ExerciseIndex } from '../exerciseIndex'
 import * as plans from '../../../api/plans'
@@ -44,6 +47,36 @@ it('hides import when disabled and disables recognition when the quota is zero',
   expect(button('今天的次数用完了，明天再来').disabled).toBe(true)
 })
 
+it.each([false, true])('uses trial billing copy and the import gate only with billing enabled (%s)', async billingEnforced => {
+  installLocalStorageMock()
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/entitlement')) return Response.json({ billingEnforced, status: 'trial', boundStudents: 0 })
+    if (url.endsWith('/tiers')) return Response.json({ tiers: [] })
+    if (url.endsWith('/quote')) return Response.json({ listCents: 44900, payableCents: 44900 })
+    throw Error(url)
+  }))
+  vi.mocked(imports.getImportStatus).mockResolvedValue({enabled:true, rule:'trial_total',daily_limit:10,remaining_today:0})
+  const gate = vi.fn()
+  window.addEventListener('meetpr:vip-required', gate)
+  try {
+    await act(async () => root.render(<VipProvider>
+      <NewPlanDialog open studentName="Synthetic trainee" traineeId="trainee" exerciseIndex={new ExerciseIndex([])} onImported={onImported} onClose={vi.fn()} onCreate={vi.fn()} />
+    </VipProvider>))
+    await click('从表格导入')
+    if (!billingEnforced) {
+      expect(host.textContent).not.toContain('试用期导入已用')
+      expect(button('今天的次数用完了，明天再来').disabled).toBe(true)
+      expect(gate).not.toHaveBeenCalled()
+      return
+    }
+    expect(host.textContent).toContain('试用期导入已用 10 / 10 次')
+    expect(button('开始识别').disabled).toBe(false)
+    await click('开始识别')
+    expect(gate.mock.calls[0][0].detail).toMatchObject({action:'import',limit:10})
+    expect(imports.outlineImport).not.toHaveBeenCalled()
+    expect(host.querySelector('dialog.pm')?.textContent).toContain('试用期 10 次表格导入已用完')
+  } finally { window.removeEventListener('meetpr:vip-required', gate); vi.unstubAllGlobals() }
+})
 async function click(text: string) { await act(async () => button(text).click()) }
 async function uploadBlocks() {
   const workbook = XLSX.utils.book_new()
@@ -839,7 +872,7 @@ it('resolves each unreadable week independently and resets skip when new unreada
 })
 
 it.each([
-  ['zh', 'failed', 'rpe', '8', null],
+  ['zh', 'failed', 'rpe', '7.5', null],
   ['en', '6', 'rir', '2', '80'],
   ['zh', '6', 'pct', '75', '80'],
   ['zh', '6', null, '', '80'],
@@ -856,9 +889,11 @@ it.each([
   vi.mocked(catalog.createCustomExercise).mockResolvedValue({ id: 'custom', name: aiExercise.name, created_by_coach_id: 'coach' } as never)
   await source(); await click(S.sheetImport.recognize(3))
   const groups = () => [...host.querySelectorAll<HTMLElement>('[role=group]')].filter(g => g.hasAttribute('data-unparsed-field'))
+  expect(host.textContent).toContain(locale === 'zh' ? '没读懂的写法' : 'Unrecognized expressions')
+  expect(host.querySelector('[data-doubt-count=no_date]')).toBeNull()
   expect(groups()).toHaveLength(3)
-  expect(groups()[0].textContent).toContain(locale === 'zh' ? '次数写的是『尽力』· 6 个动作' : 'Reps says “尽力” · 6 exercises')
-  expect(host.textContent).toContain(locale === 'zh' ? '还有 3 类写法没处理' : '3 text groups still need a fix')
+  expect(groups()[0].textContent).toContain(locale === 'zh' ? '尽力6 个动作的次数' : '尽力Reps for 6 exercises')
+  expect(host.textContent).toContain(locale === 'zh' ? '还有 3 种写法没处理' : '3 text groups still need a fix')
   expect(button(S.sheetImport.create).disabled).toBe(true)
   await click(S.sheetImport.create)
   expect(plans.createPlan).not.toHaveBeenCalled()
@@ -871,13 +906,17 @@ it.each([
     await fill('reps', reps)
   }
   expect(button(S.sheetImport.create).disabled).toBe(true)
+  await choose('intensity', locale === 'zh' ? '留空' : 'Leave blank')
+  expect(group('intensity').querySelector('button[aria-pressed=true]')?.textContent).toBe(locale === 'zh' ? '留空' : 'Leave blank')
   if (kind) {
     await act(async () => { const select = group('intensity').querySelector('select')!; select.value = kind; select.dispatchEvent(new Event('change', { bubbles: true })) })
     await fill('intensity', value)
-  } else await choose('intensity', locale === 'zh' ? '不设强度' : 'No intensity')
+  } else await choose('intensity', locale === 'zh' ? '留空' : 'Leave blank')
   expect(button(S.sheetImport.create).disabled).toBe(true)
+  expect(group('intensity').querySelector('.import-group-label small')?.textContent).toBe(locale === 'zh' ? '已处理' : 'Handled')
+  expect(group('intensity').querySelector('button:last-child')?.getAttribute('aria-pressed')).toBe(String(!kind))
   if (weight) await fill('weight', weight)
-  else await choose('weight', locale === 'zh' ? '不设重量' : 'No weight')
+  else await choose('weight', locale === 'zh' ? '留空' : 'Leave blank')
   expect(button(S.sheetImport.create).disabled).toBe(false)
   await click(S.sheetImport.create)
   const saved = vi.mocked(plans.batchDays).mock.calls.flatMap(([, body]) => body.upsert_days.flatMap(day => day.exercises))
@@ -894,6 +933,23 @@ it.each([
   }
 })
 
+
+it('keeps the unselected Leave blank frame neutral when tabbing from the resolved RPE input', async () => {
+  const group = { key: 'intensity', count: 4, field: 'intensity' as const, text: '末组 RPE 7-8' }
+  await act(async () => root.render(<div className="plan-editor">
+    <style>{readFileSync('src/features/plan-editor/components/block-history.css', 'utf8')}</style>
+    <style>{readFileSync('src/features/plan-editor/import/import.css', 'utf8')}</style>
+    <GroupedTextFixes groups={[group]} fixes={{ intensity: { field: 'intensity', kind: 'rpe', value: '7.5' } }} onFix={vi.fn()} />
+  </div>))
+  const blank = button('留空')
+  host.querySelector('input')!.focus()
+  blank.focus()
+  expect(blank.matches(':focus-visible')).toBe(true)
+  expect(blank.getAttribute('aria-pressed')).toBe('false')
+  expect(getComputedStyle(blank).boxShadow).not.toContain('inset')
+  expect(getComputedStyle(blank).outline).not.toContain('solid')
+  expect(getComputedStyle(host.querySelector('.import-write-option')!).boxShadow).toContain('var(--ink)')
+})
 
 it.each(['unreadable', 'failure'] as const)('W1 contains a wide %s table inside its own scroll container', async kind => {
   const style = document.createElement('style')

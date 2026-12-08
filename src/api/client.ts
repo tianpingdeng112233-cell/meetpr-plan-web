@@ -1,6 +1,7 @@
 // Thin fetch wrapper around the MeetPR backend (dev: same-origin /api proxy).
 // Attaches the Bearer access token, transparently refreshes on 401 once.
 
+import { routeVipGate } from './vipGate'
 import { localeTag } from '../i18n/locale'
 import type { TokenPair } from './types'
 
@@ -104,6 +105,7 @@ interface ReqOpts {
   body?: unknown
   auth?: boolean // attach Bearer (default true)
   retryRateLimit?: boolean // default true; polling opts out so a 429 only skips one beat
+  vipStudent?: string
   keepalive?: boolean
 }
 
@@ -182,6 +184,8 @@ async function rawRetrying(path: string, opts: ReqOpts, session?: RequestSession
   return res
 }
 
+export const PHONE_STATUS_EVENT = 'meetpr:phone-status'
+
 const refreshes = new Map<string | null, Promise<boolean>>()
 
 async function refreshTokens(session: RequestSession): Promise<boolean> {
@@ -195,7 +199,7 @@ async function refreshTokens(session: RequestSession): Promise<boolean> {
 
   const task = (async () => {
     const res = await rawRetrying('/auth/refresh', { method: 'POST', body: { refreshToken }, auth: false }, session)
-    const tokens: TokenPair | undefined = res.ok ? await res.json() : undefined
+    const tokens: (TokenPair & { needsPhone?: boolean }) | undefined = res.ok ? await res.json() : undefined
     if (!isCurrent(session)) return false
     // Another tab can finish rotating this session first. Keep its credentials
     // for the retry instead of overwriting or clearing them on a late response.
@@ -205,6 +209,9 @@ async function refreshTokens(session: RequestSession): Promise<boolean> {
       return false
     }
     storeTokenPair(tokens)
+    if (typeof tokens.needsPhone === 'boolean') {
+      window.dispatchEvent(new CustomEvent(PHONE_STATUS_EVENT, { detail: tokens.needsPhone }))
+    }
     return true
   })()
   refreshes.set(session.id, task)
@@ -235,6 +242,7 @@ export async function request<T>(path: string, opts: ReqOpts = {}): Promise<T> {
       ? directedRetryAfterMs(res)
       : undefined
     if (session) assertSessionNotReplaced(session.id)
+    if (res.status === 402 && code === 'ENTITLEMENT_REQUIRED') routeVipGate(path, details, opts.vipStudent)
     throw new ApiException(res.status, code, details, directedRetry)
   }
   const result = res.status === 204 ? undefined : await res.json()
@@ -244,7 +252,7 @@ export async function request<T>(path: string, opts: ReqOpts = {}): Promise<T> {
 
 export const api = {
   get: <T>(p: string, opts: Pick<ReqOpts, 'retryRateLimit'> = {}) => request<T>(p, opts),
-  post: <T>(p: string, body?: unknown, opts: Pick<ReqOpts, 'retryRateLimit'> = {}) =>
+  post: <T>(p: string, body?: unknown, opts: Pick<ReqOpts, 'retryRateLimit' | 'vipStudent'> = {}) =>
     request<T>(p, { ...opts, method: 'POST', body }),
   put: <T>(p: string, body?: unknown, opts: Pick<ReqOpts, 'retryRateLimit' | 'keepalive'> = {}) =>
     request<T>(p, { ...opts, method: 'PUT', body }),

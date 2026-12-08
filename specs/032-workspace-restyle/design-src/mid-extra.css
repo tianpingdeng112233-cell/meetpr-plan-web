@@ -1,0 +1,95 @@
+/* 第二版的补充（中间步骤这一组用）：不改已定稿的 brand-layer.css，实装时并进去。 */
+/* 视频反馈：输入区原来最高 180px、内部滚动，放进标注图以后「发送」那一行被挤到看不见。改成输入区按内容撑开，上面的对话区让出高度 */
+.communication-composer{overflow:visible!important;max-height:none!important;flex:0 0 auto!important}
+.communication-composer textarea{min-height:48px!important;height:56px!important}
+/* 打点列表、校准 RPE：圆角和暖色描边跟第二版走 */
+.video-marker-editor input,.video-annotation-layer input{border-radius:999px!important}
+
+/* ---------- 12/03 David 四条 ---------- */
+/* 4 视频进度条：原来只有 4px 高、夹在视频和控制栏的缝里，圆点被控制栏盖住一半。改成单独一行，24px 高的可拖区域，轨道 6px，圆点 16px 完整露出 */
+.history-player .history-progress-track{height:24px!important;display:flex!important;align-items:center;padding:0 12px;background:#111827;overflow:visible!important;position:relative}
+.history-player .video-marker-editor{bottom:72px!important;z-index:8!important}
+.history-player .history-progress{-webkit-appearance:none;appearance:none;width:100%;height:24px!important;margin:0;background:transparent!important;cursor:pointer}
+.history-player .history-progress::-webkit-slider-runnable-track{height:6px;border-radius:999px;background:linear-gradient(90deg,#f5a623 var(--p,0%),rgba(255,255,255,.22) var(--p,0%))}
+.history-player .history-progress::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#fff;border:0;margin-top:-5px;box-shadow:0 0 0 3px rgba(245,166,35,.35),0 1px 3px rgba(0,0,0,.5)}
+.history-player .history-marker-tick{top:5px!important;height:14px!important;width:3px!important;border-radius:2px;background:#fff!important;opacity:.9;pointer-events:none}
+.history-player .video-controls.history-transport{height:48px!important;align-items:center}
+/* 3 待看视频、教练 RPE · 打点：换成第二版的暖色、圆角、胶囊 */
+.communication-video-queue{background:#fbf9f6!important;border-bottom-color:#e9e3d9!important}
+.communication-video-queue h4{font-size:13px!important;color:#111827}
+.video-date-pager button{width:30px!important;height:30px!important;border-radius:50%!important;border:1px solid #e0d9ce!important;background:#fff!important;color:#4b5563}
+.video-date-pager b{font-size:13px}.video-date-pager small{color:#8a7561!important}
+.communication-video-list>button{flex-basis:46px!important;height:46px!important;border-radius:12px!important;background:#fff!important;border:1px solid #e6dfd3!important;padding:4px 10px 4px 12px!important}
+.communication-video-list>button.selected{border-color:#111827!important;box-shadow:0 0 0 1px #111827}
+.communication-video-list>button>i{width:24px;height:24px;flex:0 0 24px!important;border-radius:50%;background:#f3efe9;display:grid;place-items:center;font-size:11px!important;color:#111827}
+.communication-video-list b{font-size:12.5px!important}.communication-video-list small{font-size:11px!important;color:#8a7561!important}
+.communication-video-list em{font-style:normal!important;font-size:11px!important;font-weight:600;padding:3px 9px;border-radius:999px;background:#fdf4e3;color:#9a4a06!important}
+.communication-video-list>.viewed em{background:#e8f3ec;color:#17603a!important}
+.video-date-position{color:#8a7561!important;padding-top:6px!important}
+.communication-video-tools{background:#fbf9f6;border-bottom:1px solid #e9e3d9}
+.communication-video-tools>summary{font-size:12px!important;color:#4b5563}
+.video-rpe-calibration select,.video-rpe-clear{border-radius:999px!important;border-color:#e0d9ce!important;background-color:#fff!important}
+.video-markers-card{background:transparent!important}
+.video-markers-card h2{font-size:12.5px!important}
+.video-marker-seek{background:#fff!important;border:1px solid #e6dfd3!important;border-radius:10px!important;padding:5px 8px!important;gap:8px!important}
+.video-marker-seek time{font:600 11.5px var(--font-mono)!important;color:#111827;order:-1}
+.marker-level{display:none!important}
+.video-marker-delete{border-radius:50%!important;background:transparent!important;color:#8a7561}
+.communication-reply{background:#f3efe9!important;border-radius:10px!important}
+.communication-reply button{background:transparent!important}
+/* 1 导入「需要注意的」：标签原来被拉成整行高的黄块；改成小胶囊，要去核对的（推断数值）用浅金，其余用暖灰 */
+.import-doubts{border-color:#e6dfd3!important;border-radius:14px!important}
+.import-doubts>div{align-items:start!important;border-bottom-color:#f0ebe3!important}
+.import-doubt-label{align-self:start!important;height:auto!important;padding:3px 10px!important;border-radius:999px!important;background:#f3efe9!important;color:#6b5a48!important;font-weight:600;font-size:11.5px;white-space:nowrap}
+.import-doubts>[data-doubt-count=inferred] .import-doubt-label{background:#fdf4e3!important;color:#9a4a06!important}
+.import-doubts>[data-doubt-count="no_date"]{display:none!important}
+.import-confirm-all{border-radius:999px!important}
+.import-summary{background:#f6f2ec!important;border-radius:14px!important}
+.import-summary>span+span{border-left-color:#e6dfd3!important}
+/* 2 导入「没读懂的写法」：重排成一句话——原表写法 → 按什么算 */
+.import-text-groups>b{font-size:14px}
+.import-text-groups>div{border:1px solid #e6dfd3!important;border-radius:14px;padding:14px 16px!important;background:#fbf9f6;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.import-group-label{flex:1 1 200px;align-items:center;justify-content:flex-start!important;gap:10px!important}
+.import-group-label .ig-raw{font:600 13.5px var(--font-mono);background:#fff;border:1px dashed #d9cdb9;border-radius:8px;padding:5px 10px;color:#111827}
+.import-group-label .ig-n{font-size:12px;color:#8a7561}
+.import-group-label small{margin-left:auto;color:#17603a!important;font-weight:600}
+.import-group-controls{margin-top:0!important;align-items:center!important;gap:6px!important;flex-wrap:nowrap!important}
+.import-group-controls .ig-as{font-size:12.5px;color:#6b7280;margin-right:2px}
+.import-group-controls label{width:74px!important;font-size:0!important;gap:0!important}
+.import-group-controls select,.import-group-controls input{height:36px!important;padding:0 12px!important;border-radius:999px!important;border-color:#e0d9ce!important;font-size:13.5px!important}
+.import-group-controls input{width:74px!important;text-align:center;font-family:var(--font-mono)!important}
+.import-group-controls button{height:36px!important;padding:0 14px!important;border:0!important;background:transparent!important;color:#4b5563;text-decoration:underline;text-underline-offset:3px;font-size:13px!important}
+.import-group-controls button[aria-pressed=true]{background:#111827!important;color:#fff;text-decoration:none;border-radius:999px!important}
+.import-group-label>span{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.import-group-label .ig-raw{white-space:nowrap}
+.import-group-label{flex-wrap:nowrap!important;flex:1 1 auto!important}
+.import-group-label>span{flex-wrap:nowrap}
+.import-group-label small,.import-group-label .ig-n{white-space:nowrap}
+.import-text-groups>div{flex-wrap:nowrap!important}
+.import-group-controls button{white-space:nowrap;flex:none}
+/* 播放器总高 784：标题 40 + 画面 680 + 进度条 20 + 控制栏 44，正好放下，不裁底 */
+.history-player .history-progress-track{height:20px!important}
+.history-player .history-progress{height:20px!important}
+.history-player .history-marker-tick{top:3px!important}
+.history-player .video-controls.history-transport{height:44px!important}
+.history-player .video-marker-editor{bottom:64px!important}
+
+/* 12/03 David：「按 RPE 7.5」和「不设强度」看不出是二选一 → 改成两个带圆点的并排选项 */
+.import-text-groups>div{display:block!important;padding:14px 16px 16px!important}
+.import-group-label{margin-bottom:12px}
+.import-group-controls{display:grid!important;grid-template-columns:1fr 1fr;gap:10px!important}
+.import-group-controls .ig-as{display:none}
+.ig-opt{display:flex;align-items:center;gap:8px;height:52px;padding:0 14px;border:1px solid #e0d9ce;border-radius:12px;background:#fff;font-size:13.5px;color:#4b5563;white-space:nowrap}
+.ig-opt::before{content:"";flex:none;width:16px;height:16px;border-radius:50%;border:1.5px solid #cfc6b8;background:#fff}
+.ig-opt.on{border-color:#111827;box-shadow:0 0 0 1px #111827;color:#111827;font-weight:600}
+.ig-opt.on::before{border:5px solid #111827}
+.ig-opt select,.ig-opt input{height:32px!important}
+.ig-opt select{padding:0 8px!important}
+.ig-opt label{width:64px!important}.ig-opt input{width:64px!important}
+.ig-opt button{all:unset!important;cursor:pointer!important;flex:1;font:inherit!important;color:inherit!important}
+.ig-opt button[aria-pressed=true]{background:transparent!important;color:inherit!important;border-radius:0!important}
+/* 12/03 David：「留空」小一点，给「写成」让位置 */
+.import-group-controls{grid-template-columns:minmax(0,1fr) 108px!important}
+
+/* 12/04：正在看的那条视频对应的计划行（.video-highlight）原来是黄底加墨色框；第二版给 .block-brick 统一设底色时把黄底盖掉了，只剩一圈细框，切视频时看不出点亮的行换了。这里把黄底放回来 */
+.block-brick.video-highlight{background:#fef3c7!important;outline:2px solid #111827!important;outline-offset:-1px}

@@ -1,35 +1,85 @@
+import { VipProvider } from './features/vip/VipWorkspace'
 import { CoachApplicationPage } from './features/onboarding/OnboardingPages'
 import { InviteLandingPage } from './features/onboarding/InviteLandingPage'
 import { SetCoachPasswordPage } from './features/onboarding/SetCoachPasswordPage'
-import { CoachWelcomePage } from './features/onboarding/CoachWelcomePage'
-import { useEffect, useState } from 'react'
+import { CoachLoginPage } from './features/auth/CoachLoginPage'
+import { CoachAccessPage } from './features/auth/CoachAccessPage'
+import { coachSelfSignupEnabled } from './api/coachSignupConfig'
+import { ACCOUNT_SUSPENDED_EVENT, listenForSuspensionInOtherTabs, ApiException, PHONE_STATUS_EVENT, request } from './api/client'
+import { useCallback, useEffect, useState } from 'react'
 import { LoginScreen } from './features/auth/LoginScreen'
 import { PlanWorkspace } from './features/workspace/PlanWorkspace'
 import { AdminWorkspace } from './features/admin/AdminWorkspace'
 import { PlanEditor } from './features/plan-editor/PlanEditor'
 import { buildWeeks } from './features/plan-editor/sampleData'
-import { ACCOUNT_SUSPENDED_EVENT, listenForSuspensionInOtherTabs } from './api/client'
-import { clearSession, currentUser, logout } from './api/auth'
+import { clearSession, currentUser, logout, setLoginNotice } from './api/auth'
 import type { AuthUser } from './api/types'
 import { chatOutbox, resumeChatOutbox, suspendChatOutbox } from './features/chat/chatOutbox'
 import { S } from './i18n/strings'
 import { BuildUpdateGuard } from './BuildUpdateGuard'
 
+type Navigate = (to: string, suspended?: boolean) => void
+type EntryProps = { path: string; navigate: Navigate; suspended: boolean }
+
 type View = 'login' | 'workspace' | 'sample'
 
 export default function App() {
+  const [navigation, setNavigation] = useState({ suspended: false })
+  const navigate = useCallback((to: string, suspended = false) => {
+    window.history.replaceState(null, '', to)
+    setNavigation({ suspended })
+  }, [])
   const path = window.location.pathname.replace(/\/+$/, '') || '/'
-  if (path === '/coach') return <CoachApplicationPage />
+  if (path === '/') return <Redirect to={'/coach' + window.location.search + window.location.hash} navigate={navigate} />
+  if (path === '/coach/welcome') return <Redirect to="/coach" navigate={navigate} />
+  if (path === '/coach/set-password') return <WorkspaceApp path={path} navigate={navigate} suspended={false} enabled={false} />
   if (path.startsWith('/i/')) return <InviteLandingPage code={path.slice(3).toUpperCase()} />
-  return <WorkspaceApp />
+  return <CoachEntry path={path} navigate={navigate} suspended={navigation.suspended} />
 }
 
-function WorkspaceApp() {
-  const path = window.location.pathname.replace(/\/+$/, '') || '/'
+function Redirect({ to, navigate }: { to: string; navigate: (to: string) => void }) {
+  useEffect(() => navigate(to), [to, navigate])
+  return null
+}
+
+const signupCacheKey = 'mpw.coachSelfSignup'
+
+function cachedSignupFlag(): boolean | null {
+  try {
+    const value = sessionStorage.getItem(signupCacheKey)
+    if (value === 'true') return true
+    if (value === 'false') return false
+  } catch { /* Storage can be unavailable in restricted browser sessions. */ }
+  return null
+}
+
+function CoachEntry({ path, navigate, suspended }: EntryProps) {
+  const [enabled, setEnabled] = useState(cachedSignupFlag)
+  useEffect(() => {
+    let active = true
+    void coachSelfSignupEnabled().then(value => {
+      if (!active) return
+      setEnabled(value)
+      try { sessionStorage.setItem(signupCacheKey, String(value)) } catch { /* Use the in-memory state. */ }
+    })
+    return () => { active = false }
+  }, [])
+  if (enabled === null) return <p role="status">{S.common.loadingEllipsis}</p>
+  if (path === '/coach/register' && !enabled) return <CoachApplicationPage />
+  if (enabled) {
+    const enter = (user: AuthUser) => navigate(user.needsPhone ? '/coach/phone' : '/coach')
+    if (path === '/coach/register') return <CoachAccessPage purpose="register" onLogin={enter} />
+    if (path === '/coach/phone' && !currentUser()) return <Redirect to="/coach/login" navigate={navigate} />
+    if (path === '/coach/reset') return <CoachAccessPage purpose="reset" onBack={() => navigate('/coach/login')}
+      onReset={() => { setLoginNotice('密码已重置，请登录。'); navigate('/coach/login') }} />
+  }
+  return <WorkspaceApp key={path} enabled={enabled} path={path} navigate={navigate} suspended={suspended} />
+}
+
+function WorkspaceApp({ enabled, path, navigate, suspended }: EntryProps & { enabled: boolean }) {
   const requireCoachLogin = path === '/coach/login'
-  const onboarding = path === '/coach/welcome' || path === '/coach/set-password'
   const [user, setUser] = useState<AuthUser | null>(() => {
-    if (requireCoachLogin || onboarding) return null
+    if (requireCoachLogin || path === '/coach/set-password') return null
     const cached = currentUser()
     if (!cached || cached.role === 'coach' || cached.role === 'admin') return cached
     // Clear a stale student session written by an older client version rather
@@ -46,15 +96,13 @@ function WorkspaceApp() {
     setView('login')
   }, [user])
 
-  const [suspended, setSuspended] = useState(false)
   useEffect(() => {
-    const onSuspended = () => {
+    function onSuspended() {
       suspendChatOutbox(user?.id)
       clearSession()
-      if (onboarding) window.history.replaceState(null, '', '/coach/login')
       setUser(null)
-      setSuspended(true)
       setView('login')
+      navigate('/coach/login', true)
     }
     window.addEventListener(ACCOUNT_SUSPENDED_EVENT, onSuspended)
     const stopListening = listenForSuspensionInOtherTabs()
@@ -62,13 +110,16 @@ function WorkspaceApp() {
       stopListening()
       window.removeEventListener(ACCOUNT_SUSPENDED_EVENT, onSuspended)
     }
-  }, [onboarding, user])
+  }, [user, navigate])
 
-  if (path === '/coach/set-password') return <SetCoachPasswordPage onSuspended={() => {
-    window.history.replaceState(null, '', '/coach/login')
-    setSuspended(true)
-  }} />
-  if (path === '/coach/welcome') return <CoachWelcomePage />
+  const onLogin = (next: AuthUser) => {
+    resumeChatOutbox(next.id)
+    const destination = next.role === 'admin' ? '/' : '/coach'
+    if (window.location.pathname !== destination) window.history.replaceState(null, '', destination)
+    setUser(next)
+    setView('workspace')
+  }
+  if (path === '/coach/set-password') return <SetCoachPasswordPage onSuspended={() => navigate('/coach/login', true)} />
 
   let content
   if (view === 'sample') {
@@ -89,21 +140,24 @@ function WorkspaceApp() {
       </div>
     )
   } else if (view === 'workspace' && user) {
-    const onLogout = () => { chatOutbox.reset(); logout(); setUser(null); setView('login') }
+    const onLogout = () => {
+      chatOutbox.reset()
+      logout()
+      setUser(null)
+      setView('login')
+      navigate('/coach')
+    }
     if (user.role === 'admin') content = <AdminWorkspace onLogout={onLogout} />
-    else if (user.role === 'coach') content = <PlanWorkspace onLogout={onLogout} me={user} />
+    else if (user.role === 'coach') content = <CoachSession key={user.id} enabled={enabled} me={user} onLogout={onLogout} />
     else content = null
+  } else if (path === '/coach' || requireCoachLogin) {
+    content = <CoachLoginPage key={String(suspended)} initiallySuspended={suspended} smsEnabled={enabled} onLogin={onLogin} />
   } else {
     content = (
       <LoginScreen
-        initiallySuspended={suspended}
-        onLogin={(u) => {
-          if (requireCoachLogin) window.history.replaceState(null, '', '/')
-          resumeChatOutbox(u.id)
-          setSuspended(false); setUser(u); setView('workspace')
-        }}
-        onSampleMode={requireCoachLogin ? undefined : () => setView('sample')}
-        coachOnboarding={requireCoachLogin}
+        selfSignup={enabled}
+        onLogin={onLogin}
+        onSampleMode={() => setView('sample')}
       />
     )
   }
@@ -113,4 +167,51 @@ function WorkspaceApp() {
       <BuildUpdateGuard />
     </>
   )
+}
+
+function CoachSession({ enabled, me, onLogout }: { enabled: boolean; me: AuthUser; onLogout: () => void }) {
+  const [profile, setProfile] = useState<{ phone: string | null; tourPending?: boolean } | null>(null)
+  const [needsPhone, setNeedsPhone] = useState(me.needsPhone === true)
+  const [failure, setFailure] = useState<'load' | 'expired' | null>(null)
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    if (!enabled) return
+    function onStatus(event: Event) {
+      if ((event as CustomEvent<boolean>).detail) setNeedsPhone(true)
+      else if (needsPhone) setAttempt(n => n + 1)
+    }
+    window.addEventListener(PHONE_STATUS_EVENT, onStatus)
+    return () => window.removeEventListener(PHONE_STATUS_EVENT, onStatus)
+  }, [enabled, needsPhone])
+
+  useEffect(() => {
+    if (!enabled) return
+    let active = true
+    setFailure(null)
+    request<{ user: NonNullable<typeof profile> }>('/me').then(({ user }) => {
+      if (!active) return
+      setProfile(user)
+      setNeedsPhone(user.phone === null)
+    }).catch(error => {
+      if (active) setFailure(error instanceof ApiException && error.status === 401 ? 'expired' : 'load')
+    })
+    return () => { active = false }
+  }, [enabled, attempt])
+
+  useEffect(() => {
+    if (!enabled) return
+    if (needsPhone) window.history.replaceState(null, '', '/coach/phone')
+    else if (profile && window.location.pathname === '/coach/phone') window.history.replaceState(null, '', '/coach')
+  }, [enabled, profile, needsPhone])
+
+  if (enabled && failure === 'expired') return <p role="alert">登录已过期，<button onClick={onLogout}>重新登录</button></p>
+  if (enabled && failure) return <p role="alert">加载失败，<button onClick={() => setAttempt(n => n + 1)}>重试</button></p>
+  if (enabled && needsPhone) return <CoachAccessPage purpose="bind" onBound={() => {
+    setProfile(null)
+    setNeedsPhone(false)
+    setAttempt(n => n + 1)
+  }} />
+  if (enabled && !profile) return <p role="status">{S.common.loadingEllipsis}</p>
+  return <VipProvider><PlanWorkspace me={me} onLogout={onLogout} tourPending={enabled ? profile?.tourPending : undefined} /></VipProvider>
 }

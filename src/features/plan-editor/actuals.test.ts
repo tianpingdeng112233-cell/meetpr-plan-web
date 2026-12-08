@@ -31,7 +31,7 @@ function row(overrides: Partial<ExerciseRow> = {}): ExerciseRow {
 function set(overrides: Partial<ActualSet> = {}): ActualSet {
   return {
     set_index: 0, weight_kg: '90.00', reps: 5, rpe: '8.0', coach_rpe: null,
-    completed: true, failed: false,
+    completed: true, failed: false, assumed: false,
     ...overrides,
   }
 }
@@ -203,7 +203,7 @@ it('keeps actual RIR in history grouping and labels it without RPE conversion', 
 
 describe('025 nullable actual weight', () => {
   it('shows an em dash for a null load and excludes it from top-set statistics', () => {
-    const actual = nullableFixture.set
+    const actual = { ...nullableFixture.set, assumed: false }
     expect(formatActualWeight(actual)).toBe('—×5')
     expect(kg(actual.weight_kg)).toBe('—')
     expect(actualShorthand(null, [actual])).toBe('1×5 @8 · —')

@@ -1,5 +1,6 @@
+import { setLocale } from '../../i18n/locale'
 import { describe, expect, it } from 'vitest'
-import { deriveOverviewBoard } from './overviewBoard'
+import { deriveOverviewBoard, overviewTagLabel, splitOverviewTags, type OverviewTag } from './overviewBoard'
 
 describe('overview board', () => {
   it('counts attention students once, keeps behind-only students normal, and sorts latest first', () => {
@@ -8,7 +9,8 @@ describe('overview board', () => {
       dataByStudent: {}, plansByStudent: {}, conversations: [], requestCount: 2,
       alerts: { status: 'ready', data: { generated_at: '2026-10-22T09:00:00Z', plan_ending: [], training: [
         { student_id: 'a', latest_at: '2026-10-21T12:00:00Z', items: [{ type: 'behind', recommended_date: '2026-10-21', plan_day_id: 'day-a', week_number: 1 }] },
-        { student_id: 'b', latest_at: '2026-10-20T12:00:00Z', items: [{ type: 'incomplete', date: '2026-10-20', plan_day_id: 'day-b', plan_exercise_id: 'ex-b', exercise_id: 'squat', set_index: 2, reason: 'missing' }] },
+        { student_id: 'b', latest_at: '2026-10-20T12:00:00Z', items: [{ type: 'incomplete', date: '2026-10-20', plan_day_id: 'day-b', plan_exercise_id: 'ex-b', exercise_id: 'squat', set_index: 2, reason: 'missing' },
+          { type: 'incomplete', date: '2026-10-20', plan_day_id: 'day-b', plan_exercise_id: 'ex-b', exercise_id: 'squat', set_index: 1, reason: 'failed' }] },
         { student_id: 'c', latest_at: '2026-10-21T12:00:00Z', items: [{ type: 'rpe_over', date: '2026-10-21', plan_day_id: 'day-c', plan_exercise_id: 'ex-c', exercise_id: 'squat', set_index: 1, target_rpe: '8', actual_rpe: '9' }] },
       ] } },
     })
@@ -16,7 +18,15 @@ describe('overview board', () => {
     expect(board.normal.map(row => row.student.id)).toEqual(['a'])
     expect(board.redCount).toBe(4)
     expect(board.attention[0].tags[0]).toMatchObject({ kind: 'rpe_over', tone: 'red', count: 1 })
-    expect(board.attention[1].tags[0]).toMatchObject({ kind: 'incomplete', tone: 'yellow' })
+    const failure = board.attention[1].tags[0]
+    expect(failure).toMatchObject({ kind: 'incomplete', tone: 'red', count: 1, target: { set_index: 1 } })
+    expect(splitOverviewTags([failure]).first).toBe(failure)
+    try {
+      for (const [locale, label] of [['zh', '失败 1'], ['zh-Hant', '失敗 1'], ['en', 'Failed 1']] as const) {
+        setLocale(locale)
+        expect(overviewTagLabel(failure)).toBe(label)
+      }
+    } finally { setLocale(undefined) }
     expect(board.normal[0].tags[0]).toMatchObject({ kind: 'behind', tone: 'gray' })
   })
 })
@@ -52,15 +62,6 @@ it('only falls back to next-week planning for a 404, never for errors or loading
   expect(deriveOverviewBoard({ ...input, alerts: { status: 'loading' } }).redCount).toBe(0)
 })
 
-it('splits overflow without losing reminders and fits exact widths', async () => {
-  const { splitOverviewTags } = await import('./overviewBoard')
-  const tags = ['rpe_over', 'incomplete', 'chat'].map(kind => ({ kind, tone: 'white', count: 1, at: null })) as import('./overviewBoard').OverviewTag[]
-  expect(splitOverviewTags(tags, [80, 60, 50], 202).hidden).toHaveLength(0)
-  expect(splitOverviewTags(tags, [80, 60, 50], 150).visible.map(tag => tag.kind)).toEqual(['rpe_over'])
-  expect(splitOverviewTags(tags, [80, 60, 50], 150).hidden).toHaveLength(2)
-  expect(splitOverviewTags(tags, [80, 60, 50], 40).hidden).toHaveLength(3)
-})
-
 it('orders plan-ending reminders by when the three-day window began, not the future deadline', () => {
   const board = deriveOverviewBoard({
     students: ['ending', 'message'].map(id => ({ id, display_name: id, status: 'active', evaluation: null })),
@@ -83,7 +84,7 @@ it.each([
   expect(board.attention).toHaveLength(attention ? 1 : 0)
   expect(board.redCount).toBe(attention ? 1 : 0)
   const mixed = deriveOverviewBoard({ ...input, alerts: { status: 'ready', data: { generated_at: '', plan_ending: [], training: [
-    { student_id: 'a', latest_at: '2026-11-04T08:00:00Z', items: [{ type: 'incomplete', date: '2026-11-04', plan_day_id: 'd', plan_exercise_id: 'e', exercise_id: 'squat', set_index: 1, reason: 'missing' }] },
+    { student_id: 'a', latest_at: '2026-11-04T08:00:00Z', items: [{ type: 'incomplete', date: '2026-11-04', plan_day_id: 'd', plan_exercise_id: 'e', exercise_id: 'squat', set_index: 1, reason: 'failed' }] },
   ] } } })
   expect(mixed.attention[0].tags.map(tag => tag.kind)).toEqual(['service_term', 'incomplete'])
   expect(mixed.redCount).toBe(1)
@@ -95,4 +96,19 @@ it('024 leaves unset terms and ended bindings without tags', () => {
   ], dataByStudent: {}, plansByStudent: {}, conversations: [], reference: new Date(2026, 10, 4) })
   expect([...board.normal, ...board.attention].flatMap(row => row.tags)).toEqual([])
   expect(board.redCount).toBe(0)
+})
+
+it('032 keeps hidden alerts available to the board and returns states in display priority order', () => {
+  const tags: OverviewTag[] = [
+    { kind: 'plan_ending', tone: 'yellow', count: 1, at: null },
+    { kind: 'behind', tone: 'gray', count: 2, at: null },
+    { kind: 'completion', tone: 'red', count: 1, at: null },
+    { kind: 'service_term', tone: 'red', count: 1, daysLeft: 0, at: null },
+    { kind: 'videos', tone: 'white', count: 3, at: null },
+  ]
+  const { actions, first, overflow } = splitOverviewTags(tags)
+  expect(actions).toEqual([tags[4]])
+  expect(first).toBe(tags[3])
+  expect(overflow).toEqual([tags[2], tags[0]])
+  expect(tags[1].kind).toBe('behind')
 })

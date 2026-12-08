@@ -5,7 +5,7 @@ import type {
   PlanShiftSummary,
   ShiftPlanResponse,
 } from '../../api/types'
-import type { Week, DayCol, ExerciseRow, IntensityValueMode, RowIntensity, SetBox, WeightMode } from './types'
+import type { OpaqueSetSpec, Week, DayCol, ExerciseRow, IntensityValueMode, RowIntensity, SetBox, WeightMode } from './types'
 import { rowSetGridSignature, snapshotOpaqueSets } from './types'
 import { fmt, localizedArray, S } from '../../i18n/strings'
 import { zhCommon } from '../../i18n/strings-common'
@@ -29,7 +29,7 @@ function optionalNum(value: string | number | null | undefined): string {
   return value == null ? '' : fmtNum(value)
 }
 
-function intensityFromSet(set: PlanExerciseResponse['sets'][number]): RowIntensity | null {
+export function intensityFromSet(set: OpaqueSetSpec): RowIntensity | null {
   switch (set.load_mode) {
     case 'bodyweight':
     case 'free_weight':

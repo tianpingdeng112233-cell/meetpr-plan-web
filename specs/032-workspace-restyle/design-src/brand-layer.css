@@ -1,0 +1,65 @@
+/* 工作台 · 第二版：按钮用墨色，除了颜色还改字体、圆角、卡片、顶栏、导航的形状。行高、列宽、信息量不动。
+   实装时对应 meetpr-plan-web 的 src/index.css：前半是变量，后半是少数几条规则。 */
+:root{
+  /* 字体：等宽的 IBM Plex Mono 换成官网的 Archivo（数字等宽对齐），正文用系统中文字体 */
+  --font-sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;
+  --font-mono:"Archivo",-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  /* 圆角：4 / 4 / 10 → 8 / 10 / 16 */
+  --r-sm:8px; --r-md:10px; --r-lg:16px; --r-xl:18px;
+  /* 颜色：藏青 → 墨色；冷灰 → 暖纸色；分隔线带一点暖 */
+  --ink:#111827; --ink-press:#374151; --ink-soft:#f3efe9;
+  --tint:#f3efe9; --tint-bd:#e2d9cb; --tintBd:#e2d9cb;
+  --page-bg:#f7f4ef; --bg:#f7f4ef; --panel-bg:#fbf9f6; --table-head-bg:#f4f0e9;
+  --bd:#e0d9ce; --line:#e9e3d9; --line-2:#f0ebe3; --border:#e9e3d9; --border-strong:#e0d9ce;
+  --surface-2:#fbf9f6; --surface-3:#f3efe9;
+}
+body,.coach-shell,#root{font-variant-numeric:tabular-nums}
+/* 顶栏：和官网顶栏一样的半透明奶油底 */
+.coach-topbar{background:#fbf7f1!important;border-bottom-color:#e6dacb!important}
+.coach-search-shell{border-radius:999px!important;background:#fff!important}
+/* 左侧导航：去掉白底，和页面同色；当前栏目是一块白色圆角，左边一颗金点 */
+.coach-navigation{background:transparent!important}
+.coach-nav-item{border-radius:10px!important}
+.coach-nav-item.active{background:#fff!important;color:#111827!important;box-shadow:0 0 0 1px #e6dacb,0 6px 14px -10px rgba(120,84,40,.5)}
+.coach-nav-item.active::before{content:"";width:6px;height:6px;border-radius:50%;background:#f5a623;margin-right:8px;flex:none}
+.coach-nav-item.active{justify-content:flex-start!important}
+.coach-nav-item.active .coach-nav-badge{margin-left:auto}
+/* 主按钮：墨色实心胶囊；次要按钮：白底细描边胶囊 */
+.block-primary{background:#111827!important;color:#fff!important;border-color:#111827!important;border-radius:999px!important;padding-inline:16px!important}
+.feedback-toggle{border-radius:999px!important}
+:focus-visible{outline-color:#d97706!important}
+/* 计划编排：底色跟页面走暖色；每天一张白卡，圆角加大、带一点暖色投影；动作条用暖灰 */
+.plan-editor,.plan-with-rail{background:var(--page-bg)!important}
+.previous-cycle,.block-column,.block-layout-switch{background:transparent!important}
+.block-cell{border-radius:14px!important;border-color:#e6dfd3!important}
+.block-cell:not(.is-rest){box-shadow:0 10px 22px -20px rgba(120,84,40,.55)}
+.block-brick{background:#f6f2ec!important;border-radius:9px!important}
+.cycle-label{border-radius:999px!important;background:#111827!important;padding-inline:12px!important}
+.show-actuals{border-radius:999px!important}
+/* 沟通栏：气泡用暖灰，发送按钮和主按钮一致 */
+.chat-bubble{background:#f3efe9!important}
+.chat-composer button[type=submit],.chat-composer .primary{background:#111827!important;color:#fff!important;border-color:#111827!important;border-radius:999px!important;opacity:1}
+/* 总览、动作库、其它页的主按钮和面板 */
+button.primary,.catalog-create-button{background:#111827!important;color:#fff!important;border-color:#111827!important;border-radius:999px!important;padding-inline:14px!important}
+.overview-invite,.requests-page{border-radius:16px!important;border-color:#e6dfd3!important;box-shadow:0 12px 26px -22px rgba(120,84,40,.55)}
+.overview-tag{background:#f3efe9!important}
+.tracking-card{border-color:#e6dfd3!important;box-shadow:0 12px 26px -22px rgba(120,84,40,.55)}
+.catalog-category{border-radius:10px!important}
+/* 弹窗、菜单、抽屉：大圆角白卡、暖色遮罩、胶囊按钮（新建计划、导入、改密码、命令面板、动作库抽屉） */
+.import-overlay,div[role=dialog]:not([class]),div[role=dialog][class=""],.command-palette-layer,.catalog-drawer-scrim{background:rgba(60,44,24,.28)!important}
+.import-dialog,.command-palette,section[role=dialog],div[role=dialog]:not([class])>div,div[role=dialog][class=""]>div{border-radius:20px!important;border-color:#e6dfd3!important;box-shadow:0 30px 60px -30px rgba(60,40,10,.5)!important}
+.import-dialog button,section[role=dialog] button,div[role=dialog]:not([class])>div button,div[role=dialog][class=""]>div button,.catalog-drawer footer button,.catalog-ghost-action,.catalog-white-action{border-radius:999px!important}
+.import-dialog .primary,section[role=dialog] button.primary,div[role=dialog] button.primary,.catalog-drawer button[type=submit]{background:#111827!important;color:#fff!important;border-color:#111827!important}
+.import-tabs{border-radius:999px!important;background:#f3efe9!important}
+.import-drop{border-radius:16px!important;border-color:#e0d9ce!important;background:#fbf9f6}
+.import-dialog textarea,.import-dialog input:not([type=checkbox]):not([type=radio]),[role=dialog] input,.catalog-drawer input,.catalog-drawer textarea{border-radius:12px!important;border-color:#e0d9ce!important}
+.catalog-drawer{border-radius:20px 0 0 20px!important;box-shadow:-30px 0 60px -40px rgba(60,40,10,.5)}
+.catalog-choice{border-radius:999px!important}
+[role=menu]{border-radius:14px!important;border-color:#e6dfd3!important;box-shadow:0 20px 40px -24px rgba(60,40,10,.5)!important}
+/* 学员打开的邀请页：和官网一样的奶油渐变底，内容放在一张白卡上 */
+.onboarding{background:#fbf9f6 linear-gradient(180deg,#efddc7 0,#f6eadb 30%,#fbf9f6 62%) no-repeat!important}
+.onboarding-wrap{background:#fff;border:1px solid #e6dacb;border-radius:24px;padding:36px 40px;box-shadow:0 30px 60px -40px rgba(120,84,40,.35)}
+.onboarding-qr{border-radius:16px!important;border-color:#e6dfd3!important}
+/* 账户菜单：原来宽度写死 116px，「入驻指南与邀请学员」会顶出去（现在的线上版本也这样）。改成按内容撑开 */
+.coach-account-menu{width:max-content!important;min-width:132px;padding:6px!important}
+.coach-account-menu button{white-space:nowrap;padding:0 12px!important}

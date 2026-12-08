@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { ActualSet } from './actuals'
 import { actualShorthand } from './actualShorthand'
-const set = (index: number, reps: number, weight: string, rpe: string | null): ActualSet => ({ set_index: index, reps, weight_kg: weight, rpe, coach_rpe: '9', completed: true, failed: false })
+const set = (index: number, reps: number, weight: string, rpe: string | null): ActualSet => ({ set_index: index, reps, weight_kg: weight, rpe, coach_rpe: '9', completed: true, failed: false, assumed: false })
 it('025 keeps recorded values visible when all sets match the prescription', () => {
   const prescribed = {
     mode: 'kg' as const, reps: '5',

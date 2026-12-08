@@ -39,9 +39,8 @@ export function SessionDetail({ detail, limit = 6 }: { detail: ExerciseStatsDeta
 }
 
 // ── 总览（mock 1:1 扫视表）──────────────────────────────────────
-export const ROSTER_GRID_COLUMNS = '250px minmax(80px, 1fr) 140px 90px 200px 80px'
+export const ROSTER_GRID_COLUMNS = '230px minmax(120px, 1fr) 190px 290px 80px'
 
-// ── 花名册 e1RM 徽章(拍板 A,2026-08-09:一列紧凑三项;↑绿 ↓红 →灰,红仅点缀不大面积)──
 const E1RM_FAMILIES: LiftFamily[] = ['squat', 'bench', 'deadlift']
 const E1RM_FAMILY_ABBR: Record<LiftFamily, string> = { squat: 'S', bench: 'B', deadlift: 'D' }
 const E1RM_TREND_ARROWS: Record<E1rmTrend, string> = { up: '↑', flat: '→', down: '↓', new: '' }
@@ -60,31 +59,27 @@ export function RosterE1rmBadges({ overview, onRetry }: {
   if (isFailedRosterDatum(overview)) {
     return <span className="roster-e1rm roster-e1rm-failed"><InlineFail label={S.stats.board.e1rmFetchFailed} retry={() => onRetry?.()} /></span>
   }
-  const hasAnyValue = overview != null && E1RM_FAMILIES.some((family) => {
-    const registered = overview.one_rm[family]
-    const points = overview.e1rm_series?.[family]?.points ?? []
-    return (registered != null && Number.isFinite(Number(registered)))
-      || points.some((point) => Number.isFinite(Number(point.value)))
-  })
-  if (overview === null || !hasAnyValue) {
-    return <span className="roster-e1rm roster-e1rm-empty">{S.stats.board.e1rmEmpty}</span>
-  }
-  return <span className="roster-e1rm">{E1RM_FAMILIES.map((family) => {
-    const series = overview?.e1rm_series?.[family]
-    const point = series?.points.length ? series.points[series.points.length - 1] : null
-    if (point && Number.isFinite(Number(point.value))) {
-      return <em key={family} data-testid={`roster-e1rm-${family}`} title={S.stats.board.measuredTitle(S.common.liftFamily[family], shortDate(point.date))}>
-        <small>{E1RM_FAMILY_ABBR[family]}</small><b>{Math.round(Number(point.value))}</b>
-        {e1rmTrendArrow(series?.trend) && <i className={`trend-${series?.trend}`} aria-label={S.stats.board.trendAria(String(series?.trend))}>{e1rmTrendArrow(series?.trend)}</i>}
-      </em>
-    }
-    // 无实测回落登记值并视觉降级——「没数据」和「数据是学员自填的」对教练是两回事,
-    // 所以 .registered(点状下划线)只标登记值,纯无数据态不带。
-    const registered = overview?.one_rm[family]
-    return <em key={family} className={registered == null ? undefined : 'registered'} data-testid={`roster-e1rm-${family}`} title={registered == null ? S.stats.board.noMeasuredOrRegistered(S.common.liftFamily[family]) : S.stats.board.registeredNoMeasured(S.common.liftFamily[family])}>
-      <small>{E1RM_FAMILY_ABBR[family]}</small><b>{registered == null ? '—' : Math.round(Number(registered))}</b>
-    </em>
-  })}</span>
+  return <span className="roster-lifts">
+    <small title={S.stats.board.registered1rm}>PR</small>
+    {E1RM_FAMILIES.map(family => {
+      const registered = overview?.one_rm?.[family]
+      const hasPR = registered != null && Number.isFinite(+registered)
+      return <span key={family} className={hasPR ? undefined : 'missing'}><small>{E1RM_FAMILY_ABBR[family]}</small>
+        <b>{hasPR ? Math.round(+registered) : '—'}</b></span>
+    })}
+    <small>e1RM</small>
+    {E1RM_FAMILIES.map(family => {
+      const series = overview?.e1rm_series?.[family]
+      const point = series?.points.at(-1)
+      const measured = point && Number.isFinite(+point.value)
+      const arrow = measured && e1rmTrendArrow(series?.trend)
+      return <span key={family} className={measured ? undefined : 'missing'} data-testid={`roster-e1rm-${family}`}
+        title={measured ? S.stats.board.measuredTitle(S.common.liftFamily[family], shortDate(point.date)) : undefined}>
+        <small>{E1RM_FAMILY_ABBR[family]}</small><b>{measured ? Math.round(+point.value) : '—'}</b>
+        {arrow && <i className={`trend-${series?.trend}`} aria-label={S.stats.board.trendAria(String(series?.trend))}>{arrow}</i>}
+      </span>
+    })}
+  </span>
 }
 
 export interface RosterBoardProps {
@@ -96,14 +91,13 @@ export interface RosterBoardProps {
   videosByStudent?: Readonly<Record<string, StudentVideo[] | null | undefined>>
   onOpenVideos?: (studentId: string) => void
   onOpenChat?: (studentId: string) => void
+  acceptedId?: string
   board?: OverviewBoard
   onOpenTag?: (studentId: string, tag: OverviewTag) => void
   onSelect: (studentId: string) => void
   onOpen: (studentId: string) => void
   onRetryOverview?: (studentId: string) => void
   onRetryProfile?: (studentId: string) => void
-  onRetryWeekTonnage?: (studentId: string) => void
-  onRetryPlans?: (studentId: string) => void
 }
 
 function RosterCellState({ loading, width, align = 'right', className = '', children }: {
@@ -140,14 +134,13 @@ export function RosterBoard({
   videosByStudent,
   onOpenVideos,
   onOpenChat,
+  acceptedId,
   board: suppliedBoard,
   onOpenTag,
   onSelect,
   onOpen,
   onRetryOverview,
   onRetryProfile,
-  onRetryWeekTonnage,
-  onRetryPlans,
 }: RosterBoardProps) {
   const derivedBoard = useMemo(() => deriveOverviewBoard({ students, dataByStudent, plansByStudent, conversations, videosByStudent }),
     [students, dataByStudent, plansByStudent, conversations, videosByStudent])
@@ -184,40 +177,36 @@ export function RosterBoard({
   }, 10)
 
   return (
-    <section className="roster-overview" aria-label={S.stats.board.overview}>
+    <section className={`roster-overview${students.length ? '' : ' roster-preview'}`} aria-label={S.stats.board.overview}>
       <div className="roster-overview-scroll">
       <div
         className="roster-overview-grid roster-overview-head"
-        style={{ gridTemplateColumns: ROSTER_GRID_COLUMNS }}
+        style={students.length ? { gridTemplateColumns: ROSTER_GRID_COLUMNS } : undefined}
         data-grid-columns={ROSTER_GRID_COLUMNS}
       >
         <span>{S.stats.board.athlete}</span>
         <span>{S.workspace.overview.reminders}</span>
-        <span>{S.stats.board.completionRate}</span>
-        <span className="roster-cell-right">{S.stats.board.weeklyVolume}</span>
-        <span>{S.stats.board.e1rm}</span>
+        <span>{S.stats.board.fourWeekTraining}</span>
+        <span>PR / e1RM</span>
         <span className="roster-cell-right">{S.stats.board.meetDistance}</span>
       </div>
-        {(['attention', 'normal'] as const).map(section => <section key={section} className={`overview-section ${section}`}>
+        {students.length > 0 && (['attention', 'normal'] as const).map(section => <section key={section} className={`overview-section ${section}`}>
           <header className="overview-section-head"><i />{S.workspace.overview[section]}<small>{board[section].length}</small></header>
           {board[section].map((row) => {
           const selected = row.student.id === selectedStudentId
           const overviewLoading = row.data.overview === undefined
           const overviewFailed = isFailedRosterDatum(row.data.overview)
           const profileLoading = row.data.profile === undefined && !row.data.profileError
-          const tonnageLoading = row.data.weekTonnageKg === undefined && !row.data.plansError
-          const tonnageFailed = isFailedRosterDatum(row.data.weekTonnageKg) || (row.data.weekTonnageKg === undefined && row.data.plansError === true)
+          const recent = row.data.overview && !isFailedRosterDatum(row.data.overview) ? row.data.overview.recent_4w : null
+          const hasTrainingCount = recent && recent.total_planned_days > 0 && Number.isFinite(recent.trained_days)
           const completionTone = completionRateTone(row.completionPercent) === 'bad' ? 'bad' : 'ok'
-          const tonnage = typeof row.data.weekTonnageKg === 'number'
-            ? (row.data.weekTonnageKg / 1000).toFixed(1)
-            : null
           const distance = row.isRegistered === false
             ? S.stats.board.notRegistered
             : row.isRegistered === null || row.competitionDays == null ? '—' : S.stats.board.days(row.competitionDays)
           return (
             <div
               key={row.student.id}
-              className={`roster-overview-grid roster-overview-row${selected ? ' selected' : ''}`}
+              className={`roster-overview-grid roster-overview-row${row.student.id === acceptedId ? ' just-accepted' : ''}${selected ? ' selected' : ''}`}
               style={{ gridTemplateColumns: ROSTER_GRID_COLUMNS }}
               data-grid-columns={ROSTER_GRID_COLUMNS}
               data-student-id={row.student.id}
@@ -229,26 +218,23 @@ export function RosterBoard({
                 <b>{row.student.display_name}</b>
                 <small className="roster-overview-profile">{profileMetric(row.data.profile)}</small>
               </span>
-              <OverviewTags tags={row.tags} onOpen={tag => {
+              {row.student.id === acceptedId && !plansByStudent[row.student.id]?.length
+                ? <div className="overview-tags"><span className="overview-tag yellow">{S.workspace.requests.unscheduled}</span></div>
+                : <OverviewTags tags={row.tags} onOpen={tag => {
                 if (onOpenTag) onOpenTag(row.student.id, tag)
                 else if (tag.kind === 'videos') onOpenVideos?.(row.student.id)
                 else if (tag.kind === 'chat') onOpenChat?.(row.student.id)
                 else onOpen(row.student.id)
-              }} />
+              }} />}
               <RosterCellState loading={overviewLoading} width={56} align="left">
                 {overviewFailed
                   ? <InlineFail retry={() => onRetryOverview?.(row.student.id)} />
-                  : row.completionPercent == null
+                  : !hasTrainingCount
                     ? <MissingValue className="roster-completion-missing" />
                     : <span className={`roster-completion ${completionTone}`}>
-                        <i><em style={{ width: `${Math.max(0, Math.min(100, row.completionPercent))}%` }} /></i>
-                        <b>{row.completionPercent}%</b>
+                        <i><em style={{ width: `${Math.min(100, 100 * recent.trained_days / recent.total_planned_days)}%` }} /></i>
+                        <span>{recent.trained_days} / {recent.total_planned_days} <small>{S.stats.board.sessionUnit}</small></span>
                       </span>}
-              </RosterCellState>
-              <RosterCellState loading={tonnageLoading} width={30}>
-                {tonnageFailed
-                  ? <span className="roster-cell-right"><InlineFail retry={() => row.data.plansError ? onRetryPlans?.(row.student.id) : onRetryWeekTonnage?.(row.student.id)} /></span>
-                  : <span className="roster-number">{tonnage ?? '—'}{tonnage != null && <small>t</small>}</span>}
               </RosterCellState>
               <RosterE1rmBadges overview={row.data.overview} onRetry={() => onRetryOverview?.(row.student.id)} />
               <RosterCellState loading={profileLoading} width={24}>
@@ -259,7 +245,11 @@ export function RosterBoard({
             </div>
           )
         })}</section>)}
-        {visibleRows.length === 0 && <div className="roster-overview-empty">{S.workspace.overview.empty}</div>}
+        {students.length === 0 && <>
+          <div className="roster-placeholder" aria-hidden="true">{Array.from({ length: 8 }, (_, i) =>
+            <div key={i}><i /><i /><i /><i /><i /></div>)}</div>
+          <strong className="roster-preview-message">{S.workspace.overview.noStudents}</strong>
+        </>}
       </div>
     </section>
   )

@@ -3,6 +3,7 @@ import { ApiException } from '../../api/client'
 import { errorText } from '../onboarding/text'
 import { CustomExercisesPage } from './CustomExercisesPage'
 import { useResource, type ResourceState } from './useAdminResource'
+import { VipPage } from './VipPage'
 import { ApplicationsPage, applicationDevice } from './ApplicationsPage'
 import { getCoachApplications, type CoachApplication } from '../../api/onboarding'
 import { normalizeTraditionalInput } from '../../i18n/stable-zh'
@@ -30,7 +31,7 @@ import { EmptyState, ErrorState, SkeletonRows } from '../../components/states'
 
 interface Props { onLogout: () => void }
 
-type AdminPage = 'applications' | 'overview' | 'users' | 'userDetail' | 'exercises' | 'coachReviews' | 'reports'
+type AdminPage = 'applications' | 'overview' | 'users' | 'userDetail' | 'exercises' | 'coachReviews' | 'reports' | 'vip'
 type RootPage = Exclude<AdminPage, 'userDetail'>
 type BadgeSpec = { label: string; color: string; background: string; border: string; weight?: number }
 
@@ -38,7 +39,7 @@ const ADMIN_ACCOUNT_ACCESS_ENABLED = true
 const ADMIN_UNBIND_ENABLED = false
 export const ADMIN_COACH_REVIEWS_WRITE_ENABLED = true
 
-const pageTitle = (page: RootPage) => S.admin.page[page]
+const pageTitle = (page: RootPage) => page === 'vip' ? 'VIP' : S.admin.page[page]
 
 function roleBadge(role: AdminManagedRole): BadgeSpec {
   if (role === 'admin') {
@@ -437,12 +438,12 @@ function ReportsPage({ state, openUser, onToast }: {
 }
 
 function AdminRail({ page, pending, reportCount, navigate, onLogout }: { page: AdminPage; pending: number; reportCount: number; navigate: (page: RootPage) => void; onLogout: () => void }) {
-  const tabs: RootPage[] = ['overview', 'applications', 'users', 'exercises', 'reports', 'coachReviews']
+  const tabs: RootPage[] = ['overview', 'applications', 'users', 'exercises', 'reports', 'coachReviews', 'vip']
   const activeRoot = page === 'userDetail' ? 'users' : page
   return <nav aria-label={S.admin.navigation} className="flex w-24 flex-none flex-col items-center border-r border-border bg-s1 px-2.5 py-[18px]">
     <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-border-strong text-lg font-black">M</div>
     <div className="mt-2 rounded border border-[#E0B4B0] px-1.5 py-px font-mono text-[9.5px] tracking-[0.1em] text-[#A81E17]">ADMIN</div>
-    <div className="mt-[18px] flex w-full flex-col gap-1">{tabs.map(tab => <button type="button" key={tab} onClick={() => navigate(tab)} aria-current={activeRoot === tab ? 'page' : undefined} className={`relative flex flex-col items-center gap-[5px] rounded-lg py-[11px] text-[11.5px] ${activeRoot === tab ? 'bg-s3 font-semibold text-fg' : 'text-fg-tertiary hover:bg-s2 hover:text-fg'}`}><Icon name={tab === 'coachReviews' ? 'applications' : tab}/><span>{pageTitle(tab)}</span>{((tab === 'applications' && pending > 0) || (tab === 'reports' && reportCount > 0)) && <span className="admin-count absolute left-[46px] top-1.5" style={tab === 'reports' ? { background: '#A81E17' } : undefined}>{tab === 'reports' ? reportCount : pending}</span>}</button>)}</div>
+    <div className="mt-[18px] flex w-full flex-col gap-1">{tabs.map(tab => <button type="button" key={tab} onClick={() => navigate(tab)} aria-current={activeRoot === tab ? 'page' : undefined} className={`relative flex flex-col items-center gap-[5px] rounded-lg py-[11px] text-[11.5px] ${activeRoot === tab ? 'bg-s3 font-semibold text-fg' : 'text-fg-tertiary hover:bg-s2 hover:text-fg'}`}><Icon name={tab === 'vip' || tab === 'coachReviews' ? 'applications' : tab}/><span>{pageTitle(tab)}</span>{((tab === 'applications' && pending > 0) || (tab === 'reports' && reportCount > 0)) && <span className="admin-count absolute left-[46px] top-1.5" style={tab === 'reports' ? { background: '#A81E17' } : undefined}>{tab === 'reports' ? reportCount : pending}</span>}</button>)}</div>
     <div className="flex-1"/><div className="mt-4 h-px w-full bg-border"/><div className="mt-3.5 flex h-8 w-8 items-center justify-center rounded-full bg-s3 text-[13px] font-bold" title={S.admin.detail.founder}>{S.admin.detail.founderInitial}</div><button type="button" aria-label={S.common.signOut} onClick={onLogout} className="mt-2.5 flex h-11 w-11 items-center justify-center rounded-md text-fg-tertiary hover:bg-s2"><Icon name="logout" size={18}/></button>
   </nav>
 }
@@ -490,11 +491,12 @@ export function AdminWorkspace({ onLogout }: Props) {
     <div className="relative min-w-0 flex-1 overflow-y-auto">
       {active.loading && <div className="absolute inset-x-0 top-0 z-30 h-0.5 overflow-hidden"><div className="admin-loadbar absolute top-0 h-0.5 w-[30%] bg-[#111827]"/></div>}
       <main className={`flex min-w-0 max-w-[1240px] flex-col px-10 pb-12 ${page === 'userDetail' ? 'gap-6 pt-7' : page === 'overview' ? 'gap-7 pt-9' : 'gap-5 pt-9'}`}>
-        {page !== 'users' && page !== 'exercises' && page !== 'coachReviews' && <header className="flex flex-wrap items-end justify-between gap-4">
+        {page !== 'users' && page !== 'exercises' && page !== 'coachReviews' && page !== 'vip' && <header className="flex flex-wrap items-end justify-between gap-4">
           {page === 'userDetail' ? <div className="flex items-center gap-2 text-[13px]"><button type="button" onClick={() => navigate(backPage)} className="flex items-center gap-1.5 text-fg-secondary"><Icon name="back" size={15}/>{pageTitle(backPage)}</button><span>/</span><span>{leaf}</span></div> : <div><h1 className="text-[26px] font-bold tracking-[-0.01em]">{leaf}</h1><p className="mt-1 text-[13px] text-fg-tertiary">{subtitle}</p></div>}
           <button type="button" onClick={refresh} disabled={active.loading || reviewBusy} className="admin-secondary">{S.admin.refresh}</button>
         </header>}
         {page === 'reports' && <ReportsPage state={reports} openUser={openUser} onToast={setToast}/>}
+        {page === 'vip' && <VipPage/>}
         {page === 'coachReviews' && <CoachReviewsPage onToast={setToast}/>}
         {page === 'applications' && <ApplicationsPage applications={applications} loading={applicationState.loading} error={applicationState.error} retry={applicationState.retry} onChange={setApplications} onToast={setToast} mailFailures={mailFailures} onMailResult={setMailFailures} busy={reviewBusy} onBusyChange={setReviewBusy}/>}
         {page === 'overview' && <OverviewPage state={overview} applications={applications} applicationsLoading={applicationState.loading} applicationsError={applicationState.error} retryApplications={applicationState.retry} users={users} openUser={openUser} navigate={navigate}/>}

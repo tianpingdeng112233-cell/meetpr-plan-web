@@ -98,6 +98,7 @@ describe('published plan update: automatic retry + modal error', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(UPDATE_RETRY_DELAY) })
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
 
+    expect(window.confirm).not.toHaveBeenCalled()
     expect(onSave).toHaveBeenCalledTimes(2)
     expect(alert).not.toHaveBeenCalled()
     expect(statusText(host)).toContain('已更新 学员 的计划')

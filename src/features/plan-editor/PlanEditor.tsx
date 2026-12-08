@@ -1,3 +1,4 @@
+import { useVip, blockPlan, blockVideo } from '../vip/context'
 import { planOverlapMessage } from './planOverlap'
 import { createPortal } from 'react-dom'
 import { PreviousCycle } from './components/PreviousCycle'
@@ -19,8 +20,8 @@ import {
 import { ACCOUNT_SUSPENDED_EVENT, ApiException } from '../../api/client'
 import { clearDayDeletionIntent, loadDayDeletionIntent, saveDayDeletionIntent, type ExplicitDayDeletion } from './dayDeletionIntent'
 import { useBlockLayout } from './blockLayout'
-import { BlockGrid, type CrossCycleFill, type IncomingFill } from './components/BlockGrid'
-import { switchBlockDayType, isBlockOccupiedDay, blockFillTargets, insertBlockDay, deleteBlockDay, blockDayDeletionLocked, isBlockTrainingDay, buildBlockGrid, inferTrainingColumns, changeBlockPattern, blockTargetDay, fillBlockDays, fillBlockDaysFromSource, changeBlockDate, changeBlockWeekday, type BlockAddress } from './blockGridModel'
+import { BlockGrid, CopyToNextWeekIcon, type CrossCycleFill, type IncomingFill } from './components/BlockGrid'
+import { blockDayProgress, switchBlockDayType, isBlockOccupiedDay, blockFillTargets, insertBlockDay, deleteBlockDay, blockDayDeletionLocked, isBlockTrainingDay, buildBlockGrid, inferTrainingColumns, changeBlockPattern, blockTargetDay, fillBlockDays, fillBlockDaysFromSource, changeBlockDate, changeBlockWeekday, type BlockAddress } from './blockGridModel'
 import { NewPlanDialog } from '../workspace/PlanDialogs'
 import { loadBlockExtraWeekdays, saveBlockExtraWeekdays, loadBlockWeekdays, saveBlockWeekdays } from '../workspace/blockPlanSettings'
 import { deriveDayFeedback, deriveVideoFeedback, type FeedbackDay, type FeedbackEntry } from './feedbackModel'
@@ -135,7 +136,7 @@ export interface ExerciseNoteHandle {
   open: (target: ChatExerciseRefV1) => boolean
 }
 export interface PlanEditorProps {
-  previousCycle?: { plan: import('../../api/types').PlanResponse; weeks?: Week[]; restDaysEnabled?: boolean; failed?: boolean; onRetry: () => void; onSave?: PlanEditorProps['onSave']; onPlanRefreshed?: PlanEditorProps['onPlanRefreshed']; onPendingRevisionSavedAtChange?: PlanEditorProps['onPendingRevisionSavedAtChange'] }
+  previousCycle?: { pastPlan?: boolean; plan: import('../../api/types').PlanResponse; weeks?: Week[]; restDaysEnabled?: boolean; failed?: boolean; onRetry: () => void; onSave?: PlanEditorProps['onSave']; onPlanRefreshed?: PlanEditorProps['onPlanRefreshed']; onPendingRevisionSavedAtChange?: PlanEditorProps['onPendingRevisionSavedAtChange'] }
   /** A separate plan session, embedded in the comparison's presentation only. */
   embedded?: {
     crossCycleFill?: CrossCycleFill
@@ -145,7 +146,7 @@ export interface PlanEditorProps {
     comparisonRows?: number[]
     header: (state: { dirty: boolean; saving: boolean; readOnly: boolean; shiftNotice?: React.ReactNode; update: () => void }) => React.ReactNode
     showActuals: boolean; setLogs: StudentSetLog[]; studentFeedback: ReturnType<typeof useStudentFeedback>
-    logsFailed: boolean; retryLogs: () => void
+    logsReady: boolean; logsFailed: boolean; retryLogs: () => void
     beforeUnbind: () => Promise<boolean>
     historyTarget: HTMLElement | null
     onDirtyChange: (dirty: boolean) => void
@@ -191,6 +192,7 @@ export interface PlanEditorProps {
   studentPlanCursor?: StudentPlanCursor | null
   /** Completed/paused historical plans render as a true non-persisting viewer. */
   readOnly?: boolean
+  samplePreview?: boolean
   /** Real publish call; when omitted the button just toggles locally (sample mode). */
   onPublish?: () => Promise<string | void>
   onBackfillAfterPublish?: () => Promise<void>
@@ -216,6 +218,7 @@ export interface PlanEditorProps {
   plans?: Switcher[]
   studentProgress?: string
   onOpenStudentCurrent?: () => Promise<void>
+  pastPlan?: boolean
   handoffLabel?: string
   onRetryHandoff?: () => void
   currentPlanId?: string
@@ -307,6 +310,7 @@ export function findIssueRows(wks: Week[]): IssueRow[] {
 
 type WeeksUpdate = Week[] | ((prev: Week[]) => Week[])
 interface DayClipboard { rows: ExerciseRow[]; dayType?: DayCol['dayType'] }
+interface DayPlacementSource extends DayClipboard { offset: number; unused?: boolean }
 
 function cloneRow(row: ExerciseRow, prefix: string, index: number): ExerciseRow {
   const source = materializeIntensityRow(row)
@@ -415,6 +419,7 @@ export function replaceUnlockedRows(day: DayCol, sourceRows: ExerciseRow[], pref
 }
 
 export function PlanEditor(props: PlanEditorProps) {
+  const vip = useVip()
   const { initialWeeks, weeksCount, studentName, planName, initialPublished = false, onPublish } = props
   const studentEnded = props.student?.bond_status === 'ended'
   const readOnly = studentEnded || (props.readOnly ?? (props.planStatus === 'completed' || props.planStatus === 'paused'))
@@ -428,6 +433,7 @@ export function PlanEditor(props: PlanEditorProps) {
     return row.isMain ? 'main' : 'aux'
   }, [props.exerciseIndex])
   const [weeks, setWeeks] = useState<Week[]>(initialWeeks)
+  const [prescribedWeeks, setPrescribedWeeks] = useState(props.initialServerWeeks ?? initialWeeks)
   const latestWeeks = useRef(weeks)
   latestWeeks.current = weeks
   const displayWeeks = useMemo(
@@ -682,6 +688,7 @@ export function PlanEditor(props: PlanEditorProps) {
   // SPEC-038:学员实际完成组,serverRowId → sets。失败静默(编排主流程不受影响)。
   const [setLogsRetry, setSetLogsRetry] = useState(0)
   const [setLogsFailed, setSetLogsFailed] = useState(false)
+  const [ownLogsReady, setLogsReady] = useState(false)
   const [ownSetLogs, setSetLogs] = useState<StudentSetLog[]>([])
   const setLogs = props.embedded?.setLogs ?? ownSetLogs
   const [ownActualsByExercise, setActualsByExercise] = useState<Map<string, ActualSet[]>>(() => new Map())
@@ -700,7 +707,7 @@ export function PlanEditor(props: PlanEditorProps) {
   const anyRowHasLogs = weeks.some((week) => week.days.some((day) => day.rows.some((row) => row.hasLogs)))
   const logsToday = isoDate(new Date())
   const hasCompletedDay = weeks.some(week => week.days.some(day => day.completedAt))
-  const currentLogsFrom = hasCompletedDay && planStartDate && planStartDate > logsToday ? logsToday : planStartDate
+  const currentLogsFrom = (hasCompletedDay || anyRowHasLogs || props.pastPlan) && planStartDate && planStartDate > logsToday ? logsToday : planStartDate
   const currentNeedsLogs = !!currentLogsFrom && currentLogsFrom <= logsToday && (anyRowHasLogs || hasServerDay)
   // Reuse the current request with a wider range. A future, untouched block
   // must not add a logs request merely by opening the read-only comparison.
@@ -714,30 +721,42 @@ export function PlanEditor(props: PlanEditorProps) {
   useEffect(() => {
     const studentId = props.studentId
     const from = logsFrom, today = logsToday
+    setLogsReady(false)
     if (props.embedded || !studentId || !from || from > today) return
     let cancelled = false
     setSetLogsFailed(false)
     const applyLogs = (logs: StudentSetLog[]) => {
       setSetLogs(logs)
-      setActualsByExercise(groupActualsByExercise(logs))
+      const grouped = groupActualsByExercise(logs)
+      setActualsByExercise(grouped)
       setStudentAddedByDay(groupStudentAddedByDay(logs))
+      return grouped
     }
     void getStudentSetLogs(studentId, from, isoDate(addDays(today, 1)))
       .then(async (logs) => {
         if (cancelled) return
-        applyLogs(logs)
-        const missingDate = weeks.some(week => week.days.some(day => day.completedAt && day.serverDayId
+        const grouped = applyLogs(logs)
+        const missingDate = prescribedWeeks.some(week => week.days.some(day => day.completedAt && day.serverDayId
           && !logs.some(log => log.plan_day_id === day.serverDayId || day.rows.some(row => row.serverRowId && row.serverRowId === log.plan_exercise_id))))
         // A recommendation is not a lower bound for training: a student can train early.
-        if (missingDate) {
+        const missingRow = [...prescribedWeeks, ...(props.previousCycle?.weeks ?? [])].some(week => week.days.some(day =>
+          day.rows.some(row => {
+            if (!row.serverRowId) return false
+            const sets = grouped.get(row.serverRowId)
+            if (!sets?.length) return row.hasLogs
+            const total = row.opaqueSets?.length ?? row.boxes.length
+            return sets.filter(set => set.set_index >= 0 && set.set_index < total).length < total
+          })))
+        if (missingDate || missingRow) {
           const earlier = await getStudentSetLogs(studentId, '1970-01-01', from)
           if (cancelled) return
-          applyLogs([...new Map([...earlier, ...logs].map(log => [log.id, log])).values()])
+          applyLogs([...earlier.filter(log => log.logged_date < from), ...logs])
         }
+        setLogsReady(true)
       })
       .catch(() => { if (!cancelled) setSetLogsFailed(true) })
     return () => { cancelled = true }
-  }, [props.studentId, planStartDate, anyRowHasLogs, hasServerDay, logsFrom, logsToday, setLogsRetry])
+  }, [props.studentId, planStartDate, anyRowHasLogs, hasServerDay, logsFrom, logsToday, setLogsRetry, prescribedWeeks, props.previousCycle?.weeks])
   const ownStudentFeedback = useStudentFeedback(props.embedded ? undefined : props.studentId)
   const studentFeedback = props.embedded?.studentFeedback ?? ownStudentFeedback
   const dayFeedback = useMemo(() => deriveDayFeedback(displayWeeks, setLogs, studentFeedback.items ?? [], props.videos ?? [], planStartDate), [displayWeeks, setLogs, studentFeedback.items, studentFeedback.failed, props.videos, planStartDate])
@@ -767,6 +786,7 @@ export function PlanEditor(props: PlanEditorProps) {
   const playingEntry = feedback?.playerOpen ? videoFeedback.entries.find(entry => entry.video.id === feedback.videoId) : undefined
   const openFeedbackVideo = (videoId?: string) => {
     const id = videoId ?? videoFeedback.entries.find(entry => entry.video.viewed_at == null)?.video.id ?? null
+    if (vip.enforced && blockVideo(videoFeedback.entries.find(entry => entry.video.id === id)?.video)) return
     changeFeedback({ videoId: id, pinnedVideoId: videoFeedback.entries.find(entry => entry.video.id === id)?.video.viewed_at != null ? id : null, playerOpen: !!id, includeViewed: feedback?.includeViewed ?? false })
   }
   const openFeedbackDay = (day: FeedbackDay) => {
@@ -780,6 +800,10 @@ export function PlanEditor(props: PlanEditorProps) {
   const actualsForRow = useCallback((row: ExerciseRow): ActualSet[] | null => (
     row.serverRowId ? actualsByExercise.get(row.serverRowId) ?? null : null
   ), [actualsByExercise])
+  const logsReady = props.embedded?.logsReady ?? ownLogsReady
+  const dayProgress = useMemo(() => showActuals && logsReady
+    ? blockDayProgress(prescribedWeeks, actualsForRow, studentAddedByDay, !!props.pastPlan) : undefined,
+  [showActuals, logsReady, prescribedWeeks, actualsForRow, studentAddedByDay, props.pastPlan])
   const e1rmForRow = useCallback((row: ExerciseRow): number | null => {
     const metadata = row.exerciseId ? props.exerciseIndex?.bandMetadataById(row.exerciseId) : null
     const family = metadata && metadata.exercise_type !== 'accessory' ? metadata.main_lift_family : null
@@ -830,7 +854,7 @@ export function PlanEditor(props: PlanEditorProps) {
   const [cellSelection, setCellSelection] = useState<PlanCellSelection | null>(null)
   // Authoritative published state, initialized from the backend plan status. Monotonic:
   // set true on a real publish and never cleared — there is no backend unpublish, so 发布后不可撤回.
-  // Published plans remain editable, but only through explicit confirmed updates;
+  // Published plans remain editable, but only through explicit updates;
   // rows with server-authoritative history are locked individually.
   const [published, setPublished] = useState(initialPublished)
   const [rowDragState, setRowDragState] = useState<'allowed' | 'blocked' | 'cross-section' | null>(null)
@@ -1917,6 +1941,54 @@ export function PlanEditor(props: PlanEditorProps) {
     pasteRowsIntoSelection(rows)
   }, [pasteRowsIntoSelection, props.exerciseIndex, sel])
 
+  const pasteDay = useCallback((day: DayCol, source: DayClipboard, prefix = 'paste'): DayCol => {
+    if (blockDayDeletionLocked(day) && source.dayType === 'rest') return day
+    const replaced = replaceUnlockedRows(day, source.rows, prefix)
+    return { ...replaced, dayType: source.dayType ?? (props.restDaysEnabled ? 'training' : undefined), rest: source.dayType === 'rest' }
+  }, [props.restDaysEnabled])
+
+  const placeDays = useCallback((sources: DayPlacementSource[], anchor: Sel, confirmText: (occupied: number) => string,
+    resultText: (placed: number, skipped: number, requiredWeeks: number) => string) => {
+    if (!props.restDaysEnabled && sources.some(source => source.dayType === 'rest')) {
+      setStatusText(S.editor.restUnavailable)
+      return false
+    }
+    const { requiredWeeks, inRange, skipped } = placePlanDayOffsets(sources, anchor, weeks)
+    if (!inRange.length) {
+      setStatusText(formatTranslatedDaysPasteStatus(0, skipped), true)
+      return false
+    }
+    const targetDay = ({ wnum, dow }: Sel) => weeks.find(week => week.num === wnum)?.days.find(day => day.dow === dow)
+    const occupied = inRange.filter(({ target }) => {
+      const day = targetDay(target)
+      return day && (day.rows.length > 0 || isBlockTrainingDay(day))
+    }).length
+    if (occupied && !window.confirm(confirmText(occupied))) return false
+
+    // Copying an unused slot removes its destination card. The save adapter needs
+    // explicit deletion intent for empty server cards, just as it does for Delete day.
+    const deleted: TrackedDayDeletion[] = []
+    const replacements = inRange.filter(({ source, target }) => {
+      if (!source.unused) return true
+      const day = targetDay(target)
+      if (!day || !isBlockOccupiedDay(day)) return false
+      if (blockDayDeletionLocked(day) || (day.serverDayId && studentAddedByDay.get(day.serverDayId)?.length)) return true
+      deleted.push({ id: day.serverDayId ?? null, weekNumber: target.wnum, dow: target.dow, sourceToken: daySourceToken(day.rows) })
+      return false
+    })
+    setWeeksWithHistory(prev => {
+      const resized = requiredWeeks > prev.length ? resizeWeeksForCount(prev, requiredWeeks, currentPlanStart.current ?? isoDate(new Date())) : prev
+      const cleared = deleted.reduce((result, day) => deleteBlockDay(result, day.weekNumber, day.dow), resized)
+      return applyPlanDayPlacements(cleared, replacements, (day, source) => source.unused
+        ? { ...replaceUnlockedRows(day, []), rest: day.rest }
+        : pasteDay(day, source, `paste-day-${source.offset}`))
+    }, deleted)
+    setRowSelection(singleRowSelection(null))
+    setCellSelection(null)
+    setStatusText(resultText(inRange.length, skipped, requiredWeeks), true)
+    return true
+  }, [daySourceToken, pasteDay, props.restDaysEnabled, setStatusText, setWeeksWithHistory, studentAddedByDay, weeks])
+
   const pasteSelectedDay = useCallback(async () => {
     if (!sel) return
     const clipboard = clipboardStore.read()
@@ -1934,39 +2006,9 @@ export function PlanEditor(props: PlanEditorProps) {
       return
     }
 
-    const sources = clipboard?.kind === 'days' ? clipboard.days : clipboard?.kind === 'day' ? [clipboard] : []
-    if (!props.restDaysEnabled && sources.some(source => source.dayType === 'rest')) { setStatusText(S.editor.restUnavailable); return }
-    const pasteDay = (day: DayCol, source: DayClipboard) => {
-      if (blockDayDeletionLocked(day) && source.dayType === 'rest') return day
-      return { ...replaceUnlockedRows(day, source.rows), dayType: source.dayType ?? (props.restDaysEnabled ? 'training' as const : undefined), rest: source.dayType === 'rest' }
-    }
     if (clipboard?.kind === 'days') {
-      const { requiredWeeks, inRange, skipped } = placePlanDayOffsets(clipboard.days, sel, weeks)
-      if (inRange.length === 0) {
-        setWeeksWithHistory((prev) => applyPlanDayPlacements(prev, inRange, (day) => day))
-        setStatusText(formatTranslatedDaysPasteStatus(0, skipped), true)
-        return
-      }
-      const occupied = inRange.filter(({ target }) => {
-        const day = weeks.find((week) => week.num === target.wnum)?.days.find((item) => item.dow === target.dow)
-        return !!day && (day.rows.length > 0 || isBlockTrainingDay(day))
-      }).length
-      if (
-        occupied > 0
-        && !window.confirm(S.editor.overwriteDaysConfirm(occupied))
-      ) return
-      setWeeksWithHistory((prev) => applyPlanDayPlacements(
-        requiredWeeks > prev.length
-          ? resizeWeeksForCount(prev, requiredWeeks, currentPlanStart.current ?? isoDate(new Date()))
-          : prev,
-        inRange,
-        (day, source) => pasteDay(day, source),
-      ))
-      setRowSelection(singleRowSelection(null))
-      setCellSelection(null)
-      setStatusText(requiredWeeks > weeks.length
-        ? S.editor.pasteExtended(requiredWeeks, skipped)
-        : formatTranslatedDaysPasteStatus(inRange.length, skipped), true)
+      placeDays(clipboard.days, sel, S.editor.overwriteDaysConfirm, (placed, skipped, requiredWeeks) =>
+        requiredWeeks > weeks.length ? S.editor.pasteExtended(requiredWeeks, skipped) : formatTranslatedDaysPasteStatus(placed, skipped))
       return
     }
 
@@ -1976,6 +2018,7 @@ export function PlanEditor(props: PlanEditorProps) {
       return
     }
 
+    if (clip.dayType === 'rest' && !props.restDaysEnabled) { setStatusText(S.editor.restUnavailable); return }
     if (selectedDay()?.rows.length && !window.confirm(S.editor.overwriteDaysConfirm(1))) return
     setWeeksWithHistory((prev) => prev.map((wk) => wk.num !== sel.wnum ? wk : {
       ...wk,
@@ -1993,7 +2036,7 @@ export function PlanEditor(props: PlanEditorProps) {
       days: targetWeek.days.map((day) => day.dow === displayedTarget.dow ? displayedTarget : day),
     } : null
     setStatusText(displayedTarget && displayedWeek ? S.editor.pastedTo(dayDisplay(displayedWeek, displayedTarget)) : S.editor.pasted)
-  }, [pasteRowsIntoSelection, props.exerciseIndex, sel, setWeeksWithHistory, weeks])
+  }, [pasteDay, placeDays, pasteRowsIntoSelection, props.exerciseIndex, props.restDaysEnabled, sel, selectedDay, setStatusText, setWeeksWithHistory, weeks])
 
   const restoreHistoryDayDeletions = useCallback((target: Week[], historical: TrackedDayDeletion[]) => {
     const targetDay = (weekNumber: number, dow: number) => target.find(week => week.num === weekNumber)?.days.find(day => day.dow === dow)
@@ -2137,6 +2180,7 @@ export function PlanEditor(props: PlanEditorProps) {
   }
 
   useGlobalKeyboardHandler(({ event: e, editable }) => {
+    if (props.samplePreview) return false
     if (suspendedRef.current) return false
     const saveShortcut = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && !e.altKey && !e.shiftKey
     if (props.embedded ? !props.embedded.active || saveShortcut : previousActive && !saveShortcut) return false
@@ -2204,6 +2248,7 @@ export function PlanEditor(props: PlanEditorProps) {
       && gridInput
       && (e.key === 'Enter' || e.key === 'ArrowUp' || e.key === 'ArrowDown')
     ) return false
+    if ((e.key === 'Tab' || e.key === 'Enter') && target?.closest('.block-week-label.shows-copy')) return false
     if (navigation && (!editable || gridInput)) {
       e.preventDefault()
       // Blurring is the existing commit boundary for set-count drafts and name
@@ -2322,7 +2367,8 @@ export function PlanEditor(props: PlanEditorProps) {
     setEditingDay(null); setSel(null)
     setDaySelection(singleDaySelection(null)); setRowSelection(singleRowSelection(null)); setCellSelection(null)
   }
-  const selectedBlockDay = sel ? weeks.find(week => week.num === sel.wnum)?.days.find(day => day.dow === sel.dow) : null
+  const selectedBlockWeek = weeks.find(week => week.num === sel?.wnum)
+  const selectedBlockDay = selectedBlockWeek?.days.find(day => day.dow === sel?.dow)
   const deleteBlockLocked = !!selectedBlockDay && (blockDayDeletionLocked(selectedBlockDay)
     || !!(selectedBlockDay.serverDayId && studentAddedByDay.get(selectedBlockDay.serverDayId)?.length))
 
@@ -2533,6 +2579,7 @@ export function PlanEditor(props: PlanEditorProps) {
     }
   }
   const applySuccessfulSave = (res: SaveResult, savedWeeks: Week[]) => {
+    setPrescribedWeeks(res.weeks)
     for (const week of savedWeeks) for (const source of week.days) {
       if (source.rest) continue
       const saved = res.weeks.find(candidate => candidate.num === week.num)?.days.find(day => day.dow === source.dow)
@@ -2657,8 +2704,9 @@ export function PlanEditor(props: PlanEditorProps) {
             ? ` ${error.status}` : '')
         setStatusText(auto ? S.editor.autosaveFailedReason(reason) : S.editor.saveFailedReason(reason))
         setDraftSaveFailed(true)
+        const showTech = failure.kind !== 'network' && !(error instanceof ApiException && error.code === 'ENTITLEMENT_REQUIRED')
         lastSaveFailureAlert.current = S.editor.publishSaveFailure[failure.kind]
-          + (failure.kind === 'network' ? '' : `\n${S.editor.saveFailureTech(failure.tech)}`)
+          + (showTech ? `\n${S.editor.saveFailureTech(failure.tech)}` : '')
       }
       return false
     }
@@ -2688,7 +2736,7 @@ export function PlanEditor(props: PlanEditorProps) {
   useEffect(() => {
     const s = saver.current
     // Leaving this plan: persist any pending DRAFT edits to it. Never flush a published plan — its
-    // writes are explicit-confirm only, never a silent background reconcile.
+    // writes happen only when the coach selects Update.
     return () => { if (!publishedRef.current && !readOnly) void s.flush() }
   }, [readOnly])
 
@@ -2727,7 +2775,7 @@ export function PlanEditor(props: PlanEditorProps) {
     if (!canPersist.current) return true
     const unbound = countUnbound(latestWeeks.current)
     if (unbound > 0 && !window.confirm(S.editor.leaveUnboundConfirm(unbound))) return false
-    // Published changes require an explicit confirmed update and are never flushed on leave.
+    // Published changes require an explicit update and are never flushed on leave.
     if (publishedRef.current && publishedDirtyRef.current) {
       const message = remoteMirrorStateRef.current.status === 'saved'
         ? S.editor.leavePublishedDirtyStashedConfirm
@@ -2816,6 +2864,29 @@ export function PlanEditor(props: PlanEditorProps) {
     })
   }
 
+  const canCopyWeekToNext = (week: Week) =>
+    !readOnly && week.num < 52 && week.days.some(day => day.dayType !== 'rest' && day.rows.length > 0)
+
+  const copyWeekToNext = (wnum: number) => {
+    const week = weeks.find(candidate => candidate.num === wnum)
+    if (!week || !canCopyWeekToNext(week)) return
+    const to = wnum + 1
+    const anchor = { wnum: to, dow: week.days[0].dow }
+    const first = absoluteDayIndex({ wnum, dow: anchor.dow })
+    const sources = week.days.map(day => ({ ...cloneDayClipboard(day), unused: !isBlockOccupiedDay(day),
+      offset: absoluteDayIndex({ wnum, dow: day.dow }) - first }))
+    const copied = placeDays(sources, anchor, count => S.editor.copyToNextWeekConfirm(to, count), () => {
+      const message = S.editor.copiedWeekToNext(wnum, to)
+      return to > weeks.length ? `${message} · ${S.editor.pasteExtended(to, 0)}` : message
+    })
+    if (!copied) return
+    setEditingDay(null)
+    setSel(anchor)
+    const targetDays = weeks.find(candidate => candidate.num === to)?.days ?? week.days
+    setDaySelection({ anchor, days: new Set(targetDays.map(day => planDayKey({ wnum: to, dow: day.dow }))) })
+    jumpToWeek(to)
+  }
+
   const jumpToAdjacentWeek = (delta: -1 | 1) => {
     const currentIndex = latestWeeks.current.findIndex((week) => week.num === visibleWeekRef.current)
     const target = latestWeeks.current[(currentIndex >= 0 ? currentIndex : visibleWeekIndex) + delta]
@@ -2833,6 +2904,7 @@ export function PlanEditor(props: PlanEditorProps) {
   const handleSave = async (currentConfirmed = false) => {
     if (!props.onSave || readOnly || saving || otherSaving || publishing.current) return
     if (published) {
+      if (vip.enforced && blockPlan(vip.state)) return
       if (previousDirty && !currentConfirmed) { setCurrentDeliveryOpen(true); return }
       if (!hasScheduledSession()) return
       if (!recoveryReady) {
@@ -2840,16 +2912,8 @@ export function PlanEditor(props: PlanEditorProps) {
         window.alert(S.editor.checkingRemoteBeforeUpdate)
         return
       }
-      // 更新计划: reconciles in place, changing what the student sees right now — confirm first.
-      // This is the ONLY way a published plan is persisted: an explicit, confirmed, one-shot write
-      // that never enters the autosave queue, so nothing can later replay it (e.g. an unmount flush).
-      // Unbound rows are silently skipped by reconcile, so that risk is folded into the same confirm.
-      const unboundRows = countUnbound(latestWeeks.current)
-      const unboundLine = unboundRows > 0
-        ? S.editor.updateUnboundNote(unboundRows)
-        : ''
-      const recoveryLine = recoveryMirror ? `\n${S.editor.updateRecoveryOverwriteNote}` : ''
-      if (!window.confirm(S.editor.updatePublishedConfirm(planName, studentName, `${unboundLine}${recoveryLine}${countImportDoubts(latestWeeks.current) ? `\n${S.sheetImport.publishDoubts(countImportDoubts(latestWeeks.current))}` : ''}`))) return
+      const unbound = countUnbound(latestWeeks.current)
+      if (unbound && !window.confirm(S.editor.updatePublishedConfirm(planName, studentName, S.editor.updateUnboundNote(unbound)))) return
       setSaving(true); setStatusText(S.editor.updating)
       // Transient failures (network, 5xx, exhausted 429 back-off) get ONE automatic
       // retry; reconcile re-baselines against the server first, so replaying it is
@@ -2895,13 +2959,15 @@ export function PlanEditor(props: PlanEditorProps) {
             break
           }
           catch (error) {
+            if (error instanceof ApiException && error.code === 'ENTITLEMENT_REQUIRED') {
+              setStatusText(vip.enforced ? '' : S.editor.updateFailedRetry)
+              if (!vip.enforced) window.alert(S.editor.updateFailedAlert(studentName, S.editor.saveFailureReasons.rejected, remoteMirrorStateRef.current.status === 'saved'))
+              break
+            }
             const scoped = applySaveFailure(error)
             if (scoped) {
               setStatusText(scoped)
-              // History/lock conflicts are just as terminal as transport errors for
-              // this click. A status-line-only failure lets the coach mistake the
-              // confirmation dialog for delivery, so every unsuccessful published
-              // update must end with an explicit "student has not received it" modal.
+              // A history/lock conflict must surface the same delivery failure as a transport error.
               const stashed = remoteMirrorStateRef.current.status === 'saved'
               window.alert(S.editor.updateFailedAlert(studentName, scoped, stashed))
               break
@@ -2955,6 +3021,7 @@ export function PlanEditor(props: PlanEditorProps) {
     // 发布后不可撤回，且当前编辑器不就地覆盖已发布树，避免破坏历史 set log。
     // saving 时也不发布:避免在后台 reconcile 半途翻页发布,发布按钮已 disabled,这里再兜底。
     if (readOnly || published || publishing.current || saving || otherSaving) return
+    if (vip.enforced && blockPlan(vip.state)) return
     if (previousDirty && !currentConfirmed) { setCurrentDeliveryOpen(true); return }
     // Pre-flight: rows the publish would lose or that the backend will refuse. Zero-set bound
     // rows make the server reject with PLAN_PUBLISH_INCOMPLETE — block up front with a pointer
@@ -3030,6 +3097,7 @@ export function PlanEditor(props: PlanEditorProps) {
       // The status line gets repainted by later saves — a publish failure must explain itself
       // in a dialog the coach actually reads, in coach language, not a machine code.
       const code = e instanceof ApiException ? e.code : ''
+      if (vip.enforced && code === 'ENTITLEMENT_REQUIRED') { setStatusText(''); return }
       const detail = e instanceof ApiException ? e.details : {}
       const overlap = planOverlapMessage(e)
       if (overlap) {
@@ -3044,7 +3112,7 @@ export function PlanEditor(props: PlanEditorProps) {
       } else if (code === 'PLAN_NOT_DRAFT') {
         window.alert(S.editor.alreadyPublishedAlert)
       } else {
-        window.alert(S.editor.publishFailedAlert(code))
+        window.alert(S.editor.publishFailedAlert(code === 'ENTITLEMENT_REQUIRED' ? '' : code))
       }
       setStatusText(overlap ?? S.editor.publishFailedRetry)
     } finally {
@@ -3210,7 +3278,7 @@ export function PlanEditor(props: PlanEditorProps) {
     }}>
       {props.embedded?.header({ dirty: publishedDirty, saving: saving || otherSaving, readOnly, shiftNotice: <PlanShiftNotice totalShiftDays={totalShiftDays} latestShift={latestShift} undoingShift={undoingShift}
         undoNeedsRefresh={undoNeedsRefresh} onUndoShift={!readOnly && latestShift ? handleUndoPlanShift : undefined} />, update: () => { void handleSave() } })}
-      {!props.embedded && <TopBar feedbackOpen={!!feedback} pendingVideoCount={studentEnded ? 0 : videoFeedback.entries.filter(entry => entry.video.viewed_at == null).length} onToggleFeedback={() => feedback ? changeFeedback(null) : openFeedbackVideo()} showActuals={showActuals} onToggleActuals={toggleActuals}
+      {!props.embedded && <TopBar samplePreview={props.samplePreview} feedbackOpen={!!feedback} pendingVideoCount={studentEnded ? 0 : videoFeedback.entries.filter(entry => entry.video.viewed_at == null).length} onToggleFeedback={() => feedback ? changeFeedback(null) : openFeedbackVideo()} showActuals={showActuals} onToggleActuals={toggleActuals}
         studentName={studentName} planName={planName} published={published} publishedDirty={publishedDirty}
         readOnly={readOnly} studentEnded={studentEnded} statusText={studentEnded ? S.workspace.studentRail.readOnly : visibleStatusText} onPublish={() => void handlePublish()}
         students={props.students} currentStudentId={props.currentStudentId} onSwitchStudent={guardLeaveId(props.onSwitchStudent)}
@@ -3261,7 +3329,7 @@ export function PlanEditor(props: PlanEditorProps) {
         <h3>{S.sheetImport.publishTitle}</h3>
         {countImportDoubts(weeks) > 0 && <p>{S.sheetImport.publishDoubts(countImportDoubts(weeks))}</p>}
         {pastTrainingWeeks.length > 0 && <>
-          <label style={{ display: 'flex', alignItems: 'start' }}><input type="checkbox" checked={backfillOnPublish} onChange={e => setBackfillOnPublish(e.target.checked)} />{S.sheetImport.backfill(pastTrainingWeeks.length)}</label>
+          <label><input type="checkbox" checked={backfillOnPublish} onChange={e => setBackfillOnPublish(e.target.checked)} />{S.sheetImport.backfill(pastTrainingWeeks.length)}</label>
           {pastDoubtCount > 0 && <small>{S.sheetImport.pastDoubts(pastDoubtCount)}</small>}
         </>}
         <footer><button onClick={() => setPublishConfirmOpen(false)}>{S.common.cancel}</button><button className="primary" onClick={() => void handlePublish(true, true)}>{S.editor.publishToStudent}</button></footer>
@@ -3288,7 +3356,7 @@ export function PlanEditor(props: PlanEditorProps) {
       )}
       <div className={props.embedded ? "embedded-plan-layout" : "plan-with-rail block-layout"}>
         {!props.embedded?.collapsed && <div className={props.embedded ? "embedded-plan-grid" : "scroller"} hidden={props.embedded?.collapsed} ref={scrollerRef} aria-readonly={readOnly || undefined}>
-          {readOnly && !props.embedded && <div role="status" className="block-readonly">{studentEnded ? <><button disabled>{S.editor.newPlan}</button><button disabled>{S.workspace.studentRail.import}</button><span>{S.workspace.studentRail.readOnlyHint}</span></> : S.editor.historyReadOnlyBanner}</div>}
+          {readOnly && !props.embedded && !props.samplePreview && <div role="status" className="block-readonly">{studentEnded ? <><button disabled>{S.editor.newPlan}</button><button disabled>{S.workspace.studentRail.import}</button><span>{S.workspace.studentRail.readOnlyHint}</span></> : S.editor.historyReadOnlyBanner}</div>}
           <CycleComparison enabled={!!props.previousCycle} layout={blockLayout} rows={comparisonRows?.length ?? 7}>
           {props.previousCycle && <PreviousCycle key={props.previousCycle.plan.id} cycle={props.previousCycle} coachId={props.coachId}
             editorProps={{ studentName, studentId: props.studentId, student: props.student, exerciseIndex: props.exerciseIndex,
@@ -3298,13 +3366,14 @@ export function PlanEditor(props: PlanEditorProps) {
               onAnnotationPrepared: props.onAnnotationPrepared, onStudentChanged: props.onStudentChanged, onVideoViewed: props.onVideoViewed,
               onRefreshVideos: props.onRefreshVideos, onOpenVideos: props.onOpenVideos }}
             presentation={{ crossCycleFill: readOnly ? undefined : crossCycleFill, active: previousActive, layout: blockLayout, onLayout: setBlockLayout, comparisonRows,
-              showActuals, setLogs, studentFeedback, logsFailed: setLogsFailed, retryLogs: () => setSetLogsRetry(value => value + 1), beforeUnbind: confirmLeave, historyTarget, onDirtyChange: setPreviousDirty, onSavingChange: setPreviousSaving, otherSaving: saving || publishingVisible, runWrite }} />}
+              showActuals, setLogs, studentFeedback, logsReady, logsFailed: setLogsFailed, retryLogs: () => setSetLogsRetry(value => value + 1), beforeUnbind: confirmLeave, historyTarget, onDirtyChange: setPreviousDirty, onSavingChange: setPreviousSaving, otherSaving: saving || publishingVisible, runWrite }} />}
           <div ref={weeksRef} data-current-cycle={props.previousCycle ? '' : undefined}>
             {props.previousCycle && <header className="cycle-bar"><CycleHeading name={props.planName} start={planStartDate} count={weeks.length} status={props.planStatus} /></header>}
             <BlockGrid crossCycleFill={props.embedded?.crossCycleFill} incomingFill={incomingFill} comparisonRows={comparisonRows} showRestDays={showRestDays} layout={blockLayout} onLayout={setBlockLayout} onConfirmWeekImport={num => setWeeksWithHistory(prev => prev.map(week => week.num === num ? { ...week, importDoubts: undefined } : week))} weeks={props.embedded ? weeks.slice(-props.embedded.shown) : weeks} startDate={planStartDate} weekdays={blockWeekdays} extraWeekdays={extraWeekdays} editing={editingDay}
+              canCopyWeekToNext={canCopyWeekToNext} onCopyWeekToNext={copyWeekToNext}
               selectedDays={daySelection.days} selectedRows={selectedRowIds} readOnly={readOnly}
               rowTier={rowTier} onClose={closeBlockEditor} onReorderRow={reorderRow} onRowDragState={setRowDragState}
-              showActuals={showActuals} actualsForRow={actualsForRow} studentAddedByDay={studentAddedByDay}
+              dayProgress={dayProgress} showActuals={showActuals} actualsForRow={actualsForRow} studentAddedByDay={studentAddedByDay}
               exerciseName={id => { const names = props.exerciseIndex?.namesById(id); return names ? fmt.exerciseName(names) : id }}
               feedbackDayMarker={feedbackDayMarker} highlightedDayId={feedback ? hoveredFeedbackDay ?? feedback.dayId : null}
               onHoverDay={id => { if (feedback) setHoveredFeedbackDay(id) }}
@@ -3449,6 +3518,10 @@ export function PlanEditor(props: PlanEditorProps) {
           }}>{selectedBlockDay && isBlockTrainingDay(selectedBlockDay) ? S.editor.setRestDay : S.editor.setTrainingDay}</button>
         <button type="button" role="menuitem" onClick={() => { void copySelectedDay(); setBlockMenu(null) }}>{S.editor.blockCopy}</button>
         <button type="button" role="menuitem" disabled={readOnly} onClick={() => { if (clipboardStore.read()?.kind === 'row') void pasteSelectedRows(); else void pasteSelectedDay(); setBlockMenu(null) }}>{S.editor.blockPaste}</button>
+        <button type="button" role="menuitem" className="block-copy-week-menu" disabled={!selectedBlockWeek || !canCopyWeekToNext(selectedBlockWeek)}
+          onClick={() => { if (selectedBlockWeek) copyWeekToNext(selectedBlockWeek.num); setBlockMenu(null) }}>
+          <CopyToNextWeekIcon />{S.editor.copyWeekToNextMenu}
+        </button>
         <button type="button" role="menuitem" disabled={readOnly} onClick={() => { handleClearDay(); setBlockMenu(null) }}>{S.editor.blockClear}</button>
         <button type="button" role="menuitem" disabled={readOnly || !selectedBlockDay || !isBlockOccupiedDay(selectedBlockDay) || deleteBlockLocked}
           title={deleteBlockLocked ? S.editor.blockDeleteLocked : undefined}

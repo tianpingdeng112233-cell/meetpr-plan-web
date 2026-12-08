@@ -1,7 +1,9 @@
-import { ServiceTermDateInput } from './ServiceTermDateInput'
-import { localDate } from './serviceTerm'
+import { useVip, acceptGate } from '../vip/context'
+import { showVipGate } from '../../api/vipGate'
+import { ApiException } from '../../api/client'
+import { addServiceMonths, localDate } from './serviceTerm'
 import { previouslyEnded } from './studentRailModel'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { acceptBindRequest, rejectBindRequest } from '../../api/coach'
 import type { CoachBindRequest } from '../../api/types'
 import { kg, profileLine, shortDate, techniqueStyleLine } from './WorkspaceCommon'
@@ -12,7 +14,7 @@ export const REQUEST_POLL_INTERVAL_MS = 60_000
 interface Props {
   requests: CoachBindRequest[]
   onRequestsChanged: (rows: CoachBindRequest[]) => void
-  onAccepted: () => void | Promise<void>
+  onAccepted: (request: CoachBindRequest) => void | Promise<void>
 }
 
 function requestTime(value: string): string {
@@ -29,38 +31,86 @@ function requestTime(value: string): string {
     : `${part('month')} ${part('day')}, ${part('hour')}:${part('minute')}`
 }
 
-function requestSummary(request: CoachBindRequest): string {
+function requestSummary(request: CoachBindRequest, compact = false): string {
   const profile = request.onboarding
   const training = profile.training_years == null ? S.workspace.requests.experienceMissing : S.workspace.trainingYears(profile.training_years)
-  return S.workspace.requests.selfReportSummary(kg(profile.squat_1rm_kg), kg(profile.bench_1rm_kg), kg(profile.deadlift_1rm_kg), training)
+  const squat = kg(profile.squat_1rm_kg), bench = kg(profile.bench_1rm_kg), deadlift = kg(profile.deadlift_1rm_kg)
+  return compact ? `S ${squat} / B ${bench} / D ${deadlift} · ${training}`
+    : S.workspace.requests.selfReportSummary(squat, bench, deadlift, training)
+}
+
+type Decision = 'accept' | 'reject'
+type Term = 'one' | 'three' | 'custom' | 'skip'
+
+function RequestDecision({ request, decision, onClose, onConfirm }: {
+  request: CoachBindRequest; decision: Decision; onClose: () => void
+  onConfirm: (date?: string) => Promise<void>
+}) {
+  const { enforced } = useVip()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [term, setTerm] = useState<Term>('skip')
+  const [custom, setCustom] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => { dialog.current?.showModal?.() }, [])
+  const copy = S.workspace.requests
+  const accepting = decision === 'accept'
+  const title = accepting ? copy.acceptTitle : copy.rejectConfirm(request.display_name)
+  const until = term === 'custom' ? custom : term === 'skip' ? '' : addServiceMonths(localDate(), term === 'one' ? 1 : 3)
+  const date = until ? new Date(until + 'T12:00:00') : null
+  const submit = async () => {
+    if (busy || (term === 'custom' && !until)) return
+    setBusy(true)
+    setError('')
+    try { await onConfirm(until || undefined) }
+    catch (cause) {
+      if (cause instanceof ApiException && cause.code === 'ENTITLEMENT_REQUIRED') {
+        if (enforced) { onClose(); return }
+        setError(S.editor.saveFailureReasons.rejected)
+      } else {
+        setError(cause instanceof Error ? cause.message : S.common.retry)
+      }
+      setBusy(false)
+    }
+  }
+  return <dialog ref={dialog} role="dialog" aria-label={title} aria-modal="true" className={`request-dialog ${decision}`}
+    onCancel={event => { event.preventDefault(); if (!busy) onClose() }} onKeyDown={event => event.stopPropagation()}>
+    <header><h2>{title}</h2><button type="button" aria-label={S.common.close} disabled={busy} onClick={onClose}>×</button></header>
+    <form onSubmit={event => { event.preventDefault(); void submit() }}>
+      {accepting && <>
+        <div className="request-dialog-student"><span className="request-avatar">{request.display_name.slice(0, 1)}</span>
+          <span><b>{request.display_name}</b><small>{requestSummary(request, true)}</small></span></div>
+        <fieldset disabled={busy}><legend>{copy.term}</legend><div className="request-term-options">
+          {(['one', 'three', 'custom', 'skip'] as const).map((option, i) => <button key={option} type="button"
+            aria-pressed={term === option} onClick={() => setTerm(option)}>{copy.months[i]}</button>)}
+        </div></fieldset>
+        {term !== 'skip' && <label className="request-until">{S.workspace.serviceTerm.label}
+          {term === 'custom' ? <input type="date" required value={custom} disabled={busy} onChange={e => setCustom(e.target.value)} />
+            : date && <b>{resolveLocale() === 'en' ? date.toLocaleDateString('en-US', { dateStyle: 'long' })
+              : `${date.getFullYear()} 年 ${date.getMonth() + 1} 月 ${date.getDate()} 日`}</b>}
+        </label>}
+      </>}
+      {error && <p role="alert">{error}</p>}
+      <footer><button type="button" onClick={onClose} disabled={busy}>{S.common.cancel}</button>
+        <button type="submit" disabled={busy || (term === 'custom' && !until)}>{busy ? copy.processing : copy[decision]}</button></footer>
+    </form>
+  </dialog>
 }
 
 export function RequestsPanel({ requests, onRequestsChanged, onAccepted }: Props) {
+  const vip = useVip()
   const [open, setOpen] = useState<Set<string>>(new Set())
-  const [busy, setBusy] = useState('')
-  const [serviceDates, setServiceDates] = useState<Record<string, string>>({})
-  const remove = (id: string) => onRequestsChanged(requests.filter((request) => request.id !== id))
-
-  const accept = async (request: CoachBindRequest) => {
-    setBusy(request.id)
-    try {
-      await acceptBindRequest(request.id, serviceDates[request.id] || undefined)
-      remove(request.id)
-      await onAccepted()
-    } finally {
-      setBusy('')
-    }
-  }
-
-  const reject = async (request: CoachBindRequest) => {
-    if (!window.confirm(S.workspace.requests.rejectConfirm(request.display_name))) return
-    setBusy(request.id)
-    try {
-      await rejectBindRequest(request.id)
-      remove(request.id)
-    } finally {
-      setBusy('')
-    }
+  const [choice, setChoice] = useState<{ id: string; decision: Decision } | null>(null)
+  const request = requests.find(row => row.id === choice?.id)
+  const latest = useRef(requests)
+  latest.current = requests
+  const confirm = async (date?: string) => {
+    if (!request || !choice) return
+    if (choice.decision === 'accept') await acceptBindRequest(request.id, date, request.display_name)
+    else await rejectBindRequest(request.id)
+    onRequestsChanged(latest.current.filter(row => row.id !== request.id))
+    setChoice(null)
+    if (choice.decision === 'accept') await onAccepted(request)
   }
 
   const toggle = (id: string) => {
@@ -87,14 +137,12 @@ export function RequestsPanel({ requests, onRequestsChanged, onAccepted }: Props
         {requests.length === 0 && (
           <div className="requests-empty">
             <span>{S.workspace.overview.requestsEmpty}</span>
-            <small>{S.workspace.overview.requestsHint}</small>
           </div>
         )}
         {requests.map((request) => {
           const endedDate = previouslyEnded(request)
           const profile = request.onboarding
           const expanded = open.has(request.id)
-          const processing = busy === request.id
           return (
             <section className={`request-card${expanded ? ' expanded' : ''}`} key={request.id}>
               <div
@@ -131,35 +179,20 @@ export function RequestsPanel({ requests, onRequestsChanged, onAccepted }: Props
                   {profile.note_to_coach && <blockquote>“{profile.note_to_coach}”</blockquote>}
                 </div>
               )}
-              <form className="request-actions" onSubmit={event => { event.preventDefault(); void accept(request) }}>
-                <div className="request-term-fields">
-                  <ServiceTermDateInput optional value={serviceDates[request.id] ?? ''} base={localDate()} disabled={processing}
-                    onChange={value => setServiceDates(previous => ({ ...previous, [request.id]: value }))} />
-                </div>
-                <div className="request-decision-buttons">
-                  <button
-                    type="button"
-                    className="request-reject"
-                    disabled={processing}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      void reject(request)
-                    }}
-                  >{S.workspace.requests.reject}</button>
-                  <button
-                    type="submit"
-                    className="accept"
-                    disabled={processing}
-                  >{processing ? S.workspace.requests.processing : S.workspace.requests.accept}</button>
-                </div>
-              </form>
-              <p className="request-service-hint">{S.workspace.requests.serviceTermHint}</p>
+              <div className="request-actions request-decision-buttons">
+                <button type="button" className="request-reject" onClick={() => setChoice({ id: request.id, decision: 'reject' })}>{S.workspace.requests.reject}</button>
+                <button type="button" className="accept" onClick={() => {
+                  const gate = vip.enforced && acceptGate(vip.state, request.display_name)
+                  if (gate) showVipGate(gate)
+                  else setChoice({ id: request.id, decision: 'accept' })
+                }}>{S.workspace.requests.accept}</button>
+              </div>
             </section>
           )
         })}
       </div>
-
-
+      {choice && request && <RequestDecision key={choice.id} decision={choice.decision} request={request}
+        onClose={() => setChoice(null)} onConfirm={confirm} />}
     </section>
   )
 }

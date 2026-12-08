@@ -15,17 +15,17 @@ const overlay: CSSProperties = {
   zIndex: 140,
   display: 'grid',
   placeItems: 'center',
-  background: 'color-mix(in srgb, var(--bg) 68%, transparent)',
+  background: 'var(--dialog-scrim)',
 }
 
 const panel: CSSProperties = {
   width: 430,
   maxWidth: 'calc(100vw - 32px)',
   boxSizing: 'border-box',
-  borderRadius: 'var(--r-md)',
+  borderRadius: 20,
   border: '1px solid var(--border-strong)',
   background: 'var(--surface-2)',
-  boxShadow: 'var(--elev-modal)',
+  boxShadow: 'var(--dialog-shadow)',
   padding: 22,
   display: 'grid',
   gap: 'var(--sp-base)',
@@ -34,7 +34,7 @@ const panel: CSSProperties = {
 const secondaryButton: CSSProperties = {
   height: 36,
   padding: '0 14px',
-  borderRadius: 'var(--r-md)',
+  borderRadius: 'var(--r-pill)',
   border: '1px solid var(--border-strong)',
   background: 'transparent',
   color: 'var(--fg-secondary)',
@@ -45,15 +45,15 @@ const secondaryButton: CSSProperties = {
 
 const primaryButton: CSSProperties = {
   ...secondaryButton,
-  borderColor: 'var(--fg-primary)',
-  background: 'var(--fg-primary)',
-  color: 'var(--bg)',
+  borderColor: 'var(--ink)',
+  background: 'var(--ink)',
+  color: 'var(--white)',
 }
 
 const field: CSSProperties = {
   height: 36,
   padding: '0 10px',
-  borderRadius: 'var(--r-md)',
+  borderRadius: 12,
   border: '1px solid var(--border-strong)',
   background: 'var(--surface-1)',
   color: 'var(--fg-primary)',

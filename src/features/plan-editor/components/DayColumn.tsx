@@ -25,7 +25,7 @@ import {
   rowPctAnchor,
   rowWeightBoxes,
 } from '../intensityModel'
-import { actualIntensityChip, actualRpe, actualWeightTone, formatActualWeight, splitActualSets, type ActualSet, type StudentAddedExercise } from '../actuals'
+import { actualIntensityChip, actualRpe, filledSetPrescription, actualWeightTone, formatActualWeight, splitActualSets, type ActualSet, type StudentAddedExercise } from '../actuals'
 import type { LoadMode, RowIntensity } from '../types'
 import { compactTonnage, summarizeDaySection, type DaySectionSummary } from '../weeklySummary'
 import {
@@ -115,7 +115,7 @@ interface Props {
 }
 
 const head: React.CSSProperties = {
-  fontFamily: 'var(--font-mono)', fontSize: 9, letterSpacing: '.06em',
+  fontFamily: 'var(--font-mono)', fontSize: 'var(--day-heading-size, 9px)', letterSpacing: '.06em',
   color: 'var(--mut)', textTransform: 'uppercase',
 }
 const stop = (e: React.MouseEvent) => e.stopPropagation()
@@ -298,7 +298,7 @@ function PlanShiftControl({ control, dayName }: {
 
 const baseInput: React.CSSProperties = {
   background: 'transparent', border: '1px solid transparent', borderRadius: 3,
-  color: 'var(--txt)', fontSize: 11, fontFamily: 'var(--font-sans)', outline: 'none',
+  color: 'var(--txt)', fontSize: 'var(--day-input-size, 11px)', fontFamily: 'var(--font-sans)', outline: 'none',
   padding: '1px 2px', boxSizing: 'border-box', fontVariantNumeric: 'tabular-nums',
 }
 
@@ -401,7 +401,7 @@ function SetsInput({ count, disabled, aux, onCommit, onSelect, onDraftChange }: 
         setDraft(null)
         onDraftChange?.(null)
       }}
-      style={{ ...baseInput, width: '100%', textAlign: 'center', color: 'var(--txt)', fontFamily: 'var(--font-mono)', fontWeight: 500 }}
+      style={{ ...baseInput, width: '100%', textAlign: 'center', color: 'var(--txt)', fontFamily: 'var(--font-mono)', fontSize: 'var(--day-number-size, 11px)', fontWeight: 500 }}
     />
   )
 }
@@ -457,6 +457,11 @@ function ActualLine({ row, actuals, kind, e1rm = null, highlightedSetIndex }: {
   // Legacy rows without provenance are locked once logged and retain that count.
   const { prescribed, extra } = splitActualSets(actuals, row ? row.opaqueSets?.length ?? row.boxes.length : 0)
   const renderChip = (set: ActualSet, added: boolean, position: number) => {
+    if (set.filled_by && row && !added) {
+      const { load, reps, effort } = filledSetPrescription(row, set)
+      return <span key={set.set_index} className={`actual-chip system-filled${set.set_index === highlightedSetIndex ? ' overview-set-highlight' : ''}`}
+        title={S.editor.systemFilled}>{kind === 'weight' ? `${load}×${reps}` : effort}</span>
+    }
     const rpe = actualRpe(set)
     const chip = kind === 'weight'
       ? { text: formatActualWeight(set), tone: row && !added ? actualWeightTone(row, set.set_index, set) : 'added' }
@@ -1130,7 +1135,7 @@ export function DayColumn({
                     onCompositionStart={() => onNameCompositionStart?.(row.id)}
                     onCompositionEnd={() => onNameCompositionEnd?.(row.id)}
                     onBlur={() => onNameBlur(row.id)}
-                    style={{ ...baseInput, flex: 1, minWidth: 0, color: 'var(--txt)', fontWeight: 500 }}
+                    style={{ ...baseInput, flex: 1, minWidth: 0, color: 'var(--txt)', fontWeight: resolveTier(row) === 'aux' ? 500 : 'var(--day-name-weight, 500)' }}
                   />
                   {row.ku && <span className="row-mark bound">✓</span>}
                   {row.custom && <span className="row-mark custom">{S.editor.customMark}</span>}
@@ -1179,7 +1184,7 @@ export function DayColumn({
                     onValue={(value) => {
                       edit((r) => ({ ...r, reps: value === '' ? '—' : value }))
                     }}
-                    style={{ ...baseInput, width: '100%', minWidth: 0, textAlign: 'center', color: 'var(--txt)', fontFamily: 'var(--font-mono)', fontWeight: 500 }} />
+                    style={{ ...baseInput, width: '100%', minWidth: 0, textAlign: 'center', color: 'var(--txt)', fontFamily: 'var(--font-mono)', fontSize: 'var(--day-number-size, 11px)', fontWeight: 500 }} />
                   <button type="button" className="reps-failure-toggle" aria-pressed={row.reps === STABLE_ZH.failureReps}
                     disabled={readOnly || row.hasLogs} onClick={event => {
                       stop(event); selectCell(row.id, 'reps')
@@ -1224,7 +1229,7 @@ export function DayColumn({
                   <input value={row.note} inputMode="text" onClick={stop} placeholder={blockView ? S.editor.blockNote : ""}
                     disabled={readOnly || row.hasLogs}
                     onChange={(e) => edit((r) => ({ ...r, note: e.target.value }))}
-                    style={{ ...baseInput, width: '100%', fontSize: 10, color: 'var(--txt)', paddingRight: 14 }} />
+                    style={{ ...baseInput, width: '100%', fontSize: 'var(--day-input-size, 10px)', color: 'var(--txt)', paddingRight: 14 }} />
                   {!row.hasLogs && (
                     <span className="rowdel" title={S.editor.deleteRow}
                       onClick={(e) => { e.stopPropagation(); onDeleteRow(row.id) }}>✕</span>

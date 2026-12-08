@@ -10,6 +10,7 @@ export type PlanAction = 'settings' | 'rename' | 'backfill' | 'complete' | 'dele
 interface Option { id: string; label: string; tag?: string; sub?: string; status?: PlanStatus; startDate?: string }
 
 interface Props {
+  samplePreview?: boolean
   feedbackOpen?: boolean
   pendingVideoCount?: number
   onToggleFeedback?: () => void
@@ -94,9 +95,9 @@ export function TopBar(p: Props) {
     <div className="plan-context-bar block-topbar" data-plan-context-bar="" aria-label={S.editor.planContext}
       style={{ height:56, flex:'0 0 56px', flexWrap:'nowrap', overflowX:'auto', overflowY:'hidden', whiteSpace:'nowrap' }}>
       <Wordmark /><span className="plan-context-divider" />
-      <span className="block-student-name"><small>{S.block.student}</small> {p.studentName}</span>
-      <button ref={planAnchor} data-plan-menu-trigger="" aria-expanded={menu === 'plan'} aria-haspopup="menu" onClick={() => setMenu(menu === 'plan' ? null : 'plan')}><small>{S.block.cycle}</small> {p.planName}{p.planStartDate ? ` · ${mmdd(p.planStartDate)}` : ''}{p.weeksCount ? ` · ${S.common.countWeeks(p.weeksCount)}` : ''} ▾</button>
-      {p.handoffLabel && <small role="status" data-plan-handoff="">{p.handoffLabel}</small>}
+      <span className="block-student-name" title={p.studentName}><small>{S.block.student}</small> {p.studentName}{p.samplePreview && <small className="sample-label">{S.workspace.overview.sampleLabel}</small>}</span>
+      <button ref={planAnchor} data-plan-menu-trigger="" title={p.planName} aria-expanded={menu === 'plan'} aria-haspopup="menu" onClick={() => setMenu(menu === 'plan' ? null : 'plan')}><small>{S.block.cycle}</small> {p.planName}{p.planStartDate ? ` · ${mmdd(p.planStartDate)}` : ''}{p.weeksCount ? ` · ${S.common.countWeeks(p.weeksCount)}` : ''} ▾</button>
+      {p.handoffLabel && <small role="status" data-plan-handoff="" title={p.handoffLabel}>{p.handoffLabel}</small>}
       {p.studentProgress && <button type="button" data-student-progress="" disabled={!p.onOpenStudentCurrent} onClick={() => void p.onOpenStudentCurrent?.()} title={S.workspace.handoff.openCurrent}>
         {p.studentProgress}{p.studentPlanCursor?.kind === 'day' ? ` · W${p.studentPlanCursor.weekNumber}D${p.studentPlanCursor.dayOrdinal}` : ''}
       </button>}
@@ -108,11 +109,11 @@ export function TopBar(p: Props) {
         {S.block.feedback}{!!p.pendingVideoCount && <span data-feedback-count="">{p.pendingVideoCount}</span>}
       </button>
       <button type="button" className="show-actuals" role="switch" aria-label={S.block.showActuals} aria-checked={p.showActuals ?? false} onClick={p.onToggleActuals}>{S.block.showActuals}<i aria-hidden="true" /></button>
-      <span className={`plan-autosave-status${p.publishedDirty ? ' published-dirty' : ''}`} data-testid="plan-save-status" role="status"><span className={p.published ? 'published' : ''} aria-hidden="true" />{p.statusText}</span>
+      {!p.samplePreview && <span className={`plan-autosave-status${p.publishedDirty ? ' published-dirty' : ''}`} data-testid="plan-save-status" role="status" title={p.statusText}><span className={p.published ? 'published' : ''} aria-hidden="true" />{p.statusText}</span>}
       {!p.published && !p.readOnly && p.draftSaveFailed && p.onSave && <button type="button" disabled={p.saving || p.submitDisabled} onClick={p.onSave}>{S.block.retrySave}</button>}
-      <button className="block-primary" disabled={p.studentEnded || p.readOnly || p.saving || p.submitDisabled || (p.published && !p.onSave)} onClick={p.published ? p.onSave : p.onPublish} title={p.studentEnded ? S.workspace.studentRail.readOnlyHint : p.readOnly ? S.editor.historicalReadOnlyHint : undefined}>
+      {!p.samplePreview && <button className="block-primary" disabled={p.studentEnded || p.readOnly || p.saving || p.submitDisabled || (p.published && !p.onSave)} onClick={p.published ? p.onSave : p.onPublish} title={p.studentEnded ? S.workspace.studentRail.readOnlyHint : p.readOnly ? S.editor.historicalReadOnlyHint : undefined}>
         {p.studentEnded ? S.workspace.studentRail.readOnly : p.readOnly ? S.editor.historicalReadOnly : p.saving ? S.editor.saving : p.published ? S.editor.updatePlan : S.editor.publishToStudent}
-      </button>
+      </button>}
 
     </div>
     {menu && rect && createPortal(<>

@@ -1,4 +1,6 @@
 import { isContentBlocked } from '../../api/errors'
+import { ForwardControl } from '../video-forward/ForwardControl'
+import type { ForwardDependencies } from '../video-forward/browser'
 import type { PreparedAnnotation } from '../chat/CommunicationComposer'
 import { createPortal } from 'react-dom'
 import { PortraitVideoWindow } from '../plan-editor/components/PortraitVideoWindow'
@@ -82,12 +84,14 @@ export const videoAssociation = (video: {
 
 export function VideoWorkbench({
   readOnly = false,
+  forwardDeps,
   studentId,
   onRefreshVideos,
   conversation = null,
   onConversationOpened,
   embedded,
 }: {
+  forwardDeps?: ForwardDependencies
   readOnly?: boolean
   embedded: {
     unified?: boolean
@@ -971,6 +975,10 @@ export function VideoWorkbench({
                   ) : (
                     <div className="video-loading">{playbackError || S.video.gettingLink}</div>
                   )}
+                  {!active.video_locked && <ForwardControl
+                    key={JSON.stringify([studentId, active.id, active.exercise_name, active.weight_kg, active.reps, active.rpe, embedded.studentName, active.created_at])}
+                    video={active} url={url} student={embedded.studentName ?? ''} hidden={annotationOpen} deps={forwardDeps}
+                  />}
                   {viewingAnnotation?.annotation_url && !annotationOpen && (
                     <button
                       type="button"
@@ -1074,8 +1082,11 @@ export function VideoWorkbench({
                 </div>
               </div>
               {embedded && <div className="history-progress-track">
+                <div className="history-timeline" aria-hidden="true">
+                  <span className="history-played" style={{ width: `${markerPositionPercent(currentTime * 1000, duration)}%` }} />
+                  {markers.map(marker => <i key={marker.id} className="history-marker-tick" style={{ left: `${markerPositionPercent(marker.time_ms, duration)}%` }} />)}
+                </div>
                 <input className="history-progress" type="range" aria-label={S.video.progress} min={0} max={Number.isFinite(duration) ? duration : 0} step="any" value={currentTime} disabled={!duration} onChange={event => seekTo(Number(event.target.value))} />
-                {markers.map(marker => <i key={marker.id} className={`history-marker-tick ${marker.level}`} style={{ left: `${markerPositionPercent(marker.time_ms, duration)}%` }} />)}
               </div>}
               <div className={embedded ? "video-controls history-transport" : "video-controls"} lang={embedded ? resolveLocale() : undefined}>
                 <button
@@ -1212,7 +1223,7 @@ export function VideoWorkbench({
                                   }
                                 }}
                               >
-                                <i className={`marker-level ${marker.level}`}>{S.block.markerLevel[marker.level]}</i>
+                                {!embedded && <i className={`marker-level ${marker.level}`}>{S.block.markerLevel[marker.level]}</i>}
                                 <time>{embedded ? `${timeLabel(marker.time_ms / 1000)}.${Math.floor(marker.time_ms % 1000 / 100)}` : timeLabel(marker.time_ms / 1000)}</time>
                                 <span>{marker.note}</span>
                                 {marker.annotation_url && <em className="video-marker-annotated" aria-label={S.video.hasAnnotation}>✏️</em>}

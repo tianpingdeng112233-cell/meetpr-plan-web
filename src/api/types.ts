@@ -12,13 +12,15 @@ export type PlanStatus = 'draft' | 'published' | 'completed' | 'paused'
 
 export interface AuthUser {
   id: string
-  phone: string
+  phone: string | null
+  needsPhone?: boolean
   role: UserRole
   createdAt: string
   /** Not returned by /auth/login; optional until the backend provides GET /me. */
   display_name?: string | null
 }
 export interface LoginResponse {
+  needsPhone?: boolean
   user: AuthUser
   accessToken: string
   refreshToken: string
@@ -129,6 +131,7 @@ export interface StudentSetLog {
   completed: boolean
   failed: boolean
   assumed: boolean
+  filled_by?: 'hold' | 'silent' | null
   adhoc: boolean
   logged_date: string
   logged_at: string
@@ -176,6 +179,7 @@ export interface CoachBindRequest {
   onboarding: BindRequestOnboarding
 }
 export interface StudentVideo {
+  video_locked?: boolean
   id: string
   set_log_id: string | null
   plan_exercise_id: string | null

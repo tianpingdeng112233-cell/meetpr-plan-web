@@ -1,9 +1,9 @@
 import { STABLE_ZH } from '../../../i18n/stable-zh'
 import { activeImportDoubts } from '../import/doubts'
 import { actualShorthand, actualShorthandParts } from '../actualShorthand'
-import { actualWeightTone, splitActualSets, type ActualSet, type StudentAddedExercise } from '../actuals'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { blockFillTargets, projectBlockGrid, blockEditColumns, buildBlockGrid, blockTargetDay, blockInsertDates, type BlockLayout, type BlockAddress } from '../blockGridModel'
+import { actualWeightTone, filledSetPrescription, splitActualSets, type ActualSet, type StudentAddedExercise } from '../actuals'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { blockFillTargets, projectBlockGrid, blockEditColumns, buildBlockGrid, blockTargetDay, blockInsertDates, type DayProgress, type BlockLayout, type BlockAddress } from '../blockGridModel'
 import { isRestDay, type DayCol, type ExerciseRow, type Week } from '../types'
 import { displayedRowIntensity, rowIntensityBoxes, rowWeightBoxes } from '../intensityModel'
 import { addDays, DOW_LABELS, mdLabel } from '../mapping'
@@ -35,6 +35,7 @@ interface Props {
   onHoverDay?: (id: string | null) => void
   layout: BlockLayout
   onLayout: (layout: BlockLayout) => void
+  dayProgress?: ReadonlyMap<string, DayProgress>
   showActuals?: boolean
   actualsForRow?: (row: ExerciseRow) => ActualSet[] | null
   studentAddedByDay?: Map<string, StudentAddedExercise[]>
@@ -66,6 +67,8 @@ interface Props {
   onInsert: (weekNumber: number, date: string) => void
   onFill: (source: BlockAddress, endWeek: number) => void
   onWeekday: (dx: number, weekday: number) => void
+  canCopyWeekToNext: (week: Week) => boolean
+  onCopyWeekToNext: (wnum: number) => void
   onContext: (event: React.MouseEvent, week: Week, day: DayCol) => void
 }
 
@@ -85,7 +88,48 @@ function shorthand(row: ExerciseRow): string {
   return [`${row.boxes.length || '—'}×${row.reps === STABLE_ZH.failureReps ? S.editor.failureReps : row.reps}`, load, weight ? `· ${weight}` : ''].filter(Boolean).join(' ')
 }
 
+function DayProgressBadge({ progress }: { progress: DayProgress }) {
+  const text = progress.kind === 'full' ? S.editor.blockFull : progress.kind === 'partial'
+    ? S.editor.blockPartial(progress.count, progress.total) : S.editor.blockUntrained
+  return <span className={`day-progress ${progress.kind}`}>{text}</span>
+}
+
+function FilledShorthand({ row, sets }: { row: ExerciseRow; sets: ActualSet[] }) {
+  const values = sets.map(set => {
+    if (set.filled_by) return filledSetPrescription(row, set)
+    return { load: actualShorthandParts(row, [set]).weight ?? '—', reps: String(set.reps),
+      effort: set.rpe == null ? '—' : `@${Number(set.rpe)}` }
+  })
+  const compact = (parts: string[]) => new Set(parts).size === 1 ? parts[0] : parts.join('/')
+  const effort = compact(values.map(value => value.effort))
+  return <>{sets.length}×{compact(values.map(value => value.reps))}{effort !== '—' && ` ${effort}`} · {sets.map((set, i) =>
+    <Fragment key={set.set_index}>{i > 0 && '/'}{set.filled_by
+      ? <span className="system-filled" title={S.editor.systemFilled}>{values[i].load}</span>
+      : <span className={set.completed && actualWeightTone(row, set.set_index, set) === 'off' ? 'actual-weight-off' : undefined}>{values[i].load}</span>}
+    </Fragment>)}</>
+}
+
+export function CopyToNextWeekIcon() {
+  return <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M9.5 2H3a1 1 0 0 0-1 1v6.5" />
+    <rect x="5" y="5" width="9" height="9" rx="1.5" />
+    <path d="M9.5 7v5m-2-2 2 2 2-2" />
+  </svg>
+}
+
+function CopyWeekButton({ onCopy }: { onCopy: () => void }) {
+  const [hovered, setHovered] = useState(false)
+  return <div className="block-copy-week">
+    <button type="button" aria-label={S.editor.copyToNextWeek} onClick={onCopy}
+      onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}><CopyToNextWeekIcon /></button>
+    {hovered && <span role="tooltip">{S.editor.copyToNextWeek}</span>}
+  </div>
+}
+
 export function BlockGrid(props: Props) {
+  const [hoveredWeek, setHoveredWeek] = useState<number | null>(null)
+  const [focusedLabel, setFocusedLabel] = useState<number | null>(null)
   const grid = buildBlockGrid(props.weeks, props.startDate, props.weekdays, props.extraWeekdays, props.showRestDays)
   const byDay = props.layout === 'by-day'
   const view = projectBlockGrid(grid, props.layout)
@@ -130,6 +174,41 @@ export function BlockGrid(props: Props) {
     scroller.addEventListener('scroll', onScroll)
     return () => { observer?.disconnect(); scroller.removeEventListener('scroll', onScroll) }
   }, [byDay, props.weeks.length, columnWidth, props.comparisonRows])
+  // Remember natural row heights while collapsed, including late font/data changes.
+  const weekCount = props.weeks.length
+  useLayoutEffect(() => {
+    if (byDay || !ref.current || typeof ResizeObserver === 'undefined') return
+    const weeks = ref.current.querySelectorAll<HTMLElement>('.block-week')
+    const record = (week: HTMLElement) => {
+      if (week.querySelector('.is-editing')) return
+      const height = week.getBoundingClientRect().height
+      if (height) week.style.setProperty('--collapsed-height', `${height}px`)
+    }
+    const observer = new ResizeObserver(entries => entries.forEach(entry => record(entry.target as HTMLElement)))
+    weeks.forEach(week => { record(week); observer.observe(week) })
+    return () => observer.disconnect()
+  }, [byDay, weekCount])
+
+  useLayoutEffect(() => {
+    if (byDay || !props.editing) return
+    const cell = ref.current?.querySelector<HTMLElement>('.block-cell.is-editing')
+    const week = cell?.closest<HTMLElement>('.block-week')
+    const scroller = week?.closest<HTMLElement>('.scroller')
+    if (!cell || !week || !scroller) return
+    const align = () => {
+      // The absolute cell spans grid lines 1 / -1, so its containing block
+      // starts at the week, even if the clicked day is several columns across.
+      const inset = 14
+      const left = scroller.getBoundingClientRect().left + scroller.clientLeft + inset - week.getBoundingClientRect().left
+      cell.style.setProperty('--editor-left', `${left}px`)
+      cell.style.setProperty('--editor-width', `${scroller.clientWidth - inset * 2}px`)
+    }
+    align()
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(align) : null
+    observer?.observe(scroller)
+    scroller.addEventListener('scroll', align, { passive: true })
+    return () => { observer?.disconnect(); scroller.removeEventListener('scroll', align) }
+  }, [byDay, props.editing?.wnum, props.editing?.dow])
   useEffect(() => { cleanup.current?.(); setInsertMenu(null); setColumnEditor(null) }, [props.layout])
   useEffect(() => {
     if (!props.editing) return
@@ -276,7 +355,8 @@ export function BlockGrid(props: Props) {
       const bounds = { left: Math.min(x, e.clientX), top: Math.min(y, e.clientY), right: Math.max(x, e.clientX), bottom: Math.max(y, e.clientY) }
       setRectangle({ left: bounds.left, top: bounds.top, width: bounds.right - bounds.left, height: bounds.bottom - bounds.top })
       const intersects = (el: Element) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.left < bounds.right && r.right > bounds.left && r.top < bounds.bottom && r.bottom > bounds.top }
-      const cells = [...(ref.current?.querySelectorAll<HTMLElement>('[data-block-week]') ?? [])].filter(el => el.style.visibility !== 'hidden' && intersects(el))
+      const candidates = origin.classList.contains('is-editing') ? [origin] : [...(ref.current?.querySelectorAll<HTMLElement>('[data-block-week]') ?? [])]
+      const cells = candidates.filter(el => el.style.visibility !== 'hidden' && intersects(el))
       const days = cells.flatMap(el => el.dataset.dow == null ? [] : [{ wnum: Number(el.dataset.blockWeek), dow: Number(el.dataset.dow) }])
       const rows = cells.length === 1 ? [...cells[0].querySelectorAll<HTMLElement>('[data-rowid]')].filter(intersects).map(el => el.dataset.rowid!) : []
       props.onSelectRectangle(days, rows)
@@ -287,7 +367,7 @@ export function BlockGrid(props: Props) {
     window.addEventListener('mousemove', move); window.addEventListener('mouseup', finish); window.addEventListener('blur', finish)
   }
 
-  return <div className="block-grid" data-layout={props.layout} ref={ref} style={{ '--block-columns': totalColumns, ...(byDay ? { '--block-column-width': `${columnWidth}px`, width: `${84 + totalColumns * (columnWidth + 10)}px` } : {}) } as React.CSSProperties}
+  return <div className="block-grid" data-multi-day={props.selectedDays.size > 1 || undefined} data-layout={props.layout} ref={ref} style={{ '--block-columns': totalColumns, ...(byDay ? { '--block-column-width': `${columnWidth}px`, width: `${84 + totalColumns * (columnWidth + 10)}px` } : {}) } as React.CSSProperties}
     onMouseDown={startRectangle} onClickCapture={event => { if (suppressClick.current) { event.stopPropagation(); event.preventDefault() } }}>
     <div className="block-column-row"><div className="block-layout-switch">
       {byDay && hiddenWeeks > 0 && <span className="block-hidden-weeks">‹ W{props.weeks[hiddenWeeks - 1]?.num}</span>}
@@ -318,10 +398,16 @@ export function BlockGrid(props: Props) {
         const before = ordered[i - 1], after = ordered[i]
         return { before, after, dates: blockInsertDates(week, props.startDate!, before?.day?.dow ?? null, after?.day?.dow ?? null) }
       }).filter(gap => gap.dates.length > 0)
-      return <div key={week.num} className="block-week weekband" data-week-slot="" data-wnum={week.num}>
-        <div className="block-week-label" tabIndex={0} style={byDay ? { gridColumn: index + 2, gridRow: 1 } : undefined}>
+      const showCopy = props.canCopyWeekToNext(week) && (hoveredWeek === week.num || focusedLabel === week.num)
+      return <div key={week.num} className="block-week weekband" data-week-slot="" data-wnum={week.num}
+        onMouseEnter={() => setHoveredWeek(week.num)} onMouseLeave={() => setHoveredWeek(null)}>
+        <div className={`block-week-label${showCopy ? ' shows-copy' : ''}`} tabIndex={0}
+          onFocus={() => setFocusedLabel(week.num)}
+          onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocusedLabel(null) }}
+          style={byDay ? { gridColumn: index + 2, gridRow: 1 } : undefined}>
           <b>W{week.num}</b><span>{props.startDate ? mdLabel(addDays(props.startDate, (week.num - 1) * 7)) : week.range.split(/[–—~]/)[0]}</span>
           {week.isCurrent && <mark>{byDay ? S.editor.blockCurrentWeek : S.editor.currentWeek}</mark>}
+          {showCopy && <CopyWeekButton onCopy={() => props.onCopyWeekToNext(week.num)} />}
           {!!activeImportDoubts(week.importDoubts).length && !week.days.some(day => day.rows.length) && <div className="import-empty-week" data-import-week={week.num}>
             {activeImportDoubts(week.importDoubts).map(kind => <span key={kind} title={S.sheetImport.doubtHints[kind]}>{S.sheetImport.doubts[kind]}</span>)}
             <button disabled={props.readOnly} onClick={() => props.onConfirmWeekImport?.(week.num)}>{S.sheetImport.confirm}</button>
@@ -340,6 +426,7 @@ export function BlockGrid(props: Props) {
           const preview = incoming || (fill && fillTargets.some(target => target.weekNumber === week.num && target.dx === cell.dx))
           const resting = !!props.showRestDays && !!day && isRestDay(day)
           const rows = day && !resting ? orderRowsForDisplay(day.rows, props.rowTier) : []
+          const progress = day?.serverDayId && props.dayProgress?.get(day.serverDayId)
           const dragLocked = rows.some(row => row.hasLogs)
           const selectedCount = rows.filter(row => props.selectedRows.has(row.id)).length
           const fillRows = incoming ? incoming.day.rows : fill && preview ? grid.rows.find(row => row.week.num === fill.source.weekNumber)?.cells[cell.dx]?.day?.rows ?? [] : []
@@ -348,13 +435,13 @@ export function BlockGrid(props: Props) {
             onMouseEnter={() => props.onHoverDay?.(day?.serverDayId ?? null)} onMouseLeave={() => props.onHoverDay?.(null)}
             data-block-day-id={day?.serverDayId ?? undefined} data-block-week={week.num} data-dx={cell.dx} data-dow={day?.dow} tabIndex={day ? 0 : -1}
             aria-label={cell.dayNumber ? `W${week.num} D${cell.dayNumber}` : `W${week.num} ${DOW_LABELS[grid.columns[cell.dx].weekday]}`}
-            style={{ gridColumn: editing && editColumns ? `${editColumns.start + 2} / ${byDay ? editColumns.end + 2 : -1}` : position.column + 2,
+            style={{ gridColumn: editing && editColumns ? (byDay ? `${editColumns.start + 2} / ${editColumns.end + 2}` : '1 / -1') : position.column + 2,
               gridRow: byDay ? position.row + 2 : 1, visibility: covered ? 'hidden' : undefined }}
             onClick={event => { if (day) props.onOpen(week, day, event) }}
             onContextMenu={event => { if (day) props.onContext(event, week, day) }}
             onKeyDown={event => { if (day && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) { event.preventDefault(); const bounds = event.currentTarget.getBoundingClientRect(); props.onContext({ preventDefault() {}, clientX: bounds.left + 16, clientY: bounds.top + 24 } as React.MouseEvent, week, day); return }; if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); event.stopPropagation(); event.currentTarget.click() } }}>
             {editing && day ? props.renderDay(week, day, cell.dx, cell.dayNumber ?? cells.filter(c => c.day && c.day.dow < day.dow).length + 1) : <>
-              <div className="block-date"><span>{cell.dayNumber ? `D${cell.dayNumber} · ${day?.dateLabel}` : day?.dateLabel}</span>{day?.shiftBadge && <span data-shift-badge="">{S.editor.shifted}</span>}{(day?.completedAt || (rows.length > 0 && rows.every(row => row.hasLogs))) && <span>✓ {S.editor.blockDone}</span>}{day && props.feedbackDayMarker?.(day)}{day && !props.showActuals && props.addedDayMarkers?.(day)}</div>
+              <div className="block-date"><span>{cell.dayNumber ? `D${cell.dayNumber} · ${day?.dateLabel}` : day?.dateLabel}</span>{day?.shiftBadge && <span data-shift-badge="">{S.editor.shifted}</span>}{progress && <DayProgressBadge progress={progress} />}{day && props.feedbackDayMarker?.(day)}{day && !props.showActuals && props.addedDayMarkers?.(day)}</div>
               {props.showRestDays && day && <button type="button" data-day-menu className="block-day-menu" aria-label={S.editor.dayMenu} onClick={event => { event.stopPropagation(); props.onContext(event, week, day) }}>···</button>}
               {resting && <div className="block-rest"><span aria-hidden="true">—</span><strong>{S.editor.restDay}</strong>{!!day?.rows.length && <small>{S.editor.retainedActions(day.rows.length)}</small>}</div>}
               {day && !resting && rows.length === 0 && !props.readOnly && <span className="block-empty">
@@ -377,7 +464,7 @@ export function BlockGrid(props: Props) {
                 onDragStart={event => event.preventDefault()}
                 onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); event.currentTarget.click() } }}
                 onClick={event => { event.stopPropagation(); if (day) props.onSelectRow(week, day, row.id, { toggle: event.metaKey || event.ctrlKey, range: event.shiftKey }) }}>
-                <span>{name}</span><div className="block-brick-summary"><code>{actualParts ? <>{actualParts.setsAndEffort}{actualParts.weight != null && <> · <span className={weightOff ? 'actual-weight-off' : undefined}>{actualParts.weight}</span></>}</> : summary}</code><span className="block-brick-status">{row.hasLogs && <span>✓</span>}{props.videoMarker?.(row)}</span></div>
+                <span>{name}</span><div className="block-brick-summary"><code>{actual && actuals.some(set => set.filled_by) ? <FilledShorthand row={row} sets={actuals} /> : actualParts ? <>{actualParts.setsAndEffort}{actualParts.weight != null && <> · <span className={weightOff ? 'actual-weight-off' : undefined}>{actualParts.weight}</span></>}</> : summary}</code><span className="block-brick-status">{row.hasLogs && <span>✓</span>}{props.videoMarker?.(row)}</span></div>
               </div>})}
               {props.showActuals && day?.serverDayId && props.studentAddedByDay?.get(day.serverDayId)?.map(added => <div key={added.exerciseId}
                 className={`block-brick student-added-brick${props.highlightedVideo?.dayId === day.serverDayId && props.highlightedVideo?.addedExerciseId === added.exerciseId ? ' video-highlight' : ''}`}

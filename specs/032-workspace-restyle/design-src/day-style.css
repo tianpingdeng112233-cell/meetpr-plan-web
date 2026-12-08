@@ -1,0 +1,30 @@
+/* 单日展开 · 内部按统一风格重做（12/03 David）：白底、暖色分隔线、每个动作一张暖灰圆角条、输入框和下拉框圆角加暖色描边、字号从 8–10px 提到 11–13px。列和内容不变。 */
+.day.sel.week-band-day,.block-cell.is-editing .daygrid{background:#fff!important}
+.block-edit-head{padding:14px 18px 10px!important}
+.block-edit-head strong{font-size:17px!important;font-weight:700;letter-spacing:.01em}
+.block-edit-date,.block-edit-date *{font-size:13px!important;color:#8a7561!important}
+.day-shift-action{border-radius:999px!important;border-color:#e0d9ce!important;padding:0 12px!important;height:28px!important;color:#111827!important;background:#fff!important}
+.block-edit-actions{color:#9ca3af;font-size:12px}
+.block-cell.is-editing .gridhead{background:#fbf9f6!important;border-top:1px solid #f0ebe3;border-bottom:1px solid #f0ebe3;height:28px}
+.block-cell.is-editing .gridhead .gcell{background:transparent!important;font-size:11px!important;color:#8a7561!important;letter-spacing:.04em}
+.block-cell.is-editing .tierhead{background:transparent!important;padding-top:10px;height:34px}
+.block-cell.is-editing .tierhead-label{font-size:12px!important;font-weight:600;color:#111827!important}
+.block-cell.is-editing .tierhead-summary,.block-cell.is-editing .tierhead-tonnage{font-size:11px!important;color:#9ca3af!important}
+.block-cell.is-editing .exrow{background:#fbf9f6!important;border-color:#eee8de!important;border-radius:12px!important}
+.block-cell.is-editing .exrow.locked{opacity:1}
+.block-cell.is-editing .exrow input{font-size:13px!important}
+.block-cell.is-editing .gcell[data-c="name"] input{font-weight:600}
+.block-cell.is-editing .exrow.aux .gcell[data-c="name"] input{font-weight:500}
+.block-cell.is-editing .gcell[data-c="sets"],.block-cell.is-editing .gcell[data-c="reps"]{font-family:var(--font-mono);font-size:14px}
+.block-cell.is-editing input.plan-cell,.block-cell.is-editing select{border-radius:8px!important;border-color:#e0d9ce!important;background-color:#fff!important;font-size:12px!important}
+.block-cell.is-editing select{font-size:12px!important}
+.block-cell.is-editing .reps-failure-toggle{border-radius:999px!important;border-color:#e0d9ce!important;color:#8a7561!important;padding:0 8px!important}
+.block-cell.is-editing .intensity-mode-toggle{border-radius:999px!important;border-color:#e0d9ce!important;font-size:10px!important;padding:0 6px!important;width:auto!important;color:#8a7561!important}
+.block-cell.is-editing .row-mark{border-radius:6px!important;border-color:#e6dfd3!important}
+.block-cell.is-editing .actual-line{border-color:#eee8de!important}
+.block-cell.is-editing .actual-tag{font-size:10px!important;color:#8a7561!important}
+.block-cell.is-editing .actual-chip{font-size:11px!important;border-radius:999px!important;padding:1px 7px!important}
+.block-cell.is-editing .actual-chip.tone-ok{background:#fdf4e3!important;color:#4b3a24!important}
+.block-cell.is-editing .week-band-section-add{border:0!important;border-top:1px dashed #e6dfd3!important;font-size:12px!important;color:#6b7280!important;height:34px}
+.block-edit-footer{font-size:11px!important;color:#9ca3af!important;border-top:1px solid #f0ebe3;padding-inline:18px!important}
+.block-fill-handle{display:none!important}

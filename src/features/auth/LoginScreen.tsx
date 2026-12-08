@@ -13,6 +13,7 @@ interface Props {
   onLogin: (user: AuthUser) => void
   onSampleMode?: () => void
   initiallySuspended?: boolean
+  selfSignup?: boolean
   coachOnboarding?: boolean
 }
 
@@ -25,7 +26,7 @@ const EMAIL_VALIDATION_ERROR = S.auth.enterValidEmailCredentials
 const EMAIL_CREDENTIALS_ERROR = S.auth.invalidEmailCredentials
 export { isValidLoginEmail } from './validation'
 
-export function LoginScreen({ onLogin, onSampleMode, coachOnboarding = false, initiallySuspended = false }: Props) {
+export function LoginScreen({ onLogin, onSampleMode, selfSignup = false, coachOnboarding = false, initiallySuspended = false }: Props) {
   const [recovering, setRecovering] = useState(false)
   const [account, setAccount] = useState('')
   const [password, setPassword] = useState('')
@@ -66,7 +67,7 @@ export function LoginScreen({ onLogin, onSampleMode, coachOnboarding = false, in
     setErr(''); setBusy(true)
     try {
       const user = emailMode
-        ? await emailLogin(email, password, 'coach')
+        ? await emailLogin(email, password, 'coach', selfSignup)
         : await login(toE164(account), password, 'coach')
       onLogin(user)
     } catch (e2) {
