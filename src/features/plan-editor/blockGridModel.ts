@@ -42,9 +42,14 @@ export function blockDayProgress(
 }
 
 export const DAY_CARD_WIDTH = 888
+export const DAY_CARD_MAX_HEIGHT = 700
 export const DAY_CARD_INSET = 14
 
 type HorizontalBounds = Pick<DOMRect, 'left' | 'right'>
+
+export function byDayCardWidth(cardLeft: number, viewportRight: number) {
+  return Math.max(766, Math.min(DAY_CARD_WIDTH, viewportRight - DAY_CARD_INSET - cardLeft))
+}
 
 /** Both rectangles and the result use viewport coordinates. */
 export function dayCardLeft(cell: HorizontalBounds, viewport: HorizontalBounds, width: number) {

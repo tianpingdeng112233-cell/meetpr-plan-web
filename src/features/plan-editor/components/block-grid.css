@@ -119,7 +119,7 @@
   background: var(--card-bg);
   cursor: default;
 }
-.block-grid[data-layout="by-week"] .is-editing > .day { max-height: calc(var(--editor-height, 660px) - 3px); }
+.block-grid[data-layout="by-week"] .is-editing > .day { max-height: calc(var(--editor-height, 700px) - 3px); }
 .block-grid[data-layout="by-week"] .is-editing .daygrid { min-height: 0; overflow: auto; }
 .block-cell.is-editing > .block-fill-handle { display: none; }
 .block-cell .block-edit-head {
@@ -276,7 +276,8 @@
 .block-grid[data-layout="by-day"] .block-week-label b { font-size: 15px; }
 .block-grid[data-layout="by-day"] .block-week-label > span { font-size: 12px; }
 .block-grid[data-layout="by-day"] .block-capacity { top: 36px; left: 0; }
-.block-grid[data-layout="by-day"] .block-cell.is-editing { align-self: start; }
+/* At minimum width the card can overlap the sticky weekday label. */
+.block-grid[data-layout="by-day"] .block-cell.is-editing { align-self: start; z-index: 11; }
 .block-hidden-weeks { position: absolute; top: -10px; left: 0; font: 11px var(--font-mono); white-space: nowrap; padding: 1px 4px; border: 1px solid #e5e7eb; border-radius: 4px; background: white; color: #6b7280; }
 .block-grid[data-layout="by-day"] .block-insert-gap { width: auto; height: 0; margin: -5px 0 0; justify-content: center; align-items: center; }
 .block-grid[data-layout="by-day"] .block-insert-gap > button { width: 22px; height: 22px; border-color: #111827; color: #111827; }

@@ -3,7 +3,7 @@ import { activeImportDoubts } from '../import/doubts'
 import { actualShorthand, actualShorthandParts } from '../actualShorthand'
 import { actualWeightTone, filledSetPrescription, splitActualSets, type ActualSet, type StudentAddedExercise } from '../actuals'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { blockFillTargets, projectBlockGrid, DAY_CARD_INSET, DAY_CARD_WIDTH, dayCardLeft, blockEditColumns, buildBlockGrid, blockTargetDay, blockInsertDates, type DayProgress, type BlockLayout, type BlockAddress } from '../blockGridModel'
+import { blockFillTargets, projectBlockGrid, DAY_CARD_INSET, DAY_CARD_MAX_HEIGHT, DAY_CARD_WIDTH, byDayCardWidth, dayCardLeft, blockEditColumns, buildBlockGrid, blockTargetDay, blockInsertDates, type DayProgress, type BlockLayout, type BlockAddress } from '../blockGridModel'
 import { isRestDay, type DayCol, type ExerciseRow, type Week } from '../types'
 import { displayedRowIntensity, rowIntensityBoxes, rowWeightBoxes } from '../intensityModel'
 import { addDays, DOW_LABELS, mdLabel } from '../mapping'
@@ -165,19 +165,42 @@ export function BlockGrid(props: Props) {
   const [insertMenu, setInsertMenu] = useState<string | null>(null)
   const [columnEditor, setColumnEditor] = useState<number | null>(null)
   useEffect(() => () => cleanup.current?.(), [])
+  const editingWeek = editingCell?.weekNumber
+  const editingDx = editingCell?.dx
+  const previousWeek = editingPosition && editingPosition.column > 0
+    ? props.weeks[editingPosition.column - 1]?.num : undefined
   useLayoutEffect(() => {
     if (!byDay) return
     const scroller = ref.current?.closest<HTMLElement>('.scroller')
     if (!scroller) return
     const header = ref.current?.querySelector<HTMLElement>('.block-week-label')
+    const cell = ref.current?.querySelector<HTMLElement>('.block-cell.is-editing')
+    const previous = previousWeek === undefined ? null : ref.current?.querySelector<HTMLElement>(
+      `[data-block-week="${previousWeek}"][data-dx="${editingDx}"]`)
     const measure = () => {
       if (!scroller.clientWidth) return
-      setTrackWidth(header?.getBoundingClientRect().width || columnWidth)
-      setCardWidth(Math.min(DAY_CARD_WIDTH, scroller.clientWidth - 2 * DAY_CARD_INSET))
       if (!props.comparisonRows) {
         const visible = Math.max(1, Math.min(4, props.weeks.length))
-        setColumnWidth(Math.max(205, (scroller.clientWidth - 84 - visible * 10) / visible))
+        const nextColumnWidth = Math.max(205, (scroller.clientWidth - 84 - visible * 10) / visible)
+        if (nextColumnWidth !== columnWidth) {
+          setColumnWidth(nextColumnWidth)
+          return // Measure the anchor after the new week tracks have been laid out.
+        }
       }
+      setTrackWidth(header?.getBoundingClientRect().width || columnWidth)
+      if (!cell) return
+      const left = scroller.getBoundingClientRect().left + scroller.clientLeft
+      const right = left + scroller.clientWidth
+      const cardLeft = cell.getBoundingClientRect().left
+      // Reveal the comparison week up to the sticky weekday label and its gutter.
+      const anchor = previous?.getBoundingClientRect()
+      const revealFrom = anchor && anchor.width > 0 ? anchor.left : cardLeft
+      const reveal = Math.min(scroller.scrollLeft, Math.max(0, left + 16 + 52 + 10 - revealFrom))
+      const width = byDayCardWidth(cardLeft + reveal, right)
+      setCardWidth(width)
+      const rightInset = Math.min(DAY_CARD_INSET, Math.max(0, scroller.clientWidth - width))
+      const overflow = Math.max(0, cardLeft + reveal + width + rightInset - right)
+      scroller.scrollLeft += overflow - reveal
     }
     const onScroll = () => setHiddenWeeks(Math.min(props.weeks.length, Math.floor(scroller.scrollLeft / (columnWidth + 10))))
     measure(); onScroll()
@@ -186,7 +209,7 @@ export function BlockGrid(props: Props) {
     if (header) observer?.observe(header)
     scroller.addEventListener('scroll', onScroll)
     return () => { observer?.disconnect(); scroller.removeEventListener('scroll', onScroll) }
-  }, [byDay, props.weeks.length, columnWidth, props.comparisonRows])
+  }, [byDay, props.weeks.length, columnWidth, props.comparisonRows, editingWeek, editingDx, previousWeek])
   // Remember natural row heights while collapsed, including late font/data changes.
   const weekCount = props.weeks.length
   useLayoutEffect(() => {
@@ -216,7 +239,7 @@ export function BlockGrid(props: Props) {
       const x = dayCardLeft(anchor.getBoundingClientRect(), { left, right: left + scroller.clientWidth }, width)
       cell.style.setProperty('--editor-left', `${x - week.getBoundingClientRect().left}px`)
       cell.style.setProperty('--editor-width', `${width}px`)
-      cell.style.setProperty('--editor-height', `${Math.min(660, scroller.clientHeight - DAY_CARD_INSET * 2)}px`)
+      cell.style.setProperty('--editor-height', `${Math.min(DAY_CARD_MAX_HEIGHT, scroller.clientHeight - DAY_CARD_INSET * 2)}px`)
     }
     align()
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(align) : null
@@ -228,18 +251,13 @@ export function BlockGrid(props: Props) {
   useEffect(() => { cleanup.current?.(); setInsertMenu(null); setColumnEditor(null) }, [props.layout])
   useEffect(() => {
     if (!props.editing) return
-    ref.current?.querySelector<HTMLElement>('.block-cell.is-editing')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-    if (!byDay || !editingCell) return
-    const scroller = ref.current?.closest<HTMLElement>('.scroller')
-    const previousWeek = props.weeks[props.weeks.findIndex(week => week.num === editingCell.weekNumber) - 1]
-    const previous = previousWeek && ref.current?.querySelector<HTMLElement>(`[data-block-week="${previousWeek.num}"][data-dx="${editingCell.dx}"]`)
-    if (!scroller || !previous) return
-    // nearest can leave the comparison week offscreen when moving left inside
-    // an already scrolled grid. Reserve the sticky header and its gutter too.
-    const bounds = previous.getBoundingClientRect()
-    const visibleLeft = scroller.getBoundingClientRect().left + 16 + 52 + 10
-    if (bounds.width > 0 && bounds.left < visibleLeft) scroller.scrollLeft = Math.max(0, scroller.scrollLeft + bounds.left - visibleLeft)
-  }, [props.editing?.wnum, props.editing?.dow, props.layout, columnWidth])
+    const cell = ref.current?.querySelector<HTMLElement>('.block-cell.is-editing')
+    const scroller = byDay ? cell?.closest<HTMLElement>('.scroller') : null
+    const scrollLeft = scroller?.scrollLeft
+    cell?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    // By day, keep the horizontal position measured for the card and previous week.
+    if (scroller && scrollLeft !== undefined) scroller.scrollLeft = scrollLeft
+  }, [props.editing?.wnum, props.editing?.dow, byDay])
 
   useEffect(() => {
     if (props.playback) return

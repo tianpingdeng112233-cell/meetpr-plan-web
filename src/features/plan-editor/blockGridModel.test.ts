@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dayCardLeft, dayCardColumnCount, blockEditColumns, blockDayProgress, blockFillTargets, projectBlockGrid, insertBlockDay, blockInsertDates, deleteBlockDay, inferTrainingColumns, changeBlockPattern, buildBlockGrid, fillBlockDays, pasteBlockRows, changeBlockWeekday, changeBlockDate } from './blockGridModel'
+import { byDayCardWidth, dayCardLeft, dayCardColumnCount, blockEditColumns, blockDayProgress, blockFillTargets, projectBlockGrid, insertBlockDay, blockInsertDates, deleteBlockDay, inferTrainingColumns, changeBlockPattern, buildBlockGrid, fillBlockDays, pasteBlockRows, changeBlockWeekday, changeBlockDate } from './blockGridModel'
 import { relabelWeeksForStartDate } from './mapping'
 import type { ExerciseRow, Week } from './types'
 
@@ -321,4 +321,14 @@ it('reserves enough complete week columns including their 10px gutters', () => {
   expect(dayCardColumnCount(888, 205)).toBe(5)
   expect(dayCardColumnCount(888, 290)).toBe(3)
   expect(dayCardColumnCount(635, 205)).toBe(3)
+})
+
+it.each([
+  [345, 1310, 888, 5],
+  [480, 1310, 816, 4],
+  [540, 1200, 766, 4],
+])('sizes the by-day card from its left edge %i to the scrollport right edge %i', (left, right, width, columns) => {
+  const actual = byDayCardWidth(left, right)
+  expect(actual).toBe(width)
+  expect(dayCardColumnCount(actual, 205)).toBe(columns)
 })

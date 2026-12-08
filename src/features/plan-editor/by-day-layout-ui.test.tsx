@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { act, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -13,7 +14,7 @@ beforeEach(() => {
   storage = installLocalStorageMock()
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
 })
-afterEach(() => { act(() => root.unmount()); host.remove(); delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView; vi.restoreAllMocks(); vi.useRealTimers(); setLocale(undefined) })
+afterEach(() => { act(() => root.unmount()); host.remove(); delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView; vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); setLocale(undefined) })
 const click = (el: Element) => act(() => { el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); (el as HTMLElement).click() })
 const toggle = (label = '按天排') => {
   const button = host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
@@ -246,4 +247,51 @@ it.each(['unbound', 'incomplete'])('keeps horizontal alignment when jumping to a
   expect(scroll).toHaveBeenCalledWith({ block: 'center', inline: 'nearest' })
   expect(scroll).not.toHaveBeenCalledWith({ block: 'center', inline: 'center' })
   delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView
+})
+
+it('fits the open card as the scrollport resizes, scrolling only when the minimum width needs it', () => {
+  render()
+  const scroller = host.querySelector<HTMLElement>('.scroller')!
+  let resize: () => void
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private callback: () => void) {}
+    observe(target: Element) { if (target === scroller) resize = this.callback }
+    disconnect() {}
+  })
+  let viewportWidth = 1126
+  let weekLeft = 521
+  Object.defineProperty(scroller, 'clientWidth', { get: () => viewportWidth })
+  scroller.getBoundingClientRect = () => ({ left: 184 } as DOMRect)
+  toggle()
+  const previous = blockCell(host, 1, 0)
+  const cell = blockCell(host, 2, 0)
+  previous.getBoundingClientRect = () => ({ left: 262 - scroller.scrollLeft, width: weekLeft - 272 } as DOMRect)
+  cell.getBoundingClientRect = () => ({ left: weekLeft - scroller.scrollLeft } as DOMRect)
+  click(cell)
+  expect(cell.style.width).toBe('775px')
+  expect(cell.style.gridColumn).toBe('3 / 7')
+  expect(scroller.scrollLeft).toBe(0)
+
+  viewportWidth = 886
+  weekLeft = 477
+  act(() => resize())
+  expect(cell.style.width).toBe('766px')
+  expect(cell.style.gridColumn).toBe('3 / 7')
+  expect(scroller.scrollLeft).toBe(187)
+
+  viewportWidth = 772
+  act(() => resize())
+  expect.soft(cell.getBoundingClientRect().left).toBe(184)
+  const style = document.createElement('style')
+  style.textContent = readFileSync('src/features/plan-editor/components/block-grid.css', 'utf8')
+  host.append(style)
+  const weekday = host.querySelector('.block-column')!
+  expect(Number(getComputedStyle(cell).zIndex)).toBeGreaterThan(Number(getComputedStyle(weekday).zIndex))
+
+  viewportWidth = 1466
+  weekLeft = 608
+  act(() => resize())
+  expect(cell.style.width).toBe('888px')
+  expect(cell.style.gridColumn).toBe('3 / 6')
+  expect(scroller.scrollLeft).toBe(0)
 })

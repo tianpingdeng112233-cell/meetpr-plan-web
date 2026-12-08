@@ -1091,11 +1091,11 @@ it('121 shows group progress and distinguishes system-filled prescriptions from 
 })
 
 it.each([
-  { visibleWidth: 1680, visibleHeight: 1000, left: 120, right: 325, expectedX: 120, expectedWidth: 888 },
-  { visibleWidth: 1440, visibleHeight: 860, left: 1100, right: 1305, expectedX: 417, expectedWidth: 888 },
-  { visibleWidth: 820, visibleHeight: 580, left: 450, right: 655, expectedX: 14, expectedWidth: 792 },
+  { visibleWidth: 1680, visibleHeight: 1000, left: 120, right: 325, expectedX: 120, expectedWidth: 888, expectedHeight: 700 },
+  { visibleWidth: 1440, visibleHeight: 860, left: 1100, right: 1305, expectedX: 417, expectedWidth: 888, expectedHeight: 700 },
+  { visibleWidth: 820, visibleHeight: 580, left: 450, right: 655, expectedX: 14, expectedWidth: 792, expectedHeight: 552 },
 ])('places the last-week editor inside its measured $visibleWidth×$visibleHeight scrollport', async bounds => {
-  const { visibleWidth, visibleHeight, left, right, expectedX, expectedWidth } = bounds
+  const { visibleWidth, visibleHeight, left, right, expectedX, expectedWidth, expectedHeight } = bounds
   act(() => root.render(<PlanEditor initialWeeks={fixture()} weeksCount={4} studentName="A" planName="Block" />))
   const target = cell(4, 3)
   const scroller = target.closest<HTMLElement>('.scroller')!
@@ -1105,7 +1105,7 @@ it.each([
   click(target)
   expect(target.style.getPropertyValue('--editor-left')).toBe(`${expectedX}px`)
   expect(target.style.getPropertyValue('--editor-width')).toBe(`${expectedWidth}px`)
-  expect(target.style.getPropertyValue('--editor-height')).toBe(`${Math.min(660, visibleHeight - 28)}px`)
+  expect(target.style.getPropertyValue('--editor-height')).toBe(`${expectedHeight}px`)
   expect(target.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
   const count = target.querySelectorAll('[data-rowid]').length
   click(target.querySelector('[data-add-tier="aux"]')!)
