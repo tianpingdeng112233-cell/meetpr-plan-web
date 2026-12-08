@@ -116,7 +116,7 @@ it('rejects mismatched and over-byte-limit passwords without posting', async () 
   history.replaceState(null, '', '/')
 })
 it.each([
-  ['iPhone', '复制邀请码并去安装', 0],
+  ['iPhone', '打开测试邀请，安装 MeetPR', 0],
   ['Android', '复制邀请码并去安装', 0],
   ['Desktop', 'iPhone', 2],
   ['iPhone MicroMessenger', '在浏览器打开', 0],
@@ -210,7 +210,26 @@ it('guides iPhone visitors to install TestFlight before returning to the invitat
   expect(storeLink?.textContent).toContain('App Store')
   expect(host.textContent).toContain('安装后回到本页')
   expect(host.textContent).toContain('已安装 TestFlight 可直接进行第 2 步')
-  expect(host.querySelector('button')?.textContent).toContain('复制邀请码并去安装')
+  expect(host.querySelector('button')?.textContent).toContain('打开测试邀请，安装 MeetPR')
+})
+
+it('does not put the invite code on the iPhone clipboard before opening TestFlight', async () => {
+  // TestFlight reads the clipboard on launch and reports any code there as an invalid redeem code.
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('iPhone')
+  vi.stubEnv('VITE_CN_TESTFLIGHT_URL', 'https://example.test/ios')
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  const assign = vi.fn()
+  vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, assign })
+  const { InstallOptions } = await import('./install')
+  await act(async () => root.render(<InstallOptions code="ABCD234567" />))
+  const buttons = [...host.querySelectorAll('button')]
+  await act(async () => buttons.find(b => b.textContent === '打开测试邀请，安装 MeetPR')!.click())
+  expect(assign).toHaveBeenCalledWith('https://example.test/ios')
+  expect(writeText).not.toHaveBeenCalled()
+  await act(async () => buttons.find(b => b.textContent === '复制邀请码')!.click())
+  expect(writeText).toHaveBeenCalledWith('ABCD234567')
+  expect(host.textContent).toContain('邀请码已复制')
 })
 
 it('keeps explicit flag-off login available to coaches with a cached session', async () => {
