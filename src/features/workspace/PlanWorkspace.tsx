@@ -1,3 +1,4 @@
+import { CoachMeetResultsProvider } from '../plan-editor/components/CoachMeetResults'
 import { useVip, blockPlan } from '../vip/context'
 import { selectPreviousCycle } from './previousCycle'
 import { communicationDraftKey, type CommunicationDrafts } from '../chat/CommunicationComposer'
@@ -95,7 +96,6 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const confirmedViews = useRef(new Map<string, string>())
   useEffect(() => { setEditorFeedback(current => current?.studentId === studentId ? current : null) }, [studentId])
 
-  const [onboarding, setOnboarding] = useState<StudentOnboardingProfile | null | undefined>(undefined)
   const [showTour, setShowTour] = useState(tourPending === true)
   const [view, setView] = useState<CoachView>(tourPending ? 'board' : 'editor')
   const [alerts, setAlerts] = useState<AlertsState>({ status: 'loading' })
@@ -522,7 +522,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     planRequestVersions.current.invalidate(id)
     setStudentSwitching(true)
     selectedStudentRef.current = id
-    setStudentId(id); setOnboarding(undefined); setLoaded(null); setPlanId('')
+    setStudentId(id); setLoaded(null); setPlanId('')
     setPlans([])
     if (Object.hasOwn(plansByStudentRef.current, id)) {
       const next = { ...plansByStudentRef.current }
@@ -539,7 +539,6 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
           : fetchRosterOverview(id),
       ])
       if (generation !== loadGeneration.current || exerciseNoteTarget && exerciseNoteTarget.token !== intentSequence.current) return false
-      setOnboarding(onboarding)
       setIndex(new ExerciseIndex(exercises, { deadliftStyle: onboarding?.deadlift_style }, exerciseUsage.current))
       if (!list) return false
       setPlans(list)
@@ -1301,6 +1300,16 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         </div>
       )}
     {view === 'editor' && !showEditorPreview && <div ref={editorShellRef} style={{ position: 'relative', height: '100%' }}>
+      <CoachMeetResultsProvider key={studentId} studentId={studentEnded ? undefined : studentId} onAdopted={(id, values) => {
+        const profile = rosterDataByStudentRef.current[id]?.profile
+        if (values && profile) {
+          rosterDataRequestVersions.current.invalidate(`profile:${id}`)
+          updateRosterData(id, { profile: { ...profile, ...values } })
+        } else {
+          void fetchRosterProfile(id)
+        }
+        refreshRosterOverview(id)
+      }}>
       <PlanEditor
         key={planId || `empty-${studentId}`}
         previousCycle={previousCycle}
@@ -1314,7 +1323,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         weeksCount={loaded?.weeksCount ?? 0}
         studentName={studentName}
         studentId={studentId}
-        onboardingProfile={onboarding}
+        onboardingProfile={rosterDataByStudent[studentId]?.profile}
         exerciseStatsOverview={isFailedRosterDatum(rosterDataByStudent[studentId]?.overview) ? null : rosterDataByStudent[studentId]?.overview}
         planName={loaded?.plan.name ?? S.workspace.plan.noPlanParenthesized}
         planStartDate={loaded?.plan.start_date}
@@ -1486,6 +1495,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       />)}
         suspended={viewSwitching}
       />
+      </CoachMeetResultsProvider>
 
       {viewSwitching && (
         <div

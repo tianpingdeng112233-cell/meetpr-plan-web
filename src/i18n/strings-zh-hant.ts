@@ -833,6 +833,11 @@ const hantStates = {
 } as const satisfies Translations<typeof zhStates>
 
 const hantStats = {
+    meetResults: {
+        higher: (date: string) => `${date} \u6BD4\u8CFD\u6210\u7E3E\u66F4\u9AD8`, adopt: "\u63A1\u7D0D", dismiss: "\u5FFD\u7565",
+        loadFailed: "\u6BD4\u8CFD\u6210\u7E3E\u8F09\u5165\u5931\u6557", saveFailed: "\u8655\u7406\u5931\u6557\uFF0C\u8ACB\u91CD\u8A66",
+        title: "\u6BD4\u8CFD\u6210\u7E3E", count: (n: number) => `${n} \u5834`, place: (n: number) => `\u7B2C ${n}`,
+    },
     capacity: { title: "\u672C\u9031\u8AB2\u8868\u5BB9\u91CF", subtitle: (plan: string, week: number) => `${plan} \u00B7 \u7B2C ${week} \u9031`, loading: "\u8AB2\u8868\u5BB9\u91CF\u8F09\u5165\u4E2D\u2026", empty: "\u66AB\u7121\u8AB2\u8868\u5BB9\u91CF\u8CC7\u6599" },
     roster: { completionLow: "\u5B8C\u6210\u7387\u4F4E", preMeet: (weeks: number) => `\u8CFD\u524D ${weeks} \u9031`, pendingPreMeet: (weeks: number) => `\u5F85\u6392 \u00B7 \u8CFD\u524D ${weeks} \u9031` },
     context: {

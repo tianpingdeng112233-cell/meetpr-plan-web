@@ -249,3 +249,37 @@
 .student-alias-form input { width:100%; box-sizing:border-box; padding:8px; border:1px solid var(--bd); border-radius:6px; font:inherit; }
 .block-readonly:has(button) { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
 .block-readonly button { border:1px dashed var(--bd); border-radius:6px; background:var(--panel-bg); color:var(--mut); padding:7px 10px; }
+
+.panel-profile dl + dl { margin-top:9px; }
+.rail-one-rm-prompt {
+  display:grid;
+  gap:8px;
+  margin:10px 0;
+  padding:12px;
+  border:1px solid color-mix(in srgb, var(--focus-ring) 26%, var(--line));
+  border-radius:10px;
+  background:var(--tag-warn-bg);
+  color:var(--txt);
+  font-size:13px;
+}
+.rail-one-rm-prompt strong, .rail-one-rm-prompt footer { display:flex; align-items:center; gap:8px; }
+.rail-one-rm-prompt svg { color:var(--focus-ring); flex:none; }
+.rail-one-rm-prompt label { display:grid; grid-template-columns:minmax(3.1em, 22%) minmax(0, 1fr) 1em minmax(68px, 30%); align-items:center; gap:8px; }
+.rail-one-rm-prompt label > :nth-child(2) { font-family:var(--font-mono); color:var(--mut); }
+.rail-one-rm-input { display:flex; align-items:center; gap:3px; padding:3px 6px; background:var(--card-bg); border:1px solid var(--bd); border-radius:6px; }
+.rail-one-rm-input:focus-within { outline:2px solid var(--focus-ring); }
+.rail-one-rm-input input { width:100%; min-width:0; border:0; background:transparent; color:var(--txt); font:600 13px var(--font-mono); }
+.rail-one-rm-input small, .rail-meets header span, .rail-meets time, .rail-meets small { color:var(--mut); }
+.rail-one-rm-prompt footer { justify-content:flex-end; }
+.rail-one-rm-prompt button { min-height:30px; padding:3px 12px; border:1px solid var(--bd); border-radius:7px; background:var(--card-bg); }
+.rail-one-rm-prompt button[type=submit] { background:var(--txt); border-color:var(--txt); color:var(--white); font-weight:600; }
+.rail-one-rm-prompt button:disabled { opacity:.5; }
+.rail-one-rm-prompt [role=alert] { margin:0; color:var(--bad); }
+.rail-meets { margin-top:10px; padding-top:10px; border-top:1px solid var(--line); font-size:13px; }
+.rail-meets header { display:flex; align-items:baseline; justify-content:space-between; }
+.rail-meets ul { display:grid; grid-template-columns:auto minmax(0, 1fr) auto auto; gap:7px 8px; margin:6px 0 0; padding:0; list-style:none; }
+.rail-meets li { display:grid; grid-column:1 / -1; grid-template-columns:subgrid; align-items:baseline; font-size:12px; }
+.rail-meets li > span { overflow-wrap:anywhere; }
+.rail-meets li :is(time, b, small) { font-family:var(--font-mono); white-space:nowrap; }
+.rail-meets li :is(b, small) { text-align:right; }
+.rail-meets li small { font-size:inherit; }
