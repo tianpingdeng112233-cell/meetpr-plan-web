@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>041 单日编辑卡 · 定稿参照稿</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /* 只为把编辑卡放进一个最小的假网格；网格本身不是设计内容。 */
+  body { margin: 0; background: #f6f6f4; font-family: system-ui, "PingFang SC", sans-serif; }
+  .scroller { height: 100vh; overflow: auto; position: relative; }
+  .block-grid { padding: 64px 16px 240px; min-width: 950px; box-sizing: border-box; }
+  .block-week { display: grid; grid-template-columns: 48px repeat(7, minmax(160px, 1fr)); gap: 10px; margin-bottom: 10px; }
+  .block-week > b { font: 600 14px ui-monospace, monospace; padding-top: 10px; }
+  .block-cell { min-height: 150px; padding: 9px 11px; border: 1px solid #e5e7eb; border-radius: 14px; background: #fff; color: #5c6371; font: 11px ui-monospace, monospace; cursor: pointer; }
+  .block-cell.rest { border-style: dashed; background: none; cursor: default; }
+</style>
+<link rel="stylesheet" href="card.css">
+</head>
+<body>
+<div class="scroller"><div class="block-grid" data-layout="by-week" id="grid"></div></div>
+<template id="mock-collapsed"></template>
+<script>
+  // 假网格：6 周 × 7 天，周一/周三/周五/周六是训练日；W2 D1 默认处于编辑态。
+  const grid = document.getElementById('grid'), train = [0, 2, 4, 5], start = new Date(2026, 10, 30);
+  for (let w = 1; w <= 6; w++) {
+    const week = document.createElement('div'); week.className = 'block-week'; week.innerHTML = `<b>W${w}</b>`;
+    for (let d = 0; d < 7; d++) {
+      const date = new Date(start); date.setDate(start.getDate() + (w - 1) * 7 + d);
+      const k = train.indexOf(d), cell = document.createElement('div');
+      cell.className = 'block-cell' + (k < 0 ? ' rest' : ''); cell.dataset.dow = d; cell.dataset.blockWeek = w;
+      cell.setAttribute('aria-label', k < 0 ? `W${w} 休息日` : `W${w} D${k + 1}`);
+      cell.innerHTML = `<div class="block-date"><span>${k < 0 ? '' : `D${k + 1} · `}${date.getMonth() + 1}/${date.getDate()}</span></div>${k < 0 ? '休息日' : ''}`;
+      if (w === 2 && d === 0) { document.getElementById('mock-collapsed').content.appendChild(cell.cloneNode(true)); cell.classList.add('is-editing'); }
+      week.appendChild(cell);
+    }
+    grid.appendChild(week);
+  }
+</script>
+<script src="card.js"></script>
+</body>
+</html>
