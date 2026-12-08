@@ -231,7 +231,15 @@
 /* A locked shared value reads as one merged cell across the planned sets it covers. */
 .block-cell [data-card-locked] .set-line input[data-uniform]:disabled { background: var(--line-2) !important; }
 .block-cell [data-card-locked] input::placeholder { opacity: 0; }
-.block-cell [data-card-locked] .reps-failure-toggle[aria-pressed=false] { visibility: hidden; }
+.block-cell [data-card-locked] .reps-failure-toggle[aria-pressed=false] { display: none; }
+/* Locked sets × reps read as one line of text, each number against its unit (David 2026-12-08). */
+@supports (field-sizing: content) {
+  .block-cell [data-card-locked] .set-rep-fields [data-c] input:disabled { field-sizing: content; width: auto !important; min-width: 1ch; padding: 0 !important; }
+}
+@supports not (field-sizing: content) {
+  .block-cell [data-card-locked] .set-rep-fields [data-c="sets"] input:disabled { text-align: right !important; }
+  .block-cell [data-card-locked] .set-rep-fields [data-c="reps"] input:disabled { text-align: left !important; }
+}
 .block-cell .set-rep-fields input.guard-invalid { border-color: var(--bad) !important; background: var(--bad-soft) !important; }
 .block-cell .exrow .import-row-review { grid-column: 2 / -1; margin-top: 5px; }
 .block-cell .student-added-name > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
