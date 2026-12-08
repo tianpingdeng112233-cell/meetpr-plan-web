@@ -144,7 +144,7 @@
     const s = scroller.getBoundingClientRect(), g = grid.getBoundingClientRect(), c = anchor.getBoundingClientRect(), sw = scroller.clientWidth;
     const W = Math.min(888, sw - 28), minL = s.left + 14, maxR = s.left + sw - 14;
     let L = c.left; if (L + W > maxR) L = c.right - W; L = Math.max(minL, Math.min(L, maxR - W));
-    card.style.width = `${W}px`; card.style.left = `${L - g.left}px`; card.style.top = `${c.top - g.top}px`; card.style.maxHeight = `${Math.min(660, scroller.clientHeight - 28)}px`;
+    card.style.width = `${W}px`; card.style.left = `${L - g.left}px`; card.style.top = `${c.top - g.top}px`; card.style.maxHeight = `${Math.min(700, scroller.clientHeight - 28)}px`;
   };
   const show = () => { render(); card.scrollIntoView({ block: 'nearest', inline: 'nearest' }); };
 
