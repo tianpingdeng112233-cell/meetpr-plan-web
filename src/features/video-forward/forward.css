@@ -1,11 +1,20 @@
-.history-player .forward-button {
+.forward-controls {
   position: absolute; top: 12px; right: 12px; z-index: 2;
+  display: flex; align-items: center; gap: 8px; pointer-events: none;
+}
+.history-player .forward-help, .history-player .forward-button {
+  border: 1px solid rgba(255,255,255,.38); background: rgba(15,23,42,.30); pointer-events: auto;
+}
+.history-player .forward-help {
+  display: grid; place-items: center; width: 28px; height: 28px; box-sizing: border-box; border-radius: 50%;
+  font: 500 15px var(--font-sans); color: white; text-decoration: none;
+}
+.history-player .forward-button {
   display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 15px 0 13px;
-  border: 1px solid rgba(255,255,255,.38); border-radius: 20px;
-  background: rgba(15,23,42,.30); color: rgba(255,255,255,.94);
+  border-radius: 20px; color: rgba(255,255,255,.94);
   font: 500 14px var(--font-sans); cursor: pointer;
 }
-.history-player .forward-button:hover { background: rgba(15,23,42,.50); }
+.history-player .forward-help:hover, .history-player .forward-button:hover { background: rgba(15,23,42,.50); }
 .history-player .forward-button:disabled { opacity: 1; cursor: default; }
 .history-player .forward-button.busy { font: 500 13px "IBM Plex Mono", monospace; }
 .history-player .forward-button.failed { border-color: #f87171e6; color: #fecaca; background: #7f1d1d61; }

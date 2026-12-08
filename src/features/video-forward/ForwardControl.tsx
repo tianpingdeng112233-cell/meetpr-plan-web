@@ -203,19 +203,23 @@ export function ForwardControl({ video, url, student, hidden, deps = forwardBrow
   const downloaded = toast === 'downloaded'
   const hint = toast && typeof toast === 'object' && toast.coachKey === wechatHintKey() ? toast : null
   return <>
-    <button ref={button} type="button" className={'forward-button ' + state}
-      aria-label={state === 'busy' ? S.video.forwardProgress(percent) : undefined}
-      aria-live="polite" disabled={state === 'busy' || state === 'delivering'}
-      onMouseEnter={prefetch} onClick={() => {
-        if (toast) flushSync(() => setToast(null))
-        if (hasConsent()) void forward()
-        else { prefetch(); setAsking(true) }
-      }}>
-      {state === 'busy' ? <><span className="forward-ring" style={{ background: `conic-gradient(white ${percent}%, #ffffff38 0)` }} />{percent}%</> : <>
-        <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M9 2.5h4.5V7m0-4.5-6 6M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3" />
-        </svg>{state === 'failed' ? S.common.retry : S.video.forward}</>}
-    </button>
+    <div className="forward-controls">
+      <a className="forward-help" href={import.meta.env.BASE_URL + 'help/forward-wechat.html'}
+        target="_blank" rel="noopener" aria-label={S.video.forwardHelp}>?</a>
+      <button ref={button} type="button" className={'forward-button ' + state}
+        aria-label={state === 'busy' ? S.video.forwardProgress(percent) : undefined}
+        aria-live="polite" disabled={state === 'busy' || state === 'delivering'}
+        onMouseEnter={prefetch} onClick={() => {
+          if (toast) flushSync(() => setToast(null))
+          if (hasConsent()) void forward()
+          else { prefetch(); setAsking(true) }
+        }}>
+        {state === 'busy' ? <><span className="forward-ring" style={{ background: `conic-gradient(white ${percent}%, #ffffff38 0)` }} />{percent}%</> : <>
+          <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M9 2.5h4.5V7m0-4.5-6 6M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3" />
+          </svg>{state === 'failed' ? S.common.retry : S.video.forward}</>}
+      </button>
+    </div>
     {hint?.phase === 'find' && <div className="forward-toast" role="status">{S.video.forwardWechatFind}</div>}
     {hint && hint.phase !== 'find' && <div className="forward-toast wechat-hint" role="status">
       {S.video.forwardWechatHint}<button type="button" onClick={() => {
