@@ -87,7 +87,7 @@ export function ForwardControl({ video, url, student, hidden, deps = forwardBrow
   const [supported, setSupported] = useState(false)
   const [asking, setAsking] = useState(false)
   const [state, setState] = useState<'idle' | 'busy' | 'delivering' | 'failed'>('idle')
-  const [toast, setToast] = useState<WechatHint | 'downloaded' | null>(null)
+  const [toast, setToast] = useState<WechatHint | 'downloaded' | 'windowsDownloaded' | null>(null)
   const [percent, setPercent] = useState(0)
   const button = useRef<HTMLButtonElement>(null)
   const job = useRef<AbortController>()
@@ -96,7 +96,7 @@ export function ForwardControl({ video, url, student, hidden, deps = forwardBrow
   const fetchFraction = useRef(0)
   const busy = useRef(false)
   useEffect(() => {
-    if (!toast || (toast !== 'downloaded' && toast.phase === 'panel')) return
+    if (!toast || toast === 'windowsDownloaded' || (toast !== 'downloaded' && toast.phase === 'panel')) return
     const delay = toast === 'downloaded' ? 4000 : toast.phase === 'find' ? 15_000 : 8000
     const timer = window.setTimeout(() => setToast(null), delay)
     return () => clearTimeout(timer)
@@ -157,10 +157,11 @@ export function ForwardControl({ video, url, student, hidden, deps = forwardBrow
       }
       // No await between a cached-file click, checking activation, and opening the panel.
       setState('delivering')
+      const windows = deps.isWindows()
       let shared = false
       let showHint = false
       try {
-        if (deps.isActive() && navigator.canShare?.({ files: [file] })) {
+        if (!windows && deps.isActive() && navigator.canShare?.({ files: [file] })) {
           const mac = deps.isMac()
           showHint = mac && !!button.current && coachKey === wechatHintKey() && recordWechatHint(coachKey, 'show')
           // Commit the hint before the native panel takes focus, including on cached-file clicks.
@@ -176,9 +177,9 @@ export function ForwardControl({ video, url, student, hidden, deps = forwardBrow
       if (!shared) {
         setToast(null)
         deps.download(file)
-        setToast('downloaded')
+        setToast(windows ? 'windowsDownloaded' : 'downloaded')
       } else if (showHint) {
-        setToast(current => current && current !== 'downloaded' && current.phase === 'panel'
+        setToast(current => current && typeof current === 'object' && current.phase === 'panel'
           ? { ...current, phase: 'linger' } : current)
       }
       setState('idle')
@@ -200,7 +201,7 @@ export function ForwardControl({ video, url, student, hidden, deps = forwardBrow
   const prefetch = () => { if (!cached.current && !busy.current) void source() }
   const dialogHost = document.fullscreenElement ?? button.current?.closest('.history-player')
   const downloaded = toast === 'downloaded'
-  const hint = toast && toast !== 'downloaded' && toast.coachKey === wechatHintKey() ? toast : null
+  const hint = toast && typeof toast === 'object' && toast.coachKey === wechatHintKey() ? toast : null
   return <>
     <button ref={button} type="button" className={'forward-button ' + state}
       aria-label={state === 'busy' ? S.video.forwardProgress(percent) : undefined}
@@ -223,6 +224,9 @@ export function ForwardControl({ video, url, student, hidden, deps = forwardBrow
         deps.openShareSettings()
       }}>{S.video.forwardWechatTurnOn}</button>
     </div>}
+    {toast === 'windowsDownloaded' && <button type="button" className="forward-toast ok" onClick={() => setToast(null)}>
+      <i aria-hidden="true">✓</i>{S.video.forwardDownloadedWindows}
+    </button>}
     {(downloaded || state === 'failed') && <div className={'forward-toast ' + (downloaded ? 'ok' : 'bad')} role="status">
       <i aria-hidden="true">{downloaded ? '✓' : '!'}</i>{downloaded ? S.video.forwardDownloaded : S.video.forwardFailed}
     </div>}
