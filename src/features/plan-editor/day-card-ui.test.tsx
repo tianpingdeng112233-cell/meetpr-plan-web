@@ -179,3 +179,17 @@ it('opens a historical day with its filled section only and no prescription edit
   act(() => card.querySelector<HTMLButtonElement>('.block-edit-actions button')!.click())
   expect(host.querySelector('.is-editing')).toBeNull()
 })
+
+it('marks a shared intensity and weight spanning several planned sets as one merged cell, and only then', async () => {
+  // Three planned sets plus one extra the student added: the merged cell covers the planned three only.
+  api.logs.mockResolvedValue([0, 1, 2, 3].map(set_index => ({ plan_exercise_id: 'exercise', set_index,
+    weight_kg: '120', reps: 3, completed: true, rpe: '8' } as StudentSetLog)))
+  const card = await open(3, true)
+  const shared = (field: string) => card.querySelector<HTMLInputElement>(`[data-guard-field="${field}"]`)!
+  expect(shared('intensity').style.gridColumn).toBe('span 3')
+  expect(shared('intensity').dataset.uniform).toBe('true')
+  expect(shared('weight').dataset.uniform).toBe('true')
+  act(() => root.unmount()); root = createRoot(host)
+  const single = await open(1, true)
+  expect(single.querySelector<HTMLInputElement>('[data-guard-field="weight"]')!.dataset.uniform).toBeUndefined()
+})

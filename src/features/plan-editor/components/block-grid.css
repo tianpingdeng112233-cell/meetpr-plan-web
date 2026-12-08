@@ -228,6 +228,8 @@
 }
 /* Locked mode labels sit against the per-set toggle, not across the 88px slot from it. */
 .block-cell [data-card-locked] .set-controls select:disabled { padding-right: 6px; text-align: right; text-align-last: right; }
+/* A locked shared value reads as one merged cell across the planned sets it covers. */
+.block-cell [data-card-locked] .set-line input[data-uniform]:disabled { background: var(--line-2) !important; }
 .block-cell [data-card-locked] input::placeholder { opacity: 0; }
 .block-cell [data-card-locked] .reps-failure-toggle[aria-pressed=false] { visibility: hidden; }
 .block-cell .set-rep-fields input.guard-invalid { border-color: var(--bad) !important; background: var(--bad-soft) !important; }

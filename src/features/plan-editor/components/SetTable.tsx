@@ -271,6 +271,7 @@ export function EditableIntensity({ band, row, width, edit, selectedCell, select
               return (
                 <GuardedInput key={sourceIndex}
                   style={band && !perSet ? { gridColumn: `span ${band.span}` } : undefined}
+                  data-uniform={band && !perSet && band.span > 1 && !box.empty || undefined}
                   value={box.empty ? '' : box.val} inputMode="decimal" placeholder={intensityPlaceholder(intensity)}
                   className={`${boxInvalid ? 'guard-invalid ' : ''}plan-cell${selectedCell(sourceIndex) ? ' plan-cell-selected' : ''}`}
                   data-guard-field="intensity" data-set-index={sourceIndex} data-alert-highlight={sourceIndex === highlightedSetIndex || undefined}
@@ -504,6 +505,7 @@ export function EditableWeight({ band, emptyChoice, onWeightChoice, newRow, row,
         return (
           <GuardedInput
             style={band && displayMode === 'fixed_weight' ? { gridColumn: `span ${band.span}` } : undefined}
+            data-uniform={band && displayMode === 'fixed_weight' && band.span > 1 && !box.empty || undefined}
             key={sourceIndex} value={box.empty ? '' : box.val} inputMode="decimal" placeholder="kg"
             className={`${invalid ? 'guard-invalid ' : ''}plan-cell${selectedCell(sourceIndex) ? ' plan-cell-selected' : ''}`}
             data-guard-field="weight" data-input-invalid={invalid ? 'true' : undefined}
