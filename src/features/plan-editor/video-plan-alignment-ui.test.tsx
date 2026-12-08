@@ -112,7 +112,7 @@ it('aligns the first and last day to the player, preserves manual browsing acros
 it('reveals a playing day covered by an expanded editor without losing the edited prescription', async () => {
   await render()
   await click(blockCell(host, 1, 0))
-  expect(blockCell(host, 1, 1).style.visibility).toBe('hidden')
+  expect(blockCell(host, 1, 1).style.visibility).not.toBe('hidden')
   const input = blockCell(host, 1, 0).querySelector<HTMLInputElement>('input[data-guard-field="reps"]')!
   expect(input).not.toBeNull()
   await act(async () => {

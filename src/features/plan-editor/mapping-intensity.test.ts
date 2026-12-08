@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { PlanExerciseResponse, PlanSetResponse, PlanWithChildren } from '../../api/types'
 import { mapPlanToWeeks, type Catalog } from './mapping'
-import { displayedRowIntensity, displayedWeightMode, rowIntensity } from './intensityModel'
+import { cardWeightMode, cardIntensityOption, cardIntensityOptions, selectCardIntensity, displayedRowIntensity, displayedWeightMode, rowIntensity } from './intensityModel'
 
 function set(id: string, patch: Partial<PlanSetResponse>): PlanSetResponse {
   return {
@@ -218,4 +218,33 @@ it('requires the full legacy rpe/10 marker shape and keeps weighted or RPE-8 not
   expect(rows[1].boxes).toEqual([{ val: '60', empty: false }])
   expect(rowIntensity(rows[2])).toEqual({ mode: 'rpe', value: '8', high: '' })
   expect(rows[1].opaqueSets?.[0].coach_note).toBe('自重')
+})
+
+describe('day card display modes', () => {
+  const row = mapPlanToWeeks(plan([exercise('pct', [
+    set('a', { load_mode: 'pct', target_pct: '75', target_weight: null, target_value: '75' }),
+  ])]), new Map())[0].days[0].rows[0]
+  it('only offers an empty weight input for an explicit editing choice', () => {
+    const empty = { ...row, boxes: [{ empty: true, val: '' }] }
+    expect(cardWeightMode(empty)).toBe('none')
+    expect(cardWeightMode({ ...empty, weightMode: 'per_set' })).toBe('none')
+    expect(cardWeightMode(empty, 'uniform')).toBe('fixed_weight')
+  })
+  it('round trips percentage references while preserving the per-set targets', () => {
+    const pct = { ...row, intensity: { mode: 'pct' as const, value: '75', high: '' },
+      intensityBoxes: [{ val: '75', empty: false }] }
+    for (const anchor of ['one_rm', 'e1rm', 'top_set'] as const) {
+      const updated = selectCardIntensity(pct, anchor)
+      expect(updated).toMatchObject({ pctAnchor: anchor, intensity: pct.intensity, intensityBoxes: pct.intensityBoxes })
+      expect(cardIntensityOption(updated)).toBe(anchor)
+    }
+    expect(selectCardIntensity(pct, 'rpe').intensityBoxes?.[0].val).toBe('')
+  })
+  it('offers one percentage and no RPE range for bodyweight and athlete-chosen weight', () => {
+    for (const variant of [{ mode: 'bodyweight' as const, bodyweightIntensity: true }, { weightMode: 'free_weight' as const }]) {
+      const special = { ...row, ...variant, intensity: { mode: 'pct' as const, value: '75', high: '' } }
+      expect(cardIntensityOptions(special)).toEqual(['', 'pct', 'rpe', 'rir'])
+      expect(cardIntensityOption(special)).toBe('pct')
+    }
+  })
 })

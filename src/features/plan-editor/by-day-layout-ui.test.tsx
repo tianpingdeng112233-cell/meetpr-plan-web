@@ -60,8 +60,8 @@ it.each([1,2,3,4])('places W%s editing to the right, keeps the previous week, an
   const scroll = vi.fn()
   Object.defineProperty(cell, 'scrollIntoView', { configurable: true, value: scroll })
   click(cell)
-  expect(cell.style.gridColumn).toBe(`${week + 1} / ${week + 4}`)
-  expect(grid.style.getPropertyValue('--block-columns')).toBe(String(Math.max(4, week + 2)))
+  expect(cell.style.gridColumn).toBe(`${week + 1} / ${week + 6}`)
+  expect(grid.style.getPropertyValue('--block-columns')).toBe(String(Math.max(4, week + 4)))
   if (week > 1) expect(blockCell(host, week - 1, 0).style.visibility).not.toBe('hidden')
   if (week < 4) expect(blockCell(host, week + 1, 0).style.visibility).toBe('hidden')
   expect(blockCell(host, week, 1).style.visibility).not.toBe('hidden')
@@ -129,9 +129,9 @@ it('preserves an in-progress sets input and published pending status when switch
   expect(onSave).not.toHaveBeenCalled()
   expect(host.textContent).not.toContain('有未推送修改')
   click(blockCell(host, 2, 0))
-  const note = blockCell(host, 2, 0).querySelector<HTMLInputElement>('[data-c="note"] input')!
+  const note = blockCell(host, 2, 0).querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!
   act(() => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(note, '保留输入')
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(note, '保留输入')
     note.dispatchEvent(new Event('input', { bubbles: true }))
   })
   expect(host.textContent).toContain('有未推送修改')
@@ -143,7 +143,7 @@ it('preserves an in-progress sets input and published pending status when switch
   })
   toggle('按周排')
   expect(blockCell(host, 2, 0).querySelector<HTMLInputElement>('[data-c="sets"] input')?.value).toBe('')
-  expect(blockCell(host, 2, 0).querySelector<HTMLInputElement>('[data-c="note"] input')?.value).toBe('保留输入')
+  expect(blockCell(host, 2, 0).querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('保留输入')
   expect(host.textContent).toContain('有未推送修改')
   toggle()
   await act(async () => { await vi.advanceTimersByTimeAsync(4000) })

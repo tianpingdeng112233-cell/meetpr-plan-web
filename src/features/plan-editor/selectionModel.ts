@@ -1,5 +1,6 @@
 import type { ExerciseRow, Week } from './types'
 import {
+  cardWeightMode, type EmptyWeightChoice,
   displayedRowIntensity,
   displayedWeightMode,
   inferredIntensityMode,
@@ -151,10 +152,11 @@ function rowSelections(
   weekNumber: number,
   dow: number,
   row: ExerciseRow,
+  editingWeights?: ReadonlyMap<string, EmptyWeightChoice>,
 ): PlanCellSelection[] {
   const weightBoxes = rowWeightBoxes(row)
-  const weightMode = displayedWeightMode(row)
-  const visibleWeightBoxes = weightMode === 'fixed_weight' ? weightBoxes.slice(0, 1)
+  const weightMode = editingWeights ? cardWeightMode(row, editingWeights.get(row.id)) : displayedWeightMode(row)
+  const visibleWeightBoxes = weightMode === 'fixed_weight' || weightMode === 'none' ? weightBoxes.slice(0, 1)
     : weightMode === 'per_set' ? weightBoxes
       : weightMode === 'weight_range' ? [null]
         : []
@@ -181,9 +183,9 @@ function rowSelections(
   ]
 }
 
-export function listPlanCells(weeks: readonly Week[]): PlanCellSelection[] {
+export function listPlanCells(weeks: readonly Week[], editingWeights?: ReadonlyMap<string, EmptyWeightChoice>): PlanCellSelection[] {
   return weeks.flatMap((week) => week.days.flatMap((day) => (
-    day.rows.flatMap((row) => rowSelections(week.num, day.dow, row))
+    day.rows.flatMap((row) => rowSelections(week.num, day.dow, row, editingWeights))
   )))
 }
 
@@ -201,8 +203,9 @@ export function movePlanCell(
   weeks: readonly Week[],
   current: PlanCellSelection | null,
   move: PlanCellMove,
+  editingWeights?: ReadonlyMap<string, EmptyWeightChoice>,
 ): PlanCellSelection | null {
-  const cells = listPlanCells(weeks)
+  const cells = listPlanCells(weeks, editingWeights)
   if (cells.length === 0) return null
   if (!current) return move === 'previous' || move === 'up' ? cells[cells.length - 1] : cells[0]
   const index = cells.findIndex((cell) => samePlanCell(cell, current))

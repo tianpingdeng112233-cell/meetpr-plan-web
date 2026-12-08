@@ -1,32 +1,18 @@
 import { planOverlapMessage } from '../planOverlap'
-import { WeightModeSelect } from './WeightModeSelect'
 import { activeImportDoubts } from '../import/doubts'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import type { FeedbackEntry } from '../feedbackModel'
 import { createPortal } from 'react-dom'
 import type { DayCol, ColWidths, ColKey, ExerciseRow } from '../types'
 import { COLS, hasOpaqueSetSettings, isRestDay } from '../types'
 import {
   filterRepsInput,
-  filterStrengthInput,
   getBoundRowInputIssue,
   INPUT_GUARD_REASONS,
-  intensityReason,
 } from '../inputGuard'
-import {
-  clearPctAnchor,
-  displayedRowIntensity,
-  displayedWeightMode,
-  inferredIntensityMode,
-  isSingleValueIntensity,
-  materializeIntensityRow,
-  rowIntensity,
-  rowIntensityBoxes,
-  rowPctAnchor,
-  rowWeightBoxes,
-} from '../intensityModel'
-import { actualIntensityChip, actualRpe, filledSetPrescription, actualWeightTone, formatActualWeight, splitActualSets, type ActualSet, type StudentAddedExercise } from '../actuals'
-import type { LoadMode, RowIntensity } from '../types'
+import { ActualLine, EditableIntensity, EditableWeight, GuardedInput, SetTable } from './SetTable'
+import type { EmptyWeightChoice } from '../intensityModel'
+import type { ActualSet, StudentAddedExercise } from '../actuals'
 import { compactTonnage, summarizeDaySection, type DaySectionSummary } from '../weeklySummary'
 import {
   orderRowsForDisplay,
@@ -52,6 +38,8 @@ export interface WeekBandDayView {
 }
 
 interface Props {
+  editingWeights?: ReadonlyMap<string, EmptyWeightChoice>
+  onWeightChoice?: (rowId: string, choice: EmptyWeightChoice) => void
   feedbackMarker?: React.ReactNode
   videoMarker?: (row: ExerciseRow) => React.ReactNode
   addedVideoMarker?: (exerciseId: string) => React.ReactNode
@@ -319,50 +307,6 @@ function resizeRowSets(row: ExerciseRow, n: number): ExerciseRow {
   }
 }
 
-/** Controlled input whose value passes through a character filter without breaking
- *  typing ergonomics: IME composition is committed (and filtered) only on
- *  compositionend so the candidate window keeps working, and when filtering drops
- *  characters mid-value the caret is restored to the end of the kept prefix instead
- *  of jumping to the end of the input. */
-function GuardedInput({ value, filter, onValue, ...rest }: {
-  value: string
-  filter: (raw: string) => string
-  onValue: (filtered: string) => void
-} & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'filter'>) {
-  const ref = useRef<HTMLInputElement>(null)
-  const composing = useRef(false)
-  const pendingCaret = useRef<number | null>(null)
-  useLayoutEffect(() => {
-    if (pendingCaret.current != null) {
-      ref.current?.setSelectionRange(pendingCaret.current, pendingCaret.current)
-      pendingCaret.current = null
-    }
-  })
-  const commit = (el: HTMLInputElement) => {
-    const raw = el.value
-    const filtered = filter(raw)
-    if (filtered !== raw) {
-      const caret = el.selectionStart ?? raw.length
-      pendingCaret.current = filter(raw.slice(0, caret)).length
-    }
-    onValue(filtered)
-  }
-  return (
-    <input
-      {...rest} ref={ref} value={value}
-      onCompositionStart={() => { composing.current = true }}
-      onCompositionEnd={(e) => { composing.current = false; commit(e.currentTarget) }}
-      onChange={(e) => {
-        // Mid-composition the controlled value must track the IME text verbatim,
-        // otherwise React snaps the DOM back and kills the candidate window.
-        // The guard predicate flags the transient text; compositionend filters it.
-        if (composing.current) { onValue(e.currentTarget.value); return }
-        commit(e.currentTarget)
-      }}
-    />
-  )
-}
-
 /** Set-count field. Backed by a local draft so the digit can be deleted: an empty
  *  field is a valid transient edit state (shown blank) that commits to 0 sets on
  *  blur, instead of snapping back to the current count. Non-empty edits still
@@ -420,409 +364,9 @@ function TierHeader({ label, accent, width, summary }: { label: string; accent?:
   )
 }
 
-const INTENSITY_OPTIONS: { mode: LoadMode; label: string }[] = [
-  { mode: 'pct', label: '%' },
-  { mode: 'rpe', label: 'RPE' },
-  { mode: 'rir', label: 'RIR' },
-  { mode: 'rpe_range', get label() { return S.editor.rpeRange } },
-]
-
-const PCT_ANCHOR_OPTIONS = [
-  { value: 'one_rm', label: '1RM' },
-  { value: 'e1rm', label: 'e1RM' },
-  { value: 'top_set', get label() { return S.editor.topSetToday } },
-] as const
-
-function intensityPlaceholder(intensity: RowIntensity): string {
-  switch (intensity.mode) {
-    case 'pct': return '72.5'
-    case 'rpe': return '8'
-    case 'rir': return '2'
-    case 'rpe_range': return '7'
-    case 'weight_range': return '165'
-    case 'fixed_weight': return ''
-  }
-}
-
-/** SPEC-038 §3.2: 学员实际完成 chips,渲染在目标格正下方。
- * tone-off = 偏差红,tone-ok = 达标黄,力竭强制红,未完成灰。 */
-function ActualLine({ row, actuals, kind, e1rm = null, highlightedSetIndex }: {
-  row?: ExerciseRow
-  actuals: ActualSet[]
-  kind: 'intensity' | 'weight'
-  e1rm?: number | null
-  highlightedSetIndex?: number
-}) {
-  // opaqueSets is the original server prescription, not the editable grid count.
-  // Legacy rows without provenance are locked once logged and retain that count.
-  const { prescribed, extra } = splitActualSets(actuals, row ? row.opaqueSets?.length ?? row.boxes.length : 0)
-  const renderChip = (set: ActualSet, added: boolean, position: number) => {
-    if (set.filled_by && row && !added) {
-      const { load, reps, effort } = filledSetPrescription(row, set)
-      return <span key={set.set_index} className={`actual-chip system-filled${set.set_index === highlightedSetIndex ? ' overview-set-highlight' : ''}`}
-        title={S.editor.systemFilled}>{kind === 'weight' ? `${load}×${reps}` : effort}</span>
-    }
-    const rpe = actualRpe(set)
-    const chip = kind === 'weight'
-      ? { text: formatActualWeight(set), tone: row && !added ? actualWeightTone(row, set.set_index, set) : 'added' }
-      : row && !added ? actualIntensityChip(row, position, set, e1rm)
-        : { text: rpe == null ? '–' : `@${rpe}`, tone: 'added' }
-    const tone = set.failed ? 'off' : !set.completed ? 'missed' : chip.tone
-    return (
-      <span key={set.set_index} className={`actual-chip tone-${tone}${set.set_index === highlightedSetIndex ? ' overview-set-highlight' : ''}`}
-        title={kind === 'weight' ? set.failed ? S.common.failure : set.completed ? undefined : S.common.notCompleted : undefined}>
-        {chip.text}{kind === 'weight' && set.failed ? ` ${S.common.failure}` : ''}
-      </span>
-    )
-  }
-  return (
-    <span className="actual-line" data-actuals={kind} title={kind === 'intensity' ? S.editor.actualRpe : S.editor.actualWeightReps}>
-      <span className="actual-tag">{S.editor.actual}</span>
-      {prescribed.map((set, position) => renderChip(set, false, position))}
-      {extra.map((set, position) => row && position === 0 ? (
-        <span key={set.set_index} className="actual-added-first"
-          style={{ display: 'inline-flex', flex: 'none', flexWrap: 'nowrap', whiteSpace: 'nowrap', alignItems: 'center', gap: 3 }}>
-          <span className="actual-tag">{S.editor.addedByAthlete}</span>
-          {renderChip(set, true, position)}
-        </span>
-      ) : renderChip(set, true, position))}
-    </span>
-  )
-}
-
-function EditableIntensity({ row, width, edit, selectedCell, selectCell, cellKey, readOnly, actuals, e1rm, highlightedSetIndex }: {
-  row: ExerciseRow
-  width: number
-  edit: (u: (r: ExerciseRow) => ExerciseRow) => void
-  selectedCell: (setIndex?: number) => boolean
-  selectCell: (setIndex?: number) => void
-  cellKey: (setIndex?: number) => string
-  readOnly?: boolean
-  highlightedSetIndex?: number
-  actuals?: ActualSet[] | null
-  e1rm?: number | null
-}) {
-  const actualLine = actuals && actuals.length > 0
-    ? <ActualLine highlightedSetIndex={highlightedSetIndex} kind="intensity" row={row} actuals={actuals} e1rm={e1rm ?? null} />
-    : null
-  if (row.aux) {
-    return (
-      <div className="gcell" data-c="int" style={{ width, padding: '4px 5px', display: 'flex', flexWrap: 'wrap', alignItems: 'center' }}>
-        <span style={{ color: 'var(--mut)', fontSize: 11 }}>—</span>
-        {actualLine}
-      </div>
-    )
-  }
-  const issue = getBoundRowInputIssue(row)
-  const intensity = displayedRowIntensity(row)
-  const singleValue = isSingleValueIntensity(intensity)
-  const intensityMode = inferredIntensityMode(row)
-  const intensityBoxes = rowIntensityBoxes(row)
-  const pctAnchor = rowPctAnchor(row)
-  const invalid = (issue?.invalidIntensity ?? false) && !singleValue
-  const title = invalid && intensity ? intensityReason(intensity.mode) ?? undefined : undefined
-  const updateIntensity = (updater: (current: RowIntensity | null) => RowIntensity | null) => {
-    edit((current) => {
-      const materialized = materializeIntensityRow(current)
-      return { ...materialized, intensity: updater(rowIntensity(materialized)) }
-    })
-  }
-  const editIntensityValue = (index: number, value: string) => edit((current) => {
-    const materialized = materializeIntensityRow(current)
-    const currentIntensity = rowIntensity(materialized)
-    if (!isSingleValueIntensity(currentIntensity)) return materialized
-    const mode = inferredIntensityMode(materialized)
-    const boxes = rowIntensityBoxes(materialized).map((box, boxIndex) => (
-      mode === 'uniform' || boxIndex === index ? { val: value, empty: value === '' } : box
-    ))
-    return {
-      ...materialized,
-      intensity: { ...currentIntensity, value: boxes[0]?.val ?? value },
-      intensityMode: mode,
-      intensityBoxes: boxes,
-    }
-  })
-  const toggleIntensityMode = () => edit((current) => {
-    const materialized = materializeIntensityRow(current)
-    const currentIntensity = rowIntensity(materialized)
-    if (!isSingleValueIntensity(currentIntensity)) return materialized
-    const next = inferredIntensityMode(materialized) === 'uniform' ? 'per_set' : 'uniform'
-    if (next === 'per_set') return {
-      ...materialized,
-      intensityMode: next,
-      intensityBoxes: rowIntensityBoxes(materialized).map((box) => ({ ...box })),
-    }
-    const first = rowIntensityBoxes(materialized).find((box) => !box.empty && box.val.trim() !== '')
-      ?? { val: '', empty: true }
-    return {
-      ...materialized,
-      intensity: { ...currentIntensity, value: first.val },
-      intensityMode: next,
-      intensityBoxes: materialized.boxes.map(() => ({ ...first })),
-    }
-  })
-  return (
-    <div
-      className={`gcell intcell plan-cell${selectedCell(singleValue ? 0 : undefined) ? ' plan-cell-selected' : ''}`}
-      data-c="int" data-plan-cell="intensity"
-      data-plan-cell-key={!singleValue ? cellKey() : undefined}
-      onClick={(event) => { stop(event); selectCell(singleValue ? 0 : undefined) }}
-      style={{ width, padding: '4px 4px', gap: 3, display: 'flex', flexWrap: 'wrap', alignItems: 'center' }}
-    >
-      <div className={`intensity-controls${singleValue && intensityMode === 'per_set' ? ' is-per-set' : ''}`}>{(
-        <>
-          <select
-            aria-label={S.editor.intensityType}
-            value={intensity?.mode ?? ''}
-            disabled={readOnly || row.hasLogs}
-            title={row.hasLogs ? S.editor.rowLocked : title}
-            onFocus={() => selectCell(singleValue ? 0 : undefined)}
-            onClick={(event) => { stop(event); selectCell(singleValue ? 0 : undefined) }}
-            onChange={(event) => {
-              const mode = event.currentTarget.value as LoadMode | ''
-              edit((current) => {
-                const materialized = clearPctAnchor(materializeIntensityRow(current))
-                return {
-                  ...materialized,
-                  intensity: mode ? { mode, value: '', high: '' } : null,
-                  ...(materialized.mode === 'bodyweight' ? { bodyweightIntensity: true } : {}),
-                  ...(mode === 'pct' ? { pctAnchor: 'one_rm' as const } : {}),
-                  intensityMode: mode === 'pct' || mode === 'rpe' || mode === 'rir' ? 'uniform' : undefined,
-                  intensityBoxes: mode === 'pct' || mode === 'rpe' || mode === 'rir'
-                    ? materialized.boxes.map(() => ({ val: '', empty: true }))
-                    : undefined,
-                }
-              })
-            }}
-          >
-            <option value="">{S.editor.noIntensity}</option>
-            {INTENSITY_OPTIONS.filter(option => !(row.mode === 'bodyweight' || row.weightMode === 'free_weight') || option.mode !== 'rpe_range').map((option) => <option value={option.mode} key={option.mode}>{option.label}</option>)}
-          </select>
-          {singleValue && intensity && (
-            <>
-              <button type="button" className="intensity-mode-toggle"
-                disabled={readOnly || row.hasLogs || row.boxes.length === 0}
-                title={intensityMode === 'uniform' ? S.editor.switchPerSetIntensity : S.editor.switchUniformIntensity}
-                onClick={(event) => { stop(event); toggleIntensityMode() }}>
-                {intensityMode === 'uniform' ? S.editor.perSet : S.editor.uniformValue}
-              </button>
-              {(intensityMode === 'uniform' ? intensityBoxes.slice(0, 1) : intensityBoxes).map((box, index) => {
-                const sourceIndex = intensityMode === 'uniform' ? 0 : index
-                const boxInvalid = intensityMode === 'uniform'
-                  ? (issue?.invalidIntensityIndexes.length ?? 0) > 0
-                  : issue?.invalidIntensityIndexes.includes(sourceIndex) ?? false
-                return (
-                  <GuardedInput key={sourceIndex}
-                    value={box.empty ? '' : box.val} inputMode="decimal" placeholder={intensityPlaceholder(intensity)}
-                    className={`${boxInvalid ? 'guard-invalid ' : ''}plan-cell${selectedCell(sourceIndex) ? ' plan-cell-selected' : ''}`}
-                    data-guard-field="intensity" data-set-index={sourceIndex} data-alert-highlight={sourceIndex === highlightedSetIndex || undefined}
-                    data-plan-cell="intensity" data-plan-cell-key={cellKey(sourceIndex)}
-                    data-input-invalid={boxInvalid ? 'true' : undefined}
-                    aria-label={intensityMode === 'uniform' ? S.editor.uniformIntensityValue : S.editor.setIntensityValue(sourceIndex + 1)}
-                    aria-invalid={boxInvalid || undefined} title={boxInvalid ? intensityReason(intensity.mode) ?? undefined : undefined}
-                    disabled={readOnly || row.hasLogs} filter={filterStrengthInput}
-                    onFocus={() => selectCell(sourceIndex)}
-                    onClick={(event) => { stop(event); selectCell(sourceIndex) }}
-                    onValue={(value) => editIntensityValue(sourceIndex, value)}
-                  />
-                )
-              })}
-              <span className="intensity-unit">{intensity.mode === 'pct' ? '%' : ''}</span>
-              {intensity.mode === 'pct' && (readOnly || row.hasLogs) && pctAnchor !== 'one_rm' && (
-                <span className="pct-anchor-label" data-pct-anchor={pctAnchor}>
-                  {pctAnchor === 'e1rm' ? '×e1RM' : S.editor.topSetMultiplier}
-                </span>
-              )}
-              {intensity.mode === 'pct' && row.mode !== 'bodyweight' && row.weightMode !== 'free_weight' && !readOnly && !row.hasLogs && (
-                <select
-                  className="pct-anchor-select"
-                  aria-label={S.editor.percentAnchor}
-                  value={pctAnchor}
-                  title={S.editor.percentReference}
-                  onClick={stop}
-                  onChange={(event) => {
-                    const pctAnchor = event.currentTarget.value as ExerciseRow['pctAnchor']
-                    edit((current) => ({ ...materializeIntensityRow(current), pctAnchor }))
-                  }}
-                >
-                  {PCT_ANCHOR_OPTIONS.map((option) => (
-                    <option value={option.value} key={option.value}>{option.label}</option>
-                  ))}
-                </select>
-              )}
-            </>
-          )}
-          {intensity && !singleValue && (
-            <>
-              <GuardedInput
-                value={intensity.value} inputMode="decimal" placeholder={intensityPlaceholder(intensity)}
-                className={invalid ? 'guard-invalid' : undefined}
-                data-guard-field="intensity" data-input-invalid={invalid ? 'true' : undefined}
-                aria-invalid={invalid || undefined} title={title}
-                disabled={readOnly || row.hasLogs} filter={filterStrengthInput}
-                onFocus={() => selectCell()} onClick={stop}
-                onValue={(value) => updateIntensity((current) => current ? { ...current, value } : current)}
-              />
-              <span className="range-separator">–</span>
-              <GuardedInput
-                value={intensity.high} inputMode="decimal"
-                placeholder="8"
-                className={invalid ? 'guard-invalid' : undefined}
-                data-guard-field="intensity-high" data-input-invalid={invalid ? 'true' : undefined}
-                aria-invalid={invalid || undefined} title={title}
-                disabled={readOnly || row.hasLogs} filter={filterStrengthInput}
-                onFocus={() => selectCell()} onClick={stop}
-                onValue={(high) => updateIntensity((current) => current ? { ...current, high } : current)}
-              />
-              <span className="intensity-unit" />
-            </>
-          )}
-        </>
-      )}
-      </div>
-      {actualLine}
-    </div>
-  )
-}
-
-function EditableWeight({ row, width, edit, selectedCell, selectCell, cellKey, readOnly, actuals, highlightedSetIndex }: {
-  row: ExerciseRow
-  width: number
-  edit: (u: (r: ExerciseRow) => ExerciseRow) => void
-  selectedCell: (setIndex: number) => boolean
-  selectCell: (setIndex: number) => void
-  cellKey: (setIndex: number) => string
-  readOnly?: boolean
-  highlightedSetIndex?: number
-  actuals?: ActualSet[] | null
-}) {
-  const actualLine = actuals && actuals.length > 0
-    ? <ActualLine highlightedSetIndex={highlightedSetIndex} kind="weight" row={row} actuals={actuals} />
-    : null
-  if (row.aux) {
-    return (
-      <div className="gcell" data-c="weight" style={{ width, padding: '4px 5px', display: 'flex', flexWrap: 'wrap', alignItems: 'center' }}>
-        <span style={{ color: 'var(--mut)', fontSize: 11 }}>—</span>
-        {actualLine}
-      </div>
-    )
-  }
-  const issue = getBoundRowInputIssue(row)
-  const weights = rowWeightBoxes(row)
-  const displayMode = displayedWeightMode(row)
-  const displayed = displayMode === 'fixed_weight' ? weights.slice(0, 1)
-    : displayMode === 'per_set' ? weights
-      : []
-  const editWeight = (index: number, value: string) => edit((current) => {
-    const currentDisplayMode = displayedWeightMode(current)
-    const materialized = materializeIntensityRow(current)
-    const boxes = materialized.boxes.map((box, boxIndex) => (
-      currentDisplayMode === 'fixed_weight' || boxIndex === index ? { val: value, empty: value === '' } : box
-    ))
-    return { ...materialized, boxes, weightMode: currentDisplayMode === 'per_set' ? 'per_set' : 'uniform' }
-  })
-  const setWeightMode = (next: ReturnType<typeof displayedWeightMode>) => edit((current) => {
-    if (displayedWeightMode(current) === next) return { ...current, weightModeSelected: true }
-    const materialized = { ...materializeIntensityRow(current), weightModeSelected: true }
-    const currentIntensity = rowIntensity(materialized)
-    if (next === 'bodyweight' || next === 'free_weight') return {
-      ...clearPctAnchor(materialized),
-      mode: next === 'bodyweight' ? 'bodyweight' : 'kg',
-      bodyweightIntensity: next === 'bodyweight',
-      weightMode: next === 'free_weight' ? 'free_weight' : 'uniform',
-      intensity: isSingleValueIntensity(currentIntensity) ? currentIntensity : null,
-      boxes: materialized.boxes.map(() => ({ val: '', empty: true })),
-    }
-    if (next === 'weight_range') return {
-      ...clearPctAnchor(materialized),
-      mode: 'kg',
-      intensity: { mode: 'weight_range', value: '', high: '' },
-      weightMode: 'uniform',
-      boxes: materialized.boxes.map(() => ({ val: '', empty: true })),
-    }
-    const intensity = currentIntensity?.mode === 'weight_range' || currentIntensity?.mode === 'fixed_weight'
-      ? null
-      : currentIntensity
-    if (next === 'per_set') return { ...materialized, mode: 'kg', intensity, weightMode: 'per_set' }
-    const first = materialized.boxes.find((box) => !box.empty && box.val.trim() !== '') ?? { val: '', empty: true }
-    return {
-      ...materialized,
-      mode: 'kg',
-      intensity,
-      weightMode: 'uniform',
-      boxes: materialized.boxes.map(() => ({ ...first })),
-    }
-  })
-  const range = rowIntensity(row)?.mode === 'weight_range' ? rowIntensity(row) : null
-  const invalidRange = issue?.invalidIntensity ?? false
-  const updateRange = (field: 'value' | 'high', value: string) => edit((current) => {
-    const materialized = materializeIntensityRow(current)
-    const currentIntensity = rowIntensity(materialized)
-    if (currentIntensity?.mode !== 'weight_range') return materialized
-    return { ...materialized, intensity: { ...currentIntensity, [field]: value } }
-  })
-  return (
-    <div className="gcell weightcell" data-c="weight" style={{ width, padding: '3px 4px', display: 'flex', flexWrap: 'wrap', alignItems: 'center' }}>
-      <span className={`weight-controls${displayMode === 'per_set' ? ' is-per-set' : ''}`}>
-        <WeightModeSelect value={displayMode} disabled={!!readOnly || row.hasLogs}
-          title={row.hasLogs ? S.editor.rowLocked : undefined} onChange={setWeightMode} />
-
-      {displayMode === 'bodyweight' && <span className="bodyweight-summary">{S.editor.eachSetBodyweight}</span>}
-      {displayMode === 'weight_range' && range && (
-        <span className="weight-range-inputs">
-          <GuardedInput
-            value={range.value} inputMode="decimal" placeholder="165"
-            className={invalidRange ? 'guard-invalid' : undefined}
-            data-guard-field="weight-range-low" data-input-invalid={invalidRange ? 'true' : undefined}
-            data-plan-cell="weight" data-plan-cell-key={cellKey(0)}
-            aria-label={S.editor.weightRangeLow} aria-invalid={invalidRange || undefined}
-            title={invalidRange ? INPUT_GUARD_REASONS.weightRange : undefined}
-            disabled={readOnly || row.hasLogs} filter={filterStrengthInput}
-            onFocus={() => selectCell(0)} onClick={(event) => { stop(event); selectCell(0) }}
-            onValue={(value) => updateRange('value', value)}
-          />
-          <span className="range-separator">–</span>
-          <GuardedInput
-            value={range.high} inputMode="decimal" placeholder="175"
-            className={invalidRange ? 'guard-invalid' : undefined}
-            data-guard-field="weight-range-high" data-input-invalid={invalidRange ? 'true' : undefined}
-            aria-label={S.editor.weightRangeHigh} aria-invalid={invalidRange || undefined}
-            title={invalidRange ? INPUT_GUARD_REASONS.weightRange : undefined}
-            disabled={readOnly || row.hasLogs} filter={filterStrengthInput}
-            onFocus={() => selectCell(0)} onClick={(event) => { stop(event); selectCell(0) }}
-            onValue={(value) => updateRange('high', value)}
-          />
-          <span className="intensity-unit">kg</span>
-        </span>
-      )}
-      {displayed.map((box, index) => {
-        const sourceIndex = displayMode === 'fixed_weight' ? 0 : index
-        const invalid = displayMode === 'fixed_weight'
-          ? (issue?.invalidWeightIndexes.length ?? 0) !== 0
-          : issue?.invalidWeightIndexes.includes(sourceIndex) ?? false
-        return (
-          <GuardedInput
-            key={sourceIndex} value={box.empty ? '' : box.val} inputMode="decimal" placeholder="kg"
-            className={`${invalid ? 'guard-invalid ' : ''}plan-cell${selectedCell(sourceIndex) ? ' plan-cell-selected' : ''}`}
-            data-guard-field="weight" data-input-invalid={invalid ? 'true' : undefined}
-            data-plan-cell="weight" data-set-index={sourceIndex} data-alert-highlight={sourceIndex === highlightedSetIndex || undefined} data-plan-cell-key={cellKey(sourceIndex)}
-            aria-invalid={invalid || undefined} title={invalid ? INPUT_GUARD_REASONS.kg : undefined}
-            disabled={readOnly || row.hasLogs} filter={filterStrengthInput}
-            onFocus={() => selectCell(sourceIndex)} onClick={(event) => { stop(event); selectCell(sourceIndex) }}
-            onValue={(value) => editWeight(sourceIndex, value)}
-          />
-        )
-      })}
-      {row.boxes.length === 0 && <span style={{ color: 'var(--mut)', fontSize: 10 }}>{S.editor.enterSets}</span>}
-      </span>
-      {actualLine}
-    </div>
-  )
-}
-
 export function DayColumn({
   feedbackMarker, videoMarker, addedVideoMarker, highlightedVideo, highlightedExerciseId, flashingExerciseId,
-  blockView,
+  blockView, editingWeights, onWeightChoice,
   weekNumber = 0,
   columnLetter,
   day,
@@ -862,10 +406,23 @@ export function DayColumn({
   shiftControl,
   highlightedSet,
 }: Props) {
+  const RowGroup = blockView ? 'div' : Fragment
+  const DeleteControl = blockView ? 'button' : 'span'
+  const pendingAdd = useRef<Set<string> | null>(null)
+  const cardBody = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (!pendingAdd.current) return
+    const added = day.rows.find(row => !pendingAdd.current!.has(row.id))
+    if (!added) return
+    pendingAdd.current = null
+    onWeightChoice?.(added.id, 'new')
+    cardBody.current?.querySelector<HTMLInputElement>(`[data-rowid="${added.id}"] [data-c="name"] input`)?.focus()
+  }, [day.rows, onWeightChoice])
   const [dateOpen, setDateOpen] = useState(false)
   const [dragRowId, setDragRowId] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<{ rowId: string; position: 'before' | 'after' } | null>(null)
-  const dragDisabled = readOnly || !onReorderRow || day.rows.some((row) => row.hasLogs)
+  const hasDayLogs = day.rows.some(row => row.hasLogs) || !!(blockView && studentAdded?.some(exercise => exercise.sets.length))
+  const dragDisabled = readOnly || !onReorderRow || hasDayLogs
   const dragCleanup = useRef<(() => void) | null>(null)
   const suppressRowClick = useRef(false)
   useLayoutEffect(() => () => dragCleanup.current?.(), [])
@@ -1023,10 +580,10 @@ export function DayColumn({
     <div className={`day${selected ? ' sel' : ''}${dayMoveClass}${weekBand ? ' week-band-day' : ''}`} data-dow={day.dow} onClick={onSelect}>
       {blockView ? <>
         <div className="block-edit-head">
-          <div><strong>W{weekNumber} · D{blockView.dx + 1} · </strong>
+          <div><strong>W{weekNumber} · D{blockView.dx + 1}</strong>{' '}
             <span className="block-edit-date">
               <button type="button" aria-label={S.editor.blockDate} aria-expanded={dateOpen}
-                disabled={readOnly || !!day.completedAt || day.rows.some(row => row.hasLogs)}
+                disabled={readOnly || !!day.completedAt || hasDayLogs}
                 onClick={event => { stop(event); setDateOpen(open => !open) }}>
                 <span data-day-calendar-label="">{day.dowLabel} {day.dateLabel}</span>
               </button>
@@ -1038,7 +595,7 @@ export function DayColumn({
             </span>
           </div>
           {feedbackMarker}
-          <div className="block-edit-actions">{shiftAction}<button type="button" onClick={event => { stop(event); blockView.onClose() }}>{S.editor.blockClose}</button></div>
+          <div className="block-edit-actions">{!readOnly && shiftAction}<button type="button" onClick={event => { stop(event); blockView.onClose() }}>{S.editor.blockClose}</button></div>
         </div>
       </> : <>
       <div className="dayhead" data-day-move-handle="" title={dayMoveTitle} onMouseDown={onDayMoveStart}
@@ -1059,9 +616,9 @@ export function DayColumn({
       </>}
 
 
-      {day.rows.some(row => activeImportDoubts(row.importDoubts).length) && <small className="import-review-hint">{S.sheetImport.reviewedHint}</small>}
-      <div className={`daygrid${day.rows.some(row => activeImportDoubts(row.importDoubts).length) ? ' has-import-doubts' : ''}`} style={{ width: total, fontVariantNumeric: 'tabular-nums' }}>
-        <div className="gridhead" style={{ display: 'flex', alignItems: 'stretch', background: 'var(--card-bg)', borderBottom: '1px solid var(--line)' }}>
+      {!blockView && day.rows.some(row => activeImportDoubts(row.importDoubts).length) && <small className="import-review-hint">{S.sheetImport.reviewedHint}</small>}
+      <div ref={cardBody} className={`daygrid${!blockView && day.rows.some(row => activeImportDoubts(row.importDoubts).length) ? ' has-import-doubts' : ''}`} style={{ width: total, fontVariantNumeric: 'tabular-nums' }}>
+        {!blockView && <div className="gridhead" style={{ display: 'flex', alignItems: 'stretch', background: 'var(--card-bg)', borderBottom: '1px solid var(--line)' }}>
           {weekBand && <div className="gcell week-band-frozen week-band-index" data-c="index" style={{ width: 28, padding: '4px 3px', textAlign: 'center', ...head }}>#</div>}
           <div className={`gcell${weekBand ? ' week-band-frozen' : ''}`} data-c="name" style={{ width: colW.name, padding: '4px 6px', ...head }}>{S.common.action}</div>
           <div className="gcell" data-c="sets" style={{ width: colW.sets, padding: '4px 4px', textAlign: 'center', ...head }}>{S.common.sets}</div>
@@ -1069,7 +626,7 @@ export function DayColumn({
           <div className="gcell" data-c="int" style={{ width: colW.int, padding: '4px 6px', ...head }}>{S.common.intensity}</div>
           <div className="gcell" data-c="weight" style={{ width: colW.weight, padding: '4px 6px', ...head }}>{S.common.weight}</div>
           <div className="gcell" data-c="note" style={{ width: colW.note, padding: '4px 6px', ...head }}>{S.common.notes}</div>
-        </div>
+        </div>}
 
         {(() => {
         const renderRow = (row: ExerciseRow, rowNumber?: number) => {
@@ -1079,11 +636,22 @@ export function DayColumn({
           const isSelectedRow = selectedRowIds?.has(row.id) ?? selectedRowId === row.id
           const dropPosition = dropTarget?.rowId === row.id ? dropTarget.position : null
           const badge = weekBand && !blockView ? weekBand.badgeFor(row) : null
+          const rowHandle = (
+            <span className="rowdrag" title={dragDisabled ? dragDisabledTitle : S.editor.dragRowHint}
+              onClick={event => {
+                stop(event)
+                if (event.detail === 0) onSelectRow?.(row.id, rowSelectionModifiers(event))
+              }}
+              style={{ cursor: dragDisabled ? 'not-allowed' : undefined, opacity: dragDisabled ? 0.45 : undefined }}>
+              ⋮
+            </span>
+          )
           return (
             <div
               key={row.id}
               data-rowid={row.id} data-import-doubt={activeImportDoubts(row.importDoubts).length ? "true" : undefined}
               data-alert-set-index={highlightedSetIndex}
+              data-card-locked={blockView && (readOnly || row.hasLogs) || undefined}
               data-locked={row.hasLogs ? 'true' : 'false'}
               data-drag-disabled={dragDisabled ? 'true' : 'false'}
               className={`exrow${row.serverRowId && row.serverRowId === highlightedExerciseId ? ' exercise-note-highlight' : ''}${row.serverRowId && row.serverRowId === flashingExerciseId ? ' exercise-note-flash' : ''}${highlightedVideo?.rowId === row.id ? ' video-highlight' : ''}${resolveTier(row) === 'aux' ? ' aux' : ''}${row.hasLogs ? ' locked' : ''}${(actualsForRow?.(row)?.length ?? 0) > 0 ? ' has-actuals' : ''}${isSelectedRow ? ' row-sel' : ''}${dragRowId === row.id ? ' row-dragging' : ''}${dropPosition ? ` row-drop-${dropPosition}` : ''}`}
@@ -1091,7 +659,7 @@ export function DayColumn({
               onClickCapture={e => { if (suppressRowClick.current) { e.stopPropagation(); e.preventDefault() } }}
               onMouseDownCapture={(e) => {
                 if ((e.target as HTMLElement).closest('[data-video-marker]')) return
-                if (blockView && (e.target as HTMLElement).closest('input,select')) return
+                if (blockView && (e.target as HTMLElement).closest('input,select,textarea')) return
                 if (e.button === 0) onSelectRow?.(row.id, rowSelectionModifiers(e))
               }}
               onClick={(e) => e.stopPropagation()}
@@ -1099,100 +667,105 @@ export function DayColumn({
               <div className="exercise-row-main">
                 {weekBand && (
                   <div className="gcell week-band-frozen week-band-index" data-c="index" style={{ width: 28 }}>
-                    <span className="row-number">{rowNumber}</span><span className="row-number-grip" aria-hidden="true">⋮</span>
+                    <span className="row-number">{rowNumber}</span>
+                    {blockView ? !dragDisabled && rowHandle : <span className="row-number-grip" aria-hidden="true">⋮</span>}
                   </div>
                 )}
-                <div
-                  className={`gcell plan-cell${weekBand ? ' week-band-frozen' : ''}${isCellSelected(row.id, 'name') ? ' plan-cell-selected' : ''}`}
-                  data-c="name"
-                  data-plan-cell="name"
-                  data-plan-cell-key={planCellKey({ weekNumber, dow: day.dow, rowId: row.id, field: 'name' })}
-                  style={{ width: colW.name }}
-                >
-                  <span
-                    className="rowdrag"
-                    title={dragDisabled ? dragDisabledTitle : S.editor.dragRowHint}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      if (e.detail === 0) onSelectRow?.(row.id, rowSelectionModifiers(e))
-                    }}
-                    style={{ cursor: dragDisabled ? 'not-allowed' : undefined, opacity: dragDisabled ? 0.45 : undefined }}
+                <RowGroup {...(blockView ? { className: 'exercise-fields' } : {})}>
+                  <div
+                    className={`gcell plan-cell${weekBand ? ' week-band-frozen' : ''}${isCellSelected(row.id, 'name') ? ' plan-cell-selected' : ''}`}
+                    data-c="name"
+                    data-plan-cell="name"
+                    data-plan-cell-key={planCellKey({ weekNumber, dow: day.dow, rowId: row.id, field: 'name' })}
+                    style={{ width: colW.name }}
                   >
-                    ⋮
-                  </span>
-                  {badge && <span className={`week-band-badge ${badge.tone}`}>{badge.label}</span>}
-                  <input
-                    value={fmt.exerciseName({ name: row.name, name_en: row.nameEn, custom: row.custom })} placeholder={S.editor.exercisePlaceholder}
-                    disabled={readOnly || row.hasLogs}
-                    onMouseDown={stop}
-                    onClick={(event) => { stop(event); selectCell(row.id, 'name') }}
-                    onFocus={(e) => {
-                      selectCell(row.id, 'name')
-                      onNameFocus(row.id, row.name, e.currentTarget)
-                    }}
-                    onChange={(e) => onNameChange(row.id, e.target.value, e.currentTarget)}
-                    onKeyDown={(e) => onNameKeyDown?.(row.id, e)}
-                    onCompositionStart={() => onNameCompositionStart?.(row.id)}
-                    onCompositionEnd={() => onNameCompositionEnd?.(row.id)}
-                    onBlur={() => onNameBlur(row.id)}
-                    style={{ ...baseInput, flex: 1, minWidth: 0, color: 'var(--txt)', fontWeight: resolveTier(row) === 'aux' ? 500 : 'var(--day-name-weight, 500)' }}
-                  />
-                  {row.ku && <span className="row-mark bound">✓</span>}
-                  {row.custom && <span className="row-mark custom">{S.editor.customMark}</span>}
-                  {hasOpaqueSetSettings(row) && (
-                    <span className="row-mark opaque-set" title={S.editor.opaqueSetSettingsHint}>≠</span>
-                  )}
-                  {row.hasLogs && (
-                    <span className="row-mark locked" title={row.conflictMessage ?? S.editor.rowLocked}>{S.editor.lockedMark}</span>
-                  )}
-                  {highlightedSetIndex != null && <span className="overview-set-highlight overview-set-label">{S.workspace.overview.setNumber(highlightedSetIndex + 1)}</span>}
-                  {videoMarker?.(row)}
-                  {row.conflictMessage && <span className="row-mark conflict" title={row.conflictMessage}>!</span>}
-                </div>
+                    {!blockView && rowHandle}
+                    {badge && <span className={`week-band-badge ${badge.tone}`}>{badge.label}</span>}
+                    <input
+                      value={fmt.exerciseName({ name: row.name, name_en: row.nameEn, custom: row.custom })} placeholder={S.editor.exercisePlaceholder}
+                      disabled={readOnly || row.hasLogs}
+                      onMouseDown={stop}
+                      onClick={(event) => { stop(event); selectCell(row.id, 'name') }}
+                      onFocus={(e) => {
+                        selectCell(row.id, 'name')
+                        onNameFocus(row.id, row.name, e.currentTarget)
+                      }}
+                      onChange={(e) => onNameChange(row.id, e.target.value, e.currentTarget)}
+                      onKeyDown={(e) => onNameKeyDown?.(row.id, e)}
+                      onCompositionStart={() => onNameCompositionStart?.(row.id)}
+                      onCompositionEnd={() => onNameCompositionEnd?.(row.id)}
+                      onBlur={() => onNameBlur(row.id)}
+                      style={{ ...baseInput, flex: 1, minWidth: 0, color: 'var(--txt)', fontWeight: resolveTier(row) === 'aux' ? 500 : 'var(--day-name-weight, 500)' }}
+                    />
+                    {row.ku && <span className="row-mark bound">✓</span>}
+                    {row.custom && <span className="row-mark custom">{S.editor.customMark}</span>}
+                    {hasOpaqueSetSettings(row) && (
+                      <span className="row-mark opaque-set" title={S.editor.opaqueSetSettingsHint}>≠</span>
+                    )}
+                    {row.hasLogs && (
+                      <span className="row-mark locked" title={row.conflictMessage ?? S.editor.rowLocked}>{S.editor.lockedMark}</span>
+                    )}
+                    {highlightedSetIndex != null && <span className="overview-set-highlight overview-set-label">{S.workspace.overview.setNumber(highlightedSetIndex + 1)}</span>}
+                    {videoMarker?.(row)}
+                    {row.conflictMessage && <span className="row-mark conflict" title={row.conflictMessage}>!</span>}
+                  </div>
 
-                {/* 组 — editable on aux rows too: a zero-set (note-driven) row can't publish, so
-                    typing a count here is how the coach turns it into a real tracked exercise. */}
-                <div
-                  className={`gcell numeric-cell plan-cell${isCellSelected(row.id, 'sets') ? ' plan-cell-selected' : ''}`}
-                  data-c="sets"
-                  data-plan-cell="sets"
-                  data-plan-cell-key={planCellKey({ weekNumber, dow: day.dow, rowId: row.id, field: 'sets' })}
-                  style={{ width: colW.sets }}
-                >
-                  <SetsInput count={row.boxes.length} disabled={readOnly || row.hasLogs} aux={row.aux}
-                    onSelect={() => selectCell(row.id, 'sets')}
-                    onDraftChange={(draft) => onSetsDraftChange?.(row.id, draft)}
-                    onCommit={(n) => edit((r) => resizeRowSets(r, n))} />
-                </div>
+                  <RowGroup {...(blockView ? { className: 'set-rep-fields' } : {})}>
+                    {/* 组 — editable on aux rows too: a zero-set (note-driven) row can't publish, so
+                        typing a count here is how the coach turns it into a real tracked exercise. */}
+                    <div
+                      className={`gcell numeric-cell plan-cell${isCellSelected(row.id, 'sets') ? ' plan-cell-selected' : ''}`}
+                      data-c="sets"
+                      data-plan-cell="sets"
+                      data-plan-cell-key={planCellKey({ weekNumber, dow: day.dow, rowId: row.id, field: 'sets' })}
+                      style={{ width: colW.sets }}
+                    >
+                      <SetsInput count={row.boxes.length} disabled={readOnly || row.hasLogs} aux={row.aux}
+                        onSelect={() => selectCell(row.id, 'sets')}
+                        onDraftChange={(draft) => onSetsDraftChange?.(row.id, draft)}
+                        onCommit={(n) => edit((r) => resizeRowSets(r, n))} />
+                      {blockView && <span>{S.common.sets}</span>}
+                    </div>
 
-                <div
-                  className={`gcell numeric-cell plan-cell${isCellSelected(row.id, 'reps') ? ' plan-cell-selected' : ''}`}
-                  data-c="reps"
-                  data-plan-cell="reps"
-                  data-plan-cell-key={planCellKey({ weekNumber, dow: day.dow, rowId: row.id, field: 'reps' })}
-                  style={{ width: colW.reps, display: 'flex', alignItems: 'center', gap: 4 }}
-                >
-                  <GuardedInput value={row.reps === STABLE_ZH.failureReps ? S.editor.failureReps : row.reps === '—' ? '' : row.reps} inputMode="text" placeholder="—"
-                    className={inputIssue?.invalidReps ? 'guard-invalid' : undefined}
-                    data-guard-field="reps" data-input-invalid={inputIssue?.invalidReps ? 'true' : undefined}
-                    aria-invalid={inputIssue?.invalidReps || undefined}
-                    title={inputIssue?.invalidReps ? INPUT_GUARD_REASONS.reps : undefined}
-                    disabled={readOnly || row.hasLogs || row.reps === STABLE_ZH.failureReps}
-                    filter={filterRepsInput}
-                    onFocus={() => selectCell(row.id, 'reps')}
-                    onClick={(event) => { stop(event); selectCell(row.id, 'reps') }}
-                    onValue={(value) => {
-                      edit((r) => ({ ...r, reps: value === '' ? '—' : value }))
-                    }}
-                    style={{ ...baseInput, width: '100%', minWidth: 0, textAlign: 'center', color: 'var(--txt)', fontFamily: 'var(--font-mono)', fontSize: 'var(--day-number-size, 11px)', fontWeight: 500 }} />
-                  <button type="button" className="reps-failure-toggle" aria-pressed={row.reps === STABLE_ZH.failureReps}
-                    disabled={readOnly || row.hasLogs} onClick={event => {
-                      stop(event); selectCell(row.id, 'reps')
-                      edit(r => ({ ...r, reps: r.reps === STABLE_ZH.failureReps ? '—' : STABLE_ZH.failureReps }))
-                    }}>{S.editor.failureReps}</button>
-                </div>
+                    {blockView && <span>×</span>}
+                    <div
+                      className={`gcell numeric-cell plan-cell${isCellSelected(row.id, 'reps') ? ' plan-cell-selected' : ''}`}
+                      data-c="reps"
+                      data-plan-cell="reps"
+                      data-plan-cell-key={planCellKey({ weekNumber, dow: day.dow, rowId: row.id, field: 'reps' })}
+                      style={{ width: colW.reps, display: 'flex', alignItems: 'center', gap: 4 }}
+                    >
+                      <GuardedInput value={row.reps === STABLE_ZH.failureReps ? S.editor.failureReps : row.reps === '—' ? '' : row.reps} inputMode="text" placeholder="—"
+                        className={inputIssue?.invalidReps ? 'guard-invalid' : undefined}
+                        data-guard-field="reps" data-input-invalid={inputIssue?.invalidReps ? 'true' : undefined}
+                        aria-invalid={inputIssue?.invalidReps || undefined}
+                        title={inputIssue?.invalidReps ? INPUT_GUARD_REASONS.reps : undefined}
+                        disabled={readOnly || row.hasLogs || row.reps === STABLE_ZH.failureReps}
+                        filter={filterRepsInput}
+                        onFocus={() => selectCell(row.id, 'reps')}
+                        onClick={(event) => { stop(event); selectCell(row.id, 'reps') }}
+                        onValue={(value) => {
+                          edit((r) => ({ ...r, reps: value === '' ? '—' : value }))
+                        }}
+                        style={{ ...baseInput, width: '100%', minWidth: 0, textAlign: 'center', color: 'var(--txt)', fontFamily: 'var(--font-mono)', fontSize: 'var(--day-number-size, 11px)', fontWeight: 500 }} />
+                      {blockView && <span>{S.common.reps}</span>}
+                      <button type="button" className="reps-failure-toggle" aria-pressed={row.reps === STABLE_ZH.failureReps}
+                        disabled={readOnly || row.hasLogs} onClick={event => {
+                          stop(event); selectCell(row.id, 'reps')
+                          edit(r => ({ ...r, reps: r.reps === STABLE_ZH.failureReps ? '—' : STABLE_ZH.failureReps }))
+                        }}>{S.editor.failureReps}</button>
+                    </div>
 
-                <EditableIntensity
+                  </RowGroup>
+                </RowGroup>
+                {blockView ? <SetTable row={row} edit={edit} newRow={editingWeights?.get(row.id) === 'new' && !row.name && !row.exerciseId}
+                  emptyChoice={editingWeights?.get(row.id)} onWeightChoice={choice => onWeightChoice?.(row.id, choice)}
+                  actuals={actualsForRow?.(row) ?? []} e1rm={e1rmForRow?.(row)} readOnly={readOnly}
+                  highlightedSetIndex={highlightedSetIndex}
+                  selectCell={(field, index) => selectCell(row.id, field, index)}
+                  selectedCell={(field, index) => isCellSelected(row.id, field, index)}
+                  cellKey={(field, setIndex) => planCellKey({ weekNumber, dow: day.dow, rowId: row.id, field, setIndex })}
+                /> : <><EditableIntensity
                   row={row}
                   width={colW.int}
                   edit={edit}
@@ -1225,14 +798,19 @@ export function DayColumn({
                   actuals={actualsForRow?.(row) ?? null}
                 />
 
-                <div className="gcell note-cell" data-c="note" style={{ width: colW.note }}>
-                  <input value={row.note} inputMode="text" onClick={stop} placeholder={blockView ? S.editor.blockNote : ""}
+                </>}
+                <div className="gcell note-cell" data-c="note" data-note={blockView ? row.note : undefined} style={{ width: colW.note }}>
+                  {blockView ? <textarea value={row.note} rows={2} onClick={stop} aria-label={S.editor.blockNote}
+                    placeholder={readOnly || row.hasLogs ? '' : S.editor.blockNote} disabled={readOnly || row.hasLogs}
+                    onChange={event => { const note = event.currentTarget.value; edit(current => ({ ...current, note })) }} />
+                    : <input value={row.note} inputMode="text" onClick={stop} placeholder=""
                     disabled={readOnly || row.hasLogs}
                     onChange={(e) => edit((r) => ({ ...r, note: e.target.value }))}
-                    style={{ ...baseInput, width: '100%', fontSize: 'var(--day-input-size, 10px)', color: 'var(--txt)', paddingRight: 14 }} />
-                  {!row.hasLogs && (
-                    <span className="rowdel" title={S.editor.deleteRow}
-                      onClick={(e) => { e.stopPropagation(); onDeleteRow(row.id) }}>✕</span>
+                    style={{ ...baseInput, width: '100%', fontSize: 'var(--day-input-size, 10px)', color: 'var(--txt)', paddingRight: 14 }} />}
+                  {!row.hasLogs && (!blockView || !readOnly) && (
+                    <DeleteControl className="rowdel" title={S.editor.deleteRow}
+                      {...(blockView ? { type: 'button' as const, 'aria-label': S.editor.deleteRow } : {})}
+                      onClick={(e) => { e.stopPropagation(); onDeleteRow(row.id) }}>✕</DeleteControl>
                   )}
                 </div>
                 {!!activeImportDoubts(row.importDoubts).length && <div className="gcell import-row-review" data-c="import-review" onClick={stop}>
@@ -1251,7 +829,7 @@ export function DayColumn({
         )
         const addWeekBandRowEntry = (tier: 'main' | 'aux') => !readOnly && (
           <button type="button" className="week-band-section-add" data-add-tier={tier}
-            onClick={(event) => { event.stopPropagation(); onAddRow(tier) }}>
+            onClick={(event) => { event.stopPropagation(); if (blockView) pendingAdd.current = new Set(day.rows.map(row => row.id)); onAddRow(tier) }}>
             <span aria-hidden="true">＋</span> {tier === 'main' ? S.editor.mainOrVariation : S.common.accessoryItem}
           </button>
         )
@@ -1300,9 +878,18 @@ export function DayColumn({
         )
         })()}
 
-        {studentAdded?.map(({ exerciseId, sets }) => (
+        {studentAdded?.map(({ exerciseId, sets }, index) => (
           <div key={exerciseId} className={`student-added-row${highlightedVideo?.dayId === day.serverDayId && highlightedVideo?.addedExerciseId === exerciseId ? ' video-highlight' : ''}`} data-student-added={exerciseId}
             onMouseDown={stop} onClick={stop}>
+            {blockView ? <>
+              <span className="week-band-index" data-c="index">{displayRows.length + index + 1}</span>
+              <div className="exercise-fields">
+                <div className="student-added-name" data-c="name"><span>{exerciseName?.(exerciseId) ?? exerciseId}</span>
+                  <small className="actual-tag">{S.editor.addedByAthlete}</small>{addedVideoMarker?.(exerciseId)}</div>
+                <div className="set-rep-fields"><span data-c="sets">–</span> × <span data-c="reps">–</span></div>
+              </div>
+              <SetTable actuals={sets} />
+            </> : <>
             {weekBand && <div className="gcell week-band-frozen week-band-index" data-c="index" style={{ width: 28 }} />}
             <div className={`gcell student-added-name${weekBand ? ' week-band-frozen' : ''}`} data-c="name" style={{ width: colW.name }}>
               <span>{exerciseName?.(exerciseId) ?? exerciseId}</span>
@@ -1313,6 +900,7 @@ export function DayColumn({
             <div className="gcell" data-c="int" style={{ width: colW.int }}><ActualLine kind="intensity" actuals={sets} /></div>
             <div className="gcell" data-c="weight" style={{ width: colW.weight }}><ActualLine kind="weight" actuals={sets} /></div>
             <div className="gcell" data-c="note" style={{ width: colW.note }} />
+            </>}
           </div>
         ))}
 
@@ -1321,7 +909,6 @@ export function DayColumn({
             onMouseDown={(e) => onResizeStart(d.col, e)} onClick={(e) => e.stopPropagation()} />
         ))}
       </div>
-      {blockView && <div className="block-edit-footer"><span>{S.editor.blockGestures}</span></div>}
     </div>
   )
 }

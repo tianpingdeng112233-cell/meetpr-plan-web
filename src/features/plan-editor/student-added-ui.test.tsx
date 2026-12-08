@@ -126,3 +126,31 @@ it('keeps the added label and first extra chip in one non-wrapping container in 
     expect(group.nextElementSibling?.className).toBe('actual-chip tone-added')
   }
 })
+
+it('keeps the planned inputs out of athlete-added columns when the local grid is longer than the server prescription', () => {
+  const row: ExerciseRow = { ...prescription, weightMode: 'per_set',
+    boxes: [...prescription.boxes, { val: '250', empty: false }] }
+  act(() => root.render(<DayColumn {...props} day={{ ...props.day, rows: [row] }}
+    weekBand={{ badgeFor: () => null, trainingDayOrdinal: 1, weekdayLabel: '周一' }}
+    blockView={{ dx: 0, date: '2026-08-10', onClose: vi.fn(), onDate: vi.fn() }}
+    actualsForRow={() => [actual(3), actual(4)]} />))
+  expect(host.querySelector('.set-numbers')?.textContent).toBe('1234+1')
+  expect(host.querySelectorAll('[data-guard-field="weight"]')).toHaveLength(4)
+  expect(host.querySelector<HTMLInputElement>('[data-guard-field="intensity"]')?.style.gridColumn).toBe('span 4')
+  expect(host.querySelector('[data-actuals="weight"] > :last-child')?.classList.contains('tone-added')).toBe(true)
+})
+
+it('locks the card date and row dragging for a day logged only by an athlete-added exercise', () => {
+  const row = { ...prescription, hasLogs: false }
+  act(() => root.render(<DayColumn {...props} day={{ ...props.day, rows: [row] }}
+    weekBand={{ badgeFor: () => null, trainingDayOrdinal: 1, weekdayLabel: '周一' }} onReorderRow={vi.fn()}
+    blockView={{ dx: 0, date: '2026-08-10', onClose: vi.fn(), onDate: vi.fn() }}
+    studentAdded={[{ exerciseId: 'curl', sets: [actual(0, { rpe: null })] }]} />))
+  expect(host.querySelector('.block-edit-date button:disabled')).not.toBeNull()
+  expect(host.querySelector('.rowdrag')).toBeNull()
+  expect(host.querySelector('.exrow [data-c="name"] input:enabled')).not.toBeNull()
+  const extra = host.querySelector('[data-student-added="curl"]')!
+  expect(extra.querySelector('input, textarea, select, button, [data-plan-cell]')).toBeNull()
+  expect(extra.querySelector('[data-actuals="intensity"] .actual-chip')?.textContent).toBe('')
+  expect(host.querySelector('.exrow')!.compareDocumentPosition(extra) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})

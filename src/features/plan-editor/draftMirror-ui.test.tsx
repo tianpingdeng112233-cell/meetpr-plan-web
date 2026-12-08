@@ -42,8 +42,8 @@ function click(host: HTMLElement, label: string): void {
   button.dispatchEvent(new MouseEvent('click', { bubbles: true }))
 }
 
-function setInput(input: HTMLInputElement, value: string): void {
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value)
+function setInput(input: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')?.set?.call(input, value)
   input.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
@@ -129,14 +129,14 @@ describe('PlanEditor local draft recovery', () => {
 
     expect(host.querySelector('[data-testid="draft-mirror-banner"]')?.textContent)
       .toContain('未保存本地草稿')
-    expect(host.querySelector<HTMLInputElement>('[data-c="note"] input')?.value).toBe('服务端备注')
+    expect(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('服务端备注')
 
     act(() => click(host, '恢复'))
     expect(host.querySelector('[data-testid="draft-mirror-banner"]')).toBeNull()
-    expect(host.querySelector<HTMLInputElement>('[data-c="note"] input')?.value).toBe('镜像里的未保存备注')
+    expect(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('镜像里的未保存备注')
 
     act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })))
-    expect(host.querySelector<HTMLInputElement>('[data-c="note"] input')?.value).toBe('服务端备注')
+    expect(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('服务端备注')
   })
 
   it('restores published prescription content without restoring an obsolete shift schedule', async () => {
@@ -171,7 +171,7 @@ describe('PlanEditor local draft recovery', () => {
 
 
     act(() => click(host, '恢复'))
-    expect(host.querySelector<HTMLInputElement>('[data-c="note"] input')?.value).toBe('recovered prescription')
+    expect(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('recovered prescription')
     expect(host.querySelector('.day[data-dow="0"] [data-day-calendar-label]')?.textContent).toContain('1/4')
     expect(host.querySelector('.day[data-dow="0"] [data-shift-badge]')?.getAttribute('title'))
       .toBe('原定 1/1 · 已后移 3 天')
@@ -210,7 +210,7 @@ describe('PlanEditor local draft recovery', () => {
     const undo = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true, bubbles: true }))
     const redo = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true, shiftKey: true, bubbles: true }))
     const calendar = () => host.querySelector('.day[data-dow="0"] [data-day-calendar-label]')?.textContent
-    const note = () => host.querySelector<HTMLInputElement>('[data-c="note"] input')!
+    const note = () => host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!
     act(() => click(host, '恢复'))
     act(undo)
     expect(calendar()).toContain('1/1')
@@ -259,7 +259,7 @@ describe('PlanEditor local draft recovery', () => {
 
 
     act(() => click(host, '丢弃'))
-    expect(host.querySelector<HTMLInputElement>('[data-c="note"] input')?.value).toBe('server')
+    expect(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('server')
     expect(localStorage.length).toBe(0)
   })
 
@@ -296,7 +296,7 @@ describe('PlanEditor local draft recovery', () => {
     openBlockDay(host)
 
 
-    act(() => setInput(host.querySelector<HTMLInputElement>('[data-c="note"] input')!, 'saved edit'))
+    act(() => setInput(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!, 'saved edit'))
     await act(async () => { await vi.advanceTimersByTimeAsync(800) })
     expect(loadDraftMirror('plan')?.content.weeks[0].days[0].rows[0].note).toBe('saved edit')
 
@@ -318,13 +318,13 @@ describe('PlanEditor local draft recovery', () => {
     ))
     openBlockDay(host)
 
-    act(() => setInput(host.querySelector<HTMLInputElement>('[data-c="note"] input')!, 'edited'))
+    act(() => setInput(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!, 'edited'))
     await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
     expect(loadDraftMirror('plan')?.content.weeks[0].days[0].rows[0].note).toBe('edited')
 
     act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })))
     await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
-    expect(host.querySelector<HTMLInputElement>('[data-c="note"] input')?.value).toBe('server')
+    expect(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('server')
     expect(loadDraftMirror('plan')).toBeNull()
   })
 
@@ -351,7 +351,7 @@ describe('PlanEditor local draft recovery', () => {
     openBlockDay(host)
 
 
-    act(() => setInput(host.querySelector<HTMLInputElement>('[data-c="note"] input')!, '半填内容'))
+    act(() => setInput(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!, '半填内容'))
     await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
 
     expect(onSave).toHaveBeenCalledTimes(1)
@@ -382,7 +382,7 @@ describe('PlanEditor local draft recovery', () => {
     openBlockDay(host)
 
 
-    act(() => setInput(host.querySelector<HTMLInputElement>('[data-c="note"] input')!, '本地半填内容'))
+    act(() => setInput(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!, '本地半填内容'))
     await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
 
     expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent)
@@ -404,7 +404,7 @@ describe('PlanEditor local draft recovery', () => {
     openBlockDay(host)
 
 
-    act(() => setInput(host.querySelector<HTMLInputElement>('[data-c="note"] input')!, '完整修改'))
+    act(() => setInput(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!, '完整修改'))
     await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
 
     expect(onSave).toHaveBeenCalledTimes(1)
@@ -432,7 +432,7 @@ describe('PlanEditor local draft recovery', () => {
 
 
     act(() => click(host, '恢复'))
-    expect(host.querySelector<HTMLInputElement>('[data-c="note"] input')?.value).toBe('draft-era edit')
+    expect(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('draft-era edit')
     await act(async () => {
       click(host, '更新计划')
       await Promise.resolve()
@@ -477,7 +477,7 @@ describe('PlanEditor local draft recovery', () => {
       studentName="学员" planName="计划" currentPlanId="plan" initialPublished restDaysEnabled />))
     act(() => click(host, '恢复'))
     openBlockDay(host)
-    expect([...host.querySelectorAll<HTMLInputElement>('[data-c="note"] input')].map(input => input.value)).toContain('legacy edit')
+    expect([...host.querySelectorAll<HTMLTextAreaElement>('[data-c="note"] textarea')].map(input => input.value)).toContain('legacy edit')
   })
 
   it('retains a newer mirror when the coach edits during an in-flight save', async () => {
@@ -497,7 +497,7 @@ describe('PlanEditor local draft recovery', () => {
     openBlockDay(host)
 
 
-    const note = host.querySelector<HTMLInputElement>('[data-c="note"] input')!
+    const note = host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!
     act(() => setInput(note, 'save snapshot'))
     await act(async () => { await vi.advanceTimersByTimeAsync(800) })
     act(() => click(host, '更新计划'))
@@ -538,7 +538,7 @@ describe('PlanEditor local draft recovery', () => {
 
     expect(host.querySelector('[data-testid="draft-mirror-banner"]')?.textContent).toContain('云端暂存')
     act(() => click(host, '恢复'))
-    expect(host.querySelector<HTMLInputElement>('[data-c="note"] input')?.value).toBe('newer remote')
+    expect(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('newer remote')
     expect(pendingApi.deletePendingRevision).toHaveBeenCalledWith('plan')
   })
 
@@ -562,7 +562,7 @@ describe('PlanEditor local draft recovery', () => {
     openBlockDay(host)
 
 
-    expect(host.querySelector<HTMLInputElement>('[data-c="note"] input')?.value).toBe('远端半填内容')
+    expect(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('远端半填内容')
     expect(host.querySelector('[data-testid="draft-mirror-banner"]')).toBeNull()
     expect(pendingApi.deletePendingRevision).not.toHaveBeenCalled()
   })
@@ -587,7 +587,7 @@ describe('PlanEditor local draft recovery', () => {
     openBlockDay(host)
 
 
-    expect(host.querySelector<HTMLInputElement>('[data-c="note"] input')?.value).toBe('较新的计划树')
+    expect(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('较新的计划树')
     expect(host.querySelector('[data-testid="draft-mirror-banner"]')).toBeNull()
     expect(pendingApi.deletePendingRevision).toHaveBeenCalledWith('plan')
   })
@@ -610,7 +610,7 @@ describe('PlanEditor local draft recovery', () => {
 
 
     expect(host.querySelector('[data-testid="draft-mirror-banner"]')).toBeNull()
-    expect(host.querySelector<HTMLInputElement>('[data-c="note"] input')?.value).toBe('较新的计划树')
+    expect(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('较新的计划树')
   })
 
   it('keeps the remote snapshot on the latest editor content across an in-flight degraded save', async () => {
@@ -637,11 +637,11 @@ describe('PlanEditor local draft recovery', () => {
     openBlockDay(host)
 
 
-    act(() => setInput(host.querySelector<HTMLInputElement>('[data-c="note"] input')!, '半填第一版'))
+    act(() => setInput(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!, '半填第一版'))
     await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
     expect(onSave).toHaveBeenCalledTimes(1)
     // The coach keeps typing while the save round-trip is in flight.
-    act(() => setInput(host.querySelector<HTMLInputElement>('[data-c="note"] input')!, '半填第二版'))
+    act(() => setInput(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!, '半填第二版'))
     await act(async () => { firstSave.resolve(); await vi.advanceTimersByTimeAsync(6000) })
 
     const putCalls = pendingApi.putPendingRevision.mock.calls
@@ -699,7 +699,7 @@ describe('PlanEditor local draft recovery', () => {
 
     expect(host.querySelector('[data-testid="draft-mirror-banner"]')?.textContent).toContain('本地草稿')
     act(() => click(host, '恢复'))
-    expect(host.querySelector<HTMLInputElement>('[data-c="note"] input')?.value).toBe('newer local')
+    expect(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('newer local')
   })
 
   it('ignores baseline mirrors and deletes damaged or already-covered remote data', async () => {
@@ -761,7 +761,7 @@ describe('PlanEditor local draft recovery', () => {
     openBlockDay(host)
 
 
-    act(() => setInput(host.querySelector<HTMLInputElement>('[data-c="note"] input')!, 'cloud edit'))
+    act(() => setInput(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!, 'cloud edit'))
     expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toContain('暂存中')
     await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
     const status = host.querySelector<HTMLElement>('[data-testid="plan-save-status"]')!
@@ -795,7 +795,7 @@ describe('PlanEditor local draft recovery', () => {
     openBlockDay(host)
 
 
-    act(() => setInput(host.querySelector<HTMLInputElement>('[data-c="note"] input')!, 'strict edit'))
+    act(() => setInput(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!, 'strict edit'))
     await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
 
     expect(pendingApi.putPendingRevision).toHaveBeenCalledTimes(1)
@@ -900,7 +900,7 @@ describe('PlanEditor local draft recovery', () => {
     openBlockDay(host)
 
 
-    act(() => setInput(host.querySelector<HTMLInputElement>('[data-c="note"] input')!, 'edit during GET'))
+    act(() => setInput(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!, 'edit during GET'))
     await act(async () => { await vi.advanceTimersByTimeAsync(800) })
     expect(loadDraftMirror('plan')?.content.weeks[0].days[0].rows[0].note).toBe('edit during GET')
     expect(pendingApi.putPendingRevision).not.toHaveBeenCalled()
@@ -913,7 +913,7 @@ describe('PlanEditor local draft recovery', () => {
       await request.promise
       await Promise.resolve()
     })
-    expect(host.querySelector<HTMLInputElement>('[data-c="note"] input')?.value).toBe('edit during GET')
+    expect(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('edit during GET')
     expect(host.querySelector('[data-testid="draft-mirror-banner"]')).not.toBeNull()
 
     await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
@@ -945,7 +945,7 @@ describe('PlanEditor local draft recovery', () => {
       })
     openBlockDay(host)
 
-      act(() => setInput(host.querySelector<HTMLInputElement>('[data-c="note"] input')!, 'PUT in flight'))
+      act(() => setInput(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!, 'PUT in flight'))
       await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
       expect(pendingApi.putPendingRevision).toHaveBeenCalledTimes(1)
       act(() => click(host, decision))
@@ -984,7 +984,7 @@ describe('PlanEditor local draft recovery', () => {
     openBlockDay(host)
 
 
-    act(() => setInput(host.querySelector<HTMLInputElement>('[data-c="note"] input')!, 'covered update'))
+    act(() => setInput(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!, 'covered update'))
     await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
     expect(pendingApi.putPendingRevision).toHaveBeenCalledTimes(1)
     await act(async () => {
@@ -1027,7 +1027,7 @@ describe('PlanEditor local draft recovery', () => {
     })
     openBlockDay(host)
 
-    act(() => setInput(host.querySelector<HTMLInputElement>('[data-c="note"] input')!, state))
+    act(() => setInput(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!, state))
     if (advance > 0) await act(async () => { await vi.advanceTimersByTimeAsync(advance) })
 
     let allowed = true
@@ -1086,7 +1086,7 @@ describe('PlanEditor local draft recovery', () => {
     act(() => click(host, '恢复'))
     expect(host.querySelector('[data-dow="3"] .block-date')?.textContent).toBe('D2 · 10/22')
     openBlockDay(host)
-    expect(host.querySelector<HTMLInputElement>('[data-c="note"] input')?.value).toBe('legacy edit')
+    expect(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('legacy edit')
   })
 
   it('does not turn a moved-away server day into an empty card when stashing a date edit', async () => {

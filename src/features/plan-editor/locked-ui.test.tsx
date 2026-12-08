@@ -34,8 +34,8 @@ function buttonByText(container: HTMLElement, text: string): HTMLButtonElement {
   return button
 }
 
-function setInput(input: HTMLInputElement, value: string): void {
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value)
+function setInput(input: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')?.set?.call(input, value)
   input.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
@@ -281,7 +281,7 @@ describe('exercise history lock UI', () => {
         studentName="学员" planName="已发布计划" initialPublished onSave={onSave} />,
     ))
     openBlockDay(host)
-    const note = host.querySelector<HTMLInputElement>('[data-c="note"] input')!
+    const note = host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!
     act(() => setInput(note, '本地修改'))
     await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
     expect(onSave).not.toHaveBeenCalled()
@@ -337,7 +337,7 @@ describe('exercise history lock UI', () => {
         weeksCount={1} studentName="学员" planName="已发布计划" initialPublished onSave={onSave} />,
     ))
     openBlockDay(host)
-    const note = host.querySelector<HTMLInputElement>('[data-c="note"] input')!
+    const note = host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!
     act(() => setInput(note, '竞态中的本地修改'))
     await act(async () => {
       buttonByText(host, '更新计划').dispatchEvent(new MouseEvent('click', { bubbles: true }))

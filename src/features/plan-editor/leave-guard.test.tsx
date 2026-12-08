@@ -26,8 +26,8 @@ function weekWith(item: ExerciseRow): Week {
   }
 }
 
-function setInput(input: HTMLInputElement, value: string): void {
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value)
+function setInput(input: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')?.set?.call(input, value)
   input.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
@@ -62,7 +62,7 @@ describe('PlanEditor external leave guard', () => {
     ))
     openBlockDay(host)
 
-    act(() => setInput(host.querySelector<HTMLInputElement>('[data-c="note"] input')!, '写到一半'))
+    act(() => setInput(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!, '写到一半'))
 
     let allowed = false
     await act(async () => { allowed = await leaveGuard!() })
@@ -111,7 +111,7 @@ describe('PlanEditor external leave guard', () => {
     ))
     openBlockDay(host)
 
-    act(() => setInput(host.querySelector<HTMLInputElement>('[data-c="note"] input')!, '尚未更新'))
+    act(() => setInput(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!, '尚未更新'))
 
     await expect(leaveGuard!()).resolves.toBe(false)
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('已发布计划还有未更新的修改'))

@@ -3,7 +3,7 @@ import { activeImportDoubts } from '../import/doubts'
 import { actualShorthand, actualShorthandParts } from '../actualShorthand'
 import { actualWeightTone, filledSetPrescription, splitActualSets, type ActualSet, type StudentAddedExercise } from '../actuals'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { blockFillTargets, projectBlockGrid, blockEditColumns, buildBlockGrid, blockTargetDay, blockInsertDates, type DayProgress, type BlockLayout, type BlockAddress } from '../blockGridModel'
+import { blockFillTargets, projectBlockGrid, DAY_CARD_INSET, DAY_CARD_WIDTH, dayCardLeft, blockEditColumns, buildBlockGrid, blockTargetDay, blockInsertDates, type DayProgress, type BlockLayout, type BlockAddress } from '../blockGridModel'
 import { isRestDay, type DayCol, type ExerciseRow, type Week } from '../types'
 import { displayedRowIntensity, rowIntensityBoxes, rowWeightBoxes } from '../intensityModel'
 import { addDays, DOW_LABELS, mdLabel } from '../mapping'
@@ -142,9 +142,12 @@ export function BlockGrid(props: Props) {
   const editingCell = grid.rows.flatMap(row => row.cells).find(cell => cell.weekNumber === props.editing?.wnum
     && (cell.day ?? ((props.showRestDays || grid.columns[cell.dx].patternIndex !== null) ? blockTargetDay(grid, cell, props.startDate) : null))?.dow === props.editing?.dow)
   const editingPosition = editingCell ? positions.get(`${editingCell.weekNumber}:${editingCell.dx}`) : undefined
-  const editColumns = editingPosition ? blockEditColumns(props.layout, editingPosition.column, view.columnHeaders.length) : null
-  const totalColumns = view.columnHeaders.length + (editColumns?.extra ?? 0)
   const [columnWidth, setColumnWidth] = useState(205)
+  const [cardWidth, setCardWidth] = useState(DAY_CARD_WIDTH)
+  const [trackWidth, setTrackWidth] = useState(205)
+  const editColumns = byDay && editingPosition
+    ? blockEditColumns(editingPosition.column, view.columnHeaders.length, cardWidth, trackWidth) : null
+  const totalColumns = view.columnHeaders.length + (editColumns?.extra ?? 0)
   const [hiddenWeeks, setHiddenWeeks] = useState(0)
   const ref = useRef<HTMLDivElement>(null)
   useVideoPlanScroll(ref, props.playback, totalColumns, byDay ? 84 + totalColumns * (columnWidth + 10) : undefined)
@@ -163,14 +166,24 @@ export function BlockGrid(props: Props) {
   const [columnEditor, setColumnEditor] = useState<number | null>(null)
   useEffect(() => () => cleanup.current?.(), [])
   useLayoutEffect(() => {
-    if (!byDay || props.comparisonRows) return
+    if (!byDay) return
     const scroller = ref.current?.closest<HTMLElement>('.scroller')
     if (!scroller) return
-    const measure = () => setColumnWidth(Math.max(205, (scroller.clientWidth - 32 - 52 - Math.min(4, props.weeks.length) * 10) / Math.max(1, Math.min(4, props.weeks.length))))
+    const header = ref.current?.querySelector<HTMLElement>('.block-week-label')
+    const measure = () => {
+      if (!scroller.clientWidth) return
+      setTrackWidth(header?.getBoundingClientRect().width || columnWidth)
+      setCardWidth(Math.min(DAY_CARD_WIDTH, scroller.clientWidth - 2 * DAY_CARD_INSET))
+      if (!props.comparisonRows) {
+        const visible = Math.max(1, Math.min(4, props.weeks.length))
+        setColumnWidth(Math.max(205, (scroller.clientWidth - 84 - visible * 10) / visible))
+      }
+    }
     const onScroll = () => setHiddenWeeks(Math.min(props.weeks.length, Math.floor(scroller.scrollLeft / (columnWidth + 10))))
     measure(); onScroll()
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
     observer?.observe(scroller)
+    if (header) observer?.observe(header)
     scroller.addEventListener('scroll', onScroll)
     return () => { observer?.disconnect(); scroller.removeEventListener('scroll', onScroll) }
   }, [byDay, props.weeks.length, columnWidth, props.comparisonRows])
@@ -194,21 +207,24 @@ export function BlockGrid(props: Props) {
     const cell = ref.current?.querySelector<HTMLElement>('.block-cell.is-editing')
     const week = cell?.closest<HTMLElement>('.block-week')
     const scroller = week?.closest<HTMLElement>('.scroller')
-    if (!cell || !week || !scroller) return
+    const anchor = ref.current?.querySelectorAll('.block-column')[Number(cell?.dataset.dx)]
+    if (!cell || !week || !scroller || !anchor) return
     const align = () => {
-      // The absolute cell spans grid lines 1 / -1, so its containing block
-      // starts at the week, even if the clicked day is several columns across.
-      const inset = 14
-      const left = scroller.getBoundingClientRect().left + scroller.clientLeft + inset - week.getBoundingClientRect().left
-      cell.style.setProperty('--editor-left', `${left}px`)
-      cell.style.setProperty('--editor-width', `${scroller.clientWidth - inset * 2}px`)
+      if (!scroller.clientWidth) return
+      const left = scroller.getBoundingClientRect().left + scroller.clientLeft
+      const width = Math.min(DAY_CARD_WIDTH, scroller.clientWidth - DAY_CARD_INSET * 2)
+      const x = dayCardLeft(anchor.getBoundingClientRect(), { left, right: left + scroller.clientWidth }, width)
+      cell.style.setProperty('--editor-left', `${x - week.getBoundingClientRect().left}px`)
+      cell.style.setProperty('--editor-width', `${width}px`)
+      cell.style.setProperty('--editor-height', `${Math.min(660, scroller.clientHeight - DAY_CARD_INSET * 2)}px`)
     }
     align()
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(align) : null
     observer?.observe(scroller)
-    scroller.addEventListener('scroll', align, { passive: true })
-    return () => { observer?.disconnect(); scroller.removeEventListener('scroll', align) }
-  }, [byDay, props.editing?.wnum, props.editing?.dow])
+    observer?.observe(week)
+    observer?.observe(anchor)
+    return () => observer?.disconnect()
+  }, [byDay, props.editing?.wnum, props.editing?.dow, editingCell?.dx])
   useEffect(() => { cleanup.current?.(); setInsertMenu(null); setColumnEditor(null) }, [props.layout])
   useEffect(() => {
     if (!props.editing) return
@@ -334,7 +350,7 @@ export function BlockGrid(props: Props) {
 
   const startRectangle = (event: React.MouseEvent) => {
     const target = event.target as HTMLElement
-    if (event.button !== 0 || target.closest('input,select,button,.rowdrag,[data-student-added]')) return
+    if (event.button !== 0 || target.closest('input,textarea,select,button,.rowdrag,[data-student-added]')) return
     const origin = target.closest<HTMLElement>('[data-block-week]')
     const scroller = ref.current?.closest<HTMLElement>('.scroller')
     const canPan = !!props.playback && !!scroller && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey
@@ -435,7 +451,8 @@ export function BlockGrid(props: Props) {
             onMouseEnter={() => props.onHoverDay?.(day?.serverDayId ?? null)} onMouseLeave={() => props.onHoverDay?.(null)}
             data-block-day-id={day?.serverDayId ?? undefined} data-block-week={week.num} data-dx={cell.dx} data-dow={day?.dow} tabIndex={day ? 0 : -1}
             aria-label={cell.dayNumber ? `W${week.num} D${cell.dayNumber}` : `W${week.num} ${DOW_LABELS[grid.columns[cell.dx].weekday]}`}
-            style={{ gridColumn: editing && editColumns ? (byDay ? `${editColumns.start + 2} / ${editColumns.end + 2}` : '1 / -1') : position.column + 2,
+            style={{ gridColumn: editing ? (editColumns ? `${editColumns.start + 2} / ${editColumns.end + 2}` : '1 / -1') : position.column + 2,
+              width: editing && byDay ? cardWidth : undefined,
               gridRow: byDay ? position.row + 2 : 1, visibility: covered ? 'hidden' : undefined }}
             onClick={event => { if (day) props.onOpen(week, day, event) }}
             onContextMenu={event => { if (day) props.onContext(event, week, day) }}

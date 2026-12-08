@@ -213,6 +213,24 @@ describe('plan editor cell selection UI', () => {
     expect(host.querySelector('.plan-cell-selected')?.getAttribute('data-set-index')).toBe('0')
   })
 
+  it('traverses an empty legacy per-set weight as one visible dropdown', async () => {
+    const weeks = [keyboardWeek()]
+    const first = weeks[0].days[0].rows[0]
+    first.boxes = first.boxes.map(() => ({ val: '', empty: true }))
+    first.weightMode = 'per_set'
+    act(() => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="学员" planName="计划" />))
+    const card = openBlockDay(host, 31)
+    const tab = async () => act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+      await new Promise(resolve => window.setTimeout(resolve, 0))
+    })
+    act(() => card.querySelector<HTMLSelectElement>('[data-c="int"] select')!.focus())
+    await tab()
+    expect(document.activeElement).toBe(card.querySelector('[data-c="weight"] select'))
+    await tab()
+    expect(document.activeElement).toBe(card.querySelector('[data-rowid="squat-second"] [data-c="name"] input'))
+  })
+
   it('commits a set-count draft through blur before Tab moves', async () => {
     await act(async () => {
       root.render(

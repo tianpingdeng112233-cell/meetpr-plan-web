@@ -57,9 +57,9 @@ describe('056 editor load types', () => {
   it.each(['', 'false'])('keeps free weight hidden and reps-only rows incomplete with gate %s', (gate) => {
     vi.stubEnv('VITE_FREE_WEIGHT_ENABLED', gate)
     render([emptyRow()]); openBlockDay(host)
-    expect([...weight().options].map(option => option.textContent)).toEqual(['固定重量', '逐组标重', '重量区间', '自重'])
+    expect([...weight().options].map(option => option.textContent)).toEqual(['不设重量', '重量', '重量区间', '自重'])
     act(() => change(reps(), '15'))
-    expect(weight().value).toBe('fixed_weight')
+    expect(weight().value).toBe('none')
     expect(host.textContent).toContain('1 处待核对')
   })
 
@@ -67,7 +67,7 @@ describe('056 editor load types', () => {
     vi.stubEnv('VITE_FREE_WEIGHT_ENABLED', 'true'); vi.useFakeTimers()
     render([emptyRow('raise', { reps: '15', boxes: Array.from({ length: 3 }, () => ({ val: '10', empty: false })) })])
     openBlockDay(host)
-    expect([...weight().options].map(option => option.textContent)).toEqual(['固定重量', '逐组标重', '重量区间', '自重', '自选重量'])
+    expect([...weight().options].map(option => option.textContent)).toEqual(['不设重量', '重量', '重量区间', '自重', '自选重量'])
     act(() => change(weight(), 'free_weight'))
     act(() => change(host.querySelector<HTMLSelectElement>('[aria-label="强度类型"]')!, 'rpe'))
     act(() => change(host.querySelector<HTMLInputElement>('[aria-label="统一强度值"]')!, '8'))
@@ -88,6 +88,15 @@ describe('056 editor load types', () => {
     act(() => change(reps(), '12'))
     expect(weight().value).toBe('fixed_weight')
     expect(host.textContent).toContain('1 处待核对')
+  })
+
+  it('respects an explicit empty weight choice through an edit that would otherwise auto-classify the row', () => {
+    vi.stubEnv('VITE_FREE_WEIGHT_ENABLED', 'true')
+    render([emptyRow('pullup')]); openBlockDay(host)
+    act(() => change(weight(), 'fixed_weight'))
+    act(() => change(reps(), '15'))
+    expect(weight().value).toBe('fixed_weight')
+    expect(host.querySelectorAll('[data-guard-field="weight"]')).toHaveLength(1)
   })
 
   it('shows the free-weight explanation on the dropdown item and supports keyboard selection', () => {

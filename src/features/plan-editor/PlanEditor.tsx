@@ -15,7 +15,7 @@ import { groupActualsByExercise, groupStudentAddedByDay, type ActualSet, type St
 import { getStudentSetLogs } from '../../api/coach'
 import { getPlan, shiftPlan, undoPlanShift } from '../../api/plans'
 import {
-  freeWeightEnabled, materializeIntensityRow, isSingleValueIntensity, rowIntensity, rowIntensityBoxes, rowWeightBoxes,
+  type EmptyWeightChoice, freeWeightEnabled, materializeIntensityRow, isSingleValueIntensity, rowIntensity, rowIntensityBoxes, rowWeightBoxes,
 } from './intensityModel'
 import { ApiException } from '../../api/client'
 import { clearDayDeletionIntent, loadDayDeletionIntent, saveDayDeletionIntent, type ExplicitDayDeletion } from './dayDeletionIntent'
@@ -668,6 +668,13 @@ export function PlanEditor(props: PlanEditorProps) {
   const [incomingFill, setIncomingFill] = useState<IncomingFill | null>(null)
   useEffect(() => { setIncomingFill(null) }, [readOnly, props.previousCycle?.plan.id])
   const [editingDay, setEditingDay] = useState<Sel | null>(null)
+  const [editingWeights, setEditingWeights] = useState<ReadonlyMap<string, EmptyWeightChoice>>(() => new Map())
+  useEffect(() => {
+    setEditingWeights(current => current.size ? new Map() : current)
+  }, [editingDay?.wnum, editingDay?.dow])
+  const chooseEmptyWeight = (rowId: string, choice: EmptyWeightChoice) => {
+    setEditingWeights(current => new Map(current).set(rowId, choice))
+  }
   const handledDayIntent = useRef<number | null>(null)
   useEffect(() => {
     const intent = props.dayIntent
@@ -1562,6 +1569,7 @@ export function PlanEditor(props: PlanEditorProps) {
   }
   // Pending blur timers keyed per row: resuming edit on the same row must cancel its
   // pending auto-bind/hide, or the stale callback races the new editing session.
+  const editedNames = useRef(new Set<string>())
   const blurTimersRef = useRef(new Map<string, number>())
   const blurTimerKey = (wnum: number, dow: number, rowId: string) => `${wnum}:${dow}:${rowId}`
   const cancelPendingBlur = (wnum: number, dow: number, rowId: string) => {
@@ -1583,6 +1591,7 @@ export function PlanEditor(props: PlanEditorProps) {
   }
   const handleNameChange = (wnum: number, dow: number, rowId: string, value: string, el: HTMLElement) => {
     cancelPendingBlur(wnum, dow, rowId)
+    editedNames.current.add(blurTimerKey(wnum, dow, rowId))
     editRow(wnum, dow, rowId, (r) => ({ ...r, name: value, nameEn: null, exerciseId: null, ku: false, custom: false }))
     setActiveIndex(0)
     positionPopAt(el, wnum, dow, rowId, value)
@@ -1590,7 +1599,8 @@ export function PlanEditor(props: PlanEditorProps) {
 
   // Editor edits/bindings opt into Q7; sheet import applies the same gate when binding rows.
   const classifyEditedRow = (row: ExerciseRow): ExerciseRow => {
-    if (!freeWeightEnabled() || row.weightModeSelected
+    const weightChoice = editingWeights.get(row.id)
+    if (!freeWeightEnabled() || (weightChoice && weightChoice !== 'new') || row.weightModeSelected
       || (!row.autoLoadMode && (row.mode === 'bodyweight' || row.weightMode === 'free_weight'))
       || row.aux || !row.exerciseId
       || row.boxes.length === 0 || !isValidReps(row.reps)
@@ -1631,7 +1641,7 @@ export function PlanEditor(props: PlanEditorProps) {
       const row = latestWeeks.current.find((wk) => wk.num === wnum)
         ?.days.find((day) => day.dow === dow)
         ?.rows.find((item) => item.id === rowId)
-      if (row && !row.exerciseId && row.name.trim()) {
+      if (editedNames.current.delete(key) && row && !row.exerciseId && row.name.trim()) {
         // Strict resolver only: fuzzy inference is for import/paste, never for silent auto-bind.
         const resolved = props.exerciseIndex?.resolveExact(row.name)
         if (resolved) {
@@ -2094,7 +2104,7 @@ export function PlanEditor(props: PlanEditorProps) {
   }, [restoreHistoryDayDeletions])
 
   const moveCellSelection = (move: 'next' | 'previous' | 'up' | 'down') => {
-    const next = movePlanCell(latestDisplayWeeks.current, cellSelection, move)
+    const next = movePlanCell(latestDisplayWeeks.current, cellSelection, move, editingWeights)
     if (!next) return
     if (visibleWeekRef.current !== next.weekNumber) {
       setVisibleWeek(next.weekNumber)
@@ -3426,6 +3436,7 @@ export function PlanEditor(props: PlanEditorProps) {
               }}
               renderDay={(wk, day, dx, dayNumber) => (
                       <DayColumn
+                        editingWeights={editingWeights} onWeightChoice={chooseEmptyWeight}
                         feedbackMarker={feedbackDayMarker(day)}
                         key={day.dow}
                         weekNumber={wk.num}

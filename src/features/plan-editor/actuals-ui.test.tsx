@@ -97,7 +97,7 @@ describe('plan editor actual-set chips (SPEC-038)', () => {
     ])
 
     const rpeChips = [...host.querySelectorAll('[data-actuals="intensity"] .actual-chip')]
-    expect(rpeChips.map((chip) => chip.textContent)).toEqual(['@9', '@9.5', '—'])
+    expect(rpeChips.map((chip) => chip.textContent)).toEqual(['@9', '@9.5', ''])
     // ±1:@9 对 8 阈内黄;@9.5 超阈红;力竭组无 RPE 也红显。
     expect(rpeChips.map((chip) => chip.className)).toEqual([
       'actual-chip tone-ok', 'actual-chip tone-off', 'actual-chip tone-off',
@@ -297,7 +297,7 @@ describe('plan editor actual-set chips (SPEC-038)', () => {
     openBlockDay(host)
     expect(api.getStudentSetLogs).toHaveBeenCalledWith('student-1', '2026-07-27', '2026-08-23')
     expect(host.querySelectorAll('[data-rowid="squat-row"] [data-actuals="weight"] .actual-chip')).toHaveLength(2)
-    expect(host.querySelector('[data-rowid="squat-row"] .actual-added-first')).not.toBeNull()
+    expect(host.querySelector('[data-rowid="squat-row"] .set-numbers')?.textContent).toContain('+1')
     expect(host.querySelector('[data-student-added="curl"]')).not.toBeNull()
   })
 

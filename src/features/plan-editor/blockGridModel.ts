@@ -41,10 +41,28 @@ export function blockDayProgress(
   return labels
 }
 
-/** Zero-based, end-exclusive content columns (the header is not included). */
-export function blockEditColumns(layout: BlockLayout, column: number, count: number) {
-  if (layout === 'by-day') return { start: column, end: column + 3, extra: Math.max(0, column + 3 - count) }
-  return { start: Math.min(column, Math.max(0, count - 3)), end: count, extra: 0 }
+export const DAY_CARD_WIDTH = 888
+export const DAY_CARD_INSET = 14
+
+type HorizontalBounds = Pick<DOMRect, 'left' | 'right'>
+
+/** Both rectangles and the result use viewport coordinates. */
+export function dayCardLeft(cell: HorizontalBounds, viewport: HorizontalBounds, width: number) {
+  const minimum = viewport.left + DAY_CARD_INSET
+  const maximum = viewport.right - DAY_CARD_INSET - width
+  if (cell.left <= maximum) return Math.max(minimum, cell.left)
+  return Math.max(minimum, Math.min(maximum, cell.right - width))
+}
+
+export function dayCardColumnCount(cardWidth: number, columnWidth: number) {
+  const gap = 10
+  return Math.max(1, Math.ceil((cardWidth + gap) / (columnWidth + gap)))
+}
+
+/** Zero-based, end-exclusive week columns occupied by an in-flow card. */
+export function blockEditColumns(column: number, count: number, cardWidth: number, columnWidth: number) {
+  const end = column + dayCardColumnCount(cardWidth, columnWidth)
+  return { start: column, end, extra: Math.max(0, end - count) }
 }
 
 /** Change presentation axes only; every cell retains its storage address. */

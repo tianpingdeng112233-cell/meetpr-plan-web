@@ -47,8 +47,8 @@ it('counts import doubts once and clears them when confirmed or edited', async (
   await click('确认')
   expect(host.textContent).not.toContain('1 处待核对')
   await act(async () => root.render(null)); await render(); openBlockDay(host)
-  const note = host.querySelector<HTMLInputElement>('[data-c=note] input')!
-  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(note, 'checked'); note.dispatchEvent(new Event('input', { bubbles: true })) })
+  const note = host.querySelector<HTMLTextAreaElement>('[data-c=note] textarea')!
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(note, 'checked'); note.dispatchEvent(new Event('input', { bubbles: true })) })
   expect(host.textContent).not.toContain('1 处待核对')
 })
 it('hashes review metadata and restores it from a snapshot without deleting it after save', async () => {
@@ -100,7 +100,7 @@ it('does not let older local review metadata hide newer remote draft edits', asy
   vi.mocked(pending.getPendingRevision).mockResolvedValue({ plan_id: 'import-plan', version: mirror.version, content_hash: mirror.contentHash, saved_at: mirror.savedAt, content: mirror.content })
   await render(blockWeeks([[0]]), { currentPlanId: 'import-plan', planUpdatedAt: '2026-10-19T00:00:00Z' })
   openBlockDay(host)
-  expect(host.querySelector<HTMLInputElement>('[data-c=note] input')?.value).toBe('newer remote content')
+  expect(host.querySelector<HTMLTextAreaElement>('[data-c=note] textarea')?.value).toBe('newer remote content')
 })
 
 it('keeps logged rows reviewable without allowing prescription edits', async () => {
@@ -108,7 +108,7 @@ it('keeps logged rows reviewable without allowing prescription edits', async () 
   await render(weeks)
   expect(findIssueRows(weeks)).toEqual([{ rowId: 'w1-0-0', kind: 'importDoubt' }])
   openBlockDay(host)
-  expect(host.querySelector<HTMLInputElement>('[data-c=note] input')?.disabled).toBe(true)
+  expect(host.querySelector<HTMLTextAreaElement>('[data-c=note] textarea')?.disabled).toBe(true)
   await click('确认')
   expect(host.textContent).not.toContain('1 处待核对')
 })
@@ -163,7 +163,7 @@ it.each(['local', 'remote'] as const)('loads %s snapshots carrying only removed 
   expect(host.textContent).not.toContain('处待核对')
   expect(host.querySelector('[data-import-doubt=true], [data-import-week]')).toBeNull()
   openBlockDay(host)
-  expect(host.querySelector<HTMLInputElement>('[data-c=note] input')?.value).toBe('restored snapshot')
+  expect(host.querySelector<HTMLTextAreaElement>('[data-c=note] textarea')?.value).toBe('restored snapshot')
   expect(host.querySelector('[data-c=import-review], .import-review-hint, .has-import-doubts')).toBeNull()
 })
 

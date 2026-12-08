@@ -127,6 +127,48 @@ describe('PlanEditor exercise picker keyboard binding', () => {
     expect(host.querySelector('[data-popover]')).toBeNull()
   })
 
+  it('can inspect an existing exact unbound name and close without binding or saving', async () => {
+    vi.useFakeTimers()
+    const weeks = [week()]
+    weeks[0].days[0].rows[0].name = '低杆深蹲'
+    const index = new ExerciseIndex([exercise('squat', '低杠位深蹲')])
+    const save = vi.fn()
+    act(() => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="学员"
+      planName="计划" exerciseIndex={index} onSave={save} />))
+    const card = openBlockDay(host)
+    act(() => card.querySelector<HTMLInputElement>('[data-c="name"] input')!.focus())
+    expect(host.querySelector('[data-popover]')).not.toBeNull()
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
+    expect(save).not.toHaveBeenCalled()
+    expect(openBlockDay(host).querySelector('.row-mark.bound')).toBeNull()
+  })
+
+  it('focuses the new accessory name and opens its picker outside the scrolling card', () => {
+    const index = new ExerciseIndex([exercise('press', '测试推举')])
+    act(() => root.render(<PlanEditor initialWeeks={[week()]} weeksCount={1} studentName="学员"
+      planName="计划" exerciseIndex={index} />))
+    const card = openBlockDay(host)
+    act(() => card.querySelector<HTMLButtonElement>('[data-add-tier="aux"]')!.click())
+    const input = document.activeElement as HTMLInputElement
+    expect(input.placeholder).toBe('输入动作…')
+    const row = input.closest('.exrow')!
+    expect(row.querySelector<HTMLSelectElement>('[data-c="int"] select')?.value).toBe('')
+    expect(row.querySelector<HTMLSelectElement>('[data-c="weight"] select')?.value).toBe('fixed_weight')
+    expect(row.querySelector<HTMLInputElement>('[data-c="weight"] input')?.value).toBe('')
+    act(() => setInput(input, '测试'))
+    const hit = host.querySelector('[data-popover] [role="option"]')!
+    expect(hit.textContent).toContain('测试推举')
+    expect(card.contains(hit)).toBe(false)
+    act(() => hit.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
+    expect(input.value).toBe('测试推举')
+    act(() => setInput(row.querySelector<HTMLInputElement>('[data-c="sets"] input')!, '3'))
+    const kg = row.querySelector<HTMLInputElement>('[data-guard-field="weight"]')!
+    expect(kg.disabled).toBe(false)
+    act(() => setInput(kg, '25'))
+    expect(kg.value).toBe('25')
+  })
+
   it('never auto-binds fuzzy-only matches on blur', async () => {
     vi.useFakeTimers()
     const index = new ExerciseIndex([exercise('curl', '哑铃二头弯举')])

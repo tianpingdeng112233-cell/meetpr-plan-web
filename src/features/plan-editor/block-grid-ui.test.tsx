@@ -59,16 +59,16 @@ it('renders a 4×4 block and opens only W2D1, with notes on every row and lossle
   expect(host.querySelector('.daygrid')).toBeNull()
   click(cell(2, 0))
   expect(host.querySelectorAll('.daygrid')).toHaveLength(1)
-  expect(cell(2, 0).querySelectorAll('input[placeholder="备注"]')).toHaveLength(4)
-  const note = cell(2, 0).querySelector<HTMLInputElement>('input[placeholder="备注"]')!
+  expect(cell(2, 0).querySelectorAll('textarea[placeholder="备注"]')).toHaveLength(4)
+  const note = cell(2, 0).querySelector<HTMLTextAreaElement>('textarea[placeholder="备注"]')!
   act(() => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(note, '保留输入')
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(note, '保留输入')
     note.dispatchEvent(new Event('input', { bubbles: true }))
   })
   await key('Escape')
   expect(host.querySelector('.daygrid')).toBeNull()
   click(cell(2, 0))
-  expect(cell(2, 0).querySelector<HTMLInputElement>('input[placeholder="备注"]')?.value).toBe('保留输入')
+  expect(cell(2, 0).querySelector<HTMLTextAreaElement>('textarea[placeholder="备注"]')?.value).toBe('保留输入')
   expect(onSave).not.toHaveBeenCalled()
 })
 
@@ -106,7 +106,7 @@ it.each(['12-week import', 'published with logs', 'student-added', 'shifted', 'u
         expect(el.querySelector<HTMLInputElement>('[data-c="sets"] input')?.value).toBe(String(row.boxes.length))
         expect(el.querySelector<HTMLInputElement>('[data-c="reps"] input')?.value).toBe(row.reps)
         expect(el.querySelector<HTMLInputElement>('[data-guard-field="weight"]')?.value).toBe(row.boxes[0].val)
-        expect(el.querySelector<HTMLInputElement>('[data-c="note"] input')?.value).toBe(row.note)
+        expect(el.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe(row.note)
       }
       if (day === first && kind === 'published with logs') expect(target.querySelector('[data-actuals="weight"]')?.textContent).toContain('122.5×3')
       if (day === first && kind === 'student-added') expect(target.querySelector('[data-student-added="curl"]')?.textContent).toContain('122.5×3')
@@ -207,10 +207,16 @@ it('expands an empty Dx over the adjacent cells and adds its first row', () => {
   act(() => root.render(<PlanEditor initialWeeks={weeks} weeksCount={4} studentName="学员" planName="计划" planStartDate="2026-10-19" />))
   click(cell(2,2))
   expect(cell(2,2).classList.contains('is-editing')).toBe(true)
-  expect(cell(2,1).style.visibility).toBe('hidden')
-  expect(cell(2,3).style.visibility).toBe('hidden')
+  expect(cell(2,1).style.visibility).not.toBe('hidden')
+  expect(cell(2,3).style.visibility).not.toBe('hidden')
+  expect(cell(2,2).querySelectorAll('.tierhead')).toHaveLength(2)
+  expect(cell(2,2).querySelectorAll('.week-band-section-add')).toHaveLength(2)
   click(cell(2,2).querySelector('[data-add-tier="main"]')!)
   expect(cell(2,2).querySelectorAll('.exrow')).toHaveLength(1)
+  click(cell(2,1))
+  expect(cell(2,1).classList.contains('is-editing')).toBe(true)
+  expect(host.querySelectorAll('.is-editing')).toHaveLength(1)
+  expect(getComputedStyle(cell(1,0).closest('.block-week')!).opacity).not.toBe('0.4')
 })
 
 it('renders the new block and editing controls in English', () => {
@@ -222,9 +228,9 @@ it('renders the new block and editing controls in English', () => {
   act(() => root.render(<PlanEditor initialWeeks={weeks} weeksCount={4} studentName="Student" planName="Block" planStartDate="2026-10-19" />))
   expect(host.querySelector('.block-column button')?.textContent).toContain('Mon')
   click(cell(1,0))
-  expect(cell(1,0).querySelectorAll('input[placeholder="Notes"]')).toHaveLength(4)
+  expect(cell(1,0).querySelectorAll('textarea[placeholder="Notes"]')).toHaveLength(4)
   expect(cell(1,0).textContent).toContain('Esc Collapse')
-  expect(cell(1,0).textContent).toContain('Drag to select rows')
+  expect(cell(1,0).textContent).not.toContain('Drag to select rows')
   expect(host.querySelector('.block-grid')?.textContent).not.toMatch(/[\u3400-\u9fff]/)
 })
 
@@ -243,7 +249,8 @@ it('keeps the edit header compact and opens the date picker only on demand', asy
 })
 
 
-it('keeps prescription controls horizontal and allows wrapping inside the day editor', () => {
+it.each(['en', 'zh-Hant'] as const)('keeps both translated selectors on matching 88px tracks in %s', locale => {
+  setLocale(locale)
   const style = document.createElement('style')
   style.textContent = readFileSync('src/features/plan-editor/components/block-grid.css', 'utf8')
   document.head.append(style)
@@ -252,10 +259,14 @@ it('keeps prescription controls horizontal and allows wrapping inside the day ed
     click(cell(1,0))
     for (const selector of ['.intensity-controls', '.weight-controls']) {
       const controls = cell(1,0).querySelector<HTMLElement>(selector)!
-      expect(getComputedStyle(controls).display).toBe('flex')
-      expect(getComputedStyle(controls).flexWrap).toBe('wrap')
-      expect(getComputedStyle(controls).flexDirection).toBe('row')
+      expect(getComputedStyle(controls).display).toBe('grid')
+      expect(getComputedStyle(controls).gridTemplateColumns).toBe('130px repeat(6, 48px)')
+      expect(getComputedStyle(controls.querySelector('select')!).width).toBe('88px')
     }
+    const weightMode = cell(1,0).querySelector<HTMLSelectElement>('.weight-controls select')!
+    expect(weightMode.selectedOptions[0].textContent).toBe(locale === 'en' ? 'Weight' : '重量')
+    const toggle = cell(1,0).querySelector<HTMLButtonElement>('.weight-mode-toggle')!
+    expect(getComputedStyle(toggle).whiteSpace).toBe('nowrap')
     const weights = cell(1,0).querySelector('.weight-controls')!
     expect(weights.querySelector('select')).not.toBeNull()
     expect(weights.querySelector('[data-guard-field="weight"]')).not.toBeNull()
@@ -279,7 +290,7 @@ it.each([3, 10])('wraps all %i per-set RPE and weight boxes in an auto-height ed
     const row = cell(1,0).querySelector('[data-rowid="w1-0-0"]')!
     for (const field of ['intensity', 'weight']) {
       const controls = row.querySelector<HTMLElement>(`.${field}-controls`)!
-      const inputs = controls.querySelectorAll<HTMLInputElement>(`[data-guard-field="${field}"]`)
+      const inputs = row.querySelectorAll<HTMLInputElement>(`[data-guard-field="${field}"]`)
       expect(inputs).toHaveLength(count)
       for (const input of inputs) {
         expect(input.disabled).toBe(false)
@@ -291,10 +302,10 @@ it.each([3, 10])('wraps all %i per-set RPE and weight boxes in an auto-height ed
         expect(document.activeElement).toBe(input)
         expect(input.value).toBe(field === 'intensity' ? '9' : '125')
       }
-      expect(getComputedStyle(controls).flexWrap).toBe('wrap')
-      expect(getComputedStyle(controls).overflowX).toBe('visible')
-      expect(getComputedStyle(controls).overflowY).toBe('visible')
-      expect(getComputedStyle(controls.parentElement!).height).toBe('auto')
+      expect(getComputedStyle(controls).display).toBe('grid')
+      expect(row.querySelectorAll('.set-band')).toHaveLength(Math.ceil(count / 6))
+      expect([...row.querySelectorAll(`.${field}-controls`)].map(line => line.querySelectorAll('input').length))
+        .toEqual(count <= 6 ? [count] : [6, count - 6])
     }
     expect(getComputedStyle(row.querySelector('.exercise-row-main')!).height).toBe('auto')
   } finally { style.remove() }
@@ -334,7 +345,7 @@ it('shows only weekdays in column headers and date-ordered Dx on every card and 
   expect(cell(2,2).querySelector('.block-date')?.textContent).toBe('D2 · 10/30')
   expect(cell(2,3).querySelector('.block-date')?.textContent).toBe('D3 · 10/31')
   click(cell(2,2))
-  expect(cell(2,2).querySelector('.block-edit-head')?.textContent).toContain('W2 · D2 · 周五 10/30')
+  expect(cell(2,2).querySelector('.block-edit-head')?.textContent).toContain('W2 · D2 周五 10/30')
 })
 
 it.each([
@@ -521,7 +532,7 @@ it('opens the newly inserted empty card for editing only when clicked', () => {
   click(cell(2,2))
   expect(host.querySelectorAll('.is-editing')).toHaveLength(1)
   expect(cell(2,2).classList.contains('is-editing')).toBe(true)
-  expect(cell(2,2).querySelector('.block-edit-head')?.textContent).toContain('W2 · D3 · 周四 10/29')
+  expect(cell(2,2).querySelector('.block-edit-head')?.textContent).toContain('W2 · D3 周四 10/29')
   expect(cell(2,2).querySelectorAll('.exrow')).toHaveLength(0)
 })
 
@@ -1077,4 +1088,41 @@ it('121 shows group progress and distinguishes system-filled prescriptions from 
   expect(weight.querySelector('.system-filled[title="系统补齐"]')?.textContent).toBe('130×3')
   expect(weight.querySelector('.tone-off')?.textContent).toBe('110×4')
   expect(cell(1, 1).querySelector('[data-actuals="intensity"] .system-filled')?.textContent).toBe('@7')
+})
+
+it.each([
+  { visibleWidth: 1680, visibleHeight: 1000, left: 120, right: 325, expectedX: 120, expectedWidth: 888 },
+  { visibleWidth: 1440, visibleHeight: 860, left: 1100, right: 1305, expectedX: 417, expectedWidth: 888 },
+  { visibleWidth: 820, visibleHeight: 580, left: 450, right: 655, expectedX: 14, expectedWidth: 792 },
+])('places the last-week editor inside its measured $visibleWidth×$visibleHeight scrollport', async bounds => {
+  const { visibleWidth, visibleHeight, left, right, expectedX, expectedWidth } = bounds
+  act(() => root.render(<PlanEditor initialWeeks={fixture()} weeksCount={4} studentName="A" planName="Block" />))
+  const target = cell(4, 3)
+  const scroller = target.closest<HTMLElement>('.scroller')!
+  Object.defineProperties(scroller, { clientWidth: { value: visibleWidth }, clientHeight: { value: visibleHeight } })
+  host.querySelectorAll('.block-column')[3].getBoundingClientRect = () => ({ left, right, width: right - left } as DOMRect)
+  target.scrollIntoView = vi.fn()
+  click(target)
+  expect(target.style.getPropertyValue('--editor-left')).toBe(`${expectedX}px`)
+  expect(target.style.getPropertyValue('--editor-width')).toBe(`${expectedWidth}px`)
+  expect(target.style.getPropertyValue('--editor-height')).toBe(`${Math.min(660, visibleHeight - 28)}px`)
+  expect(target.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
+  const count = target.querySelectorAll('[data-rowid]').length
+  click(target.querySelector('[data-add-tier="aux"]')!)
+  expect(target.querySelectorAll('[data-rowid]')).toHaveLength(count + 1)
+})
+
+it('updates the note height mirror without starting a marquee while selecting text', () => {
+  act(() => root.render(<PlanEditor initialWeeks={fixture()} weeksCount={4} studentName="A" planName="Block" />))
+  click(cell(1,0))
+  const note = cell(1,0).querySelector('textarea')!
+  const value = '深蹲备注'.repeat(10)
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(note, value)
+    note.dispatchEvent(new Event('input', { bubbles: true }))
+    note.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 10, clientY: 10 }))
+    window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 100, clientY: 60 }))
+  })
+  expect(note.closest('[data-note]')?.getAttribute('data-note')).toBe(value)
+  expect(host.querySelector('.block-marquee')).toBeNull()
 })

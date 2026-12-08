@@ -118,7 +118,7 @@ describe('published plan update: automatic retry + modal error', () => {
     expect(String(alert.mock.calls[0][0])).toContain('更新计划没有完整成功')
     expect(String(alert.mock.calls[0][0])).toContain('fetch failed')
     expect(statusText(host)).toContain('更新失败')
-    expect(host.querySelector<HTMLInputElement>('[data-c="note"] input')?.value).toBe('server')
+    expect(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('server')
   })
   it('drops the pending retry when the editor unmounts (plan switch) instead of replaying a stale closure', async () => {
     vi.spyOn(window, 'alert').mockImplementation(() => {})

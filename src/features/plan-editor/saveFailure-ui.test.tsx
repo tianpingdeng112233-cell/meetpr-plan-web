@@ -82,8 +82,8 @@ describe('PlanEditor save failure reasons', () => {
     expect(retryButton()).toBeUndefined()
     await act(async () => host.querySelector<HTMLElement>('[data-block-week="1"]')!.click())
     await act(async () => {
-      const note = host.querySelector<HTMLInputElement>('[data-c="note"] input')!
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(note, 'retry this edit')
+      const note = host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(note, 'retry this edit')
       note.dispatchEvent(new Event('input', { bubbles: true }))
     })
     await act(async () => {

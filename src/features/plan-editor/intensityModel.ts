@@ -123,3 +123,48 @@ export function materializeIntensityRow(row: ExerciseRow): ExerciseRow {
 export function freeWeightEnabled(): boolean {
   return import.meta.env.VITE_FREE_WEIGHT_ENABLED === 'true'
 }
+
+/** The card projects empty kg slots without changing the stored weight mode. */
+export type EmptyWeightChoice = 'new' | 'uniform' | 'per_set' | 'none'
+
+/** Empty kg slots have no stored display mode. Keep the coach's choice for this open card. */
+export function cardWeightMode(row: ExerciseRow, choice?: EmptyWeightChoice) {
+  const mode = displayedWeightMode(row)
+  if (mode !== 'fixed_weight' && mode !== 'per_set') return mode
+  if (rowWeightBoxes(row).some(box => !box.empty && box.val.trim() !== '')) return mode
+  if (choice === 'new' || choice === 'uniform') return 'fixed_weight'
+  return choice === 'per_set' ? 'per_set' : 'none'
+}
+
+type CardIntensityOption = '' | 'pct' | 'rpe' | 'rir' | 'rpe_range' | PctAnchor
+const usesPctReference = (row: ExerciseRow) => row.mode !== 'bodyweight' && row.weightMode !== 'free_weight'
+
+export function cardIntensityOptions(row: ExerciseRow): CardIntensityOption[] {
+  return usesPctReference(row)
+    ? ['', 'one_rm', 'e1rm', 'top_set', 'rpe', 'rir', 'rpe_range']
+    : ['', 'pct', 'rpe', 'rir']
+}
+
+export function cardIntensityOption(row: ExerciseRow): CardIntensityOption {
+  const intensity = displayedRowIntensity(row)
+  if (intensity?.mode === 'pct' && usesPctReference(row)) return rowPctAnchor(row)
+  if (isSingleValueIntensity(intensity)) return intensity.mode
+  return intensity?.mode === 'rpe_range' ? 'rpe_range' : ''
+}
+
+export function selectCardIntensity(row: ExerciseRow, option: CardIntensityOption): ExerciseRow {
+  const isAnchor = option === 'one_rm' || option === 'e1rm' || option === 'top_set'
+  const anchor = isAnchor ? option : undefined
+  const mode = isAnchor ? 'pct' : option
+  const current = materializeIntensityRow(row)
+  if (anchor && rowIntensity(current)?.mode === 'pct') return { ...current, pctAnchor: anchor }
+  const single = mode === 'rpe' || mode === 'rir' || mode === 'pct'
+  return {
+    ...clearPctAnchor(current),
+    intensity: mode ? { mode, value: '', high: '' } : null,
+    ...(current.mode === 'bodyweight' ? { bodyweightIntensity: true } : {}),
+    ...(mode === 'pct' ? { pctAnchor: anchor ?? 'one_rm' } : {}),
+    intensityMode: single ? 'uniform' : undefined,
+    intensityBoxes: single ? current.boxes.map(() => ({ val: '', empty: true })) : undefined,
+  }
+}

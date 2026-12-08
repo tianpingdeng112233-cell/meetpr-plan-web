@@ -92,8 +92,8 @@ function click(button: Element): void {
   button.dispatchEvent(new MouseEvent('click', { bubbles: true }))
 }
 
-function setInput(input: HTMLInputElement, value: string): void {
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value)
+function setInput(input: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')?.set?.call(input, value)
   input.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
@@ -186,7 +186,7 @@ describe('coach plan shift UI', () => {
     await act(async () => root.render(<EditorSession />))
     openBlockDay(host)
     const monday = host.querySelector<HTMLElement>('.day[data-dow="0"]')!
-    const note = monday.querySelector<HTMLInputElement>('[data-c="note"] input')!
+    const note = monday.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!
     act(() => setInput(note, 'draft edit'))
     await act(async () => click(button(host, '发布给学员')))
     act(() => historyKey())
@@ -273,7 +273,7 @@ describe('coach plan shift UI', () => {
     openBlockDay(host)
 
     const monday = host.querySelector<HTMLElement>('.day[data-dow="0"]')!
-    const note = monday.querySelector<HTMLInputElement>('[data-c="note"] input')!
+    const note = monday.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!
     act(() => setInput(note, 'first edit'))
     act(() => setInput(note, 'second edit'))
     act(() => historyKey())
@@ -309,7 +309,7 @@ describe('coach plan shift UI', () => {
     openBlockDay(host)
 
     const monday = host.querySelector<HTMLElement>('.day[data-dow="0"]')!
-    const note = monday.querySelector<HTMLInputElement>('[data-c="note"] input')!
+    const note = monday.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!
     act(() => setInput(note, 'first edit'))
     act(() => setInput(note, 'second edit'))
     act(() => historyKey())
@@ -341,7 +341,7 @@ describe('coach plan shift UI', () => {
     openBlockDay(host)
 
     const monday = host.querySelector<HTMLElement>('.day[data-dow="0"]')!
-    const note = monday.querySelector<HTMLInputElement>('[data-c="note"] input')!
+    const note = monday.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!
     act(() => setInput(note, 'first edit'))
     act(() => setInput(note, 'second edit'))
     act(() => historyKey())
@@ -391,7 +391,7 @@ describe('coach plan shift UI', () => {
     openBlockDay(host)
 
     const monday = host.querySelector<HTMLElement>('.day[data-dow="0"]')!
-    const note = monday.querySelector<HTMLInputElement>('[data-c="note"] input')!
+    const note = monday.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!
     act(() => setInput(note, 'first edit'))
     act(() => setInput(note, 'second edit'))
     act(() => historyKey())

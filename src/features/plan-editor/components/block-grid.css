@@ -69,49 +69,6 @@
 .block-edit-date { position: relative; display: inline-flex; gap: 6px; align-items: center; margin-left: 12px; font: 12px var(--font-mono); color: #5c6371; }
 .block-edit-date input { position: absolute; top: 24px; left: 0; z-index: 20; padding: 8px; border: 1px solid var(--bd); border-radius: 6px; background: white; color: var(--txt); width: 150px; font: inherit; }
 .block-edit-head button { color: #5c6371; font-size: 12px; border: 0; background: none; white-space: nowrap; cursor: pointer; }
-.block-cell .gridhead, .block-cell .exercise-row-main, .block-cell .student-added-row { display: grid !important; grid-template-columns: 30px minmax(100px,1.6fr) 48px 116px minmax(150px,1.3fr) minmax(116px,1fr) minmax(64px,1fr); }
-.block-cell .gcell { width: auto !important; min-width: 0; border: 0; position: static; }
-.block-cell .exrow { border: 1px solid #eef0f3; border-radius: 8px; background: #f5f6f8; margin: 4px 10px; min-height: 38px; }
-.block-cell .exercise-row-main { width: 100%; min-height: 38px; }
-.block-cell .exrow input, .block-cell .exrow select { background: #fff; border: 1px solid #e5e7eb; border-radius: 4px; min-height: 28px; color: #111827; }
-.block-cell .exrow input:focus, .block-cell .exrow select:focus { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
-.block-cell .gcell[data-c="index"] { font: 11px var(--font-mono); color: #9ca3af; align-self: center; text-align: center; }
-.block-cell .plan-cell-selected { box-shadow: inset 0 0 0 1px #111827; background: #fef3c7; }
-.block-cell .tierhead { width: 100% !important; }
-.block-cell .note-cell { display: flex; align-items: center; padding: 3px; position: relative; }
-.block-cell .rowdel { display: none; }
-.plan-editor .block-cell .exrow .rowdrag { visibility:hidden; color:#9ca3af; background:transparent; border-right:0; }
-.plan-editor .block-cell .exrow:hover .rowdrag { visibility:visible; }
-.block-cell .note-cell:hover .rowdel { display: block; }
-.block-cell .week-band-section-add { padding: 7px 12px; color: #5c6371; }
-.block-cell .week-band-frozen { position: static; background: transparent; }
-.block-cell .intensity-controls, .block-cell .weight-controls {
-  display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 3px;
-  min-width: 0; max-width: 100%; width: 100%; margin: 0; overflow-x: auto; scrollbar-width: thin;
-}
-.block-cell .intensity-controls > *, .block-cell .weight-controls > * { flex-shrink: 0; }
-.block-cell .intensity-controls.is-per-set, .block-cell .weight-controls.is-per-set {
-  flex-wrap: wrap; overflow-x: visible; overflow-y: visible;
-}
-.block-cell .weight-controls select { width: 64px; }
-.block-cell .intensity-controls select { width: 54px; }
-.block-cell .intensity-controls .pct-anchor-select { width: 48px; }
-.block-cell .intensity-controls input, .block-cell .weight-controls input { width: 32px; margin: 0; }
-.block-cell .intensity-mode-toggle { padding: 0 2px; line-height: 22px; }
-.block-cell .week-band-day .exercise-row-main > .intcell,
-.block-cell .week-band-day .exercise-row-main > .weightcell { align-content: center; }
-.block-cell .week-band-day .exercise-row-main > .gcell { box-sizing: border-box; }
-.block-cell .week-band-day .exrow:not(.has-actuals) .exercise-row-main,
-.block-cell .week-band-day .exrow:not(.has-actuals) .exercise-row-main > .gcell { min-height: 40px; }
-
-/* The retained DayColumn fields must not inherit the old frozen, fixed-height table. */
-.block-cell .week-band-day .gridhead,
-.block-cell .week-band-day .exercise-row-main { min-width: 0; }
-.block-cell .week-band-day .exercise-row-main,
-.block-cell .week-band-day .exercise-row-main > .gcell { height: auto; min-height: 38px; overflow: visible; }
-.block-cell .week-band-day [data-c="name"],
-.block-cell .week-band-day .week-band-frozen { position: static; left: auto; z-index: auto; border-right: 0; background: transparent; }
-.block-edit-footer { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; color: #5c6371; font-size: 12px; }
 .block-context-menu { position: fixed; z-index: 100; display: flex; flex-direction: column; min-width: 160px; background: white; border: 1px solid #e5e7eb; border-radius: 8px; padding: 4px; }
 .block-context-menu button { text-align: left; border: 0; border-radius: 4px; background: white; padding: 7px 10px; color: #111827; }
 .block-context-menu button:hover { background: #f5f6f8; }
@@ -134,78 +91,148 @@
   height: var(--collapsed-height);
   overflow: visible;
 }
-.block-grid[data-layout="by-week"]:has(.is-editing) .block-week:not(:has(> .is-editing)) { opacity: .4; }
+/* The overlay contributes scrollable overflow, but never grid track size. */
 .block-grid[data-layout="by-week"] .block-cell.is-editing {
   position: absolute;
   top: 0;
-  left: var(--editor-left);
-  width: var(--editor-width);
+  left: var(--editor-left, 0);
+  width: var(--editor-width, 888px);
+}
+.block-grid .block-cell.is-editing {
+  min-height: 0;
+  box-sizing: border-box;
   z-index: 7;
-  overflow: hidden;
-  border: 0;
-  border-radius: var(--r-lg);
+  border: 1.5px solid var(--ink);
+  border-radius: 14px;
   background: var(--card-bg);
-  box-shadow: 0 0 0 1px var(--bd), 0 30px 60px -24px rgb(17 24 39 / 45%), 0 10px 24px -12px rgb(17 24 39 / 25%);
+  box-shadow: 0 24px 48px -20px rgb(17 24 39 / 45%), 0 8px 18px -10px rgb(17 24 39 / 25%);
+  --day-name-weight: 600;
+  --day-input-size: 13px;
+  --day-number-size: 13px;
 }
-.block-cell.is-editing > .day { outline: 0; border: 0; border-radius: inherit; background: var(--card-bg); }
+.block-cell.is-editing > .day {
+  display: flex;
+  flex-direction: column;
+  outline: 0;
+  border: 0;
+  border-radius: inherit;
+  background: var(--card-bg);
+  cursor: default;
+}
+.block-grid[data-layout="by-week"] .is-editing > .day { max-height: calc(var(--editor-height, 660px) - 3px); }
+.block-grid[data-layout="by-week"] .is-editing .daygrid { min-height: 0; overflow: auto; }
 .block-cell.is-editing > .block-fill-handle { display: none; }
-.block-cell.is-editing .block-edit-head { padding: 14px 18px 10px; }
+.block-cell .block-edit-head {
+  box-sizing: border-box; flex: none; height: 42px; justify-content: flex-start;
+  padding: 0 12px 0 14px; border-bottom: 1px solid var(--line-2);
+}
+.block-edit-head strong { font-size: 15px; }
+.block-edit-head .block-edit-date { margin-left: 8px; }
 .block-edit-head .block-edit-date button { font-size: 13px; color: var(--mut); }
-.block-cell .block-edit-actions .day-shift-action { height: 28px; padding: 0 12px; border-radius: var(--r-pill); color: var(--ink); }
-.block-cell.is-editing :is(.gridhead,.exercise-row-main,.student-added-row) {
-  grid-template-columns: 28px minmax(0,179px) 46px 66px minmax(0,232px) minmax(0,150px) minmax(0,89px);
-  justify-content: space-between;
+.block-cell .block-edit-actions { display: flex; gap: 10px; align-items: center; margin-left: auto; }
+.block-cell .block-edit-actions .day-shift-action { height: 28px; padding: 0 12px; border: 1px solid var(--bd); border-radius: var(--r-pill); color: var(--ink); }
+.block-cell .daygrid { padding: 2px 0 8px; border-radius: 0 0 14px 14px; }
+.block-cell .tierhead { width: 100% !important; height: 28px; padding: 6px 14px 0; border: 0; background: transparent; }
+.block-cell .tierhead-label { color: var(--ink); font: 600 12px var(--font-sans); }
+.block-cell :is(.tierhead-summary,.tierhead-tonnage) { color: var(--faint); font: 11px var(--font-mono); }
+.block-cell .week-band-section-add {
+  width: calc(100% - 16px); height: 26px; margin: 2px 8px 0; padding: 0 10px; text-align: left;
+  border: 1px dashed var(--bd); border-radius: 10px; background: transparent; color: var(--mut); font-size: 12px;
 }
-.block-cell.is-editing .gridhead {
-  --tint: var(--panel-bg);
-  --tint-bd: var(--line-2);
-  height: 28px;
-  padding-inline: 10px;
-  border-top: 1px solid var(--line-2);
+.block-cell .exrow, .block-cell .student-added-row {
+  margin: 3px 8px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--panel-bg);
 }
-.block-cell.is-editing .tierhead { height: 34px; padding-top: 10px; background: transparent; }
-.block-cell.is-editing .tierhead-label { color: var(--ink); font-size: 12px; font-weight: 600; }
-.block-cell.is-editing :is(.tierhead-summary,.tierhead-tonnage) { color: var(--faint); font-size: 11px; }
-.block-cell.is-editing .exrow {
-  margin: 4px 10px;
-  border-color: var(--line-2);
-  border-radius: 12px;
-  background: var(--panel-bg);
+.block-cell .daygrid .exercise-row-main, .block-cell .daygrid .student-added-row {
+  display: grid; grid-template-columns: 20px 172px 436px minmax(0, 1fr); column-gap: 8px;
+  align-items: start; min-width: 0; height: auto; padding: 6px 8px;
 }
-.block-cell.is-editing .exrow.locked { opacity: 1; }
-.block-cell.is-editing .week-band-day .exrow .exercise-row-main,
-.block-cell.is-editing .week-band-day .exrow .exercise-row-main > .gcell {
-  height: auto;
-  min-height: 44px;
-  overflow: visible;
+.block-cell .week-band-day .exercise-row-main > .gcell,
+.block-cell .week-band-day .exrow.has-actuals .exercise-row-main > .gcell {
+  width: auto !important; min-width: 0; min-height: 0; height: auto; overflow: visible; padding: 0;
 }
-.block-cell.is-editing .exrow .exercise-row-main > .gcell { padding-block: 4px; }
-.block-cell.is-editing :is(.weight-controls,.intensity-controls) { flex-wrap: wrap; gap: 4px; overflow: visible; }
-.block-cell.is-editing .exrow select {
-  width: auto;
-  min-width: 54px;
-  padding: 0 16px 0 6px;
-  text-overflow: clip;
-  border-radius: var(--r-sm);
-  border-color: var(--bd);
-  font-size: 11px;
+.block-cell .week-band-day .exrow.has-actuals .exercise-row-main { height: auto; min-height: 0; }
+.block-cell .daygrid [data-c="index"] { position: relative; display: flex; align-items: center; justify-content: center; height: 24px; background: transparent; border: 0; font: 11px/24px var(--font-mono); color: var(--faint); }
+.block-cell .daygrid [data-c="index"] .row-number { line-height: 24px; }
+.plan-editor .block-cell .exrow .rowdrag { position: absolute; inset: 0; width: 100%; margin: 0; visibility: hidden; color: #9ca3af; background: transparent; border: 0; }
+.plan-editor .block-cell .exrow:hover .rowdrag { visibility: visible; }
+.block-cell .exrow[data-drag-disabled="false"]:hover .row-number { visibility: hidden; }
+.block-cell .exercise-fields { display: grid; gap: 3px; min-width: 0; }
+.block-cell .exercise-fields [data-c="name"] {
+  display: flex; align-items: center; gap: 3px; height: 24px; width: auto !important; min-width: 0;
+  position: static; background: transparent; border: 0;
 }
-.block-cell.is-editing :is(.intensity-controls,.weight-controls) input { background: white; border: 1px solid var(--bd); border-radius: var(--r-sm); font-size: 12px; }
-.block-cell.is-editing .block-edit-footer { padding: 10px 18px; border-top: 1px solid var(--line-2); color: var(--faint); font-size: 11px; }
-.block-cell.is-editing { --day-name-weight: 600; --day-heading-size: 11px; --day-input-size: 13px; --day-number-size: 14px; }
-.block-cell.is-editing :is(.intensity-mode-toggle,.reps-failure-toggle) {
-  padding-inline: 5px;
-  border: 1px solid var(--bd);
-  border-radius: var(--r-pill);
-  font-size: 10px;
-  color: var(--mut);
+.block-cell .exercise-fields [data-c="name"] input { height: 24px; }
+.block-cell .exercise-fields [data-c="name"] input:is(:hover,:focus):enabled { background: var(--card-bg) !important; border-color: var(--bd) !important; }
+.block-cell .set-rep-fields, .block-cell .set-rep-fields > .gcell {
+  display: flex; align-items: center; gap: 3px; height: 24px; width: auto !important; color: var(--mut);
+  white-space: nowrap; font: 11px var(--font-sans);
 }
-.block-cell.is-editing .actual-line { border-color: var(--line-2); }
-.block-cell.is-editing .actual-tag { font-size: 10px; }
-.block-cell.is-editing .actual-chip.tone-ok { background: #fdf4e3; color: #4b3a24; }
-.block-cell.is-editing .actual-chip { padding: 1px 7px; border-radius: var(--r-pill); font-size: 11px; }
-.block-cell.is-editing .row-mark { border-radius: 6px; }
-.block-cell.is-editing .week-band-section-add { height: 34px; border-top: 1px dashed var(--card-border); font-size: 12px; }
+.block-cell .set-rep-fields input {
+  height: 24px; width: 30px !important; padding: 0 2px; border: 1px solid var(--bd) !important;
+  border-radius: 6px !important; background: var(--card-bg) !important;
+}
+.block-cell .set-rep-fields [data-c="reps"] input { width: 44px !important; }
+/* The English sets/reps labels must share the 172px column with the inputs. */
+.block-cell:lang(en) .exercise-fields { grid-template-columns: minmax(0, 1fr); }
+.block-cell:lang(en) .set-rep-fields > .gcell,
+.block-cell:lang(en) .set-rep-fields input { min-width: 0; }
+.block-cell .exrow:has(.set-numbers) :is([data-c="index"],.exercise-fields,.note-cell),
+.block-cell .student-added-row :is([data-c="index"],.exercise-fields) { margin-top: 14px; }
+.block-cell .set-table, .block-cell .set-band { display: grid; gap: 3px; min-width: 0; }
+.block-cell .set-band + .set-band { margin-top: 1px; }
+.block-cell .set-line {
+  display: grid; grid-template-columns: 130px repeat(6, 48px); align-items: center; gap: 3px;
+  margin: 0; padding: 0; min-height: 24px; border: 0;
+}
+.block-cell .set-numbers { min-height: 11px; height: 11px; color: var(--faint); text-align: center; font: 10px/11px var(--font-mono); }
+.block-cell .set-controls { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.block-cell .set-controls select {
+  box-sizing: border-box; flex: 0 0 88px; width: 88px; min-width: 0; height: 24px; padding: 0 2px;
+  border: 1px solid var(--bd); border-radius: 6px; background: var(--card-bg); font: 500 11px var(--font-sans);
+}
+.block-cell .set-controls[data-muted="true"] select { color: var(--faint); }
+.block-cell :is(.set-controls button,.reps-failure-toggle) {
+  height: 20px; padding: 0 3px; border: 1px solid var(--bd); border-radius: var(--r-pill);
+  color: var(--mut); background: var(--card-bg); font: 10px var(--font-sans); white-space: nowrap;
+}
+.block-cell :is(.set-controls button,.reps-failure-toggle)[aria-pressed=true] { background: var(--ink); color: var(--card-bg); border-color: var(--ink); }
+.block-cell:lang(en) .set-controls button { padding-inline: 1px; }
+.block-cell .set-line input {
+  width: 100%; min-width: 0; height: 24px; margin: 0; padding: 0 2px; border: 1px solid var(--bd); border-radius: 6px;
+  color: var(--txt); background: var(--card-bg); font: 500 12.5px var(--font-mono); text-align: center;
+}
+.block-cell .set-line :is(.intensity-range-inputs,.weight-range-inputs) { grid-column: 2 / -1; display: flex; gap: 3px; align-items: center; }
+.block-cell .set-line :is(.intensity-range-inputs,.weight-range-inputs) input { width: 48px; }
+.block-cell .set-line.actual-line { min-height: 18px; }
+.block-cell .set-line .actual-tag { text-align: right; padding-right: 4px; }
+.block-cell .set-line .actual-chip { min-width: 0; text-align: center; padding: 2px 0; border-radius: 5px; white-space: normal; overflow-wrap: anywhere; }
+.block-cell .set-line .tone-ok { color: var(--amber); background: var(--tag-warn-bg); }
+.block-cell .set-line .system-filled { border: 1px dashed var(--bd); text-decoration: none; }
+.block-cell .set-line .actual-chip:empty { background: transparent; border: 0; }
+/* The hidden copy wraps at the textarea width and sets the grid row height on every engine. */
+.block-cell .exrow .note-cell { display: grid; grid-template-columns: minmax(0, 1fr); position: static; align-self: start; }
+.block-cell .note-cell textarea, .block-cell .note-cell::after {
+  grid-area: 1 / 1; box-sizing: border-box; width: 100%; min-height: 51px; margin: 0; padding: 4px 7px;
+  white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--bd); font: 12.5px/17px var(--font-sans);
+}
+.block-cell .note-cell::after { content: attr(data-note) ' '; visibility: hidden; }
+.block-cell .note-cell textarea { resize: none; overflow: hidden; align-self: stretch; border-radius: 6px; color: var(--txt); background: var(--card-bg); }
+.block-cell .exrow .rowdel {
+  display: flex; opacity: 0; pointer-events: none; padding: 0; top: -6px; right: -6px; width: 18px; height: 18px; transform: none; border: 1px solid var(--bd);
+  border-radius: 50%; background: var(--card-bg);
+}
+.block-cell .exrow:hover .rowdel, .block-cell .exrow .rowdel:focus-visible { opacity: 1; pointer-events: auto; }
+.block-cell .exrow.locked { opacity: 1; }
+.block-cell [data-card-locked] :is(input,textarea,select):disabled {
+  appearance: none; border-color: transparent !important; background: transparent !important; box-shadow: none; opacity: 1; color: inherit;
+}
+.block-cell [data-card-locked] input::placeholder { opacity: 0; }
+.block-cell [data-card-locked] .reps-failure-toggle[aria-pressed=false] { visibility: hidden; }
+.block-cell .set-rep-fields input.guard-invalid { border-color: var(--bad) !important; background: var(--bad-soft) !important; }
+.block-cell .exrow .import-row-review { grid-column: 2 / -1; margin-top: 5px; }
+.block-cell .student-added-name > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.block-cell .student-added-row .set-rep-fields { color: var(--faint); }
+.block-cell .set-table :is(input, select):focus-visible, .block-cell .note-cell textarea:focus-visible { outline: 2px solid var(--focus-ring); }
 
 /* Feedback markers remain independent of brick selection and prescription data. */
 .block-video-marker { display:inline-flex; align-items:center; justify-content:center; gap:3px; height:16px; min-width:16px; flex:0 0 auto; padding:0 5px; border-radius:8px; border:0; font:10px/1 var(--font-mono); cursor:pointer; }
@@ -249,7 +276,7 @@
 .block-grid[data-layout="by-day"] .block-week-label b { font-size: 15px; }
 .block-grid[data-layout="by-day"] .block-week-label > span { font-size: 12px; }
 .block-grid[data-layout="by-day"] .block-capacity { top: 36px; left: 0; }
-.block-grid[data-layout="by-day"] .block-cell.is-editing { border: 1.5px solid #111827; box-shadow: 0 3px 10px #1118270d; }
+.block-grid[data-layout="by-day"] .block-cell.is-editing { align-self: start; }
 .block-hidden-weeks { position: absolute; top: -10px; left: 0; font: 11px var(--font-mono); white-space: nowrap; padding: 1px 4px; border: 1px solid #e5e7eb; border-radius: 4px; background: white; color: #6b7280; }
 .block-grid[data-layout="by-day"] .block-insert-gap { width: auto; height: 0; margin: -5px 0 0; justify-content: center; align-items: center; }
 .block-grid[data-layout="by-day"] .block-insert-gap > button { width: 22px; height: 22px; border-color: #111827; color: #111827; }
@@ -279,7 +306,7 @@
 .day-feedback-tooltip > span { display:block; padding-top:6px; }
 .day-feedback-tooltip small { display:block; opacity:.7; margin-bottom:3px; }
 .day-feedback-tooltip > span > span { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; line-height:1.5; }
-.block-edit-head > .day-feedback-marker-wrap { margin-left:auto; }
+.block-edit-head > .day-feedback-marker-wrap { margin-left: 0; }
 
 /* Spec 022: the array slot stays visible while the held brick follows the pointer. */
 .block-brick[data-drag-disabled="false"] { cursor: grab; }
