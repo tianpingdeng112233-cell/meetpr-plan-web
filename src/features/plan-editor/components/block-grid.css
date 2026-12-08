@@ -226,6 +226,8 @@
 .block-cell [data-card-locked] :is(input,textarea,select):disabled {
   appearance: none; border-color: transparent !important; background: transparent !important; box-shadow: none; opacity: 1; color: inherit;
 }
+/* Locked mode labels sit against the per-set toggle, not across the 88px slot from it. */
+.block-cell [data-card-locked] .set-controls select:disabled { padding-right: 6px; text-align: right; text-align-last: right; }
 .block-cell [data-card-locked] input::placeholder { opacity: 0; }
 .block-cell [data-card-locked] .reps-failure-toggle[aria-pressed=false] { visibility: hidden; }
 .block-cell .set-rep-fields input.guard-invalid { border-color: var(--bad) !important; background: var(--bad-soft) !important; }
