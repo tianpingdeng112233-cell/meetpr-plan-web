@@ -51,6 +51,41 @@ export function byDayCardWidth(cardLeft: number, viewportRight: number) {
   return Math.max(766, Math.min(DAY_CARD_WIDTH, viewportRight - DAY_CARD_INSET - cardLeft))
 }
 
+/** Sticky weekday label plus its gutter: where the first week column starts, and
+ * the leftmost position at which a week is still fully visible. */
+const BY_DAY_LABEL_EDGE = 16 + 52 + 10
+
+type ByDayCardFitInput = {
+  cardLeft: number
+  /** Left edge of the same day in the previous week; absent in the first week. */
+  previousLeft?: number
+  viewportLeft: number
+  viewportRight: number
+  scrollLeft: number
+  maxScrollLeft: number
+}
+
+/**
+ * By-day card width and the horizontal scroll (positive = right) that settles it.
+ * All positions use viewport coordinates measured before scrolling.
+ */
+export function byDayCardFit(input: ByDayCardFitInput) {
+  const { cardLeft, viewportLeft, viewportRight, scrollLeft, maxScrollLeft } = input
+  const anchor = input.previousLeft ?? cardLeft
+  const edge = viewportLeft + BY_DAY_LABEL_EDGE
+  // Scroll left until the previous week clears the sticky label...
+  const reveal = Math.min(scrollLeft, Math.max(0, edge - anchor))
+  // ...or right past earlier weeks, as far as the card needs to reach full width,
+  // without pushing the previous week under the sticky label.
+  const shortfall = DAY_CARD_WIDTH - (viewportRight - DAY_CARD_INSET - cardLeft)
+  const advance = reveal > 0 ? 0 : Math.max(0, Math.min(shortfall, anchor - edge, maxScrollLeft - scrollLeft))
+  const left = cardLeft + reveal - advance
+  const width = byDayCardWidth(left, viewportRight)
+  const rightInset = Math.min(DAY_CARD_INSET, Math.max(0, viewportRight - viewportLeft - width))
+  const overflow = Math.max(0, left + width + rightInset - viewportRight)
+  return { width, scrollBy: advance + overflow - reveal }
+}
+
 /** Both rectangles and the result use viewport coordinates. */
 export function dayCardLeft(cell: HorizontalBounds, viewport: HorizontalBounds, width: number) {
   const minimum = viewport.left + DAY_CARD_INSET

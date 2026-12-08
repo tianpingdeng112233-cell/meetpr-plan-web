@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { byDayCardWidth, dayCardLeft, dayCardColumnCount, blockEditColumns, blockDayProgress, blockFillTargets, projectBlockGrid, insertBlockDay, blockInsertDates, deleteBlockDay, inferTrainingColumns, changeBlockPattern, buildBlockGrid, fillBlockDays, pasteBlockRows, changeBlockWeekday, changeBlockDate } from './blockGridModel'
+import { byDayCardFit, byDayCardWidth, dayCardLeft, dayCardColumnCount, blockEditColumns, blockDayProgress, blockFillTargets, projectBlockGrid, insertBlockDay, blockInsertDates, deleteBlockDay, inferTrainingColumns, changeBlockPattern, buildBlockGrid, fillBlockDays, pasteBlockRows, changeBlockWeekday, changeBlockDate } from './blockGridModel'
 import { relabelWeeksForStartDate } from './mapping'
 import type { ExerciseRow, Week } from './types'
 
@@ -331,4 +331,36 @@ it.each([
   const actual = byDayCardWidth(left, right)
   expect(actual).toBe(width)
   expect(dayCardColumnCount(actual, 205)).toBe(columns)
+})
+
+describe('by-day card horizontal fit', () => {
+  const view = { viewportLeft: 184, maxScrollLeft: 5000 }
+  it('scrolls right past an extra earlier week so the card reaches full width', () => {
+    // Chat rail collapsed: W9 and W10 both show left of the card, leaving only 766.
+    expect(byDayCardFit({ ...view, viewportRight: 1636, cardLeft: 856, previousLeft: 514, scrollLeft: 2826 }))
+      .toEqual({ width: 888, scrollBy: 122 })
+  })
+  it('keeps the previous week fully visible and narrows the card instead', () => {
+    // Chat rail open: the previous week is 8px from the sticky label, so only 8px is gained.
+    expect(byDayCardFit({ ...view, viewportRight: 1310, cardLeft: 530, previousLeft: 270, scrollLeft: 2337 }))
+      .toEqual({ width: 774, scrollBy: 8 })
+    expect(byDayCardFit({ ...view, viewportRight: 1310, cardLeft: 522, previousLeft: 262, scrollLeft: 2345 }))
+      .toEqual({ width: 774, scrollBy: 0 })
+  })
+  it('scrolls left to reveal a clipped previous week before sizing the card', () => {
+    expect(byDayCardFit({ ...view, viewportRight: 1310, cardLeft: 400, previousLeft: 150, scrollLeft: 300 }))
+      .toEqual({ width: 784, scrollBy: -112 })
+  })
+  it('lets the previous week be partly hidden when even the minimum-width card does not fit', () => {
+    // 1440 with the chat rail open: settled position from the live page.
+    expect(byDayCardFit({ ...view, viewportRight: 1070, cardLeft: 290, previousLeft: 75, scrollLeft: 2122 }))
+      .toEqual({ width: 766, scrollBy: 0 })
+  })
+  it('does not scroll past the end of the grid', () => {
+    expect(byDayCardFit({ ...view, viewportRight: 1636, cardLeft: 856, previousLeft: 514, scrollLeft: 2826, maxScrollLeft: 2876 }))
+      .toEqual({ width: 816, scrollBy: 50 })
+  })
+  it('uses the card itself as the anchor in the first week', () => {
+    expect(byDayCardFit({ ...view, viewportRight: 1636, cardLeft: 262, scrollLeft: 0 })).toEqual({ width: 888, scrollBy: 0 })
+  })
 })

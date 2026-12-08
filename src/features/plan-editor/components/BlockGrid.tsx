@@ -3,7 +3,7 @@ import { activeImportDoubts } from '../import/doubts'
 import { actualShorthand, actualShorthandParts } from '../actualShorthand'
 import { actualWeightTone, filledSetPrescription, splitActualSets, type ActualSet, type StudentAddedExercise } from '../actuals'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { blockFillTargets, projectBlockGrid, DAY_CARD_INSET, DAY_CARD_MAX_HEIGHT, DAY_CARD_WIDTH, byDayCardWidth, dayCardLeft, blockEditColumns, buildBlockGrid, blockTargetDay, blockInsertDates, type DayProgress, type BlockLayout, type BlockAddress } from '../blockGridModel'
+import { blockFillTargets, projectBlockGrid, DAY_CARD_INSET, DAY_CARD_MAX_HEIGHT, DAY_CARD_WIDTH, byDayCardFit, dayCardLeft, blockEditColumns, buildBlockGrid, blockTargetDay, blockInsertDates, type DayProgress, type BlockLayout, type BlockAddress } from '../blockGridModel'
 import { isRestDay, type DayCol, type ExerciseRow, type Week } from '../types'
 import { displayedRowIntensity, rowIntensityBoxes, rowWeightBoxes } from '../intensityModel'
 import { addDays, DOW_LABELS, mdLabel } from '../mapping'
@@ -191,16 +191,17 @@ export function BlockGrid(props: Props) {
       if (!cell) return
       const left = scroller.getBoundingClientRect().left + scroller.clientLeft
       const right = left + scroller.clientWidth
-      const cardLeft = cell.getBoundingClientRect().left
-      // Reveal the comparison week up to the sticky weekday label and its gutter.
       const anchor = previous?.getBoundingClientRect()
-      const revealFrom = anchor && anchor.width > 0 ? anchor.left : cardLeft
-      const reveal = Math.min(scroller.scrollLeft, Math.max(0, left + 16 + 52 + 10 - revealFrom))
-      const width = byDayCardWidth(cardLeft + reveal, right)
+      const { width, scrollBy } = byDayCardFit({
+        cardLeft: cell.getBoundingClientRect().left,
+        previousLeft: anchor && anchor.width > 0 ? anchor.left : undefined,
+        viewportLeft: left,
+        viewportRight: right,
+        scrollLeft: scroller.scrollLeft,
+        maxScrollLeft: scroller.scrollWidth - scroller.clientWidth,
+      })
       setCardWidth(width)
-      const rightInset = Math.min(DAY_CARD_INSET, Math.max(0, scroller.clientWidth - width))
-      const overflow = Math.max(0, cardLeft + reveal + width + rightInset - right)
-      scroller.scrollLeft += overflow - reveal
+      scroller.scrollLeft += scrollBy
     }
     const onScroll = () => setHiddenWeeks(Math.min(props.weeks.length, Math.floor(scroller.scrollLeft / (columnWidth + 10))))
     measure(); onScroll()
