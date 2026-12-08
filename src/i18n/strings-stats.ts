@@ -2,6 +2,11 @@ import type { Translations } from './types'
 import { countUnit } from './plural'
 
 export const zhStats = {
+  meetResults: {
+    higher: (date: string) => `${date} 比赛成绩更高`, adopt: '采纳', dismiss: '忽略',
+    loadFailed: '比赛成绩载入失败', saveFailed: '处理失败，请重试',
+    title: '比赛成绩', count: (n: number) => `${n} 场`, place: (n: number) => `第 ${n}`,
+  },
   capacity: { title: '本周计划容量', subtitle: (plan: string, week: number) => `${plan} · 第 ${week} 周`, loading: '计划容量加载中…', empty: '暂无计划容量数据' },
   roster: { completionLow: '完成率低', preMeet: (weeks: number) => `赛前 ${weeks} 周`, pendingPreMeet: (weeks: number) => `待排 · 赛前 ${weeks} 周` },
   context: {
@@ -48,6 +53,11 @@ export const zhStats = {
 } as const
 
 export const enStats = {
+  meetResults: {
+    higher: (date) => `Higher meet results on ${date}`, adopt: 'Adopt', dismiss: 'Dismiss',
+    loadFailed: 'Could not load meet results', saveFailed: 'Could not save. Try again.',
+    title: 'Meet results', count: (n) => countUnit(n, 'meet', 'meets'), place: (n) => `#${n}`,
+  },
   capacity: { title: 'This week’s planned volume', subtitle: (plan, week) => `${plan} · Week ${week}`, loading: 'Loading planned volume…', empty: 'No planned volume data' },
   roster: { completionLow: 'Low completion rate', preMeet: (weeks) => `${countUnit(weeks, 'week', 'weeks')} to meet`, pendingPreMeet: (weeks) => `Needs programming · ${countUnit(weeks, 'week', 'weeks')} to meet` },
   context: { profileLoading: 'Loading profile…', profileMissing: 'Athlete has not completed their profile', profileSuffix: '· Profile', unnamedExercise: 'Unnamed exercise', recordsLoading: 'Loading training records…', recordsFailed: 'Records failed to load', noRecords: 'No training records', repsPr: 'Rep PR', imported: ' Imported', latest: (date) => `Latest · ${date}`, lastPrefix: 'Last', failureSuffix: ' Failure', recentSets: (sets, count) => `${countUnit(sets, 'set', 'sets')} · Last ${count}`, topSet: (value) => `Top set ${value}`, squatE1rm: 'Squat e1RM', benchE1rm: 'Bench press e1RM', deadliftE1rm: 'Deadlift e1RM', registered1rm: 'Registered 1RM', rollingE1rm: 'e1RM · Rolling', noData: 'No records', latestTopSet: 'Latest top set', ratioE1rm: 'This set ÷ e1RM', pinRight: 'Pin to right edge', followSelection: 'Follow selected day', close: 'Close context panel', setsReps: (sets, reps) => `${countUnit(sets, 'set', 'sets')} × ${countUnit(reps, 'rep', 'reps')}`, loadingProfile: 'Loading training profile…', profile: 'Athlete profile', importedShort: 'Imported', latestShort: 'Latest', trainingSetsRecent: (sets) => `${countUnit(sets, 'training set', 'training sets')} · Latest record`, noSetRecord: 'No record for this set count', repsBest: (reps) => `Best ${reps}-rep result`, repsBestShort: (reps) => `Best ${countUnit(Number(reps), 'rep', 'reps')}`, historyRecent: (sets, reps) => `${sets}×${reps} history · Last 2`, noMatchingRecord: 'No matching sets × reps record', onboarding: 'Athlete profile · ONBOARDING', basics: 'Basics', years: 'Experience', style: 'Style', selfReport: 'Self-reported', injuries: 'Injuries', competition: 'Competition', levelMissing: 'Weight class not provided', notCompeting: 'Not preparing for a competition' },

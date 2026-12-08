@@ -4,6 +4,7 @@ import type { ExerciseHistorySet, ExerciseStatsDetail, ExerciseStatsOverview, St
 import type { DayCol, ExerciseRow } from '../types'
 import { rowWeightBoxes } from '../intensityModel'
 import { getBoundRowInputIssue } from '../inputGuard'
+import { MeetResultsList, OneRmPrompt } from './CoachMeetResults'
 import { kg, profileLine, shortDate, techniqueStyleLine } from '../../workspace/WorkspaceCommon'
 import { fmt, resolveLocale, S } from '../../../i18n/strings'
 
@@ -224,14 +225,14 @@ export function DayHeaderContext({ studentId, studentName, row, profile }: {
       <div className="dayhead-context student" data-dayhead-context="" data-context-state="student">
         <div className="dayhead-profile-inline" onMouseDown={stop} onClick={stop}>
           <b className="dayhead-profile-inline-name">{studentName}</b>
-          <Profile profile={profile} compact />
+          <Profile profile={profile} compact dayHeader />
         </div>
         <details className="dayhead-profile">
           <summary onMouseDown={stop} onClick={stop}>
             <b>{studentName}</b><span>{S.stats.context.profileSuffix}</span>
           </summary>
           <div className="dayhead-profile-popover" onMouseDown={stop} onClick={stop}>
-            <Profile profile={profile} compact />
+            <Profile profile={profile} compact dayHeader />
           </div>
         </details>
       </div>
@@ -534,8 +535,12 @@ function Sessions({ sessions }: { sessions: ExerciseStatsDetail['recent_sessions
   )
 }
 
-export function Profile({ profile, compact = false }: { profile: StudentOnboardingProfile | null | undefined; compact?: boolean }) {
-  if (profile == null) return <div className="empty-state">{profileEmptyMessage(profile)}</div>
+export function Profile({ profile, compact = false, dayHeader = false }: { profile: StudentOnboardingProfile | null | undefined; compact?: boolean; dayHeader?: boolean }) {
+  if (profile == null) return <><div className="empty-state">{profileEmptyMessage(profile)}</div>{!dayHeader && <><OneRmPrompt /><MeetResultsList /></>}</>
+  const healthRows = <>
+    <dt>{S.stats.context.injuries}</dt><dd>{profile.injury_notes || profile.injury_areas?.join(resolveLocale() !== 'en' ? '、' : ', ') || S.common.noInjury}</dd>
+    <dt>{S.stats.context.competition}</dt><dd>{profile.is_competing ? `${shortDate(profile.competition_date)} · ${profile.target_weight_class || S.stats.context.levelMissing}` : S.stats.context.notCompeting}</dd>
+  </>
   return (
     <div className={`panel-profile${compact ? ' compact' : ''}`}>
       {!compact && <h3>{S.stats.context.onboarding}</h3>}
@@ -543,10 +548,14 @@ export function Profile({ profile, compact = false }: { profile: StudentOnboardi
         <dt>{S.stats.context.basics}</dt><dd>{profileLine(profile)}</dd>
         <dt>{S.stats.context.years}</dt><dd>{profile.training_years != null ? S.workspace.requests.yearsAndDays(profile.training_years, profile.training_days?.length ?? '—') : S.common.notProvided}</dd>
         <dt>{S.stats.context.style}</dt><dd>{techniqueStyleLine(profile)}</dd>
-        <dt>{S.stats.context.selfReport}</dt><dd>S {kg(profile.squat_1rm_kg)} / B {kg(profile.bench_1rm_kg)} / D {kg(profile.deadlift_1rm_kg)}</dd>
-        <dt>{S.stats.context.injuries}</dt><dd>{profile.injury_notes || profile.injury_areas?.join(resolveLocale() !== 'en' ? '、' : ', ') || S.common.noInjury}</dd>
-        <dt>{S.stats.context.competition}</dt><dd>{profile.is_competing ? `${shortDate(profile.competition_date)} · ${profile.target_weight_class || S.stats.context.levelMissing}` : S.stats.context.notCompeting}</dd>
+        <dt>{dayHeader ? S.stats.context.selfReport : '1RM'}</dt><dd>S {kg(profile.squat_1rm_kg)} / B {kg(profile.bench_1rm_kg)} / D {kg(profile.deadlift_1rm_kg)}</dd>
+        {dayHeader && healthRows}
       </dl>
+      {!dayHeader && <>
+        <OneRmPrompt />
+        <dl>{healthRows}</dl>
+        <MeetResultsList />
+      </>}
       {profile.note_to_coach && <blockquote>“{profile.note_to_coach}”</blockquote>}
     </div>
   )

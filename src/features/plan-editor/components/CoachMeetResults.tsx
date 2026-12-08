@@ -1,0 +1,116 @@
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { ApiException } from '../../../api/client'
+import { getCoachMeetResults, resolveOneRmPrompt, type CoachMeetResults, type PromptAction, type TrainingOneRm } from '../../../api/meetResults'
+import { S } from '../../../i18n/strings'
+import { kg } from '../../workspace/WorkspaceCommon'
+
+type MeetPrompt = NonNullable<CoachMeetResults['one_rm_prompt']>
+interface MeetContextValue {
+  data: CoachMeetResults | null
+  loadFailed: boolean
+  retry: () => void
+  saving: boolean
+  saveFailed: boolean
+  resolve: (action: PromptAction) => Promise<void>
+}
+
+const MeetResultsContext = createContext<MeetContextValue | null>(null)
+const unavailable = (error: unknown) => error instanceof ApiException && error.status === 404
+
+/** Shared by the current and previous cycle's history rails for this student. */
+export function CoachMeetResultsProvider({ studentId, children, onAdopted }: {
+  studentId?: string
+  children: ReactNode
+  onAdopted: (studentId: string, values: TrainingOneRm | null) => void
+}) {
+  const [data, setData] = useState<CoachMeetResults | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [saveFailed, setSaveFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    if (!studentId) return
+    let current = true
+    setLoadFailed(false)
+    getCoachMeetResults(studentId).then(results => { if (current) setData(results) })
+      .catch(error => {
+        if (current) { setData(null); setLoadFailed(!unavailable(error)) }
+      })
+    return () => { current = false }
+  }, [studentId, attempt])
+
+  const resolve = async (action: PromptAction) => {
+    if (!studentId || !data?.one_rm_prompt || saving) return
+    setSaving(true)
+    setSaveFailed(false)
+    try {
+      const result = await resolveOneRmPrompt(studentId, data.one_rm_prompt.meet_result_id, action)
+      if (action.action === 'adopt') onAdopted(studentId, result.one_rm)
+      setData({ ...data, one_rm_prompt: null })
+    } catch (error) {
+      if (unavailable(error)) setData(null)
+      else setSaveFailed(true)
+    } finally {
+      setSaving(false)
+    }
+  }
+  return <MeetResultsContext.Provider value={studentId ? {
+    data, loadFailed, retry: () => setAttempt(n => n + 1), saving, saveFailed, resolve,
+  } : null}>{children}</MeetResultsContext.Provider>
+}
+
+const monthDay = (date: string) => date.slice(5).replace('-', '/')
+
+export function MeetResultsList() {
+  const context = useContext(MeetResultsContext)
+  const copy = S.stats.meetResults
+  if (context?.loadFailed) return <p role="alert">{copy.loadFailed} <button type="button" onClick={context.retry}>{S.common.retry}</button></p>
+  const results = context?.data
+  if (!results?.items.length) return null
+  return <section className="rail-meets" aria-label={copy.title}>
+    <header><b>{copy.title}</b><span>{copy.count(results.items.length)}</span></header>
+    <ul>{results.items.map(meet => <li key={meet.id}>
+      <time dateTime={meet.meet_date} title={meet.meet_date}>{monthDay(meet.meet_date)}</time>
+      <span>{meet.name}{meet.place != null && ` · ${copy.place(meet.place)}`}</span>
+      <b>{kg(meet.total_kg)}</b>
+      <small>{meet.gl_points != null && `GL ${kg(meet.gl_points)}`}</small>
+    </li>)}</ul>
+  </section>
+}
+
+export function OneRmPrompt() {
+  const context = useContext(MeetResultsContext)
+  const prompt = context?.data?.one_rm_prompt
+  if (!context?.data?.items.length || !prompt?.lifts.length) return null
+  return <PromptForm key={prompt.meet_result_id} prompt={prompt} context={context} />
+}
+
+function PromptForm({ prompt, context }: { prompt: MeetPrompt; context: MeetContextValue }) {
+  const copy = S.stats.meetResults
+  const names = { squat: S.common.squat, bench: S.common.benchPress, deadlift: S.common.deadlift }
+  const [values, setValues] = useState(() => Object.fromEntries(
+    prompt.lifts.map(({ lift, meet_kg }) => [lift, String(Number(meet_kg))]),
+  ))
+  const valid = prompt.lifts.every(({ lift }) => Number.isFinite(Number(values[lift])) && Number(values[lift]) > 0)
+  const adopt = () => {
+    if (!valid) return
+    const one_rm = Object.fromEntries(prompt.lifts.map(({ lift }) => [`${lift}_1rm_kg`, values[lift]]))
+    void context.resolve({ action: 'adopt', one_rm })
+  }
+  return <form className="rail-one-rm-prompt" onSubmit={event => { event.preventDefault(); adopt() }}>
+    <strong><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+      <path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 14v4M8 20h8" />
+    </svg>{copy.higher(monthDay(prompt.meet_date))}</strong>
+    {prompt.lifts.map(({ lift, current_one_rm_kg }) => <label key={lift}>
+      <span>{names[lift]}</span><span>{kg(current_one_rm_kg)}</span><span aria-hidden="true">→</span>
+      <span className="rail-one-rm-input"><input type="number" inputMode="decimal" step="any" required
+        aria-label={`${names[lift]} 1RM`} value={values[lift]} disabled={context.saving}
+        onChange={event => setValues({ ...values, [lift]: event.target.value })} /><small>kg</small></span>
+    </label>)}
+    {context.saveFailed && <p role="alert">{copy.saveFailed}</p>}
+    <footer>
+      <button type="button" disabled={context.saving} onClick={() => void context.resolve({ action: 'dismiss' })}>{copy.dismiss}</button>
+      <button type="submit" disabled={context.saving || !valid}>{copy.adopt}</button>
+    </footer>
+  </form>
+}
