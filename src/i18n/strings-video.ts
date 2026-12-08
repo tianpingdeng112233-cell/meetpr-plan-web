@@ -2,6 +2,7 @@ import type { Translations } from './types'
 import { countUnit } from './plural'
 
 export const zhVideo = {
+  forwardHelp: '怎么发到微信',
   forwardWechatHint: '面板里没有微信？', forwardWechatTurnOn: '去开启',
   forwardWechatFind: '往下滑，打开「发送到微信」',
   forward: '转发', forwardTitle: '转发学员视频', forwardConsent: '转发前请确认已获学员同意', forwardConfirm: '确认并转发',
@@ -13,6 +14,7 @@ export const zhVideo = {
 } as const
 
 export const enVideo = {
+  forwardHelp: 'How to send to WeChat',
   forwardWechatHint: 'WeChat not in the list?', forwardWechatTurnOn: 'Turn it on',
   forwardWechatFind: 'Scroll down and turn on “Send to Chat”',
   forward: 'Forward', forwardTitle: 'Forward student video', forwardConsent: "Confirm you have the student's consent before forwarding",

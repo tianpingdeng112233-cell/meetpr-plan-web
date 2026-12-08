@@ -879,6 +879,7 @@ const hantStats = {
 } as const satisfies Translations<typeof zhStats>
 
 const hantVideo = {
+    forwardHelp: "\u600E\u9EBC\u767C\u5230\u5FAE\u4FE1",
     forwardWechatHint: "\u9762\u677F\u88E1\u6C92\u6709\u5FAE\u4FE1\uFF1F", forwardWechatTurnOn: "\u53BB\u958B\u555F",
     forwardWechatFind: "\u5F80\u4E0B\u6ED1\uFF0C\u6253\u958B\u300C\u50B3\u9001\u5230WeChat\u300D",
     forward: "\u8F49\u767C", forwardTitle: "\u8F49\u767C\u5B78\u54E1\u5F71\u7247", forwardConsent: "\u8F49\u767C\u524D\u8ACB\u78BA\u8A8D\u5DF2\u7372\u5B78\u54E1\u540C\u610F", forwardConfirm: "\u78BA\u8A8D\u4E26\u8F49\u767C",
