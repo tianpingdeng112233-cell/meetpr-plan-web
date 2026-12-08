@@ -8,6 +8,7 @@ export interface ForwardDependencies {
   share(file: File): Promise<void>
   download(file: File): void
   isMac(): boolean
+  isWindows(): boolean
   openShareSettings(): void
   isActive(): boolean
 }
@@ -104,6 +105,11 @@ export const forwardBrowser: ForwardDependencies = {
     if (userAgentData?.platform) return userAgentData.platform === 'macOS'
     // iPadOS in desktop mode also reports MacIntel.
     return !(navigator.maxTouchPoints > 1) && /Mac/i.test(navigator.platform || navigator.userAgent)
+  },
+  isWindows() {
+    const { userAgentData } = navigator as Navigator & { userAgentData?: { platform?: string } }
+    if (userAgentData?.platform) return userAgentData.platform === 'Windows'
+    return /\bWin/i.test(navigator.platform) || /\bWin/i.test(navigator.userAgent)
   },
   openShareSettings() {
     const link = document.createElement('a')

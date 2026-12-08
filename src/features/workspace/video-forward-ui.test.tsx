@@ -21,7 +21,7 @@ const bytes = new Blob(['video'])
 const deps = {
   fetchSource: vi.fn(async (_url: string, _renew: () => Promise<string>, _signal: AbortSignal, _progress: (n: number) => void) => bytes),
   compose: vi.fn(async (_blob: Blob, _video: StudentVideo, _signal: AbortSignal, _progress: (n: number) => void) => bytes),
-  isMac: vi.fn(() => false), openShareSettings: vi.fn(),
+  isMac: vi.fn(() => false), isWindows: vi.fn(() => false), openShareSettings: vi.fn(),
   share: vi.fn(async (_file: File) => {}), download: vi.fn(), isActive: vi.fn(() => true),
 }
 const refresh = vi.fn()
@@ -48,6 +48,7 @@ beforeEach(() => {
   root = createRoot(host)
   vi.clearAllMocks()
   deps.isMac.mockReturnValue(false)
+  deps.isWindows.mockReturnValue(false)
   deps.isActive.mockReturnValue(true)
   api.url.mockResolvedValue({ url: 'https://video.test/clip' })
   api.user.mockReturnValue({ id: 'a' })
@@ -186,6 +187,61 @@ it('uses upload date for unlinked clips and omits an absent weight', async () =>
   await render({ ...video, weight_kg: null })
   await click('转发')
   expect(deps.download.mock.calls.map(([f]) => f.name)).toEqual(['陈-屿-2026-12-07.mp4', '陈-屿-竞技深蹲.mp4'])
+})
+
+const windowsDownloaded = '已下载 · 从右上角的下载栏拖进微信'
+
+it('downloads directly on Windows and keeps the directions until the coach clicks them', async () => {
+  consent()
+  deps.isWindows.mockReturnValue(true)
+  vi.useFakeTimers()
+  await render()
+  await click('转发')
+  expect(deps.share).not.toHaveBeenCalled()
+  expect(deps.isActive).not.toHaveBeenCalled()
+  expect(navigator.canShare).not.toHaveBeenCalled()
+  expect(deps.download).toHaveBeenCalledOnce()
+  expect(deps.download.mock.calls[0][0].name).toBe('陈-屿-竞技深蹲-162.5x4.mp4')
+  expect(button('去开启')).toBeUndefined()
+  act(() => vi.advanceTimersByTime(4000))
+  expect(host.textContent).toContain(windowsDownloaded)
+  act(() => vi.advanceTimersByTime(60_000))
+  const directions = [...host.querySelectorAll('button')].find(b => b.textContent?.includes(windowsDownloaded))
+  expect(directions).toBeDefined()
+  await act(async () => directions!.click())
+  expect(host.textContent).not.toContain(windowsDownloaded)
+})
+
+it('clears the Windows directions before immediately downloading the cached file again', async () => {
+  consent()
+  deps.isWindows.mockReturnValue(true)
+  await render()
+  await click('转发')
+  expect(host.textContent).toContain(windowsDownloaded)
+  let textAtDownload: string | null = null
+  deps.download.mockImplementationOnce(() => { textAtDownload = host.textContent })
+  act(() => {
+    button('转发')!.click()
+    expect(deps.download).toHaveBeenCalledTimes(2)
+  })
+  expect(textAtDownload).not.toContain(windowsDownloaded)
+  expect(deps.download.mock.calls[1][0]).toBe(deps.download.mock.calls[0][0])
+  expect(deps.fetchSource).toHaveBeenCalledOnce()
+  expect(deps.compose).toHaveBeenCalledOnce()
+  expect(host.textContent).toContain(windowsDownloaded)
+})
+
+it.each(['switch', 'close'])('dismisses the Windows directions on player %s', async mode => {
+  consent()
+  deps.isWindows.mockReturnValue(true)
+  await render()
+  await click('转发')
+  expect(host.textContent).toContain(windowsDownloaded)
+  if (mode === 'switch') await render({ ...video, id: 'v2' })
+  else await render(video, false)
+  expect(host.textContent).not.toContain(windowsDownloaded)
+  await render()
+  expect(host.textContent).not.toContain(windowsDownloaded)
 })
 
 it('silently returns to Forward when the system panel is dismissed', async () => {

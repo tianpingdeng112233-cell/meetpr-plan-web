@@ -27,12 +27,13 @@
   background: white; font: 500 13.5px var(--font-sans); cursor: pointer;
 }
 .history-player .forward-dialog button:last-child { background: var(--ink,#111827); color: white; border-color: transparent; }
-.forward-toast {
+.forward-toast, .history-player button.forward-toast {
   position: absolute; z-index: 2; left: 50%; bottom: 14px; transform: translateX(-50%);
   display: flex; align-items: center; gap: 7px; width: max-content; max-width: 96%; padding: 8px 12px;
   border-radius: 9px; background: rgba(15,23,42,.92); color: white;
   font: 500 12px var(--font-sans); box-shadow: 0 6px 18px #0005; pointer-events: none;
 }
+.history-player button.forward-toast.ok { border: 0; pointer-events: auto; cursor: pointer; white-space: normal; }
 .forward-toast i {
   flex: none; display: grid; place-items: center; width: 15px; height: 15px; border-radius: 50%;
   background: #ef4444; font: 600 10px sans-serif;
