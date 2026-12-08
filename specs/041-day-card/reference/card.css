@@ -89,7 +89,7 @@
 
 .nc.ro .nc-cell, .nc.ro .nc-sr input, .nc.ro .nc-lab select, .nc.ro .nc-note, .nc.ro .nc-pill:not([aria-pressed="true"]),
 .nc-row.locked .nc-cell, .nc-row.locked .nc-sr input, .nc-row.locked .nc-lab select, .nc-row.locked .nc-note, .nc-row.locked .nc-pill:not([aria-pressed="true"]) { border-color: transparent; background: transparent; box-shadow: none; }
-.nc.ro .nc-lab select, .nc-row.locked .nc-lab select { appearance: none; -webkit-appearance: none; padding-right: 6px; opacity: 1; color: var(--mut, #5c6371); }
+.nc.ro .nc-lab select, .nc-row.locked .nc-lab select { appearance: none; -webkit-appearance: none; padding-right: 6px; opacity: 1; color: var(--mut, #5c6371); text-align: right; text-align-last: right; }
 .nc.ro .nc-pill:not([aria-pressed="true"]), .nc-row.locked .nc-pill:not([aria-pressed="true"]) { visibility: hidden; }
 .nc :disabled { opacity: 1; -webkit-text-fill-color: currentColor; }
 .nc.ro .nc-idx, .nc-row.locked .nc-idx, .nc.daylock .nc-idx { cursor: default; }
