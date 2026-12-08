@@ -137,11 +137,24 @@ describe('PlanEditor exercise picker keyboard binding', () => {
       planName="计划" exerciseIndex={index} onSave={save} />))
     const card = openBlockDay(host)
     act(() => card.querySelector<HTMLInputElement>('[data-c="name"] input')!.focus())
-    expect(host.querySelector('[data-popover]')).not.toBeNull()
+    expect(host.querySelector('[data-popover]')).toBeNull()
     act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
     await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
     expect(save).not.toHaveBeenCalled()
     expect(openBlockDay(host).querySelector('.row-mark.bound')).toBeNull()
+  })
+
+  it('opens the picker for a named row only once the coach types, so it never covers sets × reps on a click', () => {
+    const weeks = [week()]
+    Object.assign(weeks[0].days[0].rows[0], { name: '测试推举', exerciseId: 'press', ku: true })
+    const index = new ExerciseIndex([exercise('press', '测试推举'), exercise('press-2', '测试推举二')])
+    act(() => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="学员"
+      planName="计划" exerciseIndex={index} />))
+    const input = openBlockDay(host).querySelector<HTMLInputElement>('[data-c="name"] input')!
+    act(() => { input.focus(); input.click() })
+    expect(host.querySelector('[data-popover]')).toBeNull()
+    act(() => setInput(input, '测试推举二'))
+    expect(host.querySelector('[data-popover] [role="option"]')?.textContent).toContain('测试推举二')
   })
 
   it('focuses the new accessory name and opens its picker outside the scrolling card', () => {

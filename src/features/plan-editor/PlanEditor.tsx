@@ -1587,6 +1587,9 @@ export function PlanEditor(props: PlanEditorProps) {
   const handleNameFocus = (wnum: number, dow: number, rowId: string, name: string, el: HTMLElement) => {
     cancelPendingBlur(wnum, dow, rowId)
     setActiveIndex(0)
+    // The picker drops over the sets × reps line right below the name, so it opens only once the coach
+    // types (David 2026-12-08). An empty name never rendered it anyway: the popover needs a query.
+    if (name.trim()) return
     positionPopAt(el, wnum, dow, rowId, name)
   }
   const handleNameChange = (wnum: number, dow: number, rowId: string, value: string, el: HTMLElement) => {
