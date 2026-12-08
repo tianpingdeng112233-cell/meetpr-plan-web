@@ -245,6 +245,13 @@
 .block-cell .student-added-name > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .block-cell .student-added-row .set-rep-fields { color: var(--faint); }
 .block-cell .set-table :is(input, select):focus-visible, .block-cell .note-cell textarea:focus-visible { outline: 2px solid var(--focus-ring); }
+/* In the card every editable control has its own box and takes focus when its cell is selected, so the
+   spreadsheet cell cursor (which frames the whole cell, unit label and set line included) gives way to
+   the focus ring. Cells with nothing to focus (locked rows) keep the cursor for keyboard navigation. */
+.block-cell.is-editing .plan-cell-selected:is(input:enabled, select:enabled, :has(input:enabled, select:enabled)) { box-shadow: none !important; }
+.block-cell.is-editing .gcell.plan-cell-selected:has(input:enabled, select:enabled) { background: transparent !important; }
+.block-cell .exercise-fields input:enabled { border-radius: 6px !important; }
+.block-cell .exercise-fields input:focus-visible { outline: 2px solid var(--focus-ring) !important; outline-offset: 1px; }
 
 /* Feedback markers remain independent of brick selection and prescription data. */
 .block-video-marker { display:inline-flex; align-items:center; justify-content:center; gap:3px; height:16px; min-width:16px; flex:0 0 auto; padding:0 5px; border-radius:8px; border:0; font:10px/1 var(--font-mono); cursor:pointer; }
