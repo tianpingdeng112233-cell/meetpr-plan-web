@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -99,6 +100,18 @@ describe('CoachShell', () => {
   afterEach(() => {
     act(() => root.unmount())
     host.remove()
+  })
+
+  it('marks the document while mounted so global focus styling needs no :root:has() ancestor', async () => {
+    expect(document.documentElement.dataset.coachShell).toBeUndefined()
+    await act(async () => root.render(<ShellHarness />))
+    expect(document.documentElement.dataset.coachShell).toBe('1')
+    const css = readFileSync('src/index.css', 'utf8')
+    expect(css).toContain(':root[data-coach-shell] :focus-visible { outline-color: var(--focus-ring); }')
+    // A :root:has(...) ancestor followed by a descendant makes every DOM change restyle the whole page.
+    expect(css).not.toMatch(/:root:has\([^)]*\)\s+[^{,]/)
+    act(() => root.render(<></>))
+    expect(document.documentElement.dataset.coachShell).toBeUndefined()
   })
 
   it('switches navigation with exactly one highlighted item', async () => {

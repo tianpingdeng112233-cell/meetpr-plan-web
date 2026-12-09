@@ -105,51 +105,55 @@ function isContent(value: unknown): value is DraftMirrorContent {
  * lock/order bookkeeping; those changes must not make fully-covered content
  * look different from the local snapshot that produced it.
  */
+function canonicalWeek(week: Week, preserveEmptyDays: boolean) {
+  return {
+    num: week.num,
+    ...(week.importDoubts?.length ? { importDoubts: week.importDoubts } : {}),
+    days: week.days.map((day) => ({
+      dow: day.dow,
+      ...(day.dayType ? { dayType: day.dayType } : {}),
+      rest: preserveEmptyDays && !day.rest ? false : isRestDay(day),
+      rows: day.rows.map((row) => {
+        const explicitPctAnchor = row.mode !== 'bodyweight'
+          && row.intensity?.mode === 'pct'
+          && (row.pctAnchor === 'e1rm' || row.pctAnchor === 'top_set')
+          ? row.pctAnchor
+          : null
+        return {
+          exerciseId: row.exerciseId,
+          name: row.name,
+          ku: row.ku,
+          custom: row.custom,
+          isMain: row.isMain,
+          aux: row.aux,
+          reps: row.reps,
+          mode: row.mode,
+          intensity: row.intensity == null ? row.intensity : {
+            mode: row.intensity.mode,
+            value: row.intensity.value,
+            high: row.intensity.high,
+          },
+          ...(explicitPctAnchor ? { pctAnchor: explicitPctAnchor } : {}),
+          intensityMode: row.intensityMode,
+          intensityBoxes: row.intensityBoxes?.map((box) => ({ val: box.val, empty: box.empty })),
+          weightMode: row.weightMode,
+          ...(row.bodyweightIntensity ? { bodyweightIntensity: true } : {}),
+          ...(row.weightModeSelected ? { weightModeSelected: true } : {}),
+          ...(row.autoLoadMode ? { autoLoadMode: true } : {}),
+          boxes: row.boxes.map((box) => ({ val: box.val, empty: box.empty })),
+          note: row.note,
+          ...(row.importDoubts?.length ? { importDoubts: row.importDoubts } : {}),
+        }
+      }),
+    })),
+  }
+}
+
 function canonicalContent(content: DraftMirrorContent, preserveEmptyDays = true): unknown {
   return {
     planStartDate: content.planStartDate,
     weeksCount: content.weeksCount,
-    weeks: content.weeks.map((week) => ({
-      num: week.num,
-      ...(week.importDoubts?.length ? { importDoubts: week.importDoubts } : {}),
-      days: week.days.map((day) => ({
-        dow: day.dow,
-        ...(day.dayType ? { dayType: day.dayType } : {}),
-        rest: preserveEmptyDays && !day.rest ? false : isRestDay(day),
-        rows: day.rows.map((row) => {
-          const explicitPctAnchor = row.mode !== 'bodyweight'
-            && row.intensity?.mode === 'pct'
-            && (row.pctAnchor === 'e1rm' || row.pctAnchor === 'top_set')
-            ? row.pctAnchor
-            : null
-          return {
-            exerciseId: row.exerciseId,
-            name: row.name,
-            ku: row.ku,
-            custom: row.custom,
-            isMain: row.isMain,
-            aux: row.aux,
-            reps: row.reps,
-            mode: row.mode,
-            intensity: row.intensity == null ? row.intensity : {
-              mode: row.intensity.mode,
-              value: row.intensity.value,
-              high: row.intensity.high,
-            },
-            ...(explicitPctAnchor ? { pctAnchor: explicitPctAnchor } : {}),
-            intensityMode: row.intensityMode,
-            intensityBoxes: row.intensityBoxes?.map((box) => ({ val: box.val, empty: box.empty })),
-            weightMode: row.weightMode,
-            ...(row.bodyweightIntensity ? { bodyweightIntensity: true } : {}),
-            ...(row.weightModeSelected ? { weightModeSelected: true } : {}),
-            ...(row.autoLoadMode ? { autoLoadMode: true } : {}),
-            boxes: row.boxes.map((box) => ({ val: box.val, empty: box.empty })),
-            note: row.note,
-            ...(row.importDoubts?.length ? { importDoubts: row.importDoubts } : {}),
-          }
-        }),
-      })),
-    })),
+    weeks: content.weeks.map(week => canonicalWeek(week, preserveEmptyDays)),
   }
 }
 
@@ -225,7 +229,10 @@ function legacyCanonicalContent(content: DraftMirrorContent): unknown {
 }
 
 function contentHash(canonical: unknown): string {
-  const input = JSON.stringify(canonical)
+  return hashString(JSON.stringify(canonical))
+}
+
+function hashString(input: string): string {
   let hash = 0x811c9dc5
   for (let index = 0; index < input.length; index++) {
     hash ^= input.charCodeAt(index)
@@ -234,9 +241,53 @@ function contentHash(canonical: unknown): string {
   return `fnv1a32:${(hash >>> 0).toString(16).padStart(8, '0')}`
 }
 
+// Editor state uses immutable weeks/days/rows. Cache only snapshots built from that
+// state; parsed storage and standalone caller-owned content must still be validated.
+const editorSnapshots = new WeakMap<Week[], DraftMirrorContent>()
+const snapshotHashes = new WeakMap<DraftMirrorContent, string | null>()
+
+const snapshotWeeks = new WeakMap<Week, Week>()
+const weekJson = new WeakMap<Week, string>()
+
+function snapshotWeek(week: Week): Week {
+  const previous = snapshotWeeks.get(week)
+  if (previous) return previous
+  const days = week.days.map(day => !day.dayType && day.rest && !day.rows.length && day.serverDayId !== null
+    ? { ...day, serverDayId: null } : day)
+  const snapshot = days.some((day, i) => day !== week.days[i]) ? { ...week, days } : week
+  snapshotWeeks.set(week, snapshot)
+  return snapshot
+}
+
+function snapshotWeekJson(week: Week): string {
+  let json = weekJson.get(week)
+  if (json === undefined) {
+    json = JSON.stringify(canonicalWeek(week, true))
+    weekJson.set(week, json)
+  }
+  return json
+}
+
+export function editorMirrorContent(weeks: Week[], planStartDate: string | null, weeksCount = weeks.length): DraftMirrorContent {
+  const previous = editorSnapshots.get(weeks)
+  if (previous && previous.planStartDate === planStartDate && previous.weeksCount === weeksCount) return previous
+  const content = { weeks: weeks.map(snapshotWeek), planStartDate, weeksCount }
+  editorSnapshots.set(weeks, content)
+  snapshotHashes.set(content, null)
+  return content
+}
+
 /** Small deterministic non-cryptographic signature for equality/corruption checks. */
 export function draftContentHash(content: DraftMirrorContent): string {
-  return contentHash(canonicalContent(content))
+  const cached = snapshotHashes.get(content)
+  if (cached != null) return cached
+  if (cached === undefined) return contentHash(canonicalContent(content))
+  // Keep v3's exact JSON property order and escaping. Only changed weeks need
+  // canonicalization and serialization; the signature still covers every byte.
+  const header = JSON.stringify({ planStartDate: content.planStartDate, weeksCount: content.weeksCount })
+  const hash = hashString(header.slice(0, -1) + ',"weeks":[' + content.weeks.map(snapshotWeekJson).join(',') + ']}')
+  snapshotHashes.set(content, hash)
+  return hash
 }
 
 export function draftMirrorStorageKey(planId: string): string {
@@ -332,7 +383,7 @@ export function createDraftMirror(
     version: DRAFT_MIRROR_VERSION,
     planId,
     savedAt: now().toISOString(),
-    contentHash: draftContentHash(normalizedContent),
+    contentHash: snapshotHashes.has(content) ? snapshotHashes.get(content) ?? draftContentHash(content) : draftContentHash(normalizedContent),
     content: normalizedContent,
   }
 }
@@ -368,13 +419,17 @@ export function loadDraftMirror(
   }
 }
 
-function evictOldMirrors(storage: MirrorStorage, keep = DRAFT_MIRROR_LIMIT): void {
+function evictOldMirrors(storage: MirrorStorage, keep = DRAFT_MIRROR_LIMIT, written?: { key: string; raw: string; savedAt: number }): void {
   try {
     const mirrors: Array<{ key: string; savedAt: number }> = []
     for (let index = 0; index < storage.length; index++) {
       const key = storage.key(index)
       if (!key?.startsWith(DRAFT_MIRROR_PREFIX)) continue
       const raw = storage.getItem(key)
+      if (written && key === written.key && raw === written.raw) {
+        mirrors.push({ key, savedAt: written.savedAt })
+        continue
+      }
       const mirror = raw === null ? null : parseAndRewriteMirror(raw, storage, key)
       if (!mirror) {
         removeQuietly(storage, key)
@@ -406,7 +461,10 @@ export function saveDraftMirror(
       evictOldMirrors(storage, 1)
       storage.setItem(draftMirrorStorageKey(planId), serialized)
     }
-    evictOldMirrors(storage)
+    const written = snapshotHashes.has(content) && isContent(JSON.parse(serialized).content)
+      ? { key: draftMirrorStorageKey(planId), raw: serialized, savedAt: Date.parse(mirror.savedAt) }
+      : undefined
+    evictOldMirrors(storage, DRAFT_MIRROR_LIMIT, written)
     return mirror
   } catch {
     // Quota, disabled storage, cyclic data, and privacy mode all degrade silently.

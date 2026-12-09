@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getStudentFeedback } from '../../api/coach'
 import type { CoachFeedbackResponse } from '../../api/types'
 
@@ -38,6 +38,6 @@ export function useStudentFeedback(studentId?: string) {
       ...(current.studentId === studentId ? current.items ?? [] : []).filter(existing => existing.id !== item.id), item,
     ] }))
   }, [studentId])
-  return { items: result.studentId === studentId ? result.items : undefined,
-    failed: result.studentId === studentId && !!result.failed, refresh, append }
+  return useMemo(() => ({ items: result.studentId === studentId ? result.items : undefined,
+    failed: result.studentId === studentId && !!result.failed, refresh, append }), [result, studentId, refresh, append])
 }

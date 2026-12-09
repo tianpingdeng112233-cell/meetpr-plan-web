@@ -361,7 +361,8 @@ textarea {
   outline: none;
 }
 .coach-search-shell:focus-visible { outline: 2px solid var(--focus-ring); }
-:root:has(.coach-shell) :focus-visible { outline-color: var(--focus-ring); }
+/* Keyed off an attribute set by CoachShell, not `:root:has(.coach-shell)`: see CoachShell.tsx. */
+:root[data-coach-shell] :focus-visible { outline-color: var(--focus-ring); }
 .coach-search-shell kbd {
   margin-left: auto;
   padding: 1px 5px;

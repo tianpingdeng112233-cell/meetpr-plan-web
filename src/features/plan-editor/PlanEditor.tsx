@@ -65,10 +65,10 @@ import {
   type StudentPlanCursor,
 } from './mapping'
 import { dayMoveDisabledReason, moveDayInWeek } from './dayMove'
-import { compareWeekMetric, summarizeWeek } from './weeklySummary'
-import { WeekCapacitySummary } from './components/WeekCapacitySummary'
+import { useEditorEvent } from './useEditorEvent'
+import { WeekCapacity } from './components/WeekCapacitySummary'
 import {
-  clearDraftMirror, clearDraftMirrorIfHash, createDraftMirrorWriter, draftContentHash,
+  clearDraftMirror, clearDraftMirrorIfHash, createDraftMirrorWriter, draftContentHash, editorMirrorContent as mirrorContent,
   loadDraftMirror, parseDraftMirror, saveDraftMirror, type DraftMirror, type DraftMirrorContent,
 } from './draftMirror'
 import { createRemoteMirrorWriter, type RemoteMirrorState, type RemoteMirrorWriter } from './remoteMirror'
@@ -247,12 +247,6 @@ export interface PlanEditorProps {
   onChangePlanWeeks?: (planWeeks: number) => Promise<void>
 }
 
-function mirrorContent(weeks: Week[], planStartDate: string | null, weeksCount = weeks.length): DraftMirrorContent {
-  return { weeks: weeks.map(week => ({ ...week, days: week.days.map(day => (
-    !day.dayType && day.rest && !day.rows.length ? { ...day, serverDayId: null } : day
-  )) })), planStartDate, weeksCount }
-}
-
 function pendingResponseMirror(planId: string, response: PendingRevisionResponse): DraftMirror | null {
   return parseDraftMirror({
     version: response.version,
@@ -282,9 +276,21 @@ interface DetailedIssueRow extends IssueRow {
   inputIssue?: BoundRowInputIssue
 }
 
-function findDetailedIssueRows(wks: Week[]): DetailedIssueRow[] {
+// The editor replaces changed weeks. Scope the cache to one editor and its
+// catalog so undo can reuse previous projections without retaining history.
+function perWeek<T>(derive: (week: Week) => T): (week: Week) => T {
+  const cache = new WeakMap<Week, T>()
+  return week => {
+    if (cache.has(week)) return cache.get(week)!
+    const result = derive(week)
+    cache.set(week, result)
+    return result
+  }
+}
+
+function exerciseIssues(wk: Week): DetailedIssueRow[] {
   const issues: DetailedIssueRow[] = []
-  for (const wk of wks) for (const d of wk.days) {
+  for (const d of wk.days) {
     if (isRestDay(d)) continue
     for (const r of d.rows) {
       if (r.hasLogs) {
@@ -299,6 +305,11 @@ function findDetailedIssueRows(wks: Week[]): DetailedIssueRow[] {
       }
     }
   }
+  return issues
+}
+
+function findDetailedIssueRows(wks: Week[], issuesForWeek = exerciseIssues): DetailedIssueRow[] {
+  const issues = wks.flatMap(issuesForWeek)
   for (const week of wks) if (activeImportDoubts(week.importDoubts).length && !week.days.some(day => day.rows.length)) issues.push({ rowId: `import-week-${week.num}`, kind: 'importDoubt' })
   return issues
 }
@@ -436,36 +447,37 @@ export function PlanEditor(props: PlanEditorProps) {
   const [prescribedWeeks, setPrescribedWeeks] = useState(props.initialServerWeeks ?? initialWeeks)
   const latestWeeks = useRef(weeks)
   latestWeeks.current = weeks
-  const displayWeeks = useMemo(
-    () => weeks.map((week) => ({
-      ...week,
-      days: week.days.map((day) => ({ ...day, rows: orderRowsForDisplay(day.rows, rowTier) })),
-    })),
-    [rowTier, weeks],
-  )
+  const sortedWeek = useMemo(() => perWeek(week => ({
+    ...week,
+    days: week.days.map(day => ({ ...day, rows: orderRowsForDisplay(day.rows, rowTier) })),
+  })), [rowTier])
+  const displayWeeks = useMemo(() => weeks.map(sortedWeek), [weeks, sortedWeek])
   const latestDisplayWeeks = useRef(displayWeeks)
   latestDisplayWeeks.current = displayWeeks
   const mirrorPlanId = props.currentPlanId
-  const initialServerMirrorContent = useRef(mirrorContent(
-    props.initialServerWeeks ?? initialWeeks,
-    props.planStartDate ?? null,
-    (props.initialServerWeeks ?? initialWeeks).length || weeksCount,
-  ))
-  const lastSavedDraftContent = useRef(initialServerMirrorContent.current)
-  const serverMirrorHash = useRef(draftContentHash(initialServerMirrorContent.current))
-  const mountedMirror = useRef<DraftMirror | null>(readOnly ? null : loadDraftMirror(mirrorPlanId))
+  const [initialServerMirrorContent] = useState(() => {
+    const serverWeeks = props.initialServerWeeks ?? initialWeeks
+    return mirrorContent(serverWeeks, props.planStartDate ?? null, serverWeeks.length || weeksCount)
+  })
+  const lastSavedDraftContent = useRef(initialServerMirrorContent)
+  // Hash the server baseline and read the local mirror once at mount. `useRef(compute())`
+  // would redo both on every render; the values must still exist during the first render.
+  const [mountedMirrorState] = useState(() => ({
+    serverHash: draftContentHash(initialServerMirrorContent),
+    local: readOnly ? null : loadDraftMirror(mirrorPlanId),
+  }))
+  const serverMirrorHash = useRef(mountedMirrorState.serverHash)
+  const mountedMirror = useRef<DraftMirror | null>(mountedMirrorState.local)
   // Opening the embedded plan must keep card A's read budget. Known cloud
   // recovery is opt-in; until checked, protect it from background mirror writes.
   const embeddedRemotePending = useRef(!!props.embedded?.pendingRevisionSavedAt && !readOnly)
   const [embeddedRecoveryRequested, setEmbeddedRecoveryRequested] = useState(false)
   const waitsForRemoteRecovery = !!mirrorPlanId && !readOnly && (props.embedded
     ? embeddedRecoveryRequested : initialPublished || !!props.planUpdatedAt)
-  const mountedLocalCandidate = mountedMirror.current?.contentHash !== serverMirrorHash.current
-    ? mountedMirror.current
-    : null
   const [recoveryMirror, setRecoveryMirror] = useState<RecoveryMirror | null>(() => {
-    if (waitsForRemoteRecovery || embeddedRemotePending.current || !mountedLocalCandidate) return null
-    return { mirror: mountedLocalCandidate, source: 'local' }
+    const local = mountedMirrorState.local
+    if (waitsForRemoteRecovery || embeddedRemotePending.current || !local) return null
+    return local.contentHash !== mountedMirrorState.serverHash ? { mirror: local, source: 'local' } : null
   })
   const [recoveryReady, setRecoveryReady] = useState(!waitsForRemoteRecovery && !embeddedRemotePending.current)
   const [remoteMirrorState, setRemoteMirrorState] = useState<RemoteMirrorState>({ status: 'idle' })
@@ -543,7 +555,7 @@ export function PlanEditor(props: PlanEditorProps) {
         const metadata = [remote, local].filter((m): m is DraftMirror => !!m)
           .sort((a,b) => Date.parse(b.savedAt) - Date.parse(a.savedAt))[0]
         if (metadata && countImportDoubts(metadata.content.weeks) > 0
-          && draftContentHash({ ...metadata.content, weeks: withoutImportDoubts(metadata.content.weeks) }) === draftContentHash({ ...initialServerMirrorContent.current, weeks: withoutImportDoubts(initialServerMirrorContent.current.weeks) })) {
+          && draftContentHash({ ...metadata.content, weeks: withoutImportDoubts(metadata.content.weeks) }) === draftContentHash({ ...initialServerMirrorContent, weeks: withoutImportDoubts(initialServerMirrorContent.weeks) })) {
           setWeeks(prev => prev.map(week => {
             const source = metadata.content.weeks.find(w => w.num === week.num)!
             return { ...week, importDoubts: source.importDoubts, days: week.days.map(day => ({ ...day, rows: day.rows.map((row, index) => ({ ...row, importDoubts: source.days.find(d => d.dow === day.dow)?.rows[index]?.importDoubts })) })) }
@@ -580,7 +592,7 @@ export function PlanEditor(props: PlanEditorProps) {
             const { content } = remote
             setWeeks(content.weeks)
             const metadataChanged = content.planStartDate !== persistedPlanStart.current
-              || content.weeksCount !== initialServerMirrorContent.current.weeksCount
+              || content.weeksCount !== initialServerMirrorContent.weeksCount
             currentPlanStart.current = content.planStartDate
             setPlanStartDate(content.planStartDate)
             pendingPlanStart.current = metadataChanged ? content.planStartDate : null
@@ -633,29 +645,34 @@ export function PlanEditor(props: PlanEditorProps) {
   const pendingPlanStart = useRef<string | null>(null)
   const [planStartDate, setPlanStartDate] = useState<string | null>(props.planStartDate ?? null)
   // Presentation-only fallback keeps cleared Dx targets available during this edit session.
-  const showRestDays = props.restDaysEnabled === true || weeks.some(week => week.days.some(day => day.dayType === 'rest'))
-  const lastBlockWeekdays = useRef(inferTrainingColumns(initialWeeks, props.planStartDate).filter(column => column.patternIndex !== null).map(column => column.weekday))
+  const showRestDays = useMemo(() => props.restDaysEnabled === true || weeks.some(week => week.days.some(day => day.dayType === 'rest')), [weeks, props.restDaysEnabled])
+  const [initialColumns] = useState(() => inferTrainingColumns(initialWeeks, props.planStartDate))
+  const lastBlockWeekdays = useRef(initialColumns.filter(column => column.patternIndex !== null).map(column => column.weekday))
   const [columnWeekdays, setColumnWeekdays] = useState<Record<number, number>>(() => Object.fromEntries((loadBlockWeekdays(props.currentPlanId) ?? []).map((day, dx) => [dx, day])))
   const [settingsOpen, setSettingsOpen] = useState(false)
   useEffect(() => { if (props.openSettingsRequest) { setSettingsOpen(true); props.onSettingsRequestHandled?.() } }, [props.openSettingsRequest])
   const [setsDraft, setSetsDraft] = useState<{ rowId: string; value: string | null } | null>(null)
   const [extraWeekdays, setExtraWeekdays] = useState<number[]>(() => [...new Set([...loadBlockExtraWeekdays(props.currentPlanId),
-    ...inferTrainingColumns(initialWeeks, props.planStartDate).filter(column => column.patternIndex === null).map(column => column.weekday)])])
-  const observedColumns = inferTrainingColumns(weeks, planStartDate, extraWeekdays).filter(column => column.patternIndex !== null)
-  const blockWeekdays = showRestDays && Object.keys(columnWeekdays).length ? Object.values(columnWeekdays) : Array.from({ length: Math.max(Object.keys(columnWeekdays).length, lastBlockWeekdays.current.length, observedColumns.length) }, (_, dx) => (
+    ...initialColumns.filter(column => column.patternIndex === null).map(column => column.weekday)])])
+  const observedColumns = useMemo(() => inferTrainingColumns(weeks, planStartDate, extraWeekdays).filter(column => column.patternIndex !== null), [weeks, planStartDate, extraWeekdays])
+  const blockWeekdays = useMemo(() => showRestDays && Object.keys(columnWeekdays).length ? Object.values(columnWeekdays) : Array.from({ length: Math.max(Object.keys(columnWeekdays).length, lastBlockWeekdays.current.length, observedColumns.length) }, (_, dx) => (
     columnWeekdays[dx] ?? observedColumns[dx]?.weekday ?? lastBlockWeekdays.current[dx] ?? 0
-  ))
+  )), [columnWeekdays, observedColumns, showRestDays])
   lastBlockWeekdays.current = blockWeekdays
 
 
   // Share presentation rows only; each grid retains its own storage coordinates.
-  const comparisonRows = props.embedded?.comparisonRows ?? (props.previousCycle ? (() => {
+  const comparisonPattern = useMemo(() => {
+    if (!props.previousCycle || props.embedded?.comparisonRows) return undefined
     const current = buildBlockGrid(weeks, planStartDate, blockWeekdays, extraWeekdays, showRestDays)
     const previous = buildBlockGrid(props.previousCycle.weeks ?? [], props.previousCycle.plan.start_date)
     return Array.from({ length: 7 }, (_, weekday) => Array.from({ length: Math.max(1,
       current.columns.filter(column => column.weekday === weekday).length,
       previous.columns.filter(column => column.weekday === weekday).length) }, () => weekday)).flat()
-  })() : undefined)
+  }, [props.previousCycle, props.embedded?.comparisonRows, weeks, planStartDate, blockWeekdays, extraWeekdays, showRestDays])
+  const comparisonKey = (props.embedded?.comparisonRows ?? comparisonPattern)?.join(',')
+  const comparisonRows = useMemo(() => comparisonKey === undefined ? undefined
+    : comparisonKey === '' ? [] : comparisonKey.split(',').map(Number), [comparisonKey])
 
   // Kept with the import token so an autosave retry reuses the coach's explicit
   // answer rather than prompting again or silently changing historical data.
@@ -700,8 +717,9 @@ export function PlanEditor(props: PlanEditorProps) {
   const setLogs = props.embedded?.setLogs ?? ownSetLogs
   const [ownActualsByExercise, setActualsByExercise] = useState<Map<string, ActualSet[]>>(() => new Map())
   const [ownStudentAddedByDay, setStudentAddedByDay] = useState<Map<string, StudentAddedExercise[]>>(() => new Map())
-  const actualsByExercise = useMemo(() => props.embedded ? groupActualsByExercise(setLogs) : ownActualsByExercise, [props.embedded, setLogs, ownActualsByExercise])
-  const studentAddedByDay = useMemo(() => props.embedded ? groupStudentAddedByDay(setLogs) : ownStudentAddedByDay, [props.embedded, setLogs, ownStudentAddedByDay])
+  const isEmbedded = !!props.embedded
+  const actualsByExercise = useMemo(() => isEmbedded ? groupActualsByExercise(setLogs) : ownActualsByExercise, [isEmbedded, setLogs, ownActualsByExercise])
+  const studentAddedByDay = useMemo(() => isEmbedded ? groupStudentAddedByDay(setLogs) : ownStudentAddedByDay, [isEmbedded, setLogs, ownStudentAddedByDay])
   const actualsPreferenceKey = `meetpr:show-actuals:${props.coachId ?? 'local'}`
   const [ownShowActuals, setShowActuals] = useState(() => { try { return localStorage.getItem(actualsPreferenceKey) === 'true' } catch { return false } })
   const showActuals = props.embedded?.showActuals ?? ownShowActuals
@@ -791,26 +809,28 @@ export function PlanEditor(props: PlanEditorProps) {
   const [hoveredFeedbackDay, setHoveredFeedbackDay] = useState<string | null>(null)
   const [highlightedVideo, setHighlightedVideo] = useState<FeedbackEntry | null>(null)
   const playingEntry = feedback?.playerOpen ? videoFeedback.entries.find(entry => entry.video.id === feedback.videoId) : undefined
-  const openFeedbackVideo = (videoId?: string) => {
+  const openFeedbackVideo = useEditorEvent((videoId?: string) => {
     const id = videoId ?? videoFeedback.entries.find(entry => entry.video.viewed_at == null)?.video.id ?? null
     if (vip.enforced && blockVideo(videoFeedback.entries.find(entry => entry.video.id === id)?.video)) return
     changeFeedback({ videoId: id, pinnedVideoId: videoFeedback.entries.find(entry => entry.video.id === id)?.video.viewed_at != null ? id : null, playerOpen: !!id, includeViewed: feedback?.includeViewed ?? false })
-  }
-  const openFeedbackDay = (day: FeedbackDay) => {
+  })
+  const openFeedbackDay = useEditorEvent((day: FeedbackDay) => {
     setHighlightedVideo(null)
     changeFeedback({ dayId: day.dayId, videoId: null, playerOpen: false, includeViewed: feedback?.includeViewed ?? false })
+  })
+  const feedbackDayMarker = (day: DayCol) => {
+    const detail = day.serverDayId ? dayFeedback.byDay.get(day.serverDayId) : undefined
+    return detail?.feedback.length ? <DayFeedbackMarker day={detail} onOpen={openFeedbackDay} /> : null
   }
-  const feedbackDayMarker = (day: DayCol) => <DayFeedbackMarker day={day.serverDayId ? dayFeedback.byDay.get(day.serverDayId) : undefined} onOpen={openFeedbackDay} />
   useImperativeHandle(props.feedbackRef, () => ({ openFeedbackVideo }))
-  const rowVideoMarker = (row: ExerciseRow) => <VideoMarker group={videoFeedback.rows.get(row.id)} onOpen={openFeedbackVideo} />
   const addedVideoMarker = (dayId: string | null | undefined, exerciseId: string) => <VideoMarker group={dayId ? videoFeedback.studentAdded.get(dayId)?.get(exerciseId) : undefined} onOpen={openFeedbackVideo} />
   const actualsForRow = useCallback((row: ExerciseRow): ActualSet[] | null => (
     row.serverRowId ? actualsByExercise.get(row.serverRowId) ?? null : null
   ), [actualsByExercise])
   const logsReady = props.embedded?.logsReady ?? ownLogsReady
-  const dayProgress = useMemo(() => showActuals && logsReady
+  const dayProgress = useMemo(() => logsReady
     ? blockDayProgress(prescribedWeeks, actualsForRow, studentAddedByDay, !!props.pastPlan) : undefined,
-  [showActuals, logsReady, prescribedWeeks, actualsForRow, studentAddedByDay, props.pastPlan])
+  [logsReady, prescribedWeeks, actualsForRow, studentAddedByDay, props.pastPlan])
   const e1rmForRow = useCallback((row: ExerciseRow): number | null => {
     const metadata = row.exerciseId ? props.exerciseIndex?.bandMetadataById(row.exerciseId) : null
     const family = metadata && metadata.exercise_type !== 'accessory' ? metadata.main_lift_family : null
@@ -1219,7 +1239,7 @@ export function PlanEditor(props: PlanEditorProps) {
     // time, so undo must capture the pre-restore date, not the mirror's.
     setWeeksWithHistory(content.weeks, restoredDeletions)
     const metadataChanged = content.planStartDate !== persistedPlanStart.current
-      || content.weeksCount !== initialServerMirrorContent.current.weeksCount
+      || content.weeksCount !== initialServerMirrorContent.weeksCount
     currentPlanStart.current = content.planStartDate
     setPlanStartDate(content.planStartDate)
     pendingPlanStart.current = metadataChanged ? content.planStartDate : null
@@ -1689,26 +1709,9 @@ export function PlanEditor(props: PlanEditorProps) {
       cell?.weekNumber === wnum && cell.dow === dow && cell.rowId === rowId ? null : cell
     ))
   }
-  const weeklySummaries = useMemo(() => {
-    const derived: Array<{
-      summary: ReturnType<typeof summarizeWeek>
-      totalSetsTrend: ReturnType<typeof compareWeekMetric> | null
-      tonnageTrend: ReturnType<typeof compareWeekMetric> | null
-    }> = []
-    for (const week of weeks) {
-      const summary = summarizeWeek(
-        week,
-        (exerciseId) => props.exerciseIndex?.classificationById(exerciseId) ?? null,
-      )
-      const previous = derived[derived.length - 1]?.summary
-      derived.push({
-        summary,
-        totalSetsTrend: previous ? compareWeekMetric(summary.totalSets, previous.totalSets) : null,
-        tonnageTrend: previous ? compareWeekMetric(summary.tonnage, previous.tonnage) : null,
-      })
-    }
-    return derived
-  }, [props.exerciseIndex, weeks])
+  const classifyExercise = useCallback((id: string) => props.exerciseIndex?.classificationById(id) ?? null, [props.exerciseIndex])
+  const renderCapacity = useCallback((week: Week, previous?: Week) => isEmbedded ? null
+    : <WeekCapacity week={week} previous={previous} classify={classifyExercise} />, [classifyExercise, isEmbedded])
 
   const weekBandBadge = useCallback((row: ExerciseRow): WeekBandBadge | null => {
     const metadata = row.exerciseId ? props.exerciseIndex?.bandMetadataById(row.exerciseId) : null
@@ -2442,9 +2445,7 @@ export function PlanEditor(props: PlanEditorProps) {
   const publishing = useRef(false) // latched across a publish round-trip so nothing autosaves mid-publish
   const publishedRef = useRef(published) // fresh published for the unmount cleanup (which closes over [] deps)
   publishedRef.current = published
-  const planHasLockedRows = weeks.some((week) => (
-    week.days.some((day) => day.rows.some((row) => row.hasLogs))
-  ))
+  const planHasLockedRows = anyRowHasLogs
   const calendarLocked = statusCalendarLocked || planHasLockedRows
   const calendarLockedHint = statusCalendarLocked
     ? S.editor.calendarLocked
@@ -2819,7 +2820,8 @@ export function PlanEditor(props: PlanEditorProps) {
 
   // ---- ⚠ 待核对 chip: cycle through problem rows --------------------------------------------
   const issueCursor = useRef(0)
-  const issues = findDetailedIssueRows(weeks)
+  const [issuesForWeek] = useState(() => perWeek(exerciseIssues))
+  const issues = useMemo(() => findDetailedIssueRows(weeks, issuesForWeek), [weeks, issuesForWeek])
   const issueHint = (() => {
     const unbound = issues.filter((i) => i.kind === 'unbound').length
     const inputIssues = issues.filter((i) => i.inputIssue != null)
@@ -3229,31 +3231,46 @@ export function PlanEditor(props: PlanEditorProps) {
       return day && !blockDayDeletionLocked(day)
     })
   }
-  const crossCycleFill: CrossCycleFill = {
-    preview: (day, target) => {
-      const targets = crossFillTargets(target)
-      setIncomingFill(targets.length ? { day, targets, endWeek: Number(target!.dataset.blockWeek) } : null)
-      return targets.length > 0
-    },
-    cancel: () => setIncomingFill(null),
-    commit: (day, target) => {
-      const targets = crossFillTargets(target)
-      if (!targets.length) return
-      const grid = buildBlockGrid(weeks, planStartDate, blockWeekdays, extraWeekdays, showRestDays)
-      const occupied = targets.filter(address => blockTargetDay(grid, address, planStartDate)?.rows.length).length
-      if (occupied && !window.confirm(S.editor.overwriteDaysConfirm(occupied))) return
-      setWeeksWithHistory(prev => fillBlockDaysFromSource(prev, day, targets, planStartDate, blockWeekdays, extraWeekdays, showRestDays))
-      setPreviousActive(false)
-      closeBlockEditor()
-      target.focus()
-    },
-  }
+  const previewFill = useEditorEvent((day: DayCol, target: HTMLElement | null) => {
+    const targets = crossFillTargets(target)
+    setIncomingFill(targets.length ? { day, targets, endWeek: Number(target!.dataset.blockWeek) } : null)
+    return targets.length > 0
+  })
+  const commitFill = useEditorEvent((day: DayCol, target: HTMLElement) => {
+    const targets = crossFillTargets(target)
+    if (!targets.length) return
+    const grid = buildBlockGrid(weeks, planStartDate, blockWeekdays, extraWeekdays, showRestDays)
+    const occupied = targets.filter(address => blockTargetDay(grid, address, planStartDate)?.rows.length).length
+    if (occupied && !window.confirm(S.editor.overwriteDaysConfirm(occupied))) return
+    setWeeksWithHistory(prev => fillBlockDaysFromSource(prev, day, targets, planStartDate, blockWeekdays, extraWeekdays, showRestDays))
+    setPreviousActive(false)
+    closeBlockEditor()
+    target.focus()
+  })
+  const crossCycleFill = useMemo<CrossCycleFill>(() => ({
+    preview: previewFill, commit: commitFill, cancel: () => setIncomingFill(null),
+  }), [previewFill, commitFill])
 
   const activateCycle = (target: HTMLElement) => {
     if (props.embedded) return
     if (target.closest('[data-previous-cycle]')) setPreviousActive(true)
     else if (weeksRef.current?.contains(target)) setPreviousActive(false)
   }
+
+  const beforeUnbindPrevious = useEditorEvent(confirmLeave)
+  const previousEditor = useMemo(() => props.previousCycle && <PreviousCycle key={props.previousCycle.plan.id} cycle={props.previousCycle} coachId={props.coachId}
+            editorProps={{ studentName, studentId: props.studentId, student: props.student, exerciseIndex: props.exerciseIndex,
+              onCreateExercise: props.onCreateExercise, suspended: props.suspended, videos: props.videos, onLeaveGuardChange: setPreviousLeaveGuard,
+              exerciseStatsOverview: props.exerciseStatsOverview, onboardingProfile: props.onboardingProfile,
+              renderCommunication: props.renderCommunication, communicationOpen: props.communicationOpen, onCommunicationOpenChange: props.onCommunicationOpenChange,
+              onAnnotationPrepared: props.onAnnotationPrepared, onStudentChanged: props.onStudentChanged, onVideoViewed: props.onVideoViewed,
+              onRefreshVideos: props.onRefreshVideos, onOpenVideos: props.onOpenVideos }}
+            presentation={{ crossCycleFill: readOnly ? undefined : crossCycleFill, active: previousActive, layout: blockLayout, onLayout: setBlockLayout, comparisonRows,
+              showActuals, setLogs, studentFeedback, logsReady, logsFailed: setLogsFailed, retryLogs: () => setSetLogsRetry(value => value + 1), beforeUnbind: beforeUnbindPrevious, historyTarget, onDirtyChange: setPreviousDirty, onSavingChange: setPreviousSaving, otherSaving: saving || publishingVisible, runWrite }} />, [
+    props, studentName, setPreviousLeaveGuard, readOnly, crossCycleFill, previousActive, blockLayout,
+    setBlockLayout, comparisonRows, showActuals, setLogs, studentFeedback, logsReady,
+    setLogsFailed, beforeUnbindPrevious, historyTarget, saving, publishingVisible, runWrite,
+  ])
 
   const historyRail = (<BlockHistory renderCommunication={props.renderCommunication} communicationOpen={props.communicationOpen} onCommunicationOpenChange={props.onCommunicationOpenChange} onAnnotationPrepared={props.onAnnotationPrepared} feedbackItems={studentFeedback.items} student={props.student} onStudentChanged={props.onStudentChanged} onBeforeUnbind={props.embedded?.beforeUnbind ?? confirmLeave} readOnly={studentEnded} datesFailed={props.embedded?.logsFailed ?? setLogsFailed} onRetryDates={props.embedded?.retryLogs ?? (() => setSetLogsRetry(value => value + 1))} days={dayFeedback.days} feedbackFailed={studentFeedback.failed} feedbackLoaded={!!studentFeedback.items && !studentFeedback.failed}
           onRetryFeedback={studentFeedback.refresh} onFeedbackSent={item => { studentFeedback.append(item); if (studentFeedback.failed) void studentFeedback.refresh() }} onRefreshFeedback={studentFeedback.refresh}
@@ -3365,30 +3382,22 @@ export function PlanEditor(props: PlanEditorProps) {
         {!props.embedded?.collapsed && <div className={props.embedded ? "embedded-plan-grid" : "scroller"} hidden={props.embedded?.collapsed} ref={scrollerRef} aria-readonly={readOnly || undefined}>
           {readOnly && !props.embedded && !props.samplePreview && <div role="status" className="block-readonly">{studentEnded ? <><button disabled>{S.editor.newPlan}</button><button disabled>{S.workspace.studentRail.import}</button><span>{S.workspace.studentRail.readOnlyHint}</span></> : S.editor.historyReadOnlyBanner}</div>}
           <CycleComparison enabled={!!props.previousCycle} layout={blockLayout} rows={comparisonRows?.length ?? 7}>
-          {props.previousCycle && <PreviousCycle key={props.previousCycle.plan.id} cycle={props.previousCycle} coachId={props.coachId}
-            editorProps={{ studentName, studentId: props.studentId, student: props.student, exerciseIndex: props.exerciseIndex,
-              onCreateExercise: props.onCreateExercise, suspended: props.suspended, videos: props.videos, onLeaveGuardChange: setPreviousLeaveGuard,
-              exerciseStatsOverview: props.exerciseStatsOverview, onboardingProfile: props.onboardingProfile,
-              renderCommunication: props.renderCommunication, communicationOpen: props.communicationOpen, onCommunicationOpenChange: props.onCommunicationOpenChange,
-              onAnnotationPrepared: props.onAnnotationPrepared, onStudentChanged: props.onStudentChanged, onVideoViewed: props.onVideoViewed,
-              onRefreshVideos: props.onRefreshVideos, onOpenVideos: props.onOpenVideos }}
-            presentation={{ crossCycleFill: readOnly ? undefined : crossCycleFill, active: previousActive, layout: blockLayout, onLayout: setBlockLayout, comparisonRows,
-              showActuals, setLogs, studentFeedback, logsReady, logsFailed: setLogsFailed, retryLogs: () => setSetLogsRetry(value => value + 1), beforeUnbind: confirmLeave, historyTarget, onDirtyChange: setPreviousDirty, onSavingChange: setPreviousSaving, otherSaving: saving || publishingVisible, runWrite }} />}
+          {previousEditor}
           <div ref={weeksRef} data-current-cycle={props.previousCycle ? '' : undefined}>
             {props.previousCycle && <header className="cycle-bar"><CycleHeading name={props.planName} start={planStartDate} count={weeks.length} status={props.planStatus} /></header>}
             <BlockGrid crossCycleFill={props.embedded?.crossCycleFill} incomingFill={incomingFill} comparisonRows={comparisonRows} showRestDays={showRestDays} layout={blockLayout} onLayout={setBlockLayout} onConfirmWeekImport={num => setWeeksWithHistory(prev => prev.map(week => week.num === num ? { ...week, importDoubts: undefined } : week))} weeks={props.embedded ? weeks.slice(-props.embedded.shown) : weeks} startDate={planStartDate} weekdays={blockWeekdays} extraWeekdays={extraWeekdays} editing={editingDay}
               canCopyWeekToNext={canCopyWeekToNext} onCopyWeekToNext={copyWeekToNext}
               selectedDays={daySelection.days} selectedRows={selectedRowIds} readOnly={readOnly}
               rowTier={rowTier} onClose={closeBlockEditor} onReorderRow={reorderRow} onRowDragState={setRowDragState}
-              dayProgress={dayProgress} showActuals={showActuals} actualsForRow={actualsForRow} studentAddedByDay={studentAddedByDay}
+              dayProgress={showActuals ? dayProgress : undefined} showActuals={showActuals} actualsForRow={actualsForRow} studentAddedByDay={studentAddedByDay}
               exerciseName={id => { const names = props.exerciseIndex?.namesById(id); return names ? fmt.exerciseName(names) : id }}
               feedbackDayMarker={feedbackDayMarker} highlightedDayId={feedback ? hoveredFeedbackDay ?? feedback.dayId : null}
               onHoverDay={id => { if (feedback) setHoveredFeedbackDay(id) }}
               addedVideoMarker={addedVideoMarker}
-              videoMarker={rowVideoMarker} highlightedVideo={highlightedVideo} highlightedExerciseId={noteHighlight} flashingExerciseId={noteFlash}
+              videoGroups={videoFeedback.rows} onOpenVideo={openFeedbackVideo} highlightedVideo={highlightedVideo} highlightedExerciseId={noteHighlight} flashingExerciseId={noteFlash}
               playback={playingEntry ? { entry: playingEntry, request: videoAlignmentRequest } : null}
               addedDayMarkers={day => day.serverDayId && [...(videoFeedback.studentAdded.get(day.serverDayId) ?? [])].map(([id, group]) => <span className="added-video-marker" key={id}>{S.block.added} <VideoMarker group={group} onOpen={openFeedbackVideo} /></span>)}
-              renderCapacity={(_week, index) => props.embedded ? null : <WeekCapacitySummary weekNumber={_week.num} {...weeklySummaries[index]} />}
+              renderCapacity={renderCapacity}
               onOpen={(week, day, event) => {
                 setBlockMenu(null)
                 handleDayClick(week.num, day.dow, event)
@@ -3498,7 +3507,7 @@ export function PlanEditor(props: PlanEditorProps) {
                           trainingDayOrdinal: trainingDayOrdinal(wk, day.dow),
                           weekdayLabel: day.dowLabel,
                         }}
-                        videoMarker={rowVideoMarker} addedVideoMarker={id => addedVideoMarker(day.serverDayId, id)} highlightedVideo={highlightedVideo} highlightedExerciseId={noteHighlight} flashingExerciseId={noteFlash}
+                        videoGroups={videoFeedback.rows} onOpenVideo={openFeedbackVideo} addedVideoMarker={id => addedVideoMarker(day.serverDayId, id)} highlightedVideo={highlightedVideo} highlightedExerciseId={noteHighlight} flashingExerciseId={noteFlash}
                         studentAdded={day.serverDayId ? studentAddedByDay.get(day.serverDayId) : undefined}
                         exerciseName={(id) => {
                           const names = props.exerciseIndex?.namesById(id)

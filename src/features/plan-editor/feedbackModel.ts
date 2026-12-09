@@ -21,6 +21,7 @@ export function firstGroupVideo(group: VideoGroup): StudentVideo | undefined {
 export function deriveVideoFeedback(weeks: Week[], videos: readonly StudentVideo[], logs: readonly StudentSetLog[] = [], startDate?: string | null) {
   const rows = new Map<string, VideoGroup>()
   const studentAdded = new Map<string, Map<string, VideoGroup>>()
+  if (!videos.length) return { rows, studentAdded, entries: [] as FeedbackEntry[] }
   const positions = new Map<string, Omit<FeedbackEntry, 'video'>>()
   const dayPositions = new Map<string, { week: number; day: number; order: number }>()
   const rowOrder = new Map<string, number>()
@@ -108,6 +109,7 @@ export function deriveDayFeedback(
   }
   days.sort((a, b) => (a.date ?? '').localeCompare(b.date ?? '') || a.week - b.week || a.day - b.day)
   const byDay = new Map(days.map(day => [day.dayId, day]))
+  if (!days.length || !feedback.length) return { days, byDay }
   const byDate = new Map<string, FeedbackDay[]>()
   for (const day of days) if (day.date) byDate.set(day.date, [...(byDate.get(day.date) ?? []), day])
   const exercises = new Map(weeks.flatMap(week => week.days.flatMap(day => day.rows

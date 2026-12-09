@@ -1,11 +1,12 @@
-import { compactTonnage, type WeekSummary, type WeekTrend } from '../weeklySummary'
+import { memo, useMemo } from 'react'
+import type { Week } from '../types'
+import { compareWeekMetric, summarizeWeek, compactTonnage, type CatalogClassifier, type WeekSummary, type WeekTrend } from '../weeklySummary'
 import { fmt, S } from '../../../i18n/strings'
 
 interface Props {
-  weekNumber: number
-  summary: WeekSummary
-  totalSetsTrend: WeekTrend | null
-  tonnageTrend: WeekTrend | null
+  week: Week
+  previous?: Week
+  classify: CatalogClassifier
 }
 
 function exactKg(kg: number): string {
@@ -26,7 +27,18 @@ function trendDetail(trend: WeekTrend | null): string {
   return trend ? S.editor.versusLastWeek(trendLabel(trend)) : ''
 }
 
-export function WeekCapacitySummary({ weekNumber, summary, totalSetsTrend, tonnageTrend }: Props) {
+export const WeekCapacity = memo(function WeekCapacity({ week, previous, classify }: Props) {
+  const weekNumber = week.num
+  const summary = useMemo(() => summarizeWeek(week, classify), [week, classify])
+  const prev = useMemo(() => previous && summarizeWeek(previous, classify), [previous, classify])
+  const totalSetsTrend = prev ? compareWeekMetric(summary.totalSets, prev.totalSets) : null
+  const tonnageTrend = prev ? compareWeekMetric(summary.tonnage, prev.tonnage) : null
+  return <WeekCapacitySummary {...{ weekNumber, summary, totalSetsTrend, tonnageTrend }} />
+})
+
+export function WeekCapacitySummary({ weekNumber, summary, totalSetsTrend, tonnageTrend }: {
+  weekNumber: number; summary: WeekSummary; totalSetsTrend: WeekTrend | null; tonnageTrend: WeekTrend | null
+}) {
   const tooltipId = `week-capacity-tooltip-${weekNumber}`
   const mainSets = summary.squatSets + summary.benchSets + summary.deadliftSets + summary.otherMainSets
   return (

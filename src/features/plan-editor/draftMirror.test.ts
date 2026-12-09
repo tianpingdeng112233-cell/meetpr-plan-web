@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ExerciseRow, Week } from './types'
 import {
   clearDraftMirrorIfHash, createDraftMirror, createDraftMirrorWriter, DRAFT_MIRROR_PREFIX, DRAFT_MIRROR_VERSION,
-  draftContentHash, draftMirrorStorageKey, loadDraftMirror, saveDraftMirror,
+  draftContentHash, draftMirrorStorageKey, editorMirrorContent, loadDraftMirror, saveDraftMirror,
   type DraftMirrorContent,
 } from './draftMirror'
 
@@ -204,6 +204,14 @@ describe('local draft mirror storage', () => {
     expect(storage.getItem(key)).toBeNull()
   })
 
+  it('discards an invalid new mirror before evicting valid drafts', () => {
+    const storage = new MemoryStorage()
+    for (let i = 0; i < 5; i++) saveDraftMirror(String(i), content(), storage)
+    saveDraftMirror('invalid', { ...content(), weeksCount: -1 }, storage)
+    expect(storage.getItem(draftMirrorStorageKey('invalid'))).toBeNull()
+    for (let i = 0; i < 5; i++) expect(loadDraftMirror(String(i), storage)).not.toBeNull()
+  })
+
   it('keeps only the five most recently written plan mirrors', () => {
     const storage = new MemoryStorage()
     for (let index = 0; index < 7; index++) {
@@ -258,4 +266,66 @@ it('hashes and restores explicit rest type without losing retained rows', () => 
   const storage = new MemoryStorage()
   saveDraftMirror('rest-plan', value, storage)
   expect(loadDraftMirror('rest-plan', storage)?.content.weeks[0].days[0]).toMatchObject({ dayType: 'rest', rows: [{ note: 'retained' }] })
+})
+
+describe('incremental editor snapshot hash', () => {
+  // The editor path hashes cached per-week JSON; the plain path serializes the whole
+  // canonical content. Shipped mirrors store the plain value, so the two must agree byte for byte.
+  function trickyWeeks(): Week[] {
+    const base = content().weeks[0]
+    const tricky = {
+      ...row('引号 " 反斜杠 \\ 换行\n制表\t emoji 🏋️ \u2028 </script>'),
+      name: '暂停深蹲,"weeks":[', mode: 'kg', isMain: false, aux: true,
+      intensity: { mode: 'pct', value: '82.5', high: '85' }, pctAnchor: 'e1rm', intensityMode: 'per_set',
+      intensityBoxes: [{ val: '80', empty: false }, { val: '', empty: true }],
+      weightMode: 'fixed', weightModeSelected: true, autoLoadMode: true,
+      boxes: [{ val: '100', empty: false }, { val: '', empty: true }],
+      importDoubts: [{ field: 'reps', reason: '看不清' }],
+    } as unknown as ExerciseRow
+    const bodyweight = { ...row(), mode: 'bodyweight', bodyweightIntensity: true, intensity: null, pctAnchor: 'top_set' } as unknown as ExerciseRow
+    return [1, 2, 3].map(num => ({
+      ...base, num,
+      ...(num === 2 ? { importDoubts: [{ field: 'week', reason: '日期缺失' }] } : {}),
+      days: base.days.map((day, dow) => ({
+        ...day,
+        ...(dow === 1 ? { dayType: 'rest' as const } : {}),
+        ...(dow === 2 ? { serverDayId: 'server-day' } : {}),
+        rest: dow > 3,
+        rows: dow === 0 ? [row(`w${num}`), tricky] : dow === 3 ? [bodyweight] : [],
+      })),
+    })) as unknown as Week[]
+  }
+  const plain = (weeks: Week[], planStartDate: string | null, weeksCount: number) =>
+    draftContentHash({ weeks, planStartDate, weeksCount })
+
+  it('matches the whole-content hash for varied rows, null start date and a longer weeksCount', () => {
+    const weeks = trickyWeeks()
+    for (const [start, count] of [['2026-01-01', 3], [null, 3], ['2026-01-01', 12]] as const) {
+      expect(draftContentHash(editorMirrorContent(weeks, start, count))).toBe(plain(weeks, start, count))
+    }
+  })
+
+  it('tracks immutable edits week by week and returns to the original hash when content returns', () => {
+    const weeks = trickyWeeks()
+    const before = draftContentHash(editorMirrorContent(weeks, '2026-01-01', 3))
+    const edited = weeks.map((week, w) => w !== 1 ? week : {
+      ...week, days: week.days.map((day, d) => d !== 0 ? day : { ...day, rows: day.rows.map((r, i) => i ? r : { ...r, note: '改了一个字' }) }),
+    })
+    const after = draftContentHash(editorMirrorContent(edited, '2026-01-01', 3))
+    expect(after).not.toBe(before)
+    expect(after).toBe(plain(edited, '2026-01-01', 3))
+    // Reordering and dropping weeks reuses cached per-week JSON; the result must still equal the plain hash.
+    const reordered = [edited[2], edited[0]]
+    expect(draftContentHash(editorMirrorContent(reordered, '2026-01-01', 2))).toBe(plain(reordered, '2026-01-01', 2))
+    const restored = edited.map((week, w) => w === 1 ? weeks[1] : week)
+    expect(draftContentHash(editorMirrorContent(restored, '2026-01-01', 3))).toBe(before)
+  })
+
+  it('keeps the same hash when only the start date or weeksCount of a cached weeks array changes', () => {
+    const weeks = trickyWeeks()
+    const first = draftContentHash(editorMirrorContent(weeks, '2026-01-01', 3))
+    expect(draftContentHash(editorMirrorContent(weeks, '2026-02-01', 3))).toBe(plain(weeks, '2026-02-01', 3))
+    expect(draftContentHash(editorMirrorContent(weeks, '2026-01-01', 4))).toBe(plain(weeks, '2026-01-01', 4))
+    expect(draftContentHash(editorMirrorContent(weeks, '2026-01-01', 3))).toBe(first)
+  })
 })
