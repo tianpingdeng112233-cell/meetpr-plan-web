@@ -3,14 +3,13 @@ import '../../chat/communication.css'
 import type { CommunicationContext } from '../../chat/EditorChat'
 import type { PreparedAnnotation } from '../../chat/CommunicationComposer'
 import { VideoQueue, videoDate } from '../../chat/VideoQueue'
-import { StudentProfile } from './StudentProfile'
-import type { StudentProfileProps } from './StudentProfile'
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { getExerciseStats } from '../../../api/coach'
-import type { CoachFeedbackResponse, ExerciseHistorySession, ExerciseHistorySet, ExerciseStatsDetail, ExerciseStatsOverview, StudentOnboardingProfile, StudentVideo } from '../../../api/types'
+import type { CoachFeedbackResponse, ExerciseHistorySet, ExerciseStatsDetail, StudentVideo } from '../../../api/types'
 import { fmt, S } from '../../../i18n/strings'
 import type { ExerciseRow } from '../types'
-import { contextRailLevel, historyQuery, historySessions, historyTopSet, metricCells, Profile, RAIL_MODE_KEY } from './ContextRail'
+import { contextRailLevel, historyQuery, RAIL_MODE_KEY } from './ContextRail'
+import { historyEntries, historySegments, type HistoryColumn, type HistoryEntry } from '../historyEntries'
 import { kg, shortDate } from '../../workspace/WorkspaceCommon'
 import { VideoWorkbench } from '../../workspace/VideoWorkbench'
 import type { FeedbackDay, FeedbackEntry } from '../feedbackModel'
@@ -19,17 +18,14 @@ import { useGlobalKeyboardHandler } from '../../workspace/globalKeyboard'
 import { DayFeedbackDetail, feedbackDayDate, feedbackDayPlace } from './DayFeedback'
 const noRefresh = async () => {}
 
-const setLabel = (set: ExerciseHistorySet) => `${kg(set.weight_kg)}×${set.reps}${set.actual_rir != null ? ` RIR ${set.actual_rir}` : set.rpe ? ` @${Number(set.rpe)}` : ''}`
-
-export function BlockHistory({ renderCommunication, communicationOpen = true, onCommunicationOpenChange, onAnnotationPrepared, feedbackItems = [], student, onStudentChanged, onBeforeUnbind, readOnly = false, datesFailed, onRetryDates, days = [], feedbackFailed, feedbackLoaded, onRetryFeedback, onFeedbackSent, onRefreshFeedback, onOpenDay, hoveredDayId, onHoverDay, studentId, studentName, row, profile, overview, onVideos, onVideoVisibilityChange, videos, entries = [], feedback = null, onFeedbackChange, onHighlight, onVideoViewed, onRefreshVideos }: {
+export function BlockHistory({ renderCommunication, communicationOpen = true, onCommunicationOpenChange, onAnnotationPrepared, feedbackItems = [], dayOpenKey = null, readOnly = false, datesFailed, onRetryDates, days = [], feedbackFailed, feedbackLoaded, onRetryFeedback, onFeedbackSent, onRefreshFeedback, onOpenDay, hoveredDayId, onHoverDay, studentId, studentName, row: currentRow, onVideos, onVideoVisibilityChange, videos, entries = [], feedback = null, onFeedbackChange, onHighlight, onVideoViewed, onRefreshVideos }: {
   renderCommunication?: (context: CommunicationContext) => React.ReactNode
   communicationOpen?: boolean
   onCommunicationOpenChange?: (open: boolean) => void
   onAnnotationPrepared?: (videoId: string, image: PreparedAnnotation) => void
   feedbackItems?: readonly CoachFeedbackResponse[]
-  student?: StudentProfileProps['student']
-  onStudentChanged?: StudentProfileProps['onChanged']
-  onBeforeUnbind?: StudentProfileProps['onBeforeUnbind']
+  /** Identity of the expanded day card; null while every day is collapsed (spec 042 §3). */
+  dayOpenKey?: string | null
   readOnly?: boolean
   datesFailed?: boolean
   onRetryDates?: () => void
@@ -43,7 +39,6 @@ export function BlockHistory({ renderCommunication, communicationOpen = true, on
   hoveredDayId?: string | null
   onHoverDay?: (id: string | null) => void
   studentId?: string; studentName: string; row: ExerciseRow | null
-  profile?: StudentOnboardingProfile | null; overview?: ExerciseStatsOverview | null
   videos?: StudentVideo[] | null
   entries?: FeedbackEntry[]
   feedback?: FeedbackSession | null
@@ -59,6 +54,32 @@ export function BlockHistory({ renderCommunication, communicationOpen = true, on
   const { enforced } = useVip()
   const [tab, setTab] = useState<'communication' | 'history'>('communication')
   useEffect(() => { if (feedback?.playerOpen || feedback?.dayId) { setTab('communication'); onCommunicationOpenChange?.(true) } }, [feedback])
+  // Spec 042 §2.4: the last exercise stays until another exercise is selected or the student changes.
+  const [remembered, setRemembered] = useState<{ studentId?: string; row: ExerciseRow | null }>({ studentId, row: null })
+  if (remembered.studentId !== studentId) setRemembered({ studentId, row: null })
+  else if (currentRow?.exerciseId && currentRow !== remembered.row) setRemembered({ studentId, row: currentRow })
+  const row = currentRow?.exerciseId ? currentRow : remembered.studentId === studentId ? remembered.row : null
+  // Spec 042 §3: the coach's own tab/collapse choice wins until this day card closes.
+  const manualHold = useRef<string | null>(null)
+  const triggered = useRef<string | null>(null)
+  const previousDay = useRef<string | null>(dayOpenKey)
+  const videoFloating = !!feedback?.playerOpen
+  useEffect(() => {
+    if (previousDay.current === dayOpenKey) return
+    if (previousDay.current !== null && dayOpenKey === null) setTab('communication')
+    previousDay.current = dayOpenKey
+    manualHold.current = null
+    triggered.current = null
+  }, [dayOpenKey])
+  const trigger = dayOpenKey && currentRow?.exerciseId ? `${currentRow.id}:${currentRow.exerciseId}` : null
+  useEffect(() => {
+    if (!renderCommunication || !trigger || triggered.current === trigger) return
+    triggered.current = trigger
+    if (manualHold.current === dayOpenKey || videoFloating) return
+    setTab('history')
+    if (!communicationOpen) onCommunicationOpenChange?.(true)
+  }, [trigger])
+  const holdForDay = () => { if (dayOpenKey) manualHold.current = dayOpenKey }
 
   const dayList = useRef<HTMLDivElement>(null)
   const [earlier, setEarlier] = useState(false)
@@ -104,7 +125,7 @@ export function BlockHistory({ renderCommunication, communicationOpen = true, on
     setCollapsed(!collapsed)
   }
   const level = Math.min(contextRailLevel(row), ceiling)
-  const { sessions, degraded } = detail && query ? historySessions(detail, query) : { sessions: [], degraded: false }
+  const { entries: historyItems, degraded } = detail && query ? historyEntries(detail, query) : { entries: [] as HistoryEntry[], degraded: false }
   const scope = query?.sets ? `${query.sets}${query.reps ? `×${query.reps}` : ''}` : ''
   const isPlaying = (set: ExerciseHistorySet) => !!feedback?.videoId && set.video_id === feedback.videoId
   const closePlayer = () => {
@@ -117,7 +138,7 @@ export function BlockHistory({ renderCommunication, communicationOpen = true, on
     // next Escape reaches the edit card instead of being consumed by the picker.
     onVideoVisibilityChange?.(false)
   }
-  const videoButton = (set: ExerciseHistorySet, session: ExerciseHistorySession) => set.has_video || set.video_id ? <button className={isPlaying(set) ? 'playing' : ''} aria-label={set.video_id ? S.block.play : S.block.videos} onClick={() => {
+  const videoButton = (set: ExerciseHistorySet, session: { date: string }) => set.has_video || set.video_id ? <button className={isPlaying(set) ? 'playing' : ''} aria-label={set.video_id ? S.block.play : S.block.videos} onClick={() => {
     if (enforced && blockVideo(videos?.find(v => v.id === set.video_id))) return
     if (!set.video_id) { onVideos?.(); return }
     onVideoVisibilityChange?.(true)
@@ -168,11 +189,29 @@ export function BlockHistory({ renderCommunication, communicationOpen = true, on
   const entryPlace = (entry: FeedbackEntry) => entry.inPlan ? `W${entry.week} · D${entry.day}` : shortDate(entry.video.logged_at ?? entry.video.created_at)
   const title = activeEntry ? `${entryPlace(activeEntry)} · ${entryName(activeEntry)} · ${S.video.setNumber((activeVideo?.set_index ?? 0) + 1)} ${activeVideo?.weight_kg != null ? kg(activeVideo.weight_kg) : '—'}×${activeVideo?.reps ?? '—'}${activeVideo?.rpe ? ` @${Number(activeVideo.rpe)}` : ''}` : ''
   const currentPlayer = feedback && activeVideo ? { video: activeVideo, title } : null
-  const profileContent = <>{(studentId || profile !== undefined) && <Profile profile={profile} compact />}
-    <div className="history-metrics">{metricCells({ level: 1, profile, detail: null, overview, reps: 0, weight: null }).map(cell => <div key={cell.label}><b>{cell.value}</b><small>{cell.label}</small></div>)}</div>
-    <p>{S.block.historyHint}</p></>
+  const historyCell = (column: HistoryColumn, index: number) => {
+    const set = column.actual
+    return <span key={`a${index}`} className={`history-actual ${column.state}${column.off ? ' off' : ''}${column.extra ? ' added' : ''}${set && isPlaying(set) ? ' is-playing' : ''}`}
+      title={column.state === 'failed' ? S.common.failure : column.state === 'missed' ? S.common.notCompleted : column.state === 'filled' ? S.editor.systemFilled : column.extra ? S.editor.addedByAthlete : undefined}>
+      {set && <><b>{column.weight}{column.reps != null && `×${column.reps}`}</b>{column.effort && <i>{column.effort}</i>}</>}
+    </span>
+  }
+  const historyEntry = (entry: HistoryEntry, index: number) => {
+    const sameDay = historyItems[index - 1]?.date === entry.date || historyItems[index + 1]?.date === entry.date
+    return <section className={`history-session${entry.sets.some(isPlaying) ? ' is-playing' : ''}${sameDay ? ' same-day' : ''}`} key={`${key}:${entry.date}:${index}`}>
+      <div className="history-entry-title">{shortDate(entry.date)} · {entry.title}</div>
+      {historySegments(entry.columns).map((columns, segment) => <div key={segment} className="history-grid" style={{ '--n': Math.max(columns.length, 1) } as React.CSSProperties}>
+        {entry.hasPlanRow && <><span className="history-k">{S.block.plannedRow}</span>
+          {columns.map((column, i) => <span key={`p${i}`} className={column.extra ? 'history-plan extra' : column.plan ? 'history-plan' : 'history-plan empty'}>{column.extra ?? column.plan}</span>)}</>}
+        <span className="history-k">{S.block.actualRow}</span>
+        {columns.map(historyCell)}
+        {columns.some(column => column.actual && (column.actual.video_id || column.actual.has_video)) && <><span />
+          {columns.map((column, i) => <span key={`v${i}`} className="history-video">{column.actual && videoButton(column.actual, entry)}</span>)}</>}
+      </div>)}
+    </section>
+  }
   const historyContent = <div className="block-history-body">
-      {!query ? (student && onStudentChanged ? <StudentProfile key={student.id} student={student} onChanged={onStudentChanged} onBeforeUnbind={onBeforeUnbind}>{profileContent}</StudentProfile> : <><h3>{studentName}</h3>{profileContent}</>) : <>
+      {!query ? <p className="history-empty">{S.block.noExerciseYet}</p> : <>
         <nav aria-label={S.block.history} className="history-breadcrumbs">
           <button className={level === 2 ? 'current' : ''} onClick={() => setCeiling(2)}>{fmt.exerciseName({ name: row!.name, name_en: row!.nameEn, custom: row!.custom })}</button>
           {contextRailLevel(row) >= 3 && <><span>›</span><button className={level === 3 ? 'current' : ''} onClick={() => setCeiling(3)}>{S.common.countSets(row!.boxes.length)}</button></>}
@@ -181,15 +220,8 @@ export function BlockHistory({ renderCommunication, communicationOpen = true, on
         <h3>{degraded ? S.block.recent : `${scope ? `${scope} · ` : ''}${S.block.recent}`} {detail?.e1rm && <small>e1RM {kg(detail.e1rm.value)}</small>}</h3>
         {degraded && <p>{S.block.degraded}</p>}
         {!detail && <p>{result.key === key && result.failed ? <>{S.stats.context.recordsFailed} <button onClick={() => setRetry(value => value + 1)}>{S.common.retry}</button></> : S.stats.context.recordsLoading}</p>}
-        {detail && sessions.length === 0 && <p>{S.block.noRecords(degraded ? '' : scope)}{level > 2 && <button onClick={() => setCeiling(level - 1)}>{S.block.back}</button>}</p>}
-        {sessions.map((session, index) => {
-          const top = historyTopSet(session.sets)
-          const withVideo = session.sets.find(set => set.video_id || set.has_video)
-          return <details className={`history-session${session.sets.some(isPlaying) ? ' is-playing' : ''}`} key={`${key}:${session.date}:${index}`}>
-            <summary><span>{shortDate(session.date)} · {session.prescribed ? `${session.prescribed.sets}×${session.prescribed.reps}` : `${session.sets.length}×${session.sets[0]?.reps ?? '—'}`} · {S.block.top} <b>{top ? setLabel(top) : '—'}</b></span>{withVideo && videoButton(withVideo, session)}</summary>
-            {session.sets.map((set, i) => <div className={`history-set${isPlaying(set) ? ' is-playing' : ''}${set.failed ? ' failed' : !set.completed ? ' incomplete' : ''}`} key={`${set.set_index}:${i}`}><span>{set.set_index + 1}</span><b>{setLabel(set)}</b><span>{set.failed ? S.common.failure : set.completed ? '✓' : '—'}</span>{videoButton(set, session)}</div>)}
-          </details>
-        })}
+        {detail && historyItems.length === 0 && <p>{S.block.noRecords(degraded ? '' : scope)}{level > 2 && <button onClick={() => setCeiling(level - 1)}>{S.block.back}</button>}</p>}
+        {historyItems.map((entry, index) => <Fragment key={`${key}:${index}`}>{historyEntry(entry, index)}</Fragment>)}
       </>}
     </div>
   const dayEntries = activeEntry ? queueEntries.filter(entry => videoDate(entry) === videoDate(activeEntry)) : []
@@ -203,8 +235,8 @@ export function BlockHistory({ renderCommunication, communicationOpen = true, on
   }}>
     {renderCommunication ? <>
       <header className="communication-head">
-        {communicationOpen && <><button type="button" aria-pressed={tab === 'communication'} onClick={() => setTab('communication')}>{S.block.communication}</button><button type="button" aria-pressed={tab === 'history'} onClick={() => setTab('history')}>{S.block.history}</button><small>{studentName}</small></>}
-        <button type="button" aria-label={communicationOpen ? S.block.collapseCommunication : S.block.expandCommunication} aria-expanded={communicationOpen} onClick={() => onCommunicationOpenChange?.(!communicationOpen)}>{communicationOpen ? '›' : '‹'}</button>
+        {communicationOpen && <><button type="button" aria-pressed={tab === 'communication'} onClick={() => { holdForDay(); setTab('communication') }}>{S.block.communication}</button><button type="button" aria-pressed={tab === 'history'} onClick={() => setTab('history')}>{S.block.history}</button><small>{studentName}</small></>}
+        <button type="button" aria-label={communicationOpen ? S.block.collapseCommunication : S.block.expandCommunication} aria-expanded={communicationOpen} onClick={() => { if (communicationOpen) holdForDay(); onCommunicationOpenChange?.(!communicationOpen) }}>{communicationOpen ? '›' : '‹'}</button>
       </header>
       <div className="communication-pane" hidden={!communicationOpen || tab !== 'communication'}>
         {videos === null ? <p role="alert">{S.block.videosFailed} <button onClick={() => studentId && void onRefreshVideos?.(studentId)}>{S.common.retry}</button></p> : videos === undefined ? <p>{S.common.loadingEllipsis}</p> : <VideoQueue key={studentId} entries={queueEntries} activeId={activeVideo?.id} onOpen={openEntry} onHighlight={onHighlight} />}

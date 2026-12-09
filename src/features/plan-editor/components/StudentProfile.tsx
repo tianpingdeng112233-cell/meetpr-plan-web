@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { setCoachStudentAlias, setStudentServiceTerm, unbindCoachStudent } from '../../../api/coach'
-import type { CoachStudent } from '../../../api/types'
+import type { CoachStudent, ExerciseStatsOverview, StudentOnboardingProfile } from '../../../api/types'
+import { metricCells, Profile } from './ContextRail'
 import { useGlobalKeyboardHandler } from '../../workspace/globalKeyboard'
 import { previouslyEnded } from '../../workspace/studentRailModel'
 import { ServiceTermDateInput } from '../../workspace/ServiceTermDateInput'
@@ -83,7 +84,12 @@ export function StudentProfile({ student, onChanged, onBeforeUnbind, children }:
   }
   return <section className="student-profile">
     <header><h3>{name}</h3><button type="button" className="student-alias-link" disabled={ended || busy} onClick={() => { setAlias(student.alias ?? ''); setError(''); setEditing(true) }}>{S.workspace.studentRail.editAlias}</button></header>
-    <p>{S.workspace.studentRail.aliasHint}</p>
+    {editing && !ended && <form className="student-alias-form" onSubmit={event => { event.preventDefault(); void saveAlias() }}>
+      <input autoFocus aria-label={S.workspace.studentRail.editAlias} maxLength={100} value={alias} disabled={busy} onChange={event => setAlias(event.target.value)} />
+      <button type="submit" disabled={busy}>{S.common.save}</button>
+      <button type="button" disabled={busy} onClick={() => { setEditing(false); setError('') }}>{S.common.cancel}</button>
+    </form>}
+    {editing && !ended && <p>{S.workspace.studentRail.aliasHint}</p>}
     {ended && <span className="student-ended-label">{S.workspace.studentRail.endedDate(date)}</span>}
     {!ended && <section className={`service-term-card${editingTerm ? ' editing' : ''}`}>
       {editingTerm ? <form onSubmit={event => { event.preventDefault(); if (termDate) void saveTerm(termDate) }}>
@@ -101,11 +107,6 @@ export function StudentProfile({ student, onChanged, onBeforeUnbind, children }:
         <span className={`service-term-capsule ${term.tone}`}>{term.label}</span>
       </> : <button className="student-alias-link" type="button" disabled={busy} onClick={editTerm}>{termCopy.set}</button>}
     </section>}
-    {editing && !ended && <form className="student-alias-form" onSubmit={event => { event.preventDefault(); void saveAlias() }}>
-      <input autoFocus aria-label={S.workspace.studentRail.editAlias} maxLength={100} value={alias} disabled={busy} onChange={event => setAlias(event.target.value)} />
-      <button type="submit" disabled={busy}>{S.common.save}</button>
-      <button type="button" disabled={busy} onClick={() => { setEditing(false); setError('') }}>{S.common.cancel}</button>
-    </form>}
     {!confirm && error && <p role="alert">{error}</p>}
     {children}
     {ended ? <p className="student-ended-note">{S.workspace.studentRail.endedNote}</p> : <button type="button" className="student-unbind" disabled={busy} onClick={() => { setError(''); setConfirm(true) }}>{S.workspace.studentRail.unbind}</button>}
@@ -118,4 +119,63 @@ export function StudentProfile({ student, onChanged, onBeforeUnbind, children }:
       </section>
     </div>, document.body)}
   </section>
+}
+
+/** Spec 042 §1: the student's profile hangs off the top-bar name instead of the history tab. */
+export function StudentProfileCard({ student, studentName, onChanged, onBeforeUnbind, profile, overview, disabled }: {
+  student?: CoachStudent
+  studentName: string
+  onChanged?: StudentProfileProps['onChanged']
+  onBeforeUnbind?: StudentProfileProps['onBeforeUnbind']
+  profile?: StudentOnboardingProfile | null
+  overview?: ExerciseStatsOverview | null
+  disabled?: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const [, relayout] = useState(0)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const card = useRef<HTMLElement>(null)
+  const available = !!student && !!onChanged && !disabled
+  useEffect(() => { setOpen(false) }, [student?.id])
+  useEffect(() => {
+    if (!open) return
+    const outside = (event: MouseEvent) => {
+      const target = event.target
+      if (!(target instanceof Node)) return
+      if (trigger.current?.contains(target) || card.current?.contains(target)) return
+      // The unbind confirmation is portalled to <body>; it belongs to the card.
+      if (target instanceof Element && target.closest('.student-unbind-overlay')) return
+      setOpen(false)
+    }
+    const resize = () => relayout(value => value + 1)
+    document.addEventListener('mousedown', outside, true)
+    window.addEventListener('resize', resize)
+    return () => { document.removeEventListener('mousedown', outside, true); window.removeEventListener('resize', resize) }
+  }, [open])
+  // Escape closes only the card; the open day card stays (higher than the editor's handlers).
+  useGlobalKeyboardHandler(({ event }) => {
+    if (!open || event.key !== 'Escape') return false
+    event.preventDefault()
+    setOpen(false)
+    trigger.current?.focus({ preventScroll: true })
+    return true
+  }, 1000)
+  const rect = open ? trigger.current?.getBoundingClientRect() : undefined
+  const changed: StudentProfileProps['onChanged'] = patch => {
+    onChanged?.(patch)
+    if (patch.bond_status === 'ended') setOpen(false)
+  }
+  return <>
+    <button ref={trigger} type="button" className="block-student-name" data-student-profile-trigger="" title={studentName} disabled={!available}
+      aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+      <small>{S.block.student}</small> {studentName}{available && <span className="block-student-caret" aria-hidden="true">▾</span>}
+    </button>
+    {open && student && rect && createPortal(<section ref={card} role="dialog" aria-label={S.block.profileCard} className="student-profile-card"
+      style={{ top: rect.bottom + 6, left: Math.max(8, Math.min(rect.left, window.innerWidth - 348)), maxHeight: Math.max(160, window.innerHeight - rect.bottom - 18) }}>
+      <StudentProfile key={student.id} student={student} onChanged={changed} onBeforeUnbind={onBeforeUnbind}>
+        <Profile profile={profile} compact />
+        <div className="history-metrics">{metricCells({ level: 1, profile, detail: null, overview, reps: 0, weight: null }).map(cell => <div key={cell.label}><b>{cell.value}</b><small>{cell.label}</small></div>)}</div>
+      </StudentProfile>
+    </section>, document.body)}
+  </>
 }

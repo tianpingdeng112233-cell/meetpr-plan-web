@@ -43,8 +43,8 @@ export const zhBlock = {
 
   retrySave: '重试保存', previousFrame: '‹ 帧', nextFrame: '帧 ›',
   history: '历史', collapse: '收起历史', expand: '展开历史',
-  historyHint: '点开一天、选中一个动作，这里显示它的近 5 次记录；填了组数、次数会继续收窄。',
-  recent: '近 5 次', top: '顶组', reps: (n: number) => `${n} 次`,
+  noExerciseYet: '还没选动作', plannedRow: '计划', actualRow: '实际', profileCard: '学员资料',
+  recent: '近 5 次', reps: (n: number) => `${n} 次`,
   degraded: '按组次筛选需更新后端', noRecords: (scope: string) => `暂无${scope ? ` ${scope} 的` : ''}记录`, back: '回到上一级',
   play: '播放训练视频', videos: '前往视频页',
   settings: '计划设置', settingsMenu: '计划设置（第一练日期 · 周数 · 星期）', switchPlan: '切换计划', student: '学员', plan: '计划',
@@ -99,8 +99,8 @@ export const enBlock: Translations<typeof zhBlock> = {
 
   retrySave: 'Retry save', previousFrame: '‹', nextFrame: '›',
   history: 'History', collapse: 'Collapse history', expand: 'Expand history',
-  historyHint: 'Open a day and select an exercise to see its last 5 sessions. Enter sets and reps to narrow the history.',
-  recent: 'Last 5 sessions', top: 'Top set', reps: n => `${n} reps`,
+  noExerciseYet: 'No exercise selected yet', plannedRow: 'Plan', actualRow: 'Actual', profileCard: 'Student profile',
+  recent: 'Last 5 sessions', reps: n => `${n} reps`,
   degraded: 'Update the backend to filter by sets/reps', noRecords: scope => scope ? `No ${scope} records` : 'No records', back: 'Back one level',
   play: 'Play training video', videos: 'Go to videos',
   settings: 'Plan settings', settingsMenu: 'Plan settings (first date · weeks · weekdays)', switchPlan: 'Switch plan', student: 'Student', plan: 'Plan',

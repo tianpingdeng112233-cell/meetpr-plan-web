@@ -163,7 +163,9 @@ it('030 rejects cross-block brick dragging and fill while allowing fill within c
 })
 
 it('030 shares the actuals toggle and one logs request across blocks, copying prescription rather than actual weight', async () => {
-  const { getStudentSetLogs } = await import('../../api/coach')
+  const { getExerciseStats, getStudentSetLogs } = await import('../../api/coach')
+  // Spec 042: selecting a logged row loads its history.
+  vi.mocked(getExerciseStats).mockResolvedValue({ recent_sessions: [], rep_prs: [], by_set_count: {}, e1rm: null, one_rm_reference: null })
   vi.mocked(getStudentSetLogs).mockResolvedValue([{
     id: 'log', student_id: 'student', plan_exercise_id: 'old-exercise', exercise_id: 'source', set_index: 0,
     weight_kg: '132.5', reps: 4, rpe: '9', coach_rpe: null, completed: true, failed: false, assumed: false, adhoc: false,

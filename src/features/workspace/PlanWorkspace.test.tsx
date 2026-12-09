@@ -400,7 +400,7 @@ describe('PlanWorkspace editor remount', () => {
     await act(async () => { host.querySelector<HTMLElement>('[data-block-week]')!.click(); await settle() })
     await act(async () => { host.querySelector<HTMLInputElement>('[data-c="reps"] input')!.focus(); await settle() })
     const before = host.querySelector('.history-breadcrumbs')!.textContent
-    await act(async () => { host.querySelector<HTMLButtonElement>('.history-session summary button')!.click(); await settle() })
+    await act(async () => { host.querySelector<HTMLButtonElement>('.history-session .history-video button')!.click(); await settle() })
     expect(host.querySelector('[data-feedback-mode]')).not.toBeNull()
     expect(host.querySelector('[data-feedback-video="old"]')?.classList.contains('selected')).toBe(true)
     expect(host.querySelector('.communication-video-list')).not.toBeNull()
@@ -612,7 +612,7 @@ describe('PlanWorkspace editor remount', () => {
     await act(async () => { root.render(<PlanWorkspace onLogout={() => {}} me={me} />); await settle() })
     await act(async () => { host.querySelector<HTMLElement>('[data-block-week]')!.click(); await settle() })
     await act(async () => { host.querySelector<HTMLInputElement>('[data-c="reps"] input')!.focus(); await settle() })
-    await act(async () => { host.querySelector<HTMLButtonElement>('.history-session summary button')!.click(); await settle() })
+    await act(async () => { host.querySelector<HTMLButtonElement>('.history-session .history-video button')!.click(); await settle() })
     expect(host.querySelector('[data-feedback-mode]')).not.toBeNull()
     expect(host.querySelector('.communication-composer textarea')).not.toBeNull()
     expect(api.markVideoViewed).not.toHaveBeenCalled()
