@@ -85,3 +85,19 @@ it('020 never substitutes completion time for a missing actual training date', (
   const loaded = deriveDayFeedback(plan, [{ plan_exercise_id: 'e1', logged_date: '2026-10-23' }] as StudentSetLog[], [], [], '2026-10-19', '2026-10-24')
   expect(loaded.days[0].date).toBe('2026-10-23')
 })
+
+it('places video feedback on the day its set belongs to when the upload day differs from the logged day', () => {
+  // The backend dates video feedback by upload day. A set quick-logged on 12/4 and filmed on 12/7 must stay on its own day.
+  const plan = [{ num: 1, days: [
+    { dow: 0, serverDayId: 'd1', completedAt: '2026-12-07T10:57:00Z', rows: [{ id: 'r1', serverRowId: 'e1', name: '竞技卧推' }] },
+    { dow: 1, serverDayId: 'd2', completedAt: '2026-12-07T12:00:00Z', rows: [{ id: 'r2', serverRowId: 'e2', name: '相扑硬拉' }] },
+  ] }] as Week[]
+  const logs = [{ plan_exercise_id: 'e1', logged_date: '2026-12-04' }, { plan_exercise_id: 'e2', logged_date: '2026-12-07' }] as StudentSetLog[]
+  const feedback = [
+    { id: 'late-upload', day_date: '2026-12-07', plan_exercise_id: 'e1', video_id: 'v1', posted_at: '2026-12-07T13:30:00Z' },
+    { id: 'no-day', day_date: '2026-12-09', plan_exercise_id: 'e1', video_id: 'v1', posted_at: '2026-12-09T13:30:00Z' },
+  ] as CoachFeedbackResponse[]
+  const result = deriveDayFeedback(plan, logs, feedback, [video('v1', 'e1', 0)], '2026-11-30', '2026-12-09')
+  expect(result.byDay.get('d1')?.feedback.map(item => item.feedback.id)).toEqual(['late-upload', 'no-day'])
+  expect(result.byDay.get('d2')?.feedback).toEqual([])
+})

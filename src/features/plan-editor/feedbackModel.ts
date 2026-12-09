@@ -115,10 +115,12 @@ export function deriveDayFeedback(
   const videoById = new Map(videos.map(video => [video.id, video]))
   for (const item of feedback) {
     const exercise = item.plan_exercise_id ? exercises.get(item.plan_exercise_id) : undefined
-    // A supplied date is authoritative: never silently fall back from another date.
-    const targets = item.day_date ? byDate.get(item.day_date) ?? [] : exercise?.dayId && byDay.has(exercise.dayId) ? [byDay.get(exercise.dayId)!] : []
     const video = item.video_id ? videoById.get(item.video_id) : undefined
     const videoExercise = video?.plan_exercise_id ? exercises.get(video.plan_exercise_id) : undefined
+    // A video names its own set, so its day wins over the date: video feedback is dated by upload day, which can differ from the logged day.
+    const videoDay = videoExercise?.dayId ? byDay.get(videoExercise.dayId) : undefined
+    // Otherwise a supplied date is authoritative: never silently fall back from another date.
+    const targets = videoDay ? [videoDay] : item.day_date ? byDate.get(item.day_date) ?? [] : exercise?.dayId && byDay.has(exercise.dayId) ? [byDay.get(exercise.dayId)!] : []
     const source = item.video_id || item.plan_exercise_id ? 'set' : 'day'
     const row = exercise?.row ?? videoExercise?.row
     for (const day of targets) day.feedback.push({ feedback: item, source,
