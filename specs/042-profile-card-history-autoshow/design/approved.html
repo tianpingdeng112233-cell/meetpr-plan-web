@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>屏幕稿 · 资料卡与历史自动弹出</title>
+<style>
+:root{--ink:#111827;--mut:#6b7280;--mut2:#5c6371;--line:#e5e7eb;--soft:#f5f6f8;--yellow:#fef3c7;--bad:#b91c1c;--mono:ui-monospace,"SF Mono",Menlo,monospace;--sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:#eceef1;color:var(--ink);font:13px/1.5 var(--sans)}
+.page{max-width:1328px;margin:0 auto;padding:28px 24px 80px}
+h1{font-size:20px;margin:0 0 4px}
+.lead{color:var(--mut2);margin:0 0 28px}
+.shot{margin:0 0 40px}
+.cap{display:flex;gap:10px;align-items:baseline;margin:0 0 10px}
+.cap b{font-size:15px}
+.cap i{font-style:normal;font:12px var(--mono);color:var(--mut)}
+.cap span{color:var(--mut2)}
+.fit{overflow:hidden;border:1px solid #d5d8dd;border-radius:10px;background:#fff}
+.frame{width:1280px;height:770px;display:flex;flex-direction:column;background:#fff;font-size:12px;position:relative}
+.app{flex:1;display:flex;min-height:0}
+.nav{flex:0 0 132px;border-right:1px solid var(--line);padding:14px 8px;display:flex;flex-direction:column;gap:2px}
+.nav small{color:var(--mut);font-size:10px;padding:0 8px 6px}
+.nav a{padding:7px 10px;border-radius:8px;display:flex;justify-content:space-between}
+.nav a.on{background:#fff;border:1px solid var(--line);font-weight:600}
+.nav em{font-style:normal;background:#b91c1c;color:#fff;border-radius:9px;font-size:10px;padding:0 6px}
+.work{flex:1;min-width:0;display:flex;flex-direction:column}
+.top{flex:0 0 56px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 14px;position:relative}
+.wm{font-weight:900;font-style:italic;letter-spacing:-.5px;font-size:15px;background:var(--ink);color:#fff;padding:1px 6px}
+.top .lbl{color:var(--mut);font-size:11px}
+.pill{border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-weight:600;font-size:13px;background:#fff;white-space:nowrap}
+.pill small{font-weight:400;color:var(--mut);margin-right:4px}
+.stu{display:flex;align-items:center;gap:6px;border:1px solid transparent;border-radius:8px;padding:7px 8px;font-weight:600;font-size:13px}
+.stu small{font-weight:400;color:var(--mut)}
+.stu u{text-decoration:none;color:var(--mut);font-size:10px}
+.stu.open{border-color:var(--ink);background:var(--soft)}
+.grow{flex:1}
+.ghost{border:1px solid var(--ink);border-radius:16px;padding:5px 12px;font-weight:600}
+.pub{color:#374151;font-size:11px}.pub::before{content:"●";color:#15803d;margin-right:5px;font-size:9px}
+.cta{background:var(--ink);color:#fff;border-radius:18px;padding:8px 16px;font-weight:600}
+.body{flex:1;display:flex;min-height:0}
+.grid{flex:1;min-width:0;background:var(--soft);padding:0 12px;overflow:hidden;position:relative}
+.week{display:flex;gap:10px;height:118px;margin-top:-34px}
+.cell{flex:1;background:#fff;border:1px solid var(--line);border-radius:10px;padding:44px 8px 8px;display:flex;flex-direction:column;gap:4px}
+.cell.rest{background:transparent;border-style:dashed;align-items:center;color:var(--mut);padding-top:60px}
+.brick{background:var(--soft);border-radius:5px;padding:3px 8px;display:flex;justify-content:space-between}
+.card{margin-top:12px;background:#fff;border:1.5px solid var(--ink);border-radius:10px;padding:12px 10px 10px}
+.card header{display:flex;align-items:center;gap:10px;padding:0 6px 10px}
+.card header b{font-size:15px}.card header span{color:var(--mut2)}
+.card header .mv{border:1px solid var(--line);border-radius:14px;padding:4px 10px;font-weight:600}
+.sec{display:flex;justify-content:space-between;padding:6px 6px 4px;font-weight:600}.sec small{color:var(--mut);font-weight:400;font-size:11px}
+.sec::before{content:"";width:3px;height:12px;background:var(--ink);margin:3px 6px 0 0}.sec span{flex:1}
+.row{border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin-bottom:5px;display:grid;grid-template-columns:20px 172px 1fr 150px;gap:0 8px;align-items:start;background:#fbfbfc}
+.row.sel{background:#fdf3c2;border:1.5px solid var(--ink)}
+.row .n{color:var(--mut);font-size:11px;padding-top:4px}
+.row .nm{font-weight:600;font-size:13px;padding-top:2px}
+.row .sr{display:flex;align-items:center;gap:4px;margin-top:5px;color:var(--mut2);font-size:11px}
+.in{display:inline-block;min-width:40px;height:24px;line-height:22px;border:1px solid var(--line);border-radius:5px;background:#fff;text-align:center;color:var(--ink);font:12px var(--mono)}
+.in.focus{border-color:#2563eb;box-shadow:0 0 0 2px #bfdbfe}
+.in.caret::after{content:"";display:inline-block;width:1px;height:13px;background:var(--ink);vertical-align:-2px}
+.sel2{display:inline-block;width:88px;height:24px;line-height:22px;border:1px solid var(--line);border-radius:5px;background:#fff;padding:0 6px;font-size:11px;color:var(--mut2)}
+.sel2.v{color:var(--ink)}
+.tb{display:grid;gap:4px}
+.tb div{display:flex;gap:6px;align-items:center}
+.note{border:1px solid var(--line);border-radius:6px;background:#fff;height:51px;padding:5px 8px;color:#9ca3af}
+.add{border:1px dashed var(--line);border-radius:8px;padding:6px 12px;color:var(--mut2);margin-bottom:6px}
+.name-in{position:relative}
+.name-in .in{width:164px;text-align:left;padding:0 6px;font:13px var(--sans);font-weight:600}
+.dd{position:absolute;top:28px;left:0;width:220px;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #1118271f;padding:4px;z-index:3}
+.dd div{padding:6px 8px;border-radius:5px}.dd div.on{background:var(--soft);font-weight:600}.dd small{color:var(--mut);float:right}
+.rail{flex:0 0 370px;border-left:1px solid var(--line);display:flex;flex-direction:column;background:#fff;min-height:0}
+.rail.shut{flex-basis:44px;align-items:center;padding-top:8px}
+.rh{flex:0 0 44px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px;padding:0 12px}
+.rh a{height:100%;display:flex;align-items:center;color:var(--mut2)}
+.rh a.on{color:var(--ink);font-weight:600;box-shadow:inset 0 -2px 0 var(--ink)}
+.rh small{margin-left:auto;color:var(--mut);font-size:11px}
+.sq{width:28px;height:28px;border:1px solid var(--line);border-radius:4px;display:flex;align-items:center;justify-content:center;color:var(--mut2)}
+.rb{flex:1;min-height:0;padding:0 12px 12px;display:flex;flex-direction:column;overflow:hidden}
+.q{border-bottom:1px solid var(--line);margin:0 -12px;padding:8px 12px}
+.q .d{display:flex;justify-content:space-between;color:var(--mut2);font-size:11px;margin-bottom:4px}
+.q .v{height:40px;display:flex;align-items:center;gap:8px;border-top:1px solid #f0f1f3}
+.q .v i{width:28px;height:28px;border-radius:4px;background:#111827;color:#fff;font-style:normal;display:flex;align-items:center;justify-content:center;font-size:9px}
+.q .v em{margin-left:auto;font-style:normal;font-size:10px;background:var(--yellow);border-radius:8px;padding:1px 7px}
+.tl{flex:1;display:flex;flex-direction:column;gap:8px;padding:12px 0;justify-content:flex-end}
+.bub{max-width:78%;padding:7px 10px;border-radius:10px;background:var(--soft)}
+.bub.me{align-self:flex-end;background:var(--ink);color:#fff}
+.tl time{align-self:center;color:var(--mut);font-size:10px}
+.comp{border:1px solid var(--line);border-radius:8px;padding:9px 10px;color:#9ca3af;display:flex;justify-content:space-between}
+.crumbs{display:flex;gap:4px;align-items:center;margin-top:12px}
+.crumbs b{background:var(--yellow);font-weight:500;padding:2px 7px;border-radius:4px}
+.crumbs span{padding:2px 7px;border:1px solid var(--line);border-radius:4px}
+.hh{display:flex;justify-content:space-between;align-items:baseline;margin:14px 0 4px}
+.hh b{font-size:15px;font-weight:500}.hh small{font:11px var(--mono);color:var(--mut2)}
+.ss{border-bottom:1px solid #e9ebee;font:11px var(--mono);padding:12px 0;display:flex;align-items:center;gap:6px}
+.ss::before{content:"▸";font-size:9px}.ss.open::before{content:"▾"}
+.ss b{font-weight:700}
+.play{margin-left:auto;width:20px;height:20px;border:1px solid var(--line);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:8px}
+.set{font:11px var(--mono);display:flex;gap:10px;align-items:center;padding:5px 0 5px 14px}
+.set b{flex:1;font-weight:500}.set .play{margin-left:0}
+.he{border-bottom:1px solid #e9ebee;padding:11px 0 12px;font:11px var(--mono)}
+.hd{color:var(--mut2);margin-bottom:7px}
+.hg{display:grid;grid-template-columns:30px repeat(var(--n),64px);gap:4px;align-items:center}
+.hg .k{font:11px var(--sans);color:var(--mut)}
+.hg .p{background:var(--soft);border-radius:4px;text-align:center;padding:3px 0;color:#374151}
+.hg .a{text-align:center;padding:3px 0}.hg .a b{font-weight:700;font-size:12px}.hg .a i{font-style:normal;color:var(--mut);font-size:10px;margin-left:3px}
+.hg .a.dev b{color:var(--bad)}
+.hg .pv{display:flex;justify-content:center}.hg .pv .play{margin:0}
+.ht{margin-top:6px}
+.th,.tr{display:grid;grid-template-columns:38px 28px 50px 1fr 40px 20px;gap:6px;align-items:center}
+.th{font-size:10px;color:var(--mut);padding:6px 0;border-bottom:1px solid var(--line)}
+.tr{font:11px var(--mono);padding:11px 0;border-bottom:1px solid #eef0f2}
+.tr .p{color:var(--mut)}
+.tr .a{font-weight:700;font-size:12px}.tr .a em{font-style:normal;color:var(--bad)}
+.tr .r{color:var(--mut2)}
+.tr .play{margin:0}
+.same{background:#fafbfc;margin:0 -12px;padding:0 12px}
+.empty{flex:1;display:flex;align-items:center;justify-content:center;color:#9ca3af}
+.pop{position:absolute;top:50px;left:74px;width:340px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 48px #11182733;padding:16px;z-index:5}
+.pop header{display:flex;justify-content:space-between;align-items:center}
+.pop h3{margin:0;font-size:18px}
+.lnk{font-size:12px;font-weight:600;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:5px 14px;background:#fff;white-space:nowrap}
+.term{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:12px 0 14px;display:flex;align-items:center;gap:8px}
+.term em{font-style:normal;background:#ecfdf5;color:#047857;border-radius:10px;padding:1px 8px;font-size:11px}
+.term .lnk{margin-left:auto}
+.pf{display:grid;grid-template-columns:52px 1fr;gap:7px 0;font-size:13px}.pf dt{color:var(--mut2)}.pf dd{margin:0}
+.met{display:flex;gap:6px;margin:14px 0}
+.met div{flex:1;background:var(--soft);padding:8px 4px;text-align:center;border-radius:6px}
+.met b{display:block;font:17px var(--mono)}.met small{font-size:11px;color:var(--mut2)}
+.unbind{border:1px solid #f1b5b5;color:var(--bad);border-radius:8px;text-align:center;padding:9px}
+.trio{display:flex;gap:16px;flex-wrap:wrap}
+.trio figure{margin:0}
+.trio figcaption{color:var(--mut2);margin:0 0 6px}
+.trio .rail{flex:none;width:370px;height:620px;border:1px solid #d5d8dd;border-radius:10px;overflow:hidden}
+.rules{background:#fff;border:1px solid #d5d8dd;border-radius:10px;padding:14px 20px 14px 34px;margin:0;line-height:1.9}
+</style>
+</head>
+<body>
+<div class="page">
+<h1>资料挂学员名 · 历史自动弹出</h1>
+<p class="lead">教练网页端 · 计划编排 · 屏幕稿 2026-12-09，David 当天定稿。示例数据为虚构。只画改动处，日卡内部与沟通栏内容照现状。</p>
+<div id="shots"><section class="shot"><div class="cap"><i>①</i><b>正在输动作名</b><span>右栏还在「沟通」</span></div><div class="fit"><div class="frame"><div class="app"><div class="nav"><small>工作区</small><a>总览<em>15</em></a><a class="on">计划编排<em>3</em></a><a>动作库</a><a>追踪</a></div><div class="work"><div class="top"><span class="wm">MEETPR</span>
+<span class="stu "><small>学员</small>周远<u>▾</u></span>
+<span class="pill"><small>周期</small>12.1 · 11-30 · 12 周 ▾</span><span class="lbl">学员正在练</span><span class="pill">学员进度 4/19 · W2D2</span>
+<span class="grow"></span><span class="ghost">反馈</span><span class="pub">已发布给 周远</span><span class="cta">更新计划</span>
+</div><div class="body"><div class="grid"><div class="week"><div class="cell rest">休息日</div>
+<div class="cell"><div class="brick"><span>坐姿哑铃推举</span><span>4×12 @6 ✓</span></div><div class="brick"><span>俯身飞鸟</span><span>4×12 @6 ✓</span></div></div>
+<div class="cell"><div class="brick"><span>绳索臂屈伸</span><span>4×12 @6 ✓</span></div><div class="brick"><span>哑铃二头弯举</span><span>4×12 @6 ✓</span></div></div>
+<div class="cell rest">休息日</div></div><div class="card"><header><b>W2 · D2</b><span>周二 12/8</span><span class="grow"></span><span class="mv">→ 后移…</span><span>Esc 收起</span></header>
+<div class="sec"><span>主项及变式</span><small>4 组</small></div><div class="row sel"><span class="n">1</span><div><div class="name-in"><span class="in focus caret">传统硬</span><div class="dd"><div class="on">传统硬拉<small>↵</small></div><div>传统硬拉（垫高）</div><div>传统硬拉（暂停）</div></div></div><div class="sr"><span class="in"></span> 组 × <span class="in"></span> 次</div></div><div class="tb"><div><span class="sel2 ">不设强度 ▾</span></div><div><span class="sel2 ">重量 ▾</span></div></div><div class="note">备注</div></div>
+<div class="row "><span class="n">2</span><div><div class="nm">窄握卧推</div><div class="sr"><span class="in">4</span> 组 × <span class="in">8</span> 次</div></div><div class="tb"><div><span class="sel2 ">不设强度 ▾</span></div><div><span class="sel2 v">重量 ▾</span><span class="in">110</span></div></div><div class="note">备注</div></div>
+<div class="add">＋ 主项/主项变式</div>
+<div class="sec"><span>辅助项</span><small>8 组</small></div>
+<div class="row "><span class="n">3</span><div><div class="nm">绳索臂屈伸</div><div class="sr"><span class="in">4</span> 组 × <span class="in">12</span> 次</div></div><div class="tb"><div><span class="sel2 v">RPE ▾</span></div><div><span class="sel2 ">重量 ▾</span></div></div><div class="note">备注</div></div>
+<div class="row "><span class="n">4</span><div><div class="nm">哑铃二头弯举</div><div class="sr"><span class="in">4</span> 组 × <span class="in">12</span> 次</div></div><div class="tb"><div><span class="sel2 v">RPE ▾</span></div><div><span class="sel2 ">重量 ▾</span></div></div><div class="note">备注</div></div></div></div><div class="rail"><div class="rh"><a class="on">沟通</a><a class="">历史</a><small>周远</small><span class="sq">›</span></div><div class="rb"><div class="q"><div class="d"><span>‹ 12/08 周二 ›</span><span>2 段待看</span></div>
+<div class="v"><i>▶</i>传统硬拉 · 第 3 组 125×5<em>待看</em></div><div class="v"><i>▶</i>窄握卧推 · 第 4 组 110×8<em>待看</em></div></div>
+<div class="tl"><time>12/08 19:42</time><div class="bub">教练，今天硬拉最后一组腰有点紧</div><div class="bub me">看到了，下周先不加重量，我看下视频</div></div>
+<div class="comp"><span>发消息…</span><span>↵</span></div></div></div></div></div></div></div></div></section><section class="shot"><div class="cap"><i>②</i><b>选定动作名，历史自己出来</b><span>光标落到组数，右栏已切到「历史」；11/25 那天排了两块硬拉，显示两条</span></div><div class="fit"><div class="frame"><div class="app"><div class="nav"><small>工作区</small><a>总览<em>15</em></a><a class="on">计划编排<em>3</em></a><a>动作库</a><a>追踪</a></div><div class="work"><div class="top"><span class="wm">MEETPR</span>
+<span class="stu "><small>学员</small>周远<u>▾</u></span>
+<span class="pill"><small>周期</small>12.1 · 11-30 · 12 周 ▾</span><span class="lbl">学员正在练</span><span class="pill">学员进度 4/19 · W2D2</span>
+<span class="grow"></span><span class="ghost">反馈</span><span class="pub">已发布给 周远</span><span class="cta">更新计划</span>
+</div><div class="body"><div class="grid"><div class="week"><div class="cell rest">休息日</div>
+<div class="cell"><div class="brick"><span>坐姿哑铃推举</span><span>4×12 @6 ✓</span></div><div class="brick"><span>俯身飞鸟</span><span>4×12 @6 ✓</span></div></div>
+<div class="cell"><div class="brick"><span>绳索臂屈伸</span><span>4×12 @6 ✓</span></div><div class="brick"><span>哑铃二头弯举</span><span>4×12 @6 ✓</span></div></div>
+<div class="cell rest">休息日</div></div><div class="card"><header><b>W2 · D2</b><span>周二 12/8</span><span class="grow"></span><span class="mv">→ 后移…</span><span>Esc 收起</span></header>
+<div class="sec"><span>主项及变式</span><small>4 组</small></div><div class="row sel"><span class="n">1</span><div><div class="nm">传统硬拉</div><div class="sr"><span class="in focus caret"></span> 组 × <span class="in"></span> 次</div></div><div class="tb"><div><span class="sel2 ">不设强度 ▾</span></div><div><span class="sel2 ">重量 ▾</span></div></div><div class="note">备注</div></div>
+<div class="row "><span class="n">2</span><div><div class="nm">窄握卧推</div><div class="sr"><span class="in">4</span> 组 × <span class="in">8</span> 次</div></div><div class="tb"><div><span class="sel2 ">不设强度 ▾</span></div><div><span class="sel2 v">重量 ▾</span><span class="in">110</span></div></div><div class="note">备注</div></div>
+<div class="add">＋ 主项/主项变式</div>
+<div class="sec"><span>辅助项</span><small>8 组</small></div>
+<div class="row "><span class="n">3</span><div><div class="nm">绳索臂屈伸</div><div class="sr"><span class="in">4</span> 组 × <span class="in">12</span> 次</div></div><div class="tb"><div><span class="sel2 v">RPE ▾</span></div><div><span class="sel2 ">重量 ▾</span></div></div><div class="note">备注</div></div>
+<div class="row "><span class="n">4</span><div><div class="nm">哑铃二头弯举</div><div class="sr"><span class="in">4</span> 组 × <span class="in">12</span> 次</div></div><div class="tb"><div><span class="sel2 v">RPE ▾</span></div><div><span class="sel2 ">重量 ▾</span></div></div><div class="note">备注</div></div></div></div><div class="rail"><div class="rh"><a class="">沟通</a><a class="on">历史</a><small>周远</small><span class="sq">›</span></div><div class="rb"><div class="crumbs"><b>传统硬拉</b></div><div class="hh"><b>近 5 次</b><small>e1RM 142.5</small></div><div class="he"><div class="hd">12/02 · 3×5</div><div class="hg" style="--n:3"><span class="k">计划</span><span class="p">120</span><span class="p">120</span><span class="p">120</span><span class="k">实际</span><span class="a"><b>120</b><i>@7</i></span><span class="a"><b>120</b><i>@7.5</i></span><span class="a"><b>120</b><i>@8</i></span><span></span><span></span><span></span><span class="pv"><span class="play">▶</span></span></div></div><div class="same"><div class="he"><div class="hd">11/25 · 1×3</div><div class="hg" style="--n:1"><span class="k">计划</span><span class="p">@8.5</span><span class="k">实际</span><span class="a"><b>127.5</b><i>@8.5</i></span><span></span><span class="pv"><span class="play">▶</span></span></div></div><div class="he"><div class="hd">11/25 · 3×5</div><div class="hg" style="--n:3"><span class="k">计划</span><span class="p">112.5</span><span class="p">112.5</span><span class="p">112.5</span><span class="k">实际</span><span class="a dev"><b>110</b><i>@7</i></span><span class="a dev"><b>110</b><i>@7</i></span><span class="a dev"><b>110</b><i>@7</i></span></div></div></div><div class="he"><div class="hd">11/18 · 3×5</div><div class="hg" style="--n:3"><span class="k">计划</span><span class="p">117.5</span><span class="p">117.5</span><span class="p">117.5</span><span class="k">实际</span><span class="a"><b>117.5</b><i>@7.5</i></span><span class="a"><b>117.5</b><i>@8</i></span><span class="a dev"><b>115×4</b><i>@9</i></span></div></div><div class="he"><div class="hd">11/11 · 3×5</div><div class="hg" style="--n:3"><span class="k">计划</span><span class="p">115</span><span class="p">115</span><span class="p">115</span><span class="k">实际</span><span class="a"><b>115</b><i>@7</i></span><span class="a"><b>115</b><i>@7</i></span><span class="a"><b>115</b><i>@7.5</i></span><span></span><span></span><span></span><span class="pv"><span class="play">▶</span></span></div></div></div></div></div></div></div></div></div></section><section class="shot"><div class="cap"><i>③</i><b>点学员名，弹出资料卡</b><span>解绑在卡底；右栏不受影响</span></div><div class="fit"><div class="frame"><div class="app"><div class="nav"><small>工作区</small><a>总览<em>15</em></a><a class="on">计划编排<em>3</em></a><a>动作库</a><a>追踪</a></div><div class="work"><div class="top"><span class="wm">MEETPR</span>
+<span class="stu open"><small>学员</small>周远<u>▾</u></span>
+<span class="pill"><small>周期</small>12.1 · 11-30 · 12 周 ▾</span><span class="lbl">学员正在练</span><span class="pill">学员进度 4/19 · W2D2</span>
+<span class="grow"></span><span class="ghost">反馈</span><span class="pub">已发布给 周远</span><span class="cta">更新计划</span>
+<div class="pop"><header><h3>周远</h3><span class="lnk">修改学员备注</span></header>
+<div class="term"><span>服务至 <b>2027/01/31</b></span><em>还剩 53 天</em><span class="lnk">修改</span></div>
+<dl class="pf"><dt>基础</dt><dd>男 · 28 岁 · 175cm · 83kg · 训练 3 年</dd><dt>年限</dt><dd>3 年 · 每周 4 天</dd><dt>风格</dt><dd>低杠 · 传统 · 宽距</dd><dt>1RM</dt><dd>S 150 / B 105 / D 190</dd><dt>伤病</dt><dd>无</dd><dt>备赛</dt><dd>暂不备赛</dd></dl>
+<div class="met"><div><b>148.5</b><small>深蹲 e1RM</small></div><div><b>104.0</b><small>卧推 e1RM</small></div><div><b>142.5</b><small>硬拉 e1RM</small></div></div>
+<div class="unbind">解绑</div></div></div><div class="body"><div class="grid"><div class="week"><div class="cell rest">休息日</div>
+<div class="cell"><div class="brick"><span>坐姿哑铃推举</span><span>4×12 @6 ✓</span></div><div class="brick"><span>俯身飞鸟</span><span>4×12 @6 ✓</span></div></div>
+<div class="cell"><div class="brick"><span>绳索臂屈伸</span><span>4×12 @6 ✓</span></div><div class="brick"><span>哑铃二头弯举</span><span>4×12 @6 ✓</span></div></div>
+<div class="cell rest">休息日</div></div><div class="card"><header><b>W2 · D2</b><span>周二 12/8</span><span class="grow"></span><span class="mv">→ 后移…</span><span>Esc 收起</span></header>
+<div class="sec"><span>主项及变式</span><small>4 组</small></div><div class="row "><span class="n">1</span><div><div class="nm">传统硬拉</div><div class="sr"><span class="in">3</span> 组 × <span class="in">5</span> 次</div></div><div class="tb"><div><span class="sel2 ">不设强度 ▾</span></div><div><span class="sel2 v">重量 ▾</span><span class="in">125</span></div></div><div class="note">备注</div></div>
+<div class="row "><span class="n">2</span><div><div class="nm">窄握卧推</div><div class="sr"><span class="in">4</span> 组 × <span class="in">8</span> 次</div></div><div class="tb"><div><span class="sel2 ">不设强度 ▾</span></div><div><span class="sel2 v">重量 ▾</span><span class="in">110</span></div></div><div class="note">备注</div></div>
+<div class="add">＋ 主项/主项变式</div>
+<div class="sec"><span>辅助项</span><small>8 组</small></div>
+<div class="row "><span class="n">3</span><div><div class="nm">绳索臂屈伸</div><div class="sr"><span class="in">4</span> 组 × <span class="in">12</span> 次</div></div><div class="tb"><div><span class="sel2 v">RPE ▾</span></div><div><span class="sel2 ">重量 ▾</span></div></div><div class="note">备注</div></div>
+<div class="row "><span class="n">4</span><div><div class="nm">哑铃二头弯举</div><div class="sr"><span class="in">4</span> 组 × <span class="in">12</span> 次</div></div><div class="tb"><div><span class="sel2 v">RPE ▾</span></div><div><span class="sel2 ">重量 ▾</span></div></div><div class="note">备注</div></div></div></div><div class="rail"><div class="rh"><a class="on">沟通</a><a class="">历史</a><small>周远</small><span class="sq">›</span></div><div class="rb"><div class="q"><div class="d"><span>‹ 12/08 周二 ›</span><span>2 段待看</span></div>
+<div class="v"><i>▶</i>传统硬拉 · 第 3 组 125×5<em>待看</em></div><div class="v"><i>▶</i>窄握卧推 · 第 4 组 110×8<em>待看</em></div></div>
+<div class="tl"><time>12/08 19:42</time><div class="bub">教练，今天硬拉最后一组腰有点紧</div><div class="bub me">看到了，下周先不加重量，我看下视频</div></div>
+<div class="comp"><span>发消息…</span><span>↵</span></div></div></div></div></div></div></div></div></section></div>
+
+<section class="shot">
+<div class="cap"><i>④</i><b>右栏的几种状态</b></div>
+<div class="trio" id="trio"><figure><figcaption>沟通（不变）</figcaption><div class="rail"><div class="rh"><a class="on">沟通</a><a class="">历史</a><small>周远</small><span class="sq">›</span></div><div class="rb"><div class="q"><div class="d"><span>‹ 12/08 周二 ›</span><span>2 段待看</span></div>
+<div class="v"><i>▶</i>传统硬拉 · 第 3 组 125×5<em>待看</em></div><div class="v"><i>▶</i>窄握卧推 · 第 4 组 110×8<em>待看</em></div></div>
+<div class="tl"><time>12/08 19:42</time><div class="bub">教练，今天硬拉最后一组腰有点紧</div><div class="bub me">看到了，下周先不加重量，我看下视频</div></div>
+<div class="comp"><span>发消息…</span><span>↵</span></div></div></div></figure><figure><figcaption>历史 · 还没选过动作</figcaption><div class="rail"><div class="rh"><a class="">沟通</a><a class="on">历史</a><small>周远</small><span class="sq">›</span></div><div class="rb"><div class="empty">还没选动作</div></div></div></figure><figure><figcaption>历史 · 填了组数次数后继续收窄（现状保留）</figcaption><div class="rail"><div class="rh"><a class="">沟通</a><a class="on">历史</a><small>周远</small><span class="sq">›</span></div><div class="rb"><div class="crumbs"><span>传统硬拉</span>›<span>3 组</span>›<b>5 次</b></div><div class="hh"><b>近 5 次</b><small>e1RM 142.5</small></div><div class="he"><div class="hd">12/02 · 3×5</div><div class="hg" style="--n:3"><span class="k">计划</span><span class="p">120</span><span class="p">120</span><span class="p">120</span><span class="k">实际</span><span class="a"><b>120</b><i>@7</i></span><span class="a"><b>120</b><i>@7.5</i></span><span class="a"><b>120</b><i>@8</i></span><span></span><span></span><span></span><span class="pv"><span class="play">▶</span></span></div></div><div class="he"><div class="hd">11/25 · 3×5</div><div class="hg" style="--n:3"><span class="k">计划</span><span class="p">112.5</span><span class="p">112.5</span><span class="p">112.5</span><span class="k">实际</span><span class="a dev"><b>110</b><i>@7</i></span><span class="a dev"><b>110</b><i>@7</i></span><span class="a dev"><b>110</b><i>@7</i></span></div></div><div class="he"><div class="hd">11/18 · 3×5</div><div class="hg" style="--n:3"><span class="k">计划</span><span class="p">117.5</span><span class="p">117.5</span><span class="p">117.5</span><span class="k">实际</span><span class="a"><b>117.5</b><i>@7.5</i></span><span class="a"><b>117.5</b><i>@8</i></span><span class="a dev"><b>115×4</b><i>@9</i></span></div></div><div class="he"><div class="hd">11/11 · 3×5</div><div class="hg" style="--n:3"><span class="k">计划</span><span class="p">115</span><span class="p">115</span><span class="p">115</span><span class="k">实际</span><span class="a"><b>115</b><i>@7</i></span><span class="a"><b>115</b><i>@7</i></span><span class="a"><b>115</b><i>@7.5</i></span><span></span><span></span><span></span><span class="pv"><span class="play">▶</span></span></div></div><div class="he"><div class="hd">11/04 · 3×5</div><div class="hg" style="--n:3"><span class="k">计划</span><span class="p">112.5</span><span class="p">112.5</span><span class="p">112.5</span><span class="k">实际</span><span class="a"><b>112.5</b><i>@6.5</i></span><span class="a"><b>112.5</b><i>@7</i></span><span class="a"><b>112.5</b><i>@7</i></span></div></div></div></div></figure></div>
+</section>
+
+<section class="shot">
+<div class="cap"><i>⑤</i><b>切换规则</b><span>看稿时一并过，不对的直接说</span></div>
+<ol class="rules">
+<li>动作行有了动作名并成为当前行，右栏切到「历史」：新选完名字，或点进已有动作的行。换一行，历史跟着换。</li>
+<li>右栏收着的时候也自动展开。</li>
+<li>打开视频切回「沟通」（现状）；收起日卡回「沟通」。</li>
+<li>教练自己点回「沟通」或自己收起右栏后，这张日卡收起前不再自动切。</li>
+<li>历史里一条 = 一块积木。同一天排了两块同名动作，显示两条。</li>
+<li>每条都分两排：计划、实际，一列一组，不用点开。实际和计划不一样的标红；计划没写重量的显示它的强度（如 @8.5）；哪一组有视频，播放键在那一列下面。</li>
+<li>填了组数、次数之后继续收窄的规则不变。</li>
+<li>资料卡点学员名打开，点卡外或 Esc 关闭。已解绑学员的卡底显示「已解绑 · 日期」，没有解绑按钮。</li>
+</ol>
+</section>
+</div>
+
+<script>const fit=()=>document.querySelectorAll(".fit").forEach(el=>{el.firstElementChild.style.zoom=Math.min(1,el.clientWidth/1280)});fit();addEventListener("resize",fit);</script>
+</body>
+</html>
