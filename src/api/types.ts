@@ -148,15 +148,31 @@ export interface ExerciseHistorySet {
   assumed: boolean
   has_video: boolean
   video_id?: string | null
+  /** Spec 080: set the system filled in (recent_bricks / filtered_sessions only). */
+  filled_by?: 'hold' | 'silent' | null
 }
 export interface ExerciseHistorySession {
   date: string
   prescribed?: { sets: number; reps: number }
+  /** backend spec 080: present on filtered_sessions from servers with recent_bricks. */
+  plan_exercise_id?: string
+  planned_sets?: PlanSetResponse[]
+  sets: ExerciseHistorySet[]
+}
+/** backend spec 080: one plan exercise on one training day, with its current plan_sets. */
+export interface ExerciseHistoryBrick {
+  date: string
+  plan_exercise_id: string
+  /** reps is null when the sets prescribe different reps; null overall without plan_sets. */
+  prescribed: { sets: number; reps: number | null } | null
+  planned_sets: PlanSetResponse[]
   sets: ExerciseHistorySet[]
 }
 export interface ExerciseStatsDetail {
   rep_prs: { reps: number; weight_kg: string; logged_at: string; source: 'imported' | 'logged' }[]
   recent_sessions: ExerciseHistorySession[]
+  /** backend spec 080; absent on older servers. */
+  recent_bricks?: ExerciseHistoryBrick[]
   filtered_sessions?: ExerciseHistorySession[]
   by_set_count: Record<string, { date: string; set_count: number; best_weight_kg: string; total_reps: number; completed_sets: number }[]>
   e1rm: { value: string; computed_at: string } | null

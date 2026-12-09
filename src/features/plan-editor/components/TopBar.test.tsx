@@ -30,11 +30,14 @@ describe('plan editor context bar', () => {
     setLocale('zh')
   })
 
-  it('shows the student as plain text without the old student menu', async () => {
+  it('disables the student name without a student and never brings back the old student menu', async () => {
     await act(async () => root.render(<TopBar studentName="王学员" planName="力量计划" published={false}
       statusText="" onPublish={vi.fn()} />))
     expect(host.textContent).toContain('王学员')
-    expect([...host.querySelectorAll('button')].some(button => button.textContent?.includes('王学员'))).toBe(false)
+    // Spec 042 §1.1: the name opens the profile card only when there is a current student.
+    const name = host.querySelector<HTMLButtonElement>('[data-student-profile-trigger]')!
+    expect(name.disabled).toBe(true)
+    expect(name.textContent).not.toContain('▾')
     await act(async () => host.querySelector<HTMLButtonElement>('[data-plan-menu-trigger]')!.click())
     expect(document.body.textContent).not.toContain('← 总览')
     expect(document.body.textContent).not.toContain('修改学员姓名')

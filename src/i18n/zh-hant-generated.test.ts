@@ -97,7 +97,7 @@ it('uses v2 reps terms only in repetition contexts', () => {
   expect(zhHant.sheetImport.remaining('__A__', 2)).toContain('2 次')
   expect(zhHant.common.countReps(2)).toBe('2 下')
   expect(zhHant.video.repCount(2)).toBe('2 下')
-  expect(zhHant.block.historyHint).toContain('近 5 次記錄；填了組數、下數')
+  expect(zhHant.block.recent).toBe('近 5 次')
   expect(zhHant.auth.rateLimited).toBe('嘗試次數過多，請稍後重試')
   expect(zhHant.stats.board.sessions(3)).toBe('3 次')
   expect(zhHant.stats.context.historyRecent(3, 2)).toContain('最近 2 次')

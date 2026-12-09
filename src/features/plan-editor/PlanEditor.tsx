@@ -3272,16 +3272,24 @@ export function PlanEditor(props: PlanEditorProps) {
     setLogsFailed, beforeUnbindPrevious, historyTarget, saving, publishingVisible, runWrite,
   ])
 
-  const historyRail = (<BlockHistory renderCommunication={props.renderCommunication} communicationOpen={props.communicationOpen} onCommunicationOpenChange={props.onCommunicationOpenChange} onAnnotationPrepared={props.onAnnotationPrepared} feedbackItems={studentFeedback.items} student={props.student} onStudentChanged={props.onStudentChanged} onBeforeUnbind={props.embedded?.beforeUnbind ?? confirmLeave} readOnly={studentEnded} datesFailed={props.embedded?.logsFailed ?? setLogsFailed} onRetryDates={props.embedded?.retryLogs ?? (() => setSetLogsRetry(value => value + 1))} days={dayFeedback.days} feedbackFailed={studentFeedback.failed} feedbackLoaded={!!studentFeedback.items && !studentFeedback.failed}
+  const historyRail = (<BlockHistory renderCommunication={props.renderCommunication} communicationOpen={props.communicationOpen} onCommunicationOpenChange={props.onCommunicationOpenChange} onAnnotationPrepared={props.onAnnotationPrepared} feedbackItems={studentFeedback.items} dayOpenKey={editingDay ? `${editingDay.wnum}:${editingDay.dow}` : null} readOnly={studentEnded} datesFailed={props.embedded?.logsFailed ?? setLogsFailed} onRetryDates={props.embedded?.retryLogs ?? (() => setSetLogsRetry(value => value + 1))} days={dayFeedback.days} feedbackFailed={studentFeedback.failed} feedbackLoaded={!!studentFeedback.items && !studentFeedback.failed}
           onRetryFeedback={studentFeedback.refresh} onFeedbackSent={item => { studentFeedback.append(item); if (studentFeedback.failed) void studentFeedback.refresh() }} onRefreshFeedback={studentFeedback.refresh}
           onOpenDay={openFeedbackDay} hoveredDayId={hoveredFeedbackDay} onHoverDay={setHoveredFeedbackDay}
           videos={props.videos} entries={videoFeedback.entries} feedback={feedback} onFeedbackChange={changeFeedback}
           onVideoViewed={props.onVideoViewed} onRefreshVideos={props.onRefreshVideos} onHighlight={setHighlightedVideo} studentId={props.studentId} studentName={studentName}
           row={(() => {
-            const row = editingDay && cellSelection ? resolvePlanCell(displayWeeks, cellSelection)?.row ?? null : null
+            // Logged rows and read-only plans have disabled inputs, so a click only selects the row:
+            // for those rows the selected row is the current row when no cell has the cursor.
+            const anchor = rowSelection.rowIds.size === 1 ? rowSelection.anchor : null
+            const selected = editingDay && !cellSelection && anchor && anchor.wnum === editingDay.wnum && anchor.dow === editingDay.dow
+              ? displayWeeks.find(week => week.num === anchor.wnum)?.days.find(day => day.dow === anchor.dow)?.rows.find(candidate => candidate.id === anchor.rowId)
+              : undefined
+            const row = !editingDay ? null
+              : cellSelection ? resolvePlanCell(displayWeeks, cellSelection)?.row ?? null
+              : selected && (selected.hasLogs || readOnly) ? selected : null
             return row && setsDraft?.rowId === row.id && setsDraft.value === '' ? { ...row, boxes: [] } : row
           })()}
-          profile={props.onboardingProfile} overview={props.exerciseStatsOverview} onVideos={props.onOpenVideos}
+          onVideos={props.onOpenVideos}
           onVideoVisibilityChange={open => {
             historyVideoOpen.current = open
             setPop(current => ({ ...current, visible: false }))
@@ -3292,7 +3300,7 @@ export function PlanEditor(props: PlanEditorProps) {
       onFocusCapture={event => activateCycle(event.target)} data-row-drag={rowDragState ?? undefined} onMouseDownCapture={event => {
       const target = event.target as HTMLElement
       activateCycle(target)
-      if (!target.closest('[data-previous-cycle]') && !target.closest('.block-layout-switch,.show-actuals,.feedback-toggle,.block-history,.block-cell,.block-context-menu,.ex-popover,[data-popover],[role="dialog"]')) {
+      if (!target.closest('[data-previous-cycle]') && !target.closest('.block-layout-switch,.show-actuals,.feedback-toggle,.block-history,.block-cell,.block-context-menu,.ex-popover,[data-popover],[role="dialog"],[data-student-profile-trigger]')) {
         closeBlockEditor(); setBlockMenu(null)
       }
     }} className={props.embedded ? "embedded-plan-editor" : "plan-editor"} style={props.embedded ? { display: 'contents' } : {
@@ -3304,6 +3312,8 @@ export function PlanEditor(props: PlanEditorProps) {
         undoNeedsRefresh={undoNeedsRefresh} onUndoShift={!readOnly && latestShift ? handleUndoPlanShift : undefined} />, update: () => { void handleSave() } })}
       {!props.embedded && <TopBar samplePreview={props.samplePreview} feedbackOpen={!!feedback} pendingVideoCount={studentEnded ? 0 : videoFeedback.entries.filter(entry => entry.video.viewed_at == null).length} onToggleFeedback={() => feedback ? changeFeedback(null) : openFeedbackVideo()} showActuals={showActuals} onToggleActuals={toggleActuals}
         studentName={studentName} planName={planName} published={published} publishedDirty={publishedDirty}
+        student={props.student} onStudentChanged={props.onStudentChanged} onBeforeUnbind={confirmLeave}
+        onboardingProfile={props.onboardingProfile} exerciseStatsOverview={props.exerciseStatsOverview}
         readOnly={readOnly} studentEnded={studentEnded} statusText={studentEnded ? S.workspace.studentRail.readOnly : visibleStatusText} onPublish={() => void handlePublish()}
         students={props.students} currentStudentId={props.currentStudentId} onSwitchStudent={guardLeaveId(props.onSwitchStudent)}
         plans={props.plans} currentPlanId={props.currentPlanId} onSwitchPlan={guardLeaveId(props.onSwitchPlan)}

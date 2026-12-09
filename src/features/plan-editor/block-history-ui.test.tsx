@@ -44,9 +44,9 @@ it('020 floats one video beside feedback, selects the historical video and resto
   await act(async () => { input.focus(); input.setSelectionRange(0, 1) })
   const rail = host.querySelector<HTMLElement>('[data-block-history]')!
   const width = getComputedStyle(rail).width
-  const records = [...rail.querySelectorAll<HTMLDetailsElement>('.history-session')]
+  const records = [...rail.querySelectorAll<HTMLElement>('.history-session')]
   const text = records.map(record => record.textContent)
-  await click(records[0].querySelector('summary button')!)
+  await click(records[0].querySelector('.history-video button')!)
   const player = host.querySelector<HTMLElement>('[role="dialog"][aria-label="训练视频"]')!
   expect(player).not.toBeNull()
   expect(rail.contains(player)).toBe(false)
@@ -60,10 +60,9 @@ it('020 floats one video beside feedback, selects the historical video and resto
   expect(player.textContent).toContain('210×3 @8')
   expect(player.querySelector('video')?.src).toContain('/first.mp4')
   await click(button('← 历史'))
-  const restored = [...rail.querySelectorAll<HTMLDetailsElement>('.history-session')]
+  const restored = [...rail.querySelectorAll<HTMLElement>('.history-session')]
   expect(restored.map(record => record.textContent)).toEqual(text)
-  await click(restored[1].querySelector('summary')!)
-  await click(restored[1].querySelectorAll('.history-set button')[1])
+  await click(restored[1].querySelectorAll('.history-video button')[1])
   expect(host.querySelectorAll('[role="dialog"][aria-label="训练视频"]')).toHaveLength(1)
   const nextPlayer = host.querySelector('[role="dialog"]')!
   expect(nextPlayer.querySelector('video')?.src).toContain('/second.mp4')
@@ -99,7 +98,7 @@ it.each([
   await act(async () => input.focus())
   const rail = host.querySelector<HTMLElement>('[data-block-history]')!
   vi.spyOn(rail, 'getBoundingClientRect').mockImplementation(() => ({ left: window.innerWidth - 296, top: 56, width: 296 } as DOMRect))
-  await click(rail.querySelector('summary button')!)
+  await click(rail.querySelector('.history-video button')!)
   const player = host.querySelector<HTMLElement>('[role="dialog"]')!
   const playerWidth = Number.parseFloat(player.style.width)
   expect(playerWidth).toBe(width === 1440 ? 405 : 237.375)
@@ -147,7 +146,7 @@ it.each(['before', 'after', 'progress'])('closes the video before a name field c
   await click(host.querySelector('[data-block-week="1"]')!)
   const input = host.querySelector<HTMLInputElement>('[data-c="name"] input')!
   await act(async () => (focusMode === 'after' ? host.querySelector<HTMLInputElement>('[data-c="reps"] input')! : input).focus())
-  await click(host.querySelector('.history-session summary button')!)
+  await click(host.querySelector('.history-session .history-video button')!)
   if (focusMode === 'after') await act(async () => input.focus())
   if (focusMode === 'progress') {
     const video = host.querySelector('video')!
@@ -176,7 +175,7 @@ it('020 selects only the opened historical video among separate prescriptions on
   await click(host.querySelector('[data-block-week="1"]')!)
   await act(async () => host.querySelector<HTMLInputElement>('[data-c="reps"] input')!.focus())
   const records = host.querySelectorAll('.history-session')
-  await click(records[1].querySelector('summary button')!)
+  await click(records[1].querySelector('.history-video button')!)
   expect(host.querySelector('[data-feedback-mode]')).not.toBeNull()
   expect(host.querySelectorAll('[data-feedback-video].selected')).toHaveLength(1)
   expect(host.querySelector('[data-feedback-video="other-video"]')?.classList.contains('selected')).toBe(true)
@@ -349,4 +348,117 @@ it('applies the selected training weekdays to every week of an empty seven-day d
   }
   await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', {key:'s', metaKey:true, bubbles:true, cancelable:true})))
   expect(onSave.mock.calls.at(-1)?.[0][1].days.filter(day => day.dayType === 'training').map(day => day.dow)).toEqual([0,1,3,4])
+})
+
+// ---- Spec 042 §2 / §4: history entries with plan and actual rows ----
+const planned = (set_number: number, fields: Record<string, unknown>) => ({ id: `ps-${set_number}`, plan_exercise_id: 'pe', set_number, target_reps: 5, target_reps_max: null,
+  intensity_mode: 'weight', target_value: '0', load_mode: null, set_type: 'working', rest_seconds: null, coach_note: null, created_at: '2026-10-01T00:00:00Z', ...fields })
+const logged = (set_index: number, weight_kg: string, reps = 5, extra: Record<string, unknown> = {}) => ({ set_index, weight_kg, reps, rpe: '7', completed: true, failed: false, assumed: false, has_video: false, video_id: null, ...extra })
+const bricks = [
+  // Same day, two blocks of one exercise: a single at RPE 8.5, then a weighted back-off.
+  { date: '2026-11-25', plan_exercise_id: 'top', prescribed: { sets: 1, reps: 3 },
+    planned_sets: [planned(1, { target_reps: 3, intensity_mode: 'rpe', target_value: '8.5', load_mode: 'rpe', target_rpe: '8.5' })],
+    sets: [logged(0, '127.5', 3, { rpe: '8.5', has_video: true, video_id: 'top-video' })] },
+  { date: '2026-11-25', plan_exercise_id: 'backoff', prescribed: { sets: 3, reps: 5 },
+    planned_sets: [1, 2, 3].map(n => planned(n, { target_weight: '112.5', target_value: '112.5' })),
+    sets: [logged(0, '110'), logged(1, '112.5'), logged(2, '112.5', 4, { rpe: '9' })] },
+  { date: '2026-11-18', plan_exercise_id: 'volume', prescribed: { sets: 5, reps: 5 },
+    planned_sets: [1, 2, 3, 4, 5].map(n => planned(n, { target_weight: '100', target_value: '100' })),
+    sets: [logged(0, '100'), logged(1, '100'), logged(2, '100', 5, { completed: false }), logged(3, '100'), logged(4, '100'), logged(5, '90', 8, { actual_rir: 2, rpe: null })] },
+  { date: '2026-11-11', plan_exercise_id: 'added', prescribed: null, planned_sets: [], sets: [logged(0, '80', 6), logged(1, '80', 6)] },
+]
+const stubStats = (body: Record<string, unknown>) => vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+  requests.push(url)
+  return new Response(JSON.stringify(url.includes('/uploads/') ? { url: '/training.mp4' } : { rep_prs: [], by_set_count: {}, e1rm: null, ...body }), { status: 200 })
+}))
+const openHistory = async (level: 'exercise' | 'filtered') => {
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentId="student" studentName="学员" planName="Block" planStartDate="2026-10-19" />))
+  await click(host.querySelector('[data-block-week="1"]')!)
+  await act(async () => host.querySelector<HTMLInputElement>('[data-c="reps"] input')!.focus())
+  if (level === 'exercise') await click(button('相扑硬拉'))
+  return host.querySelector<HTMLElement>('[data-block-history]')!
+}
+const rowText = (entry: Element, cls: string) => [...entry.querySelectorAll(`.${cls}`)].map(el => el.textContent)
+
+it('042 shows "no exercise yet" instead of the student profile before any exercise is selected', async () => {
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentId="student" studentName="学员" planName="Block" planStartDate="2026-10-19" />))
+  const rail = host.querySelector<HTMLElement>('[data-block-history]')!
+  expect(rail.textContent).toContain('还没选动作')
+  expect(rail.querySelector('.student-profile')).toBeNull()
+  expect(rail.textContent).not.toContain('解绑')
+  expect(rail.textContent).not.toContain('点开一天、选中一个动作')
+})
+
+it('042 renders one entry per block with plan and actual rows, deviations in red and no top set', async () => {
+  stubStats({ recent_sessions: [], recent_bricks: bricks })
+  const rail = await openHistory('exercise')
+  expect(requests.some(url => url.endsWith('exercise_id=sumo'))).toBe(true)
+  const entries = [...rail.querySelectorAll('.history-session')]
+  expect(entries.map(entry => entry.querySelector('.history-entry-title')?.textContent)).toEqual(['11/25 · 1×3', '11/25 · 3×5', '11/18 · 5×5', '11/11 · 2 组'])
+  expect(rail.querySelector('details')).toBeNull()
+  expect(rail.textContent).not.toContain('顶组')
+  // Two blocks on the same day are visually grouped.
+  expect(entries[0].classList.contains('same-day')).toBe(true)
+  expect(entries[1].classList.contains('same-day')).toBe(true)
+  // RPE-only plan falls back to its intensity; the actual RPE follows in small type.
+  expect(rowText(entries[0], 'history-plan')).toEqual(['@8.5'])
+  expect(rowText(entries[0], 'history-actual')).toEqual(['127.5@8.5'])
+  // Weight plan: weight shown; off-plan weight and short reps are red; reps shown only when they differ.
+  expect(rowText(entries[1], 'history-plan')).toEqual(['112.5', '112.5', '112.5'])
+  expect(rowText(entries[1], 'history-actual')).toEqual(['110@7', '112.5@7', '112.5×4@9'])
+  expect([...entries[1].querySelectorAll('.history-actual')].map(el => el.classList.contains('off'))).toEqual([true, false, true])
+  // Video button sits under the column of the set that has it, and plays it.
+  const videos = [...entries[0].querySelectorAll('.history-video')]
+  expect(videos).toHaveLength(1)
+  expect(entries[1].querySelector('.history-video')).toBeNull()
+  // Five planned sets + one extra: segments of at most four columns, each with both labels.
+  const grids = [...entries[2].querySelectorAll('.history-grid')]
+  expect(grids.map(grid => [...grid.querySelectorAll('.history-k')].map(k => k.textContent))).toEqual([['计划', '实际'], ['计划', '实际']])
+  expect(grids.map(grid => grid.querySelectorAll('.history-actual').length)).toEqual([4, 2])
+  expect(rowText(grids[1], 'history-plan')).toEqual(['100', '+1'])
+  expect(grids[0].querySelectorAll('.history-actual')[2].classList.contains('missed')).toBe(true)
+  const extra = grids[1].querySelectorAll('.history-actual')[1]
+  expect(extra.classList.contains('added')).toBe(true)
+  expect(extra.textContent).toBe('90×8RIR 2')
+  // Student-added exercise: plan label kept, plan cells blank.
+  expect(rowText(entries[3], 'history-k')).toEqual(['计划', '实际'])
+  expect(rowText(entries[3], 'history-plan')).toEqual(['', ''])
+  expect(rowText(entries[3], 'history-actual')).toEqual(['80×6@7', '80×6@7'])
+  await click(videos[0].querySelector('button')!)
+  expect(host.querySelector('[role="dialog"][aria-label="训练视频"]')).not.toBeNull()
+  expect(host.querySelector('[data-feedback-video="top-video"]')?.classList.contains('selected')).toBe(true)
+})
+
+it('042 narrows with filtered_sessions and keeps the same entry layout', async () => {
+  const backoff = bricks[1]
+  stubStats({ recent_sessions: [], recent_bricks: bricks, filtered_sessions: [{ ...backoff, prescribed: { sets: 3, reps: 5 } }] })
+  const rail = await openHistory('filtered')
+  expect(requests.some(url => url.endsWith('exercise_id=sumo&sets=4&reps=3'))).toBe(true)
+  const entries = [...rail.querySelectorAll('.history-session')]
+  expect(entries).toHaveLength(1)
+  expect(entries[0].querySelector('.history-entry-title')?.textContent).toBe('11/25 · 3×5')
+  expect(rowText(entries[0], 'history-plan')).toEqual(['112.5', '112.5', '112.5'])
+})
+
+it('042 falls back to recent_sessions on an old backend: one entry per date with only the actual row', async () => {
+  stubStats({ recent_sessions: [{ date: '2026-11-25', sets: [logged(0, '127.5', 3), logged(0, '110'), logged(1, '110')] }] })
+  const rail = await openHistory('exercise')
+  const entries = [...rail.querySelectorAll('.history-session')]
+  expect(entries).toHaveLength(1)
+  expect(rowText(entries[0], 'history-k')).toEqual(['实际'])
+  expect(entries[0].querySelectorAll('.history-plan')).toHaveLength(0)
+  expect(entries[0].querySelector('.history-entry-title')?.textContent).toBe('11/25 · 3 组')
+  expect(rail.querySelector('[role="alert"]')).toBeNull()
+})
+
+it('042 §4.3 shows a system-filled set as the plan value in the 041 dashed style, never red', async () => {
+  stubStats({ recent_sessions: [], recent_bricks: [{ date: '2026-11-25', plan_exercise_id: 'filled', prescribed: { sets: 2, reps: 5 },
+    planned_sets: [1, 2].map(n => planned(n, { target_weight: '112.5', target_value: '112.5' })),
+    sets: [logged(0, '112.5'), logged(1, '100', 5, { assumed: true, filled_by: 'hold', rpe: null })] }] })
+  const rail = await openHistory('exercise')
+  const cells = [...rail.querySelectorAll('.history-actual')]
+  expect(cells.map(cell => cell.textContent)).toEqual(['112.5@7', '112.5'])
+  expect(cells[1].classList.contains('filled')).toBe(true)
+  expect(cells[1].classList.contains('off')).toBe(false)
+  expect(cells[1].getAttribute('title')).toBe('系统补齐')
 })

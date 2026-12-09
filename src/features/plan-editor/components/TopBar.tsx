@@ -1,7 +1,8 @@
 import { Wordmark } from '../../../components/Wordmark'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { PlanShiftSummary, PlanStatus } from '../../../api/types'
+import type { CoachStudent, ExerciseStatsOverview, PlanShiftSummary, PlanStatus, StudentOnboardingProfile } from '../../../api/types'
+import { StudentProfileCard, type StudentProfileProps } from './StudentProfile'
 import { planShiftNoticeText, type StudentPlanCursor } from '../mapping'
 import { mmdd, todayISO } from './PlanCalendarControls'
 import { S } from '../../../i18n/strings'
@@ -66,6 +67,12 @@ interface Props {
   undoNeedsRefresh?: boolean
   onUndoShift?: () => void | Promise<void>
   studentPlanCursor?: StudentPlanCursor | null
+  /** Spec 042 §1: profile card behind the student name. */
+  student?: CoachStudent
+  onStudentChanged?: StudentProfileProps['onChanged']
+  onBeforeUnbind?: StudentProfileProps['onBeforeUnbind']
+  onboardingProfile?: StudentOnboardingProfile | null
+  exerciseStatsOverview?: ExerciseStatsOverview | null
 }
 
 
@@ -95,7 +102,9 @@ export function TopBar(p: Props) {
     <div className="plan-context-bar block-topbar" data-plan-context-bar="" aria-label={S.editor.planContext}
       style={{ height:56, flex:'0 0 56px', flexWrap:'nowrap', overflowX:'auto', overflowY:'hidden', whiteSpace:'nowrap' }}>
       <Wordmark /><span className="plan-context-divider" />
-      <span className="block-student-name" title={p.studentName}><small>{S.block.student}</small> {p.studentName}{p.samplePreview && <small className="sample-label">{S.workspace.overview.sampleLabel}</small>}</span>
+      {p.samplePreview ? <span className="block-student-name" title={p.studentName}><small>{S.block.student}</small> {p.studentName}<small className="sample-label">{S.workspace.overview.sampleLabel}</small></span>
+        : <StudentProfileCard student={p.student} studentName={p.studentName} onChanged={p.onStudentChanged} onBeforeUnbind={p.onBeforeUnbind}
+          profile={p.onboardingProfile} overview={p.exerciseStatsOverview} />}
       <button ref={planAnchor} data-plan-menu-trigger="" title={p.planName} aria-expanded={menu === 'plan'} aria-haspopup="menu" onClick={() => setMenu(menu === 'plan' ? null : 'plan')}><small>{S.block.cycle}</small> {p.planName}{p.planStartDate ? ` · ${mmdd(p.planStartDate)}` : ''}{p.weeksCount ? ` · ${S.common.countWeeks(p.weeksCount)}` : ''} ▾</button>
       {p.handoffLabel && <small role="status" data-plan-handoff="" title={p.handoffLabel}>{p.handoffLabel}</small>}
       {p.studentProgress && <button type="button" data-student-progress="" disabled={!p.onOpenStudentCurrent} onClick={() => void p.onOpenStudentCurrent?.()} title={S.workspace.handoff.openCurrent}>

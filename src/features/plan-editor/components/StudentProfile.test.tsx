@@ -78,10 +78,11 @@ it('024 sets a past service date via PUT, shows the response and retains it on r
   try {
     await act(async () => render())
     const header = host.querySelector('.student-profile > header')!
-    expect(header.nextElementSibling?.textContent).toBe('备注只有你看得到，学员 App 里的名字不变')
-    expect(header.nextElementSibling?.nextElementSibling?.classList.contains('service-term-card')).toBe(true)
+    // Spec 042 §1.3.1: the alias hint shows only while the alias is being edited.
+    expect(host.textContent).not.toContain('备注只有你看得到，学员 App 里的名字不变')
+    expect(header.nextElementSibling?.classList.contains('service-term-card')).toBe(true)
     await act(async () => button('设置服务期').click())
-    expect(header.nextElementSibling?.nextElementSibling?.classList.contains('service-term-card')).toBe(true)
+    expect(header.nextElementSibling?.classList.contains('service-term-card')).toBe(true)
     const input = host.querySelector<HTMLInputElement>('input[type=date]')!
     expect(input).not.toBeNull()
     expect(input.min).toBe('')
