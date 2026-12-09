@@ -114,12 +114,21 @@ export function projectBlockGrid(grid: BlockGrid, layout: BlockLayout) {
 }
 /** Calendar offsets remain storage coordinates; Dx is only a projection. */
 export function buildBlockGrid(weeks: readonly Week[], startDate?: string | null, weekdays: readonly number[] = [], extraWeekdays: readonly number[] = [], showRestDays = false): BlockGrid {
-  const days = weeks.map(week => week.days.filter(day => isBlockOccupiedDay(day)).slice().sort((a, b) => {
-    if (!startDate) return a.dow - b.dow
-    return recommendedDateForDay(startDate, week.num, a).localeCompare(recommendedDateForDay(startDate, week.num, b)) || a.dow - b.dow
-  }))
-  const weekdayOf = (day: DayCol, index: number) => startDate
-    ? (addDays(recommendedDateForDay(startDate, weeks[index].num, day), 0).getDay() + 6) % 7 : day.dow
+  const schedule = weeks.map(week => {
+    const dates = new Map<DayCol, string>()
+    const weekdays = new Map<DayCol, number>()
+    const occupied = week.days.filter(isBlockOccupiedDay)
+    for (const day of occupied) {
+      if (!startDate) { weekdays.set(day, day.dow); continue }
+      const date = recommendedDateForDay(startDate, week.num, day)
+      dates.set(day, date)
+      weekdays.set(day, (addDays(date, 0).getDay() + 6) % 7)
+    }
+    occupied.sort((a, b) => (startDate ? dates.get(a)!.localeCompare(dates.get(b)!) : 0) || a.dow - b.dow)
+    return { occupied, weekdays }
+  })
+  const days = schedule.map(week => week.occupied)
+  const weekdayOf = (day: DayCol, index: number) => schedule[index].weekdays.get(day)!
   const extras = [...new Set(extraWeekdays)].filter(weekday => !weekdays.includes(weekday)
     && days.some((week, index) => week.some(day => weekdayOf(day, index) === weekday)))
   const baseDays = days.map((week, index) => week.filter(day => !extras.includes(weekdayOf(day, index))))
@@ -129,9 +138,7 @@ export function buildBlockGrid(weeks: readonly Week[], startDate?: string | null
     baseDays.forEach((weekDays, index) => {
       const day = weekDays[dx]
       if (!day) return
-      const weekday = startDate
-        ? (addDays(recommendedDateForDay(startDate, weeks[index].num, day), 0).getDay() + 6) % 7
-        : day.dow
+      const weekday = weekdayOf(day, index)
       votes.set(weekday, (votes.get(weekday) ?? 0) + 1)
     })
     // Ties retain the first observed weekday, making irregular legacy plans stable.
@@ -181,8 +188,7 @@ export function buildBlockGrid(weeks: readonly Week[], startDate?: string | null
     const cells: BlockCell[] = columns.map(({ dx }) => ({ weekNumber: week.num, dx, dayNumber: null, day: null }))
     const unmatched: DayCol[] = []
     for (const day of days[index]) {
-      const weekday = startDate
-        ? (addDays(recommendedDateForDay(startDate, week.num, day), 0).getDay() + 6) % 7 : day.dow
+      const weekday = weekdayOf(day, index)
       const slot = columns.find(column => column.weekday === weekday && !cells[column.dx].day)
       if (slot) cells[slot.dx].day = day
       else unmatched.push(day)

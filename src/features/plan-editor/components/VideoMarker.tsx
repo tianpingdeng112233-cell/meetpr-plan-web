@@ -1,3 +1,5 @@
+import { memo } from 'react'
+import type { StudentVideo } from '../../../api/types'
 import { useVip } from '../../vip/context'
 import { S } from '../../../i18n/strings'
 import { firstGroupVideo, type VideoGroup } from '../feedbackModel'
@@ -7,14 +9,19 @@ export function LockIcon() {
 }
 
 export function VideoMarker({ group, onOpen }: { group?: VideoGroup; onOpen: (videoId: string) => void }) {
+  return group?.total ? <VideoBadge first={firstGroupVideo(group)} total={group.total} pending={group.pending} onOpen={onOpen} /> : null
+}
+
+export const VideoBadge = memo(function VideoBadge({ first, total, pending, onOpen }: {
+  first: StudentVideo | undefined; total: number; pending: number; onOpen: (videoId: string) => void
+}) {
   const { enforced } = useVip()
-  if (!group?.total) return null
-  const locked = enforced && firstGroupVideo(group)?.video_locked
-  const hint = locked ? 'VIP · 视频已锁定' : S.block.videoHint(group.total, group.pending)
-  return <button type="button" data-video-marker="" className={`block-video-marker ${group.pending ? 'pending' : 'viewed'}`} aria-label={hint} title={hint} data-hint={hint}
+  const locked = enforced && first?.video_locked
+  const hint = locked ? 'VIP · 视频已锁定' : S.block.videoHint(total, pending)
+  return <button type="button" data-video-marker="" className={`block-video-marker ${pending ? 'pending' : 'viewed'}`} aria-label={hint} title={hint} data-hint={hint}
     onMouseDown={event => { event.preventDefault(); event.stopPropagation() }}
     onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() }}
-    onClick={event => { event.stopPropagation(); const video = firstGroupVideo(group); if (video) onOpen(video.id) }}>
-    <span aria-hidden="true">{locked ? <LockIcon/> : '▶'}</span>{!locked && group.pending > 0 && <span>{group.pending}</span>}
+    onClick={event => { event.stopPropagation(); if (first) onOpen(first.id) }}>
+    <span aria-hidden="true">{locked ? <LockIcon/> : '▶'}</span>{!locked && pending > 0 && <span>{pending}</span>}
   </button>
-}
+})

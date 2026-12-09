@@ -1,7 +1,7 @@
 import { WorkspaceVipEntry } from '../vip/VipWorkspace'
 import { Wordmark } from '../../components/Wordmark'
 import { text } from '../onboarding/text'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AuthUser } from '../../api/types'
 import { ChangePasswordDialog } from './ChangePasswordDialog'
 import {
@@ -103,6 +103,20 @@ export function CoachShell({
     return () => {
       window.clearTimeout(timer)
       window.removeEventListener('meetpr:toast', onToast)
+    }
+  }, [])
+
+  // Marks the document while the workspace is mounted. Global rules key off this
+  // attribute instead of `:root:has(.coach-shell)`: a `:has()` ancestor in a descendant
+  // selector makes the browser restyle every element after each DOM change.
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    const mounted = Number(root.dataset.coachShell ?? 0) + 1
+    root.dataset.coachShell = String(mounted)
+    return () => {
+      const left = Number(root.dataset.coachShell ?? 1) - 1
+      if (left > 0) root.dataset.coachShell = String(left)
+      else delete root.dataset.coachShell
     }
   }, [])
 

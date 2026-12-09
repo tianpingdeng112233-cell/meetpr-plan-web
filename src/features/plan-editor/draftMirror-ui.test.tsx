@@ -102,6 +102,25 @@ describe('PlanEditor local draft recovery', () => {
     vi.useRealTimers()
   })
 
+  it('restores a shipped v3 snapshot and recognizes the same content after a server reload', async () => {
+    const content = { weeks: weeks('shipped'), weeksCount: 1, planStartDate: '2026-01-01' }
+    // Golden bytes from 94ee22c. Do not compute this signature with the implementation under test.
+    const stored = JSON.stringify({ version: 3, planId: 'golden', savedAt: '2026-12-08T12:00:00Z',
+      contentHash: 'fnv1a32:e3fda0b6', content })
+    const key = 'meetpr.planEditor.draftMirror.golden'
+    const mount = async (note: string) => {
+      localStorage.setItem(key, stored)
+      await act(async () => root.render(<PlanEditor key={note} currentPlanId="golden" initialWeeks={weeks(note)}
+        weeksCount={1} studentName="学员" planName="周期" planStartDate="2026-01-01" />))
+    }
+    await mount('server')
+    act(() => click(host, '恢复'))
+    expect(openBlockDay(host).querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('shipped')
+    await mount('shipped')
+    expect(host.querySelector('[data-testid="draft-mirror-banner"]')).toBeNull()
+    expect(localStorage.getItem(key)).toBeNull()
+  })
+
   it('offers a non-blocking banner and restores weeks through the undoable history path', async () => {
     saveDraftMirror('plan', {
       weeks: weeks('镜像里的未保存备注'),
