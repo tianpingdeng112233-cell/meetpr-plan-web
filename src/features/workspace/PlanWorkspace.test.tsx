@@ -527,7 +527,7 @@ describe('PlanWorkspace editor remount', () => {
       await settle()
     })
     expect(rail.querySelector('.communication-pane')?.hasAttribute('hidden')).toBe(false)
-    expect(host.querySelector('.rail-video-mark')).not.toBeNull()
+    expect(host.querySelector('.student-rail-compact .rail-unread-mark')?.textContent).toBe('1')
   })
 
   it('013 unread opens chat, remembers collapse, and switches the conversation with the editor athlete', async () => {

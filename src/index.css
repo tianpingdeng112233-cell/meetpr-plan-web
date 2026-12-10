@@ -3784,30 +3784,23 @@ textarea {
 .student-rail-row.ended[aria-current="true"] { background:var(--bd); }
 .student-rail-row:not(.ended) { gap:10px; }
 .rail-avatar { position:relative; display:grid; place-items:center; flex:0 0 40px; width:40px; height:40px; border-radius:8px; background:#e4e3e0; color:#4b5563; font-size:16px; font-weight:600; }
-.rail-message-mark, .rail-video-mark { position:absolute; right:-6px; border-radius:8px; box-shadow:0 0 0 2px var(--panel-bg); }
-.rail-message-mark { top:-6px; min-width:16px; height:16px; padding:0 4px; background:var(--bad); color:#fff; font-size:10px; line-height:16px; text-align:center; }
-.rail-video-mark { bottom:-5px; width:16px; height:16px; display:grid; place-items:center; background:#fff; border:1px solid var(--bd); }
-.rail-video-mark::before { content:""; border-left:5px solid var(--mut); border-block:3.5px solid transparent; margin-left:1px; }
-.rail-video-mark.top { top:-6px; bottom:auto; }
+.rail-unread-mark { position:absolute; top:-7px; right:-7px; min-width:18px; height:18px; padding:0 5px; border-radius:9px; background:var(--bad); color:#fff; font-size:12px; font-weight:500; line-height:18px; text-align:center; box-shadow:0 0 0 2px var(--panel-bg); }
+.rail-status-dot { position:absolute; bottom:-2px; right:-2px; width:7px; height:7px; border-radius:50%; box-shadow:0 0 0 1.5px var(--panel-bg); }
+.rail-status-dot.completed { background:#2E9E5B; }
+.rail-status-dot.scheduled { background:#E2A21B; }
+.rail-status-dot.rest { background:#B6BAC2; }
 .rail-name-line { display:flex; align-items:baseline; gap:6px; }
 .rail-name-line b, .student-rail-row .rail-preview { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .rail-name-line b { flex:1; }
 .rail-name-line time { flex:none; font-size:11px; color:var(--faint); }
 .student-rail-row .rail-preview { margin-top:2px; min-height:18px; font-size:12px; color:var(--faint); }
 .student-rail-row.unread .rail-preview { color:var(--txt); }
-.student-rail section h3 { margin:12px 8px 4px; }
-.rail-group { display:inline-flex; align-items:center; gap:5px; height:20px; padding:0 8px; border-radius:10px; }
-.rail-group.completed { color:var(--ok); background:#e6f1ec; }
-.rail-group.scheduled { color:var(--warn); background:#f7eedf; }
-.rail-group.rest { color:#6b7280; background:#ececea; }
-.rail-group em { font-style:normal; opacity:.7; }
 .student-rail-compact { overflow-y:auto; scrollbar-width:none; }
 .student-rail-compact:not(:empty)::before { content:""; display:block; margin:0 auto 5px; width:20px; border-top:1px solid var(--bd); }
 .student-rail-compact .student-rail-row { justify-content:center; min-height:40px; padding:5px 0; }
 .student-rail-compact .rail-avatar { flex-basis:30px; width:30px; height:30px; border-radius:6px; font-size:13px; }
-.student-rail-compact .rail-message-mark { top:-5px; min-width:15px; height:15px; line-height:15px; }
-.student-rail-compact .rail-video-mark { width:14px; height:14px; bottom:-4px; }
-.student-rail-compact .rail-video-mark.top { top:-5px; bottom:auto; }
+.student-rail-compact .rail-unread-mark { top:-6px; right:-6px; min-width:16px; height:16px; padding:0 4px; border-radius:8px; font-size:11px; line-height:16px; }
+.student-rail-compact .rail-status-dot { bottom:-1px; right:-1px; width:6px; height:6px; }
 .student-rail-ended { border-top:1px solid var(--bd); padding:8px; max-height:40%; display:flex; flex-direction:column; }
 .student-rail-ended > div { overflow:auto; }
 .student-rail-ended-toggle { flex-shrink:0; padding:8px; border:0; background:transparent; color:var(--mut); text-align:left; font:inherit; cursor:pointer; }

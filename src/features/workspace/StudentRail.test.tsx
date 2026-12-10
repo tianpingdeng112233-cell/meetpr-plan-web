@@ -2,10 +2,11 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 import type { CoachStudent } from '../../api/types'
+import { setLocale } from '../../i18n/strings'
 import { StudentRail } from './StudentRail'
 
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-it('groups training states, marks the current student, and shows collapsed ended matches in search', async () => {
+it('shows training states on avatars in a single list, marks the current student, and finds ended matches', async () => {
   const storage = new Map<string, string>()
   vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) })
   const base: CoachStudent = { id: 'rest', display_name: '休息学员', status: 'active', evaluation: null }
@@ -19,7 +20,12 @@ it('groups training states, marks the current student, and shows collapsed ended
   try {
     await act(async () => root.render(<StudentRail students={students} currentStudentId="done" onSelect={select} />))
     await act(async () => host.querySelector('aside')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
-    expect([...host.querySelectorAll('h3')].map(el => el.textContent)).toEqual(['今天已完成1', '今天待练1', '今天休息1'])
+    expect(host.querySelector('h3')).toBeNull()
+    for (const [name, state] of [['小王', 'completed'], ['待练学员', 'scheduled'], ['休息学员', 'rest']]) {
+      const button = host.querySelector(`button[aria-label^="${name}"]`)!
+      expect(button.querySelector(`.rail-avatar .rail-status-dot.${state}`)).not.toBeNull()
+      expect(button.textContent).not.toMatch(/今天|王一鸣/)
+    }
     expect(host.querySelector('[aria-current=true]')?.textContent).toContain('小王')
     const endedToggle = [...host.querySelectorAll('button')].find(el => el.textContent?.includes('已解绑 · 1'))!
     expect(endedToggle.getAttribute('aria-expanded')).toBe('false')
@@ -66,33 +72,57 @@ it('starts compact, opens on hover and collapses when the pointer leaves', async
   } finally { act(() => root.unmount()); host.remove() }
 })
 
-it('lets the coach select a compact unread avatar and clears its two markers independently', async () => {
+it.each([
+  ['zh', '5 条未读', '今天待练', '[视频]'],
+  ['zh-Hant', '5 條未讀', '今天待練', '[影片]'],
+  ['en', '5 unread', 'Scheduled today', '[Video]'],
+] as const)('shows one combined badge and names the count and training state in %s', async (locale, count, state, preview) => {
+  setLocale(locale)
   const host = document.createElement('div')
   const root = createRoot(host)
   const select = vi.fn()
-  const base: CoachStudent = { id: 's', display_name: 'kevin', status: 'active', evaluation: null }
-  const conversation = { id: 'c', other_party: { id: 's', display_name: 'kevin' }, unread_count: 2,
+  const base: CoachStudent = { id: 's', display_name: 'kevin', status: 'active', evaluation: null,
+    today: { state: 'scheduled', completed_at: null } }
+  const conversation = { id: 'c', other_party: { id: 's', display_name: 'kevin' },
     last_message_at: null, last_message: null, my_last_read: null, other_last_read: null }
+  const at = new Date()
+  at.setHours(7, 4, 0, 0)
   const render = (messages: number, videos: number) => act(async () => root.render(<StudentRail
-    students={[{ ...base, pending_video_count: videos }, { ...base, id: 'quiet' }]}
+    students={[base, { ...base, id: 'quiet', display_name: 'Anna' },
+      { ...base, id: 'early', display_name: 'Zhou', pending_video_count: 1 }]}
+    videosByStudent={{ s: Array.from({ length: 3 }, (_, i) => ({ created_at: at.toISOString(), viewed_at: i < videos ? null : at.toISOString() })),
+      early: [{ created_at: '2020-02-01T08:00:00Z', viewed_at: null }] }}
     conversations={[{ ...conversation, unread_count: messages }]} currentStudentId="" onSelect={select} />))
+  const rows = () => [...host.querySelectorAll<HTMLButtonElement>('.student-rail-row')]
+  const toggle = () => act(async () => host.querySelector<HTMLButtonElement>('header button')!.click())
   try {
-    await render(2, 1)
-    const avatar = host.querySelector<HTMLButtonElement>('.student-rail-compact button')!
+    await render(2, 3)
+    const [early, avatar] = rows()
+    expect(rows().map(button => button.textContent)).toEqual(['Z1', 'K5'])
     await act(async () => avatar.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
-    expect(host.querySelector('.student-rail-compact button')).toBe(avatar)
-    expect(avatar.textContent).toBe('K2')
-    expect(avatar.querySelector('.rail-video-mark.top')).toBeNull()
-    expect(avatar.querySelector('.rail-video-mark')).not.toBeNull()
+    expect(rows()[1]).toBe(avatar)
+    const name = `kevin · ${count} · ${state} · 07:04 · ${preview}`
+    expect(avatar.getAttribute('aria-label')).toBe(name)
+    expect(avatar.querySelector('.rail-status-dot.scheduled')).not.toBeNull()
     await act(async () => avatar.click())
     expect(select).toHaveBeenCalledWith('s', true)
-    await render(0, 1)
-    expect(avatar.textContent).toBe('K')
-    expect(avatar.querySelector('.rail-video-mark.top')).not.toBeNull()
+    await toggle()
+    expect(rows().map(button => button.querySelector('b')?.textContent)).toEqual(['Zhou', 'kevin', 'Anna'])
+    expect(rows()[0].getAttribute('aria-label')).toBe(early.getAttribute('aria-label'))
+    expect(rows()[1].getAttribute('aria-label')).toBe(name)
+    expect(rows()[1].querySelectorAll('.rail-unread-mark')).toHaveLength(1)
+    expect(rows()[1].querySelector('.rail-unread-mark')?.textContent).toBe('5')
+    expect(host.querySelector('.rail-video-mark')).toBeNull()
+    expect(host.textContent).not.toContain('▶')
+    await toggle()
+    await render(0, 3)
+    expect(rows()[1].textContent).toBe('K3')
     await render(1, 0)
-    expect(avatar.textContent).toBe('K1')
-    expect(avatar.querySelector('.rail-video-mark')).toBeNull()
+    expect(rows()[1].textContent).toBe('K1')
     await render(0, 0)
-    expect(host.querySelector('.student-rail-compact button')).toBeNull()
-  } finally { act(() => root.unmount()) }
+    expect(rows().map(button => button.textContent)).toEqual(['Z1'])
+    await toggle()
+    expect(rows()[1].querySelector('.rail-unread-mark')).toBeNull()
+    expect(rows()[1].querySelector('.rail-status-dot.scheduled')).not.toBeNull()
+  } finally { act(() => root.unmount()); setLocale('zh') }
 })

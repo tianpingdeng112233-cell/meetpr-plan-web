@@ -23,8 +23,7 @@ export function pendingVideos(student: CoachStudent, videos?: readonly RailVideo
 function studentActivity(student: CoachStudent, conversation: ChatConversation | undefined, activity: RailActivity) {
   const videos = activity.videosByStudent?.[student.id]
   const message = conversation?.last_message
-  const unreadCount = conversation?.unread_count ?? 0
-  const pendingVideoCount = pendingVideos(student, videos)
+  const unreadCount = (conversation?.unread_count ?? 0) + pendingVideos(student, videos)
   let lastAt = message?.created_at ?? null
   let preview = message?.preview ?? ''
   if (message) {
@@ -32,37 +31,32 @@ function studentActivity(student: CoachStudent, conversation: ChatConversation |
     if (message.kind === 'video') preview = S.workspace.studentRail.videoPreview
     if (message.sender_id === activity.coachId) preview = S.workspace.studentRail.myPreview(preview)
   }
-  let unreadAt = unreadCount && message && message.sender_id !== activity.coachId ? Date.parse(message.created_at) : 0
   for (const video of videos ?? []) {
     const at = Date.parse(video.created_at)
-    if (video.viewed_at == null) unreadAt = Math.max(unreadAt, at)
     if (lastAt == null || at > Date.parse(lastAt)) {
       lastAt = video.created_at
       preview = S.workspace.studentRail.videoPreview
     }
   }
-  return { preview, lastAt, unreadCount, pendingVideoCount, unreadAt, unread: unreadCount > 0 || pendingVideoCount > 0 }
+  return { preview, lastAt, unreadCount }
 }
 
 export function buildStudentRail(students: readonly CoachStudent[], query: string, activity: RailActivity = {}) {
   const search = query.trim().toLowerCase()
   const byStudent = new Map(activity.conversations?.map(item => [item.other_party.id, item]))
-  const rank = { completed: 0, scheduled: 1, rest: 2 }
   const rows = students.filter(student => [student.alias, student.display_name].some(name =>
     name != null && (name.toLowerCase().includes(search) || matchesPinyin(name, search)),
   )).map(student => ({
     student,
     displayName: student.alias ?? student.display_name,
-    group: student.today?.state ?? 'rest',
+    trainingState: student.today?.state ?? 'rest',
     endedAt: student.ended_at ?? null,
     ...studentActivity(student, byStudent.get(student.id), activity),
   }))
   const active = rows.filter(row => row.student.bond_status !== 'ended').sort((a, b) => {
-    const priority = rank[a.group] - rank[b.group] || Number(b.unread) - Number(a.unread) || b.unreadAt - a.unreadAt
-    if (priority) return priority
-    if (a.group === 'completed') {
-      return Date.parse(a.student.today!.completed_at!) - Date.parse(b.student.today!.completed_at!)
-    }
+    const aTime = a.lastAt ? Date.parse(a.lastAt) : Infinity
+    const bTime = b.lastAt ? Date.parse(b.lastAt) : Infinity
+    if (aTime !== bTime) return aTime - bTime
     return nameSortKey(a.displayName).localeCompare(nameSortKey(b.displayName), 'en')
   })
   return { active, ended: rows.filter(row => row.student.bond_status === 'ended') }
