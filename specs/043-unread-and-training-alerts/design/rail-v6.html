@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>学员名单未读标记 · 定稿候选</title>
+<style>
+:root{
+  --ink:#111827; --txt:#111827; --mut:#5C6371; --faint:#9AA0A8;
+  --bd:#dddcd9; --tint:#f2f2f0; --tint-bd:#dedcd8;
+  --panel-bg:#fafafa; --card-bg:#fff; --page:#F5F6F8;
+  --ok:#10715A; --ok-bg:#E6F1EC; --warn:#A15C00; --warn-bg:#F7EEDF; --rest:#6B7280; --rest-bg:#ECECEA;
+  --bad:#A81E17;
+  --font-sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--txt);font:14px/1.5 var(--font-sans)}
+.wrap{max-width:1320px;margin:0 auto;padding:28px 16px 60px}
+h1{font-size:20px;margin:0 0 4px}
+.lede{color:var(--mut);margin:0 0 22px;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(400px,1fr));gap:18px}
+.empty{margin:28px 8px;text-align:center;color:var(--faint);font-size:12px}
+.pv.top{top:-6px;bottom:auto}
+.nm small.last{color:var(--mut)}
+.unread .nm small.last{color:var(--txt)}
+.tm{align-self:flex-start;margin-top:2px;font-size:11px;color:var(--faint);white-space:nowrap}
+.unread .tm{color:var(--mut)}
+.av .vp.top{top:-5px;bottom:auto}
+.opt{background:var(--card-bg);border:1px solid var(--bd);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.opt.rec{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.opt h2{margin:0;font-size:16px;display:flex;align-items:center;gap:8px}
+.opt h2 .tag{font-size:11px;font-weight:500;background:var(--ink);color:#fff;border-radius:10px;padding:1px 8px}
+.opt .how{margin:0;color:var(--mut);font-size:13px}
+.pc{margin:0;padding-left:18px;font-size:12.5px;color:var(--mut)}
+.pc li{margin:2px 0}
+.pc b{color:var(--txt);font-weight:600}
+
+/* mock frame */
+.frame{display:flex;border:1px solid var(--bd);border-radius:10px;overflow:hidden;background:var(--panel-bg);height:560px}
+.frame.mini{height:280px;max-width:520px}
+.nav{width:118px;flex:0 0 118px;border-right:1px solid var(--bd);padding:10px 6px;font-size:13px}
+.nav div{display:flex;justify-content:space-between;align-items:center;padding:7px 8px;border-radius:7px;color:var(--mut)}
+.nav div.on{background:#fff;color:var(--ink);font-weight:700;box-shadow:0 0 0 1px var(--tint-bd)}
+.nav i{font-style:normal;font-size:11px;min-width:18px;text-align:center;border-radius:9px;padding:0 5px;color:#fff;background:var(--bad)}
+.nav i.m{background:none;color:var(--faint)}
+.rail{width:252px;flex:0 0 252px;border-right:1px solid var(--bd);display:flex;flex-direction:column}
+.rail header{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;font-size:13px}
+.rail header b{font-weight:600}
+.rail header button{width:26px;height:26px;border:1px solid var(--bd);background:#fff;border-radius:6px;font-size:12px;color:var(--ink)}
+.rail .search{margin:0 10px 6px;padding:7px 8px;border:1px solid var(--bd);border-radius:7px;background:#fff;color:var(--faint);font-size:12px}
+.list{padding:0 8px;overflow:hidden}
+.pinned{padding-top:4px}
+.row{display:flex;align-items:center;gap:8px;padding:8px;border-radius:7px;min-height:44px}
+.row.cur{background:var(--tint);box-shadow:inset 0 0 0 1px var(--tint-bd)}
+.nm{flex:1;min-width:0}
+.nm small{display:block;font-size:11px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.preview{color:var(--txt)!important}
+
+/* name with corner markers */
+.name{position:relative;display:inline-block;font-size:14px;font-weight:500;line-height:20px}
+.unread .name{font-weight:700}
+.has-vid .name{margin-bottom:5px}
+.pm,.pv{position:absolute;left:100%;font-style:normal;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+.pm{top:-6px;margin-left:1px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--bad);color:#fff;font-size:10px;font-weight:600}
+.pv{bottom:-7px;margin-left:1px;height:15px;padding:0 5px 0 4px;border-radius:8px;border:1px solid var(--bd);background:#fff;color:var(--mut);font-size:10px;font-weight:500;gap:2px}
+.pv::before{content:"";border-left:5px solid var(--mut);border-top:3.5px solid transparent;border-bottom:3.5px solid transparent}
+
+/* ---- group header variants ---- */
+/* H1 灰底标题条 */
+.h1 .gh{display:flex;align-items:center;gap:6px;margin:12px 0 4px;padding:5px 8px;border-radius:6px;background:var(--tint);font-size:11px;color:var(--mut);font-weight:500}
+.h1 .gh em{margin-left:auto;font-style:normal;color:var(--faint)}
+.gd{width:6px;height:6px;border-radius:50%;flex:0 0 6px}
+.gd.ok{background:var(--ok)} .gd.warn{background:var(--warn)} .gd.rest{background:var(--faint)}
+.h1 .stt{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--mut);white-space:nowrap}
+
+/* H2 细线分隔 */
+.h2 .gh{display:flex;align-items:center;gap:8px;margin:14px 8px 2px;font-size:11px;color:var(--faint);letter-spacing:.08em}
+.h2 .gh::after{content:"";flex:1;border-top:1px solid var(--bd)}
+.h2 .gh em{font-style:normal}
+.h2 .stt{font-size:11px;white-space:nowrap}
+.h2 .stt.ok{color:var(--ok)} .h2 .stt.warn{color:var(--warn)} .h2 .stt.rest{color:var(--faint)}
+
+/* H3 彩色胶囊 */
+.h3 .gh{margin:12px 8px 4px}
+.chip{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:10px;font-size:11px;font-weight:500;white-space:nowrap}
+.chip em{font-style:normal;opacity:.7}
+.chip.ok{background:var(--ok-bg);color:var(--ok)} .chip.warn{background:var(--warn-bg);color:var(--warn)} .chip.rest{background:var(--rest-bg);color:var(--rest)}
+.h3 .stt.chip{height:18px;padding:0 6px;font-size:10.5px}
+
+.editor{flex:1;min-width:0;background:#fff;position:relative}
+.editor::before{content:"";position:absolute;inset:14px 14px auto 14px;height:10px;border-radius:4px;background:var(--tint)}
+.editor::after{content:"";position:absolute;inset:36px 14px 14px 14px;border-radius:6px;background:repeating-linear-gradient(180deg,var(--panel-bg) 0 26px,#fff 26px 34px)}
+
+/* collapsed rail */
+.crail{width:44px;flex:0 0 44px;border-right:1px solid var(--bd);display:flex;flex-direction:column;align-items:center;padding-top:10px;gap:10px}
+.crail button{width:26px;height:26px;border:1px solid var(--bd);background:#fff;border-radius:6px;font-size:12px;color:var(--ink)}
+.av{width:28px;height:28px;border-radius:50%;background:#fff;border:1px solid var(--bd);display:flex;align-items:center;justify-content:center;font-size:12px;position:relative}
+.av .pip{position:absolute;top:-5px;right:-6px;min-width:15px;height:15px;padding:0 4px;border-radius:8px;background:var(--bad);color:#fff;font-size:10px;line-height:15px;text-align:center}
+.av .vp{position:absolute;bottom:-5px;right:-6px;width:14px;height:14px;border-radius:7px;background:#fff;border:1px solid var(--bd);display:flex;align-items:center;justify-content:center}
+.av .vp::before{content:"";border-left:5px solid var(--mut);border-top:3px solid transparent;border-bottom:3px solid transparent;margin-left:1px}
+.sep{width:20px;border-top:1px solid var(--bd)}
+
+.section{margin-top:22px;background:var(--card-bg);border:1px solid var(--bd);border-radius:12px;padding:14px 18px;font-size:13px}
+.section h2{font-size:14px;margin:0 0 8px}
+.section ul{margin:0;padding-left:18px;color:var(--mut)}
+.section li{margin:3px 0}
+.section b{color:var(--txt)}
+.seg{display:flex;gap:6px;margin:0 10px 6px}
+.seg span{height:24px;padding:0 10px;border-radius:12px;border:1px solid var(--bd);background:#fff;font-size:12px;color:var(--mut);display:inline-flex;align-items:center;gap:4px}
+.seg span.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.seg span i{font-style:normal;min-width:16px;height:16px;border-radius:8px;background:var(--bad);color:#fff;font-size:10px;display:inline-flex;align-items:center;justify-content:center;padding:0 4px}
+.opt.ref{opacity:.85}
+.opt.ref h2{color:var(--mut)}
+/* v6 微信式头像行 */
+.wrow{display:flex;align-items:center;gap:10px;padding:8px;border-radius:7px}
+.wrow.cur{background:var(--tint);box-shadow:inset 0 0 0 1px var(--tint-bd)}
+.ava{position:relative;flex:0 0 40px;width:40px;height:40px;border-radius:8px;background:#E4E3E0;color:#4B5563;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:600}
+.ava .pip,.sq .pip{position:absolute;top:-6px;right:-6px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--bad);color:#fff;font-size:10px;line-height:16px;text-align:center;box-shadow:0 0 0 2px var(--panel-bg)}
+.ava .vp,.sq .vp{position:absolute;bottom:-5px;right:-6px;width:16px;height:16px;border-radius:8px;background:#fff;border:1px solid var(--bd);display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px var(--panel-bg)}
+.ava .vp::before,.sq .vp::before{content:"";border-left:5px solid var(--mut);border-top:3.5px solid transparent;border-bottom:3.5px solid transparent;margin-left:1px}
+.ava .vp.top,.sq .vp.top{top:-6px;bottom:auto}
+.wtxt{flex:1;min-width:0}
+.wtop{display:flex;align-items:baseline;gap:6px}
+.wtop b{flex:1;min-width:0;font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wtop span{font-size:11px;color:var(--faint);white-space:nowrap}
+.wlast{display:block;font-size:12px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;min-height:18px}
+.wrow.unread .wlast{color:var(--txt)}
+.sq{position:relative;width:30px;height:30px;border-radius:6px;background:#E4E3E0;color:#4B5563;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600}
+.sq .pip{min-width:15px;height:15px;line-height:15px;top:-5px;right:-6px}
+.sq .vp{width:14px;height:14px;bottom:-4px;right:-6px}
+.sq .vp.top{top:-5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>学员名单未读标记 · 定稿候选 v6</h1>
+  <p class="lede">计划编排左侧的学员名单。数据：Kevin 1 条未读留言，周宁 2 条未读视频，赵野 2 条未读留言 + 3 条未读视频，其他人的消息都已读；当前看的是林可。</p>
+  <div class="grid" id="grid"></div>
+  <div class="section">
+    <h2>规则</h2>
+    <ul>
+      <li><b>每行和微信聊天列表一样</b>：左边头像，右边上排是名字和时间，下排是最后一条消息。</li>
+      <li><b>头像</b>：圆角方块，里面只放学员名字的第一个字（英文名取首字母大写）；以后有真头像再换。</li>
+      <li><b>未读标记挂在头像上，和收起时一样</b>：只有留言，红色数字在右上角；只有视频，「▶」在右上角；两样都有，留言在右上、「▶」在右下。读完就消失。</li>
+      <li><b>最后一条消息</b>：每人都显示；没读的黑字，读过的灰字；教练自己发的前面加「我：」；视频写「[视频]」；没聊过就空着。</li>
+      <li><b>时间</b>：最后一条消息或视频的发送时间。今天写几点几分，昨天写「昨天」，更早写月/日。</li>
+      <li><b>排序</b>：学员留在自己的分组里（彩色胶囊：绿已完成、橙待练、灰休息），有未读的排到本组最前，按最新一条的时间排。</li>
+      <li><b>点学员</b>：打开他的计划；有未读时右侧「沟通」栏自动展开。</li>
+    </ul>
+  </div>
+</div>
+<script>
+const S = {
+  fwj:{n:'林可', st:'ok', cur:true, last:'收到，明天按这个练', at:'08:15'},
+  xj:{n:'Kevin', st:'warn', msg:1, last:'今天腿有点酸，深蹲要降重吗？', at:'10:42'},
+  zy:{n:'周宁', st:'warn', vid:2, last:'[视频]', at:'09:30'},
+  lx:{n:'王川', st:'warn', last:'我：周四改成 3×5', at:'昨天'},
+  ly:{n:'赵野', st:'rest', msg:2, vid:3, last:'比赛报名表发你了', at:'昨天'},
+  qq:{n:'陈一', st:'rest', last:'好的教练', at:'12/07'},
+  rlj:{n:'孙浩', st:'rest'},
+};
+const groups = [['ok','今天已完成',['fwj']],['warn','今天待练',['xj','zy','lx']],['rest','今天休息',['ly','qq','rlj']]];
+const nav = `<div class="nav"><div>总览<i>15</i></div><div class="on">计划编排<i>8</i></div><div>动作库<i class="m">1284</i></div><div>追踪</div></div>`;
+const initial = n => n[0].toUpperCase();
+const marks = s => `${s.msg?`<span class="pip">${s.msg}</span>`:''}${s.vid?`<span class="vp${s.msg?'':' top'}"></span>`:''}`;
+const head = (k,t,n) => `<div class="gh"><span class="chip ${k}">${t}<em>${n}</em></span></div>`;
+function row(id){const s=S[id]; const u=s.msg||s.vid;
+  return `<div class="wrow${s.cur?' cur':''}${u?' unread':''}"><div class="ava">${initial(s.n)}${marks(s)}</div><div class="wtxt"><div class="wtop"><b>${s.n}</b>${s.at?`<span>${s.at}</span>`:''}</div><small class="wlast">${s.last||''}</small></div></div>`}
+const body = groups.map(([k,t,ids])=>head(k,t,ids.length)+ids.map(row).join('')).join('');
+const full = `<div class="rail h3"><header><b>学员 7</b><button>←</button></header><div class="search">搜索姓名 / 备注</div><div class="list">${body}</div></div>`;
+const mini = `<div class="crail"><button>→</button><div class="sep"></div>
+  ${['xj','zy','ly'].map(id=>`<div class="sq">${initial(S[id].n)}${marks(S[id])}</div>`).join('')}</div>`;
+document.getElementById('grid').innerHTML = `
+  <section class="opt"><h2>名单展开</h2><div class="frame">${nav}${full}<div class="editor"></div></div></section>
+  <section class="opt"><h2>名单收起</h2><div class="frame">${nav}${mini}<div class="editor"></div></div></section>`;
+</script>
+</body>
+</html>

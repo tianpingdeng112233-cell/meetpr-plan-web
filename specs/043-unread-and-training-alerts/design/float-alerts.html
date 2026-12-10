@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>训练提醒浮窗</title>
+<style>
+:root{
+  --ink:#111827; --txt:#111827; --mut:#5C6371; --faint:#9AA0A8;
+  --bd:#dddcd9; --tint:#f2f2f0; --tint-bd:#dedcd8;
+  --panel-bg:#fafafa; --card-bg:#fff; --page:#F5F6F8;
+  --bad:#A81E17; --red-bar:#D9534F; --org-bar:#D98A1F; --warn:#A15C00;
+  --font-sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;
+  --font-mono:ui-monospace,"SF Mono",Menlo,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--txt);font:14px/1.5 var(--font-sans)}
+.wrap{max-width:1240px;margin:0 auto;padding:28px 16px 60px}
+h1{font-size:20px;margin:0 0 4px}
+.lede{color:var(--mut);margin:0 0 22px;font-size:13px}
+.opt{background:var(--card-bg);border:1px solid var(--bd);border-radius:12px;padding:16px;margin-bottom:18px}
+.opt h2{margin:0 0 4px;font-size:16px}
+.opt .how{margin:0 0 12px;color:var(--mut);font-size:13px}
+.pc{margin:12px 0 0;padding-left:18px;font-size:12.5px;color:var(--mut)}
+.pc b{color:var(--txt)}
+
+/* shell mock */
+.shell{position:relative;height:560px;border:1px solid var(--bd);border-radius:10px;overflow:hidden;background:var(--panel-bg);display:flex;flex-direction:column}
+.top{height:42px;flex:0 0 42px;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid #e5e3df;background:#fff}
+.crumb{font:11px var(--font-mono);color:var(--mut)}
+.search{width:300px;height:26px;border:1px solid var(--bd);border-radius:6px;margin-left:6px;color:var(--faint);font-size:12px;display:flex;align-items:center;padding:0 10px}
+.me{margin-left:auto;width:26px;height:26px;border-radius:50%;background:var(--tint);border:1px solid var(--bd)}
+.body{flex:1;display:flex;min-height:0}
+.nav{width:118px;flex:0 0 118px;border-right:1px solid var(--bd);padding:10px 6px;font-size:13px}
+.nav div{display:flex;justify-content:space-between;align-items:center;padding:7px 8px;border-radius:7px;color:var(--mut)}
+.nav div.on{background:#fff;color:var(--ink);font-weight:700;box-shadow:0 0 0 1px var(--tint-bd)}
+.nav i{font-style:normal;font-size:11px;min-width:18px;text-align:center;border-radius:9px;padding:0 5px;color:#fff;background:var(--bad)}
+.nav i.m{background:none;color:var(--faint)}
+.main{flex:1;min-width:0;padding:16px 20px;background:#fff}
+.main h3{margin:0 0 12px;font-size:16px}
+.sk{height:44px;border-radius:6px;background:var(--panel-bg);margin-bottom:8px}
+.sk.s{width:60%}
+
+/* notification card */
+.nt{width:340px;background:#fff;border:1px solid var(--bd);border-radius:10px;box-shadow:0 10px 28px rgba(17,24,39,.14),0 2px 6px rgba(17,24,39,.06);display:flex;gap:10px;padding:12px 12px 12px 14px;position:relative;overflow:hidden}
+.nt::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px}
+.nt.red::before{background:var(--red-bar)} .nt.org::before{background:var(--org-bar)}
+.av{flex:0 0 32px;width:32px;height:32px;border-radius:7px;background:#E4E3E0;color:#4B5563;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600}
+.nb{flex:1;min-width:0}
+.nh{display:flex;align-items:baseline;gap:6px}
+.nh b{font-size:14px;font-weight:600}
+.nh .ty{font-size:12px;font-weight:500}
+.red .ty{color:var(--bad)} .org .ty{color:var(--warn)}
+.nh .tm{margin-left:auto;font-size:11px;color:var(--faint)}
+.nh .x{font-size:14px;line-height:1;color:var(--faint);margin-left:6px;cursor:default}
+.nd{font-size:12px;color:var(--mut);margin-top:3px}
+.nd div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.na{display:flex;justify-content:flex-end;gap:6px;margin-top:8px}
+.na span{font-size:12px;padding:3px 10px;border-radius:6px;border:1px solid var(--bd);color:var(--mut)}
+.na span.p{background:var(--ink);border-color:var(--ink);color:#fff}
+
+/* top-center: stacked deck */
+.tc{position:absolute;top:52px;left:50%;transform:translateX(-50%);width:360px;z-index:5}
+.tc .nt{width:360px;position:relative;z-index:3}
+.tc .ghost{position:absolute;left:10px;right:10px;height:24px;border:1px solid var(--bd);border-radius:10px;background:#fff;box-shadow:0 6px 16px rgba(17,24,39,.08)}
+.tc .g1{bottom:-8px;z-index:2} .tc .g2{bottom:-15px;left:20px;right:20px;z-index:1}
+.cnt{position:absolute;top:-8px;right:-8px;z-index:4;min-width:20px;height:20px;border-radius:10px;background:var(--bad);color:#fff;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center;padding:0 6px;box-shadow:0 0 0 2px #fff}
+.tc .pager{position:absolute;bottom:-40px;left:0;right:0;text-align:center;font-size:11px;color:var(--faint)}
+
+/* top-right: vertical stack */
+.tr{position:absolute;top:52px;right:14px;display:flex;flex-direction:column;gap:8px;z-index:5}
+.tr .more{align-self:flex-end;font-size:12px;color:var(--mut);background:#fff;border:1px solid var(--bd);border-radius:14px;padding:3px 10px;box-shadow:0 4px 12px rgba(17,24,39,.08)}
+
+.section{background:var(--card-bg);border:1px solid var(--bd);border-radius:12px;padding:14px 18px;font-size:13px}
+.section h2{font-size:14px;margin:0 0 8px}
+.section ul{margin:0;padding-left:18px;color:var(--mut)}
+.section li{margin:3px 0}
+.section b{color:var(--txt)}
+
+/* editor jump mock */
+.edt{flex:1;min-width:0;background:#fff;display:flex;flex-direction:column}
+.edt .bar{display:flex;align-items:center;gap:8px;padding:9px 14px;border-bottom:1px solid var(--bd);font-size:13px}
+.edt .bar span{color:var(--mut);font-size:12px}
+.wk{display:flex;gap:8px;padding:12px 14px;align-items:flex-start}
+.wk .wl{flex:0 0 30px;font-size:12px;color:var(--mut);padding-top:4px}
+.dc{flex:1;min-width:0;border:1px solid var(--bd);border-radius:8px;padding:6px;font-size:12px;color:var(--mut);min-height:90px}
+.dc.open{flex:0 0 250px;border-color:var(--tint-bd);background:#fff;color:var(--txt)}
+.dc h5{margin:0 0 6px;font-size:11px;font-weight:500;color:var(--faint)}
+.ex{display:flex;justify-content:space-between;padding:6px 8px;border-radius:6px;margin-bottom:4px;background:var(--panel-bg)}
+.ex.sel{background:#fff;box-shadow:0 0 0 2px var(--ink)}
+.sets{display:flex;gap:4px;margin:4px 0 6px 8px}
+.sets i{font-style:normal;font-size:11px;padding:2px 6px;border-radius:4px;background:var(--panel-bg);color:var(--mut)}
+.sets i.hot{background:#FBEFEE;color:var(--bad);font-weight:600;box-shadow:0 0 0 1px #E7B9B6}
+/* modal mock */
+.dim{position:absolute;inset:0;background:rgba(17,24,39,.32);z-index:3}
+.modal{position:absolute;top:70px;left:50%;transform:translateX(-62%);width:400px;background:#fff;border-radius:12px;box-shadow:0 20px 50px rgba(0,0,0,.2);padding:18px;z-index:4;font-size:12px}
+.modal h4{margin:0 0 10px;font-size:17px}
+.modal .lb{color:var(--mut);margin:10px 0 4px}
+.modal .in{border:1px solid var(--bd);border-radius:7px;padding:7px 10px;font-size:13px}
+.modal .wks{display:flex;gap:5px}
+.modal .wks span{width:28px;height:28px;border-radius:6px;border:1px solid var(--bd);display:flex;align-items:center;justify-content:center}
+.modal .wks span.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.modal .ft{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.modal .ft span{padding:6px 14px;border-radius:7px;border:1px solid var(--bd)}
+.modal .ft span.p{background:var(--ink);color:#fff;border-color:var(--ink)}
+.tr.over{z-index:6}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>训练提醒改成浮窗</h1>
+  <p class="lede">RPE 超了 / 有组没完成 / 计划快到期，在任何页面都浮在最上层。示例：教练正在看「动作库」，同时来了 3 条提醒（王川 RPE 超、陈一 没完成、赵野 计划快结束）。</p>
+
+  <section class="opt">
+    <h2>右上角（已选）</h2>
+    <p class="how">顶栏下方靠右，从上往下排，最新的在最上面。最多同时摆 3 条，再多的折成「还有 N 条」。</p>
+    <div class="shell" id="tr"></div>
+    <ul class="pc"><li><b>好处</b>：一眼看全所有提醒，挑着处理；不挡页面中间的主要内容。</li><li><b>缺点</b>：右侧如果正好是「沟通」栏或计划最后几天，会被盖住一部分；3 条摞起来占的地方大。</li></ul>
+  </section>
+
+
+  <section class="opt">
+    <h2>点「查看」之后（RPE 超 / 没完成）</h2>
+    <p class="how">直接打开王川的计划，跳到出问题的那一周，周二这一天展开，深蹲这一行是选中状态，超了的那一组标红。刚处理的这条浮窗消失，剩下的还在。</p>
+    <div class="shell" id="jump"></div>
+  </section>
+
+  <section class="opt">
+    <h2>点「去排下周」之后</h2>
+    <p class="how">直接打开赵野的「新建计划」窗口，第一练日期默认填旧计划结束的第二天（12/14）。浮窗压在弹窗和遮罩上面，弹窗开着也能看到其他提醒。</p>
+    <div class="shell" id="modal"></div>
+  </section>
+  <div class="section">
+    <h2>规则</h2>
+    <ul>
+      <li><b>浮在所有窗口上面</b>：任何页面、包括新建计划这类弹窗和遮罩之上，都在右上角。</li>
+      <li><b>RPE 超什么时候算</b>：实际 RPE 比计划高 1 或以上才算（计划 8，练到 9 及以上）；计划写的是区间就和上限比；教练校准过的 RPE 优先。计划里没写 RPE 的组不判断。</li>
+      <li><b>RPE 超 / 没完成什么时候弹</b>：学员练完、出现这两种情况时。登录时，上次没处理的也会再弹出来。</li>
+      <li><b>计划倒计时什么时候弹</b>：学员最后一份已发布的计划离结束只剩 3 天，而且后面没有接上新的已发布计划（草稿不算）。剩 3 天弹一次，结束当天再弹一次。标题按天变：「计划还剩 3 天」→「还剩 2 天」→「还剩 1 天」→「计划今天结束」→「计划已结束 2 天」；结束超过 14 天不再提醒。新计划发布、或计划往后延长了，就消失。</li>
+      <li><b>不会自己消失</b>：因为都要教练动手。点「查看」直接打开这个学员的计划，出问题的那一天展开、那个动作选中、那一组标红，算处理过；点「去排下周」直接打开这个学员的「新建计划」窗口，第一练日期默认是旧计划结束的第二天；点 × 表示不用管：RPE 超 / 没完成以后不再弹；计划倒计时只关掉这一次，结束当天照样再弹。</li>
+      <li><b>编辑器顶部的提示条保留</b>：浮窗关掉后，打开这个学员时顶部仍有红 / 橙提示条，直到问题解决，所以不会丢。</li>
+      <li><b>名单不再加训练标签</b>：学员名单保持 v6 的样子，只标未读留言和视频。</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+const N = [
+  {c:'red', i:'王', n:'王川', ty:'RPE 超了 2 组', tm:'10:42', d:['周二 深蹲 第 3 组 RPE 9.5（计划 8）','周二 卧推 第 2 组 RPE 9（计划 7.5）'], a:'查看'},
+  {c:'red', i:'陈', n:'陈一', ty:'有 1 组没完成', tm:'09:58', d:['周二 硬拉 第 4 组 未完成'], a:'查看'},
+  {c:'org', i:'赵', n:'赵野', ty:'计划还剩 3 天', tm:'08:00', d:['12/13 结束，后面还没有新计划'], a:'去排下周'},
+];
+const card = x => `<div class="nt ${x.c}"><div class="av">${x.i}</div><div class="nb">
+  <div class="nh"><b>${x.n}</b><span class="ty">${x.ty}</span><span class="tm">${x.tm}</span><span class="x">×</span></div>
+  <div class="nd">${x.d.map(t=>`<div>${t}</div>`).join('')}</div>
+  <div class="na"><span class="p">${x.a}</span></div></div></div>`;
+const shell = overlay => `<div class="top"><span class="crumb">COACH / 动作库</span><span class="search">搜索学员、动作…</span><span class="me"></span></div>
+  <div class="body"><div class="nav"><div>总览<i>1</i></div><div>计划编排<i>8</i></div><div class="on">动作库<i class="m">1284</i></div><div>追踪</div></div>
+  <div class="main"><h3>动作库</h3>${'<div class="sk"></div><div class="sk s"></div>'.repeat(5)}</div></div>${overlay}`;
+document.getElementById('tr').innerHTML = shell(`<div class="tr">${N.map(card).join('')}</div>`);
+
+const nav2 = on => `<div class="nav"><div>总览<i>1</i></div><div class="${on==='editor'?'on':''}">计划编排<i>8</i></div><div class="${on==='catalog'?'on':''}">动作库<i class="m">1284</i></div><div>追踪</div></div>`;
+const topbar = crumb => `<div class="top"><span class="crumb">COACH / ${crumb}</span><span class="search">搜索学员、动作…</span><span class="me"></span></div>`;
+const editorJump = `<div class="edt"><div class="bar"><b>王川</b><span>力量周期 · W3</span></div>
+  <div class="wk"><span class="wl">W3</span>
+    <div class="dc open"><h5>周二 · 12/08</h5>
+      <div class="ex sel"><b>深蹲</b><span>5×3 @8</span></div>
+      <div class="sets"><i>8</i><i>8.5</i><i class="hot">9.5</i><i>—</i><i>—</i></div>
+      <div class="ex"><span>卧推</span><span>4×5 @7.5</span></div>
+      <div class="ex"><span>俯身划船</span><span>3×10</span></div></div>
+    <div class="dc"><h5>周四</h5>硬拉<br>腿举</div>
+    <div class="dc"><h5>周六</h5>卧推<br>引体</div>
+    <div class="dc"><h5>周日</h5>休息</div></div></div>`;
+document.getElementById('jump').innerHTML = `${topbar('计划编排')}<div class="body">${nav2('editor')}${editorJump}</div><div class="tr">${card(N[2])}</div>`;
+const modal = `<div class="dim"></div><div class="modal"><h4>新建计划</h4><div style="color:var(--mut)">学员 · 赵野</div>
+  <div class="lb">计划名称</div><div class="in">新计划</div>
+  <div class="lb">周数</div><div class="wks"><span>3</span><span class="on">4</span><span>5</span><span>6</span><span>8</span><span>12</span></div>
+  <div class="lb">第一练日期（W1 · D1）</div><div class="in" style="width:170px">2026/12/14</div>
+  <div class="ft"><span>取消</span><span class="p">创建计划</span></div></div>`;
+document.getElementById('modal').innerHTML = `${topbar('计划编排')}<div class="body">${nav2('editor')}<div class="main"></div></div>${modal}<div class="tr over">${card(N[0])}${card(N[1])}</div>`;
+</script>
+</body>
+</html>
