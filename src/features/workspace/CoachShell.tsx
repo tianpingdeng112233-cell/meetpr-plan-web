@@ -38,6 +38,7 @@ const viewCrumbs = (): Record<CoachView, string> => ({
 })
 
 export interface CoachShellProps {
+  reminderNavigation?: number
   children: React.ReactNode
   studentRail?: React.ReactNode
   view: CoachView
@@ -93,6 +94,7 @@ function useOverviewBadge(coachId: string, current: ReadonlySet<string> | null, 
 }
 
 export function CoachShell({
+  reminderNavigation,
   children,
   studentRail,
   view,
@@ -124,6 +126,7 @@ export function CoachShell({
   }), [exerciseCount, overviewCount, unreadCount, videoCount])
   const [toast, setToast] = useState('')
   const [commandOpen, setCommandOpen] = useState(false)
+  useEffect(() => setCommandOpen(false), [reminderNavigation])
   const commandTriggerRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {

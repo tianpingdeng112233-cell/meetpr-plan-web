@@ -930,6 +930,14 @@ const hantWorkspace = {
         readOnly: "\u5DF2\u89E3\u7D81 \u00B7 \u53EA\u8B80", readOnlyHint: "\u5DF2\u89E3\u7D81\u5B78\u54E1\u53EA\u80FD\u6AA2\u8996\uFF1A\u8AB2\u8868\u3001\u6B77\u53F2\u3001\u53CD\u994B\u5F71\u7247\u90FD\u53EF\u770B\uFF0C\u683C\u5B50\u4E0D\u53EF\u7DE8\u8F2F",
         completed: (time: string) => `${time} \u5B8C\u6210`, scheduled: "\u4ECA\u65E5\u672A\u7DF4", rest: "\u4F11\u606F\u65E5",
     },
+    trainingAlerts: {
+        label: "\u8A13\u7DF4\u63D0\u9192", view: "\u6AA2\u8996", locate: "\u5B9A\u4F4D", planNext: "\u53BB\u6392\u4E0B\u9031",
+        rpe: (n: number) => `RPE \u8D85\u4E86 ${n} \u7D44`, failed: (n: number) => `\u6709 ${n} \u7D44\u6C92\u5B8C\u6210`,
+        remaining: (n: number) => `\u8AB2\u8868\u9084\u5269 ${n} \u5929`, endsToday: "\u8AB2\u8868\u4ECA\u5929\u7D50\u675F", ended: (n: number) => `\u8AB2\u8868\u5DF2\u7D50\u675F ${n} \u5929`,
+        endingDetail: (date: string) => `${date} \u7D50\u675F\uFF0C\u5F8C\u9762\u9084\u6C92\u6709\u65B0\u8AB2\u8868`,
+        rpeDetail: (actual: string, target: string) => `RPE ${actual}\uFF08\u8AB2\u8868 ${target}\uFF09`, failedDetail: "\u672A\u5B8C\u6210",
+        moreSets: (n: number) => `\u7B49 ${n} \u7D44`, more: (n: number) => `\u9084\u6709 ${n} \u689D`,
+    },
     overview: {
         setNumber: (n: number) => `\u7B2C ${n} \u7D44`, invite: "\u9080\u8ACB\u5B78\u54E1", attention: "\u9700\u8981\u6CE8\u610F", normal: "\u6B63\u5E38", reminders: "\u63D0\u9192",
         steps: ["\u628A\u9080\u8ACB\u8A0A\u606F\u6216QR Code\u767C\u7D66\u5B78\u54E1", "\u5B78\u54E1\u88DD App\u3001\u8A3B\u518A\u5E33\u865F", "\u5728\u300C\u8F38\u5165\u9080\u8ACB\u78BC\u300D\u9801\u8CBC\u4E0A\u9080\u8ACB\u78BC\u4E26\u63D0\u4EA4", "\u7533\u8ACB\u51FA\u73FE\u5728\u53F3\u908A\uFF0C\u4F60\u9EDE\u300C\u63A5\u53D7\u300D"],

@@ -35,6 +35,14 @@ export const zhWorkspace = {
     readOnly: '已解绑 · 只读', readOnlyHint: '已解绑学员只能查看：计划、历史、反馈视频都可看，格子不可编辑',
     completed: (time: string) => `${time} 完成`, scheduled: '今日未练', rest: '休息日',
   },
+  trainingAlerts: {
+    label: '训练提醒', view: '查看', locate: '定位', planNext: '去排下周',
+    rpe: (n: number) => `RPE 超了 ${n} 组`, failed: (n: number) => `有 ${n} 组没完成`,
+    remaining: (n: number) => `计划还剩 ${n} 天`, endsToday: '计划今天结束', ended: (n: number) => `计划已结束 ${n} 天`,
+    endingDetail: (date: string) => `${date} 结束，后面还没有新计划`,
+    rpeDetail: (actual: string, target: string) => `RPE ${actual}（计划 ${target}）`, failedDetail: '未完成',
+    moreSets: (n: number) => `等 ${n} 组`, more: (n: number) => `还有 ${n} 条`,
+  },
   overview: {
     setNumber: (n: number) => `第 ${n} 组`, invite: '邀请学员', attention: '需要注意', normal: '正常', reminders: '提醒',
     steps: ['把邀请消息或二维码发给学员', '学员装 App、注册账号', '在「输入邀请码」页粘贴邀请码并提交', '申请出现在右边，你点「接受」'],
@@ -177,6 +185,14 @@ export const enWorkspace = {
     unbindConsequences: ['The student will be notified', 'Their app will return to the invite code screen. All training records are retained.', 'You can only view their plans after unbinding, not edit or publish them.'],
     readOnly: 'Unbound · Read only', readOnlyHint: 'Unbound students are read only: plans, history, and feedback videos remain available. Cells cannot be edited.',
     completed: (time: string) => `Completed at ${time}`, scheduled: 'Not trained today', rest: 'Rest day',
+  },
+  trainingAlerts: {
+    label: 'Training alerts', view: 'View', locate: 'Locate set', planNext: 'Plan next week',
+    rpe: n => `RPE exceeded on ${countUnit(n, 'set', 'sets')}`, failed: n => `${countUnit(n, 'failed set', 'failed sets')}`,
+    remaining: n => `${countUnit(n, 'day', 'days')} left in plan`, endsToday: 'Plan ends today', ended: n => `Plan ended ${countUnit(n, 'day', 'days')} ago`,
+    endingDetail: date => `Ends ${date}. No follow-up plan scheduled.`,
+    rpeDetail: (actual, target) => `RPE ${actual} (planned ${target})`, failedDetail: 'Incomplete',
+    moreSets: n => `${countUnit(n, 'set', 'sets')} total`, more: n => `${n} more`,
   },
   overview: {
     setNumber: (n: number) => `Set ${n}`, invite: 'Invite students', attention: 'Needs attention', normal: 'Normal', reminders: 'Reminders',

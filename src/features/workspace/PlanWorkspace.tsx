@@ -7,7 +7,9 @@ import type { ChatExerciseRefV1 } from '../../api/types'
 import type { ExerciseNoteHandle, PlanEditorProps } from '../plan-editor/PlanEditor'
 import type { ImportedPlan } from '../plan-editor/import/ImportPlanDialog'
 import type { PlanAction } from '../plan-editor/components/TopBar'
-import { getOverviewAlerts, markPlanViewed } from '../../api/overviewAlerts'
+import { getOverviewAlerts, markPlanViewed, type OverviewAlerts } from '../../api/overviewAlerts'
+import { TrainingAlertBanners, TrainingAlertToasts } from './TrainingAlertToasts'
+import { deriveTrainingAlerts, type SetAlertCard, type TrainingAlertCard } from './trainingAlertsModel'
 import { overviewItemKeys, deriveOverviewBoard, type AlertsState, type OverviewTag } from './overviewBoard'
 import { loadCoachInvitation } from '../onboarding/invitation'
 import { CoachTour } from './CoachTour'
@@ -26,7 +28,7 @@ import {
 import { createCustomExercise, deleteCustomExercise, getExerciseUsageStats, listExercises, updateCustomExercise } from '../../api/exercises'
 import type { CreateCustomExerciseInput } from '../../api/exercises'
 import { ApiException } from '../../api/client'
-import { deriveStudentPlanCursor, mapPlanToWeeks, type Catalog } from '../plan-editor/mapping'
+import { deriveStudentPlanCursor, mapPlanToWeeks, shiftISODate, type Catalog } from '../plan-editor/mapping'
 import { displayExerciseName, ExerciseIndex } from '../plan-editor/exerciseIndex'
 import { reconcileImportedPlan, resizeServerPlanWeeks } from '../plan-editor/reconcile'
 import { saveBlockPlan } from '../plan-editor/saveBlockPlan'
@@ -72,6 +74,14 @@ const sortedPlans = (list: PlanResponse[]) => [...list].sort((a, b) => (
   new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
 ))
 
+function readEndingDismissals(key: string): Set<string> {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
+    if (Array.isArray(value)) return new Set(value.filter((v): v is string => typeof v === 'string'))
+  } catch { /* Storage may be unavailable. */ }
+  return new Set()
+}
+
 function rejectsCreateAnchorWeekday(error: unknown): error is ApiException {
   if (!(error instanceof ApiException) || error.status !== 400) return false
   const issues = error.details.issues
@@ -99,8 +109,38 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
 
   const [showTour, setShowTour] = useState(tourPending === true)
   const [view, setView] = useState<CoachView>(tourPending ? 'board' : 'editor')
-  const [alerts, setAlerts] = useState<AlertsState>({ status: 'loading' })
+  const [alerts, setAlerts] = useState<AlertsState & { data?: OverviewAlerts }>({ status: 'loading' })
+  const today = todayISO()
+  const cards = useMemo(() => alerts.data
+    ? deriveTrainingAlerts(alerts.data, new Set(activeStudents.map(s => s.id)), today)
+    : [], [alerts.data, activeStudents, today])
+  const endingStorageKey = `meetpr:plan-ending-dismissed:${me.id}`
+  const [dismissed, setDismissed] = useState(() => readEndingDismissals(endingStorageKey))
+  useEffect(() => {
+    const sync = () => setDismissed(readEndingDismissals(endingStorageKey))
+    sync()
+    const onStorage = (event: StorageEvent) => { if (event.key === endingStorageKey || event.key === null) sync() }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [endingStorageKey])
+
+  // Freeze the red reminders for this editor visit before a successful
+  // plan-viewed response removes them from the shared polling result.
+  const [visitAlerts, setVisitAlerts] = useState<SetAlertCard[]>([])
+  const rememberAlerts = useCallback((id: string) => {
+    const red = cards.filter((c): c is SetAlertCard => c.studentId === id && c.kind !== 'plan_ending')
+    setVisitAlerts(previous => {
+      const retained = previous.filter(c => c.studentId === id)
+      const added = red.filter(c => !retained.some(item => item.kind === c.kind))
+      if (!added.length && retained.length === previous.length) return previous
+      return [...retained, ...added]
+    })
+  }, [cards])
+  useEffect(() => {
+    rememberAlerts(view === 'editor' ? studentId : '')
+  }, [view, studentId, rememberAlerts])
   const alertsVersion = useRef(0)
+  const [reminderNavigation, setReminderNavigation] = useState(0)
   const [newPlanStart, setNewPlanStart] = useState<string | undefined>()
   const [dayIntent, setDayIntent] = useState<import('../plan-editor/PlanEditor').PlanDayIntent | null>(null)
   const [accepted, setAccepted] = useState<CoachBindRequest | null>(null)
@@ -246,19 +286,19 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       const data = await getOverviewAlerts()
       if (version === alertsVersion.current) setAlerts({ status: 'ready', data })
     } catch (error) {
-      if (version === alertsVersion.current) setAlerts({ status: error instanceof ApiException && error.status === 404 ? 'unavailable' : 'failed' })
+      if (version === alertsVersion.current) setAlerts(current => error instanceof ApiException && error.status === 404 ? { status: 'unavailable' } : { ...current, status: 'failed' })
     }
   }, [])
   useVisiblePolling(refreshAlerts, REQUEST_POLL_INTERVAL_MS, { enabled: !sessionDead, immediate: true })
   useEffect(() => {
     if (view === 'board') void refreshAlerts()
   }, [view, refreshAlerts])
-  const acknowledgePlanView = (id: string) => {
+  const acknowledgePlanView = (id: string, editorVisit = true) => {
     if (students.find(student => student.id === id)?.bond_status === 'ended') return
-    // Only explicit plan-opening actions acknowledge reminders; hydration does not.
+    if (editorVisit) rememberAlerts(id)
     void markPlanViewed(id).then(() => {
       ++alertsVersion.current
-      setAlerts(current => current.status === 'ready' ? { ...current, data: { ...current.data, training: current.data.training.filter(item => item.student_id !== id) } } : current)
+      setAlerts(current => current.data ? { ...current, data: { ...current.data, training: current.data.training.filter(item => item.student_id !== id) } } : current)
     }).catch(() => undefined)
   }
 
@@ -477,7 +517,13 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     return refreshRosterWeekTonnage(id)
   }, [refreshRosterWeekTonnage])
 
-  const loadPlan = useCallback(async (id: string, cat: Catalog, generation = ++loadGeneration.current, newDraftWeekdays?: number[]) => {
+  const showLoadedPlan = useCallback((plan: PlanWithChildren, cat: Catalog) => {
+    setLoaded({ plan, weeks: mapPlanToWeeks(plan, cat), weeksCount: plan.plan_weeks })
+    setPlanId(plan.id)
+    localStorage.setItem(`${LAST_PLAN_PREFIX}${plan.trainee_id}`, plan.id)
+  }, [])
+
+  const loadPlan = useCallback(async (id: string, cat: Catalog, generation = ++loadGeneration.current, newDraftWeekdays?: number[], dialogStillCurrent: () => boolean = () => true) => {
     try {
       let full = await getPlan(id)
       if (newDraftWeekdays && full.rest_days_enabled && full.status === 'draft' && !full.days.length) {
@@ -494,33 +540,39 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         catch {
           // Creation already succeeded. Re-read in case the acknowledgement was lost.
           full = await getPlan(id)
-          if (!full.days.length && generation === loadGeneration.current) {
+          if (!full.days.length && generation === loadGeneration.current && dialogStillCurrent()) {
             setSettingsTarget(id)
             window.alert(S.block.settingsFailed)
           }
         }
       }
-      if (generation !== loadGeneration.current) return false
+      if (generation !== loadGeneration.current || !dialogStillCurrent()) return false
       // Set loaded + planId together (after the fetch) so the keyed PlanEditor
       // remounts once with the real weeks — not an empty mount on an early key change.
-      setLoaded({ plan: full, weeks: mapPlanToWeeks(full, cat), weeksCount: full.plan_weeks })
-      setPlanId(id)
-      localStorage.setItem(`${LAST_PLAN_PREFIX}${full.trainee_id}`, id)
+      showLoadedPlan(full, cat)
       return true
     } catch (e) {
       // A rejected request from a student/plan that is no longer selected is
       // just stale work, not an error for the current workspace.
-      if (generation !== loadGeneration.current) return false
+      if (generation !== loadGeneration.current || !dialogStillCurrent()) return false
       throw e
     }
+  }, [showLoadedPlan])
+
+  const planDialogSession = useRef(0)
+  const closePlanDialogs = useCallback(() => {
+    planDialogSession.current += 1
+    setBackfillOpen(false); setDeleteOpen(false); setCompleteOpen(false)
+    setActionPlan(null); setNewPlanOpen(false); setSettingsTarget(null)
   }, [])
 
-  const loadStudent = useCallback(async (id: string, cat: Catalog, exercises: ExerciseResponse[] = exerciseList, targetDayId?: string, exerciseNoteTarget?: { plan: PlanWithChildren; token: number }) => {
+  const loadStudent = useCallback(async (id: string, cat: Catalog, exercises: ExerciseResponse[] = exerciseList, resolvedTarget?: { plan: PlanWithChildren; token: number }) => {
     const generation = ++loadGeneration.current
     // Invalidate any background fetch for this student before exposing the new
     // selection, and remove both the current list and its cached mount in the
     // same render. Until the foreground response wins, this student is unknown.
     planRequestVersions.current.invalidate(id)
+    closePlanDialogs()
     setStudentSwitching(true)
     selectedStudentRef.current = id
     setStudentId(id); setLoaded(null); setPlanId('')
@@ -539,31 +591,13 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
           ? Promise.resolve()
           : fetchRosterOverview(id),
       ])
-      if (generation !== loadGeneration.current || exerciseNoteTarget && exerciseNoteTarget.token !== intentSequence.current) return false
+      if (generation !== loadGeneration.current || resolvedTarget && resolvedTarget.token !== intentSequence.current) return false
       setIndex(new ExerciseIndex(exercises, { deadliftStyle: onboarding?.deadlift_style }, exerciseUsage.current))
       if (!list) return false
       setPlans(list)
-      if (exerciseNoteTarget) {
-        const full = exerciseNoteTarget.plan
-        setLoaded({ plan: full, weeks: mapPlanToWeeks(full, cat), weeksCount: full.plan_weeks })
-        setPlanId(full.id)
-        localStorage.setItem(`${LAST_PLAN_PREFIX}${id}`, full.id)
+      if (resolvedTarget) {
+        showLoadedPlan(resolvedTarget.plan, cat)
         return true
-      }
-      if (targetDayId) {
-        // Resolve the target before mounting an editor. While searching another
-        // plan, never expose an editable remembered plan that could be replaced.
-        const candidates = [...list].sort((a, b) => Number(b.status === 'published') - Number(a.status === 'published'))
-        for (const candidate of candidates) {
-          const full = await getPlan(candidate.id)
-          if (generation !== loadGeneration.current) return false
-          if (!full.days.some(day => day.id === targetDayId)) continue
-          setLoaded({ plan: full, weeks: mapPlanToWeeks(full, cat), weeksCount: full.plan_weeks })
-          setPlanId(full.id)
-          localStorage.setItem(`${LAST_PLAN_PREFIX}${id}`, full.id)
-          return true
-        }
-        throw new Error('ALERT_DAY_NOT_FOUND')
       }
       const remembered = localStorage.getItem(`${LAST_PLAN_PREFIX}${id}`)
       const initial = list.find((plan) => plan.id === remembered) ?? list[0]
@@ -575,7 +609,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     } finally {
       if (generation === loadGeneration.current) setStudentSwitching(false)
     }
-  }, [exerciseList, fetchRosterOverview, fetchRosterProfile, fetchStudentPlans, loadPlan])
+  }, [exerciseList, fetchRosterOverview, fetchRosterProfile, fetchStudentPlans, loadPlan, closePlanDialogs, showLoadedPlan])
 
   const loadRosterBackground = useCallback(async (roster: CoachStudent[], skipPlanStudentId?: string) => {
     const generation = ++rosterBackgroundGeneration.current
@@ -830,6 +864,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     if (!catalog || !studentId || students.find(student => student.id === studentId)?.bond_status === 'ended') throw new Error('PLAN_CONTEXT_MISSING')
     const generation = ++loadGeneration.current
     const targetStudentId = studentId
+    const session = planDialogSession.current
     try {
       const body = {
         trainee_id: targetStudentId, name, start_date: startDate, end_date: planEndISO(startDate, weeks),
@@ -845,11 +880,10 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         const patched = await patchPlan(legacyCreated.id, { anchor_weekday: anchorWeekday })
         created = { ...legacyCreated, ...patched, anchor_weekday: patched.anchor_weekday ?? anchorWeekday }
       }
-      if (generation !== loadGeneration.current) return
       if (!saveBlockWeekdays(created.id, weekdays)) window.alert(S.block.patternFailed)
-      updateStudentPlans(targetStudentId, (prev) => [created, ...prev])
-      setNewPlanOpen(false)
-      try { await loadPlan(created.id, catalog, generation, weekdays) }
+      updateStudentPlans(targetStudentId, prev => [created, ...prev.filter(plan => plan.id !== created.id)])
+      if (generation === loadGeneration.current && session === planDialogSession.current) setNewPlanOpen(false)
+      try { await loadPlan(created.id, catalog, generation, weekdays, () => session === planDialogSession.current) }
       catch (error) {
         const fallback = S.workspace.plan.openPlanFailed
         setError({ message: errText(error, fallback), retry: { kind: 'plan', id: created.id, fallback, newDraftWeekdays: weekdays } })
@@ -937,13 +971,22 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     } catch (e) { window.alert(errText(e, S.sheetImport.failedRetry)) }
   }
 
+  const recordCreatedExercise = (exercise: ExerciseResponse) => {
+    const entry = { name: displayExerciseName(exercise.name), nameEn: exercise.name_en, custom: exercise.created_by_coach_id != null }
+    setExerciseList(prev => prev.some(item => item.id === exercise.id) ? prev : [...prev, exercise])
+    setCatalog(prev => new Map(prev).set(exercise.id, entry))
+    setIndex(prev => prev ? prev.withAdded(exercise) : new ExerciseIndex([exercise], {}, exerciseUsage.current))
+    return entry
+  }
+  const dialogGeneration = loadGeneration.current
+  const dialogSession = planDialogSession.current
   const acceptImportedPlan = async (result: ImportedPlan) => {
-    const nextExercises = [...exerciseList, ...result.exercises.filter(e => !exerciseList.some(existing => existing.id === e.id))]
-    setExerciseList(nextExercises)
-    const nextCatalog: Catalog = new Map(nextExercises.map(e => [e.id, { name: displayExerciseName(e.name), nameEn: e.name_en, custom: e.created_by_coach_id != null }]))
-    setCatalog(nextCatalog); setIndex(new ExerciseIndex(nextExercises, {}, exerciseUsage.current))
+    const nextCatalog = new Map(catalog)
+    for (const exercise of result.exercises) nextCatalog.set(exercise.id, recordCreatedExercise(exercise))
     updateStudentPlans(result.plan.trainee_id, prev => [result.plan, ...prev.filter(p => p.id !== result.plan.id)])
     if (!saveBlockWeekdays(result.plan.id, result.weekdays)) window.alert(S.block.patternFailed)
+    if (dialogGeneration !== loadGeneration.current || dialogSession !== planDialogSession.current
+      || result.plan.trainee_id !== selectedStudentRef.current) return
     ++loadGeneration.current
     setPlanId(result.plan.id); localStorage.setItem(`${LAST_PLAN_PREFIX}${result.plan.trainee_id}`, result.plan.id)
     setLoaded({ plan: result.plan, weeks: result.weeks, weeksCount: result.weeks.length,
@@ -953,14 +996,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
 
   const handleCreateExercise = async (input: CreateCustomExerciseInput) => {
     const exercise = await createCustomExercise(input)
-    const custom = exercise.created_by_coach_id != null
-    setExerciseList((prev) => (prev.some((item) => item.id === exercise.id) ? prev : [...prev, exercise]))
-    setCatalog((prev) => {
-      const next = new Map(prev ?? [])
-      next.set(exercise.id, { name: displayExerciseName(exercise.name), nameEn: exercise.name_en, custom })
-      return next
-    })
-    setIndex((prev) => (prev ? prev.withAdded(exercise) : new ExerciseIndex([exercise], {}, exerciseUsage.current)))
+    recordCreatedExercise(exercise)
     return { id: exercise.id, name: exercise.name }
   }
 
@@ -1148,10 +1184,32 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     const sequence = intentSequence.current
     if (!catalog) return false
     if (students.find(student => student.id === id)?.bond_status === 'ended') setOpenedEndedId(id)
-    if (view === 'editor' && id === studentId) { acknowledgePlanView(id); return true }
-    if (view === 'editor' && leaveGuardRef.current && !(await leaveGuardRef.current())) return false
+    if (view === 'editor' && id === studentId && (!targetDayId || loaded?.plan.days.some(day => day.id === targetDayId))) {
+      acknowledgePlanView(id)
+      return true
+    }
     try {
-      if (!(await loadStudent(id, catalog, exerciseList, targetDayId)) || sequence !== intentSequence.current) return false
+      // Resolve the day read-only. A stale alert or failed GET must leave the
+      // current plan (and its unsaved editor) in place.
+      let resolvedTarget: { plan: PlanWithChildren; token: number } | undefined
+      if (targetDayId) {
+        const list = await getStudentPlans(id)
+        const candidates = [...list].sort((a, b) => Number(b.status === 'published') - Number(a.status === 'published'))
+        for (const candidate of candidates) {
+          if (sequence !== intentSequence.current) return false
+          const plan = await getPlan(candidate.id)
+          if (plan.days.some(day => day.id === targetDayId)) { resolvedTarget = { plan, token: sequence }; break }
+        }
+        if (sequence !== intentSequence.current) return false
+        if (!resolvedTarget) { window.alert(S.workspace.overview.targetMissing); return false }
+      }
+      if (view === 'editor' && leaveGuardRef.current && !(await leaveGuardRef.current())) return false
+      if (sequence !== intentSequence.current) return false
+      if (resolvedTarget && id === studentId && loaded?.plan.trainee_id === id) {
+        ++loadGeneration.current
+        closePlanDialogs()
+        showLoadedPlan(resolvedTarget.plan, catalog)
+      } else if (!(await loadStudent(id, catalog, exerciseList, resolvedTarget)) || sequence !== intentSequence.current) return false
       if (view !== 'editor') setView('editor')
       acknowledgePlanView(id)
       return true
@@ -1181,13 +1239,11 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         if (view === 'editor' && leaveGuardRef.current && !(await leaveGuardRef.current())) return
         if (sequence !== intentSequence.current) return
         if (id !== studentId) {
-          if (!(await loadStudent(id, catalog, exerciseList, undefined, { plan: full, token: sequence }))) return
+          if (!(await loadStudent(id, catalog, exerciseList, { plan: full, token: sequence }))) return
           if (sequence !== intentSequence.current) return
         } else {
           ++loadGeneration.current
-          setLoaded({ plan: full, weeks: mapPlanToWeeks(full, catalog), weeksCount: full.plan_weeks })
-          setPlanId(full.id)
-          localStorage.setItem(`${LAST_PLAN_PREFIX}${id}`, full.id)
+          showLoadedPlan(full, catalog)
         }
         setView('editor')
         setExerciseNoteIntent({ studentId: id, target })
@@ -1213,20 +1269,46 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       if (await changeView('tracking')) setStudentId(id)
       return
     }
+    await openReminder(id, tag)
+  }
+  const openReminder = async (id: string, { kind, target, endDate }: Pick<OverviewTag, 'kind' | 'target' | 'endDate'>) => {
     cancelEditorIntent()
     const sequence = intentSequence.current
-    if (!(await openStudentEditor(id, true, tag.target?.plan_day_id)) || sequence !== intentSequence.current || !catalog) return
-    if (tag.kind === 'plan_ending') {
+    const modal = document.querySelector<HTMLDialogElement>('dialog[open]')
+    if (!(await openStudentEditor(id, true, target?.plan_day_id)) || sequence !== intentSequence.current) return
+    closePlanDialogs()
+    setEditorFeedback(null)
+    setReminderNavigation(sequence)
+    if (showTour) setShowTour(false)
+    if (modal?.isConnected && !modal.classList.contains('coach-tour')) {
+      // Use the native cancel handler so the owner can release its modal state.
+      modal.dispatchEvent(new Event('cancel', { cancelable: true }))
+    }
+    if (kind === 'plan_ending') {
       if (vip.enforced && blockPlan(vip.state)) return
-      const date = tag.endDate ? new Date(`${tag.endDate}T12:00:00Z`) : null
-      if (date) date.setUTCDate(date.getUTCDate() + 1)
-      setNewPlanStart(date?.toISOString().slice(0, 10))
+      setNewPlanStart(endDate ? shiftISODate(endDate, 1) : undefined)
       setNewPlanOpen(true)
+    } else if (target) {
+      setDayIntent({ token: sequence, planDayId: target.plan_day_id,
+        ...(target.type === 'behind' ? { openShift: true } : { planExerciseId: target.plan_exercise_id, setIndex: target.set_index }) })
+    }
+  }
+  const alertActions = {
+    exerciseName: (id: string) => {
+      const names = index?.namesById(id)
+      return names ? fmt.exerciseName(names) : id
+    },
+    onView: (card: SetAlertCard) => { void openReminder(card.studentId, { kind: card.kind, target: card.items[0] }) },
+    onPlanNext: (card: Extract<TrainingAlertCard, { kind: 'plan_ending' }>) => { void openReminder(card.studentId, card) },
+  }
+  const dismissAlert = (card: TrainingAlertCard) => {
+    if (card.kind !== 'plan_ending') {
+      acknowledgePlanView(card.studentId, view === 'editor' && studentId === card.studentId)
       return
     }
-    if (!tag.target) return
-    setDayIntent({ token: sequence, planDayId: tag.target.plan_day_id,
-      ...(tag.target.type === 'behind' ? { openShift: true } : { planExerciseId: tag.target.plan_exercise_id, setIndex: tag.target.set_index }) })
+    const next = new Set([...readEndingDismissals(endingStorageKey), ...dismissed, card.dismissKey])
+    setDismissed(next)
+    try { localStorage.setItem(endingStorageKey, JSON.stringify([...next])) } catch { /* Keep this session's dismissal. */ }
   }
   const openExerciseFromCommand = async (id: string) => {
     setCommandExerciseId(null)
@@ -1260,6 +1342,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
 
   return (
     <CoachShell
+      reminderNavigation={reminderNavigation}
       view={view}
       onChange={(next) => { void changeView(next) }}
       me={me}
@@ -1282,6 +1365,8 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         currentStudentId={studentId} conversations={conversations} videosByStudent={videosByStudent} coachId={me.id}
         onSelect={async (id, unread) => { if (unread) await openFromOverview(id, 'chat'); else await openStudentEditor(id) }} /> : undefined}
     >
+      <TrainingAlertToasts cards={cards} dismissed={dismissed} studentName={id => studentOpts.find(s => s.id === id)?.label ?? ''}
+        onDismiss={dismissAlert} {...alertActions} />
       {sessionDead && <div className="chat-session-banner">{S.workspace.plan.sessionExpired}</div>}
       {view === 'editor' && showEditorPreview && (
         <div className="workspace-preview">
@@ -1315,7 +1400,12 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       <PlanEditor
         key={planId || `empty-${studentId}`}
         previousCycle={previousCycle}
+        reminderNavigation={reminderNavigation}
         dayIntent={dayIntent}
+        trainingAlertBanners={!studentEnded && loaded && <TrainingAlertBanners {...alertActions} cards={[
+          ...visitAlerts.filter(c => c.studentId === studentId),
+          ...cards.filter(c => c.studentId === studentId && c.kind === 'plan_ending'),
+        ]} />}
         exerciseNoteRef={exerciseNoteRef}
         coachId={me.id} videos={videosByStudent[studentId]} onRefreshVideos={refreshStudentVideos} onVideoViewed={markEditorVideoViewed}
         feedbackRef={editorFeedbackRef} feedbackSession={editorFeedback?.studentId === studentId ? editorFeedback.session : null}
@@ -1526,7 +1616,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         onClose={() => { if (!backfilling) setBackfillOpen(false) }}
         onConfirm={() => { void backfillHistory() }}
       />
-      <NewPlanDialog initialStartDate={newPlanStart} open={!studentEnded && newPlanOpen} traineeId={studentId} exerciseIndex={index} onImported={acceptImportedPlan} studentName={studentName} onClose={() => setNewPlanOpen(false)} onCreate={createNewPlan} />
+      <NewPlanDialog key={studentId + ':' + (newPlanStart ?? '')} initialStartDate={newPlanStart} open={!studentEnded && newPlanOpen} traineeId={studentId} exerciseIndex={index} onImported={acceptImportedPlan} studentName={studentName} onClose={() => setNewPlanOpen(false)} onCreate={createNewPlan} />
       <DeletePlanDialog
         open={!studentEnded && deleteOpen && (actionPlan ?? loaded?.plan)?.status === 'draft'}
         name={(actionPlan ?? loaded?.plan)?.name ?? ''}
