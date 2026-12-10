@@ -20,18 +20,6 @@ function student(id: string, fields: Partial<CoachStudent> = {}): CoachStudent {
   return { id, display_name: id, status: 'active', evaluation: null, ...fields }
 }
 
-it('orders completed students by the server-provided earliest completion, then scheduled, then rest', () => {
-  const roster = Object.freeze([
-    student('rest', { today: { state: 'rest', completed_at: null } }),
-    student('late', { today: { state: 'completed', completed_at: '2026-11-02T07:30:00Z' } }),
-    student('scheduled', { today: { state: 'scheduled', completed_at: null } }),
-    // The backend already chose the earliest completion of multiple training days.
-    student('early', { today: { state: 'completed', completed_at: '2026-11-02T14:00:00+08:00' } }),
-  ])
-  expect(buildStudentRail(roster, '').active.map(row => row.student.id)).toEqual(['early', 'late', 'scheduled', 'rest'])
-  expect(roster.map(row => row.id)).toEqual(['rest', 'late', 'scheduled', 'early'])
-})
-
 it.each(['小陈', '王强', 'xiaochen', 'xc', 'wangqiang', 'wq', '  XIAOCHEN  '])('searches alias and real name literally or by pinyin (%s)', query => {
   const roster = [student('other', { display_name: '李明' }), student('match', { display_name: '王强', alias: '小陈' })]
   expect(buildStudentRail(roster, query).active.map(row => row.student.id)).toEqual(['match'])
@@ -58,7 +46,7 @@ it('keeps ended students in a separate group and returns search hits regardless 
   expect(buildStudentRail(roster, 'not-a-student')).toEqual({ active: [], ended: [] })
 })
 
-it('sorts scheduled and rest groups by display-name pinyin, including legacy students without today', () => {
+it('puts students with no activity in display-name pinyin order across training states', () => {
   const roster = [
     student('scheduled-zhou', { display_name: '周明', today: { state: 'scheduled', completed_at: null } }),
     student('rest-wang', { display_name: '王明', today: { state: 'rest', completed_at: null } }),
@@ -67,11 +55,11 @@ it('sorts scheduled and rest groups by display-name pinyin, including legacy stu
     student('null-li', { display_name: '李明', today: null }),
   ]
   const { active } = buildStudentRail(roster, '')
-  expect(active.map(row => row.student.id)).toEqual(['scheduled-chen', 'scheduled-zhou', 'null-li', 'rest-wang', 'legacy-zhang'])
-  expect(active.map(row => row.displayName)).toEqual(['陈强', '周明', '李明', '王明', '张明'])
+  expect(active.map(row => row.student.id)).toEqual(['scheduled-chen', 'null-li', 'rest-wang', 'legacy-zhang', 'scheduled-zhou'])
+  expect(active.map(row => row.displayName)).toEqual(['陈强', '李明', '王明', '张明', '周明'])
 })
 
-it('shows the newest message or upload, and orders unread students by their newest unread activity within the group', () => {
+it('orders by the displayed latest message or upload, oldest first regardless of unread, then no activity', () => {
   const roster = ['quiet', 'both', 'chat', 'coach', 'image', 'clip'].map(id => student(id))
   const at = (hour: number) => new Date(2026, 11, 10, hour).toISOString()
   const conversation = (id: string, hour: number, unread_count: number, kind = 'text', sender_id = id) => ({
@@ -84,9 +72,20 @@ it('shows the newest message or upload, and orders unread students by their newe
     videosByStudent: { both: [{ created_at: at(14), viewed_at: at(15) }, { created_at: at(9), viewed_at: null }],
       coach: [{ created_at: at(7), viewed_at: at(8) }] },
   }).active
-  expect(rows.map(row => row.student.id)).toEqual(['chat', 'both', 'clip', 'coach', 'image', 'quiet'])
-  expect(rows.map(row => row.preview)).toEqual(['内容', '[视频]', '[视频]', '我：内容', '[图片]', ''])
-  expect(rows[1]).toMatchObject({ unreadCount: 2, pendingVideoCount: 1, lastAt: at(14) })
+  expect(rows.map(row => row.student.id)).toEqual(['clip', 'image', 'chat', 'coach', 'both', 'quiet'])
+  expect(rows.map(row => row.preview)).toEqual(['[视频]', '[图片]', '内容', '我：内容', '[视频]', ''])
+  expect(rows[4]).toMatchObject({ unreadCount: 3, lastAt: at(14) })
+})
+
+it('exposes today’s training state, including the rest fallback for older rosters', () => {
+  const students = [
+    student('a', { today: { state: 'completed', completed_at: '2026-11-02T07:30:00Z' } }),
+    student('b', { today: { state: 'scheduled', completed_at: null } }),
+    student('c', { today: { state: 'rest', completed_at: null } }),
+    student('d'),
+  ]
+  expect(buildStudentRail(students, '').active.map(row => row.trainingState))
+    .toEqual(['completed', 'scheduled', 'rest', 'rest'])
 })
 
 it('formats local calendar dates and the first character of a display name', () => {

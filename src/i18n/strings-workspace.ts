@@ -21,7 +21,7 @@ export const zhWorkspace = {
   studentRail: {
     videoPreview: '[视频]', myPreview: (preview: string) => `我：${preview}`,
     title: (n: number) => `学员 · ${n}`, collapse: '折叠学员栏', expand: '展开学员栏', search: '搜索姓名 / 备注 / 拼音',
-    completedGroup: '今天已完成', scheduledGroup: '今天待练', restGroup: '今天休息',
+    trainingState: { completed: '今天已完成', scheduled: '今天待练', rest: '今天休息' },
     activeCount: (n: number) => `在训 · ${n}`, endedCount: (n: number) => `已解绑 · ${n}`, ended: '已解绑',
     unboundAt: (date: string) => `解绑于 ${date}`, empty: '没有匹配的学员', emptyHint: '试试拼音首字母，如 wym',
     returningStudent: (date: string) => `老学员 · 上次解绑于 ${date}`,
@@ -172,7 +172,7 @@ export const enWorkspace = {
   studentRail: {
     videoPreview: '[Video]', myPreview: (preview) => `Me: ${preview}`,
     title: (n: number) => `Students · ${n}`, collapse: 'Collapse student rail', expand: 'Expand student rail', search: 'Search name / alias / pinyin',
-    completedGroup: 'Completed today', scheduledGroup: 'Scheduled today', restGroup: 'Resting today',
+    trainingState: { completed: 'Completed today', scheduled: 'Scheduled today', rest: 'Resting today' },
     activeCount: (n: number) => `Active · ${n}`, endedCount: (n: number) => `Unbound · ${n}`, ended: 'Unbound',
     unboundAt: (date: string) => `Unbound on ${date}`, empty: 'No matching students', emptyHint: 'Try pinyin initials, such as wym',
     returningStudent: (date: string) => `Returning student · Last unbound on ${date}`,
