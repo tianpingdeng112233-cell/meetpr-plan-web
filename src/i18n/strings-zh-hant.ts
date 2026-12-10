@@ -914,8 +914,9 @@ const hantWorkspace = {
         fromDate: (date: string) => `\u5F9E\u539F\u65E5\u671F ${date} \u5F80\u5F8C\u7B97`, failed: "\u5132\u5B58\u670D\u52D9\u671F\u5931\u6557\uFF0C\u8ACB\u7A0D\u5F8C\u91CD\u8A66",
     },
     studentRail: {
+        videoPreview: "[\u5F71\u7247]", myPreview: (preview: string) => `\u6211\uFF1A${preview}`,
         title: (n: number) => `\u5B78\u54E1 \u00B7 ${n}`, collapse: "\u647A\u758A\u5B78\u54E1\u6B04", expand: "\u5C55\u958B\u5B78\u54E1\u6B04", search: "\u641C\u5C0B\u59D3\u540D / \u5099\u8A3B / \u62FC\u97F3",
-        completedGroup: "\u4ECA\u5929\u5DF2\u5B8C\u6210", scheduledGroup: "\u4ECA\u5929\u6709\u5B89\u6392", restGroup: "\u4ECA\u5929\u4F11\u606F",
+        completedGroup: "\u4ECA\u5929\u5DF2\u5B8C\u6210", scheduledGroup: "\u4ECA\u5929\u5F85\u7DF4", restGroup: "\u4ECA\u5929\u4F11\u606F",
         activeCount: (n: number) => `\u5728\u8A13 \u00B7 ${n}`, endedCount: (n: number) => `\u5DF2\u89E3\u7D81 \u00B7 ${n}`, ended: "\u5DF2\u89E3\u7D81",
         unboundAt: (date: string) => `\u89E3\u7D81\u65BC ${date}`, empty: "\u6C92\u6709\u5339\u914D\u7684\u5B78\u54E1", emptyHint: "\u8A66\u8A66\u62FC\u97F3\u9996\u5B57\u6BCD\uFF0C\u5982 wym",
         returningStudent: (date: string) => `\u8001\u5B78\u54E1 \u00B7 \u4E0A\u6B21\u89E3\u7D81\u65BC ${date}`,

@@ -14,15 +14,22 @@ export type OverviewTag = {
   endDate?: string
   daysLeft?: number
 }
-export interface OverviewRow extends RosterOverviewRow { tags: OverviewTag[]; latestAt: number }
-export interface OverviewBoard { attention: OverviewRow[]; normal: OverviewRow[]; redCount: number }
+export interface OverviewRow extends RosterOverviewRow { tags: OverviewTag[] }
+export interface OverviewBoard { attention: OverviewRow[]; normal: OverviewRow[] }
 
-// Service terms deliberately differ from other yellow reminders (spec 024).
-function isAttentionTag(tag: OverviewTag): boolean {
-  return tag.kind === 'service_term' ? tag.tone === 'red' : tag.tone !== 'gray'
+export function overviewItemKeys(requests: readonly { id: string }[], attention: readonly OverviewRow[]): Set<string> {
+  return new Set([
+    ...requests.map(request => `request:${request.id}`),
+    ...attention.map(({ student }) => `service:${student.id}:${student.service_until}`),
+  ])
 }
 
-export function deriveOverviewBoard(input: Parameters<typeof deriveRosterRows>[0] & { alerts?: AlertsState; requestCount?: number }): OverviewBoard {
+export function countNewOverviewItems(current: ReadonlySet<string>, seen: ReadonlySet<string> | null): number {
+  if (!seen) return 0
+  return [...current].filter(key => !seen.has(key)).length
+}
+
+export function deriveOverviewBoard(input: Parameters<typeof deriveRosterRows>[0] & { alerts?: AlertsState }): OverviewBoard {
   const rows = deriveRosterRows(input).map((row): OverviewRow => {
     const id = row.student.id
     const tags: OverviewTag[] = []
@@ -56,10 +63,9 @@ export function deriveOverviewBoard(input: Parameters<typeof deriveRosterRows>[0
     if (row.pendingVideoCount) tags.push({ kind: 'videos', tone: 'white', count: row.pendingVideoCount, at: (input.videosByStudent?.[id] ?? []).filter(video => video.viewed_at == null).map(video => video.created_at).sort().at(-1) ?? null })
     // Behind is always last; it cannot promote a student or affect attention ordering.
     tags.sort((a, b) => Number(a.kind === 'behind') - Number(b.kind === 'behind'))
-    return { ...row, tags, needsAttention: tags.some(isAttentionTag), latestAt: Math.max(0, ...tags.filter(isAttentionTag).map(tag => Date.parse(tag.at ?? '') || 0)) }
+    return { ...row, tags, needsAttention: service?.tone === 'red' }
   })
-  const attention = rows.filter(row => row.needsAttention).sort((a, b) => b.latestAt - a.latestAt || a.ordinal - b.ordinal)
-  return { attention, normal: rows.filter(row => !row.needsAttention), redCount: attention.length + (input.requestCount ?? 0) }
+  return { attention: rows.filter(row => row.needsAttention), normal: rows.filter(row => !row.needsAttention) }
 }
 
 // Keep the source alerts intact for grouping, navigation and the student rail.

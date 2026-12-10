@@ -11,6 +11,7 @@ import {
 } from './CommandPalette'
 import { usePersistentCollapse } from './usePersistentCollapse'
 import { useGlobalKeyboardHandler } from './globalKeyboard'
+import { countNewOverviewItems } from './overviewBoard'
 import { fmt, S } from '../../i18n/strings'
 
 export type CoachView = 'board' | 'editor' | 'catalog' | 'tracking'
@@ -44,8 +45,7 @@ export interface CoachShellProps {
   me: AuthUser
   exerciseCount: number
   unreadCount: number
-  requestCount: number
-  attentionCount: number
+  overviewItems: ReadonlySet<string> | null
   videoCount: number | null
   lastSyncedAt: Date | null
   onLogout: () => void | Promise<void>
@@ -56,6 +56,42 @@ export interface CoachShellProps {
   onCommandExercise?: (exerciseId: string) => void | Promise<void>
 }
 
+function readOverviewSeen(key: string): Set<string> | null {
+  try {
+    const value: unknown = JSON.parse(window.localStorage.getItem(key) ?? 'null')
+    return Array.isArray(value) && value.every(id => typeof id === 'string') ? new Set(value) : null
+  } catch { return null }
+}
+
+function useOverviewBadge(coachId: string, current: ReadonlySet<string> | null, view: CoachView) {
+  const cache = useRef<{ key: string; seen: ReadonlySet<string> | null }>()
+  const [count, setCount] = useState(0)
+  useLayoutEffect(() => {
+    const key = `meetpr:overview-seen:${coachId}`
+    if (cache.current?.key !== key) cache.current = { key, seen: readOverviewSeen(key) }
+    const baseline = cache.current
+    if (!current) { setCount(0); return }
+    const sync = (external = false) => {
+      const seen = baseline.seen
+      const added = countNewOverviewItems(current, seen)
+      if (!seen || (view === 'board' && !external && (added > 0 || current.size !== seen.size))) {
+        baseline.seen = current
+        try { window.localStorage.setItem(key, JSON.stringify([...current])) } catch { /* Keep the session baseline. */ }
+      }
+      setCount(view === 'board' ? 0 : added)
+    }
+    sync()
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== key) return
+      baseline.seen = readOverviewSeen(key)
+      sync(true)
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [coachId, current, view])
+  return count
+}
+
 export function CoachShell({
   children,
   studentRail,
@@ -64,8 +100,7 @@ export function CoachShell({
   me,
   exerciseCount,
   unreadCount,
-  requestCount,
-  attentionCount,
+  overviewItems,
   videoCount,
   lastSyncedAt,
   onLogout,
@@ -75,6 +110,7 @@ export function CoachShell({
   onCommandStudent = () => {},
   onCommandExercise = () => {},
 }: CoachShellProps) {
+  const overviewCount = useOverviewBadge(me.id, overviewItems, view)
   const badges = useMemo<Partial<Record<CoachView, Badge>>>(() => ({
     editor: {
       count: unreadCount + (videoCount ?? 0),
@@ -83,9 +119,9 @@ export function CoachShell({
         ? S.workspace.unreadBadge(unreadCount)
         : S.workspace.unreadVideoBadge(unreadCount, videoCount),
     },
-    board: { count: requestCount + attentionCount, tone: 'danger', label: S.workspace.pendingBadge(requestCount + attentionCount) },
+    board: { count: overviewCount, tone: 'danger', label: S.workspace.pendingBadge(overviewCount) },
     catalog: { count: exerciseCount, tone: 'muted', label: S.workspace.exerciseBadge(exerciseCount) },
-  }), [exerciseCount, requestCount, attentionCount, unreadCount, videoCount])
+  }), [exerciseCount, overviewCount, unreadCount, videoCount])
   const [toast, setToast] = useState('')
   const [commandOpen, setCommandOpen] = useState(false)
   const commandTriggerRef = useRef<HTMLButtonElement>(null)

@@ -155,7 +155,7 @@ describe('RosterBoard overview', () => {
 
   it('032 keeps actionable counts and shows only the most urgent state plus the remaining count', async () => {
     const board = deriveOverviewBoard({ students, dataByStudent, plansByStudent: {}, conversations: [conversation] })
-    const row = board.attention.find(row => row.student.id === 'a')!
+    const row = board.normal.find(row => row.student.id === 'a')!
     row.tags.push(
       { kind: 'plan_ending', count: 1, daysLeft: 1, tone: 'yellow', at: null },
       { kind: 'completion', count: 1, tone: 'red', at: null },
@@ -188,11 +188,11 @@ describe('RosterBoard overview', () => {
   it('019 groups the actual rows into attention and normal without filter tabs', async () => {
     await renderBoard()
     expect(host.querySelector('[role="tablist"]')).toBeNull()
-    expect(host.querySelector('.overview-section.attention .overview-section-head')?.textContent).toBe('需要注意2')
-    expect(host.querySelector('.overview-section.normal .overview-section-head')?.textContent).toBe('正常1')
+    expect(host.querySelector('.overview-section.attention .overview-section-head')?.textContent).toBe('需要注意0')
+    expect(host.querySelector('.overview-section.normal .overview-section-head')?.textContent).toBe('正常3')
     expect(host.querySelectorAll('.roster-overview-row')).toHaveLength(3)
-    expect([...host.querySelectorAll('.overview-section.attention .roster-overview-student b')].map(node => node.textContent)).toEqual(['甲', '丙'])
-    expect([...host.querySelectorAll('.overview-section.normal .roster-overview-student b')].map(node => node.textContent)).toEqual(['乙'])
+    expect([...host.querySelectorAll('.overview-section.attention .roster-overview-student b')].map(node => node.textContent)).toEqual([])
+    expect([...host.querySelectorAll('.overview-section.normal .roster-overview-student b')].map(node => node.textContent)).toEqual(['甲', '乙', '丙'])
   })
 
   it('019 fallback planning tags remain actionable only for pending students', async () => {
@@ -322,7 +322,7 @@ describe('RosterBoard overview', () => {
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }))
     })
-    expect(onSelect).toHaveBeenLastCalledWith('c')
+    expect(onSelect).toHaveBeenLastCalledWith('b')
 
     await act(async () => {
       root.render(
@@ -343,7 +343,7 @@ describe('RosterBoard overview', () => {
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true }))
     })
-    expect(onSelect).toHaveBeenLastCalledWith('c')
+    expect(onSelect).toHaveBeenLastCalledWith('a')
     await act(async () => {
       root.render(
         <>

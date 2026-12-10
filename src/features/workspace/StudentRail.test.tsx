@@ -19,7 +19,7 @@ it('groups training states, marks the current student, and shows collapsed ended
   try {
     await act(async () => root.render(<StudentRail students={students} currentStudentId="done" onSelect={select} />))
     await act(async () => host.querySelector('aside')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
-    expect([...host.querySelectorAll('h3')].map(el => el.textContent)).toEqual(['今天已完成', '今天有安排', '今天休息'])
+    expect([...host.querySelectorAll('h3')].map(el => el.textContent)).toEqual(['今天已完成1', '今天待练1', '今天休息1'])
     expect(host.querySelector('[aria-current=true]')?.textContent).toContain('小王')
     const endedToggle = [...host.querySelectorAll('button')].find(el => el.textContent?.includes('已解绑 · 1'))!
     expect(endedToggle.getAttribute('aria-expanded')).toBe('false')
@@ -64,4 +64,35 @@ it('starts compact, opens on hover and collapses when the pointer leaves', async
     await act(async () => rail.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })))
     expect(rail.classList.contains('collapsed')).toBe(true)
   } finally { act(() => root.unmount()); host.remove() }
+})
+
+it('lets the coach select a compact unread avatar and clears its two markers independently', async () => {
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  const select = vi.fn()
+  const base: CoachStudent = { id: 's', display_name: 'kevin', status: 'active', evaluation: null }
+  const conversation = { id: 'c', other_party: { id: 's', display_name: 'kevin' }, unread_count: 2,
+    last_message_at: null, last_message: null, my_last_read: null, other_last_read: null }
+  const render = (messages: number, videos: number) => act(async () => root.render(<StudentRail
+    students={[{ ...base, pending_video_count: videos }, { ...base, id: 'quiet' }]}
+    conversations={[{ ...conversation, unread_count: messages }]} currentStudentId="" onSelect={select} />))
+  try {
+    await render(2, 1)
+    const avatar = host.querySelector<HTMLButtonElement>('.student-rail-compact button')!
+    await act(async () => avatar.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
+    expect(host.querySelector('.student-rail-compact button')).toBe(avatar)
+    expect(avatar.textContent).toBe('K2')
+    expect(avatar.querySelector('.rail-video-mark.top')).toBeNull()
+    expect(avatar.querySelector('.rail-video-mark')).not.toBeNull()
+    await act(async () => avatar.click())
+    expect(select).toHaveBeenCalledWith('s', true)
+    await render(0, 1)
+    expect(avatar.textContent).toBe('K')
+    expect(avatar.querySelector('.rail-video-mark.top')).not.toBeNull()
+    await render(1, 0)
+    expect(avatar.textContent).toBe('K1')
+    expect(avatar.querySelector('.rail-video-mark')).toBeNull()
+    await render(0, 0)
+    expect(host.querySelector('.student-rail-compact button')).toBeNull()
+  } finally { act(() => root.unmount()) }
 })
