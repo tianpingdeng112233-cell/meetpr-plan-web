@@ -162,6 +162,8 @@ export interface PlanEditorProps {
 
   exerciseNoteRef?: Ref<ExerciseNoteHandle>
   dayIntent?: PlanDayIntent | null
+  reminderNavigation?: number
+  trainingAlertBanners?: React.ReactNode
   coachId?: string
   videos?: StudentVideo[] | null
   onRefreshVideos?: (studentId: string) => Promise<void>
@@ -692,21 +694,6 @@ export function PlanEditor(props: PlanEditorProps) {
   const chooseEmptyWeight = (rowId: string, choice: EmptyWeightChoice) => {
     setEditingWeights(current => new Map(current).set(rowId, choice))
   }
-  const handledDayIntent = useRef<number | null>(null)
-  useEffect(() => {
-    const intent = props.dayIntent
-    if (!intent || handledDayIntent.current === intent.token) return
-    const week = weeks.find(week => week.days.some(day => day.serverDayId === intent.planDayId))
-    const day = week?.days.find(day => day.serverDayId === intent.planDayId)
-    if (!week || !day) return
-    handledDayIntent.current = intent.token
-    setEditingDay({ wnum: week.num, dow: day.dow })
-    setSel({ wnum: week.num, dow: day.dow })
-    const timer = window.setTimeout(() => {
-      weeksRef.current?.querySelector(`[data-block-day-id="${intent.planDayId}"]`)?.scrollIntoView?.({ block: 'center', inline: 'nearest' })
-    }, 0)
-    return () => window.clearTimeout(timer)
-  }, [props.dayIntent, weeks])
   const [blockMenu, setBlockMenu] = useState<{ x: number; y: number } | null>(null)
   const [sel, setSel] = useState<Sel | null>(null)
   // SPEC-038:学员实际完成组,serverRowId → sets。失败静默(编排主流程不受影响)。
@@ -1280,6 +1267,30 @@ export function PlanEditor(props: PlanEditorProps) {
         : current
     ))
   }, [])
+
+  const handledDayIntent = useRef<number | null>(null)
+  useEffect(() => {
+    const intent = props.dayIntent
+    if (!intent || handledDayIntent.current === intent.token) return
+    const week = weeks.find(week => week.days.some(day => day.serverDayId === intent.planDayId))
+    const day = week?.days.find(day => day.serverDayId === intent.planDayId)
+    if (!week || !day) return
+    handledDayIntent.current = intent.token
+    const row = day.rows.find(r => intent.planExerciseId != null && r.serverRowId === intent.planExerciseId)
+    setVisibleWeek(week.num)
+    setDaySelection(singleDaySelection({ wnum: week.num, dow: day.dow }))
+    setRowSelection(singleRowSelection(row ? { wnum: week.num, dow: day.dow, rowId: row.id } : null))
+    setCellSelection(null)
+    setEditingDay({ wnum: week.num, dow: day.dow })
+    setSel({ wnum: week.num, dow: day.dow })
+    const timer = window.setTimeout(() => {
+      const element = row
+        ? [...(weeksRef.current?.querySelectorAll<HTMLElement>('[data-rowid]') ?? [])].find(el => el.dataset.rowid === row.id)
+        : weeksRef.current?.querySelector(`[data-block-day-id="${intent.planDayId}"]`)
+      element?.scrollIntoView?.({ block: 'center', inline: 'nearest' })
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [props.dayIntent, weeks, setVisibleWeek])
 
   // ---- global drag (column resize) + pan ----
   useEffect(() => {
@@ -3020,6 +3031,12 @@ export function PlanEditor(props: PlanEditorProps) {
   }
 
   const [publishConfirmOpen, setPublishConfirmOpen] = useState(false)
+  useEffect(() => {
+    if (!props.reminderNavigation) return
+    setSettingsOpen(false); setPublishConfirmOpen(false); setCurrentDeliveryOpen(false)
+    setBlockMenu(null); setCreateExercise(current => current.open ? { ...current, open: false } : current)
+  }, [props.reminderNavigation])
+
   const [backfillOnPublish, setBackfillOnPublish] = useState(true)
   const pastTrainingWeeks = props.onBackfillAfterPublish && planStartDate ? weeks.filter(week => week.days.some(day =>
     recommendedDateForDay(planStartDate, week.num, day) < isoDate(new Date())
@@ -3388,6 +3405,7 @@ export function PlanEditor(props: PlanEditorProps) {
           onDiscard={discardDraftMirror}
         />
       )}
+      {props.trainingAlertBanners}
       <div className={props.embedded ? "embedded-plan-layout" : "plan-with-rail block-layout"}>
         {!props.embedded?.collapsed && <div className={props.embedded ? "embedded-plan-grid" : "scroller"} hidden={props.embedded?.collapsed} ref={scrollerRef} aria-readonly={readOnly || undefined}>
           {readOnly && !props.embedded && !props.samplePreview && <div role="status" className="block-readonly">{studentEnded ? <><button disabled>{S.editor.newPlan}</button><button disabled>{S.workspace.studentRail.import}</button><span>{S.workspace.studentRail.readOnlyHint}</span></> : S.editor.historyReadOnlyBanner}</div>}

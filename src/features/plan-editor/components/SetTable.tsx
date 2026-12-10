@@ -561,7 +561,7 @@ export function SetTable({ row, newRow = false, emptyChoice, onWeightChoice, act
   const perSet = row && ((isSingleValueIntensity(displayedRowIntensity(row)) && inferredIntensityMode(row) === 'per_set')
     || cardWeightMode(row, emptyChoice) === 'per_set')
   const plannedColumns = actuals.length ? prescribed : count
-  const columns = Math.max(1, perSet ? plannedColumns : 0, actuals.length ? prescribed + extra : 0)
+  const columns = Math.max(1, perSet || highlightedSetIndex != null ? plannedColumns : 0, actuals.length ? prescribed + extra : 0)
   const fieldProps = (field: PrescriptionField) => ({
     selectedCell: (index?: number) => selectedCell?.(field, index) ?? false,
     selectCell: (index?: number) => selectCell?.(field, index),
@@ -578,7 +578,7 @@ export function SetTable({ row, newRow = false, emptyChoice, onWeightChoice, act
         {(columns > 1 || !row) && <div className="set-numbers set-line"><span />
           {Array.from({ length: band.end - start }, (_, offset) => {
             const index = start + offset
-            return <span key={index}>{row && index >= plannedColumns ? `+${index - plannedColumns + 1}` : index + 1}</span>
+            return <span key={index} data-alert-highlight={index === highlightedSetIndex || undefined}>{row && index >= plannedColumns ? `+${index - plannedColumns + 1}` : index + 1}</span>
           })}
         </div>}
         {row && edit && <>
