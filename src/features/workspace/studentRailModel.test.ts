@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from 'vitest'
 import type { CoachBindRequest, CoachStudent } from '../../api/types'
-import { buildStudentRail, previouslyEnded } from './studentRailModel'
-import { S, setLocale } from '../../i18n/strings'
+import { buildStudentRail, previouslyEnded, railTime, railInitial } from './studentRailModel'
+import { setLocale } from '../../i18n/strings'
 
 afterEach(() => setLocale('zh'))
 
@@ -19,29 +19,6 @@ it('marks returning students with the previous unbind date and leaves legacy/new
 function student(id: string, fields: Partial<CoachStudent> = {}): CoachStudent {
   return { id, display_name: id, status: 'active', evaluation: null, ...fields }
 }
-
-it.each([
-  ['zh', ['09:05 完成', '今日未练', '休息日', '休息日']],
-  ['zh-Hant', ['09:05 完成', '今日未練', '休息日', '休息日']],
-  ['en', ['Completed at 09:05', 'Not trained today', 'Rest day', 'Rest day']],
-] as const)('exposes status keys and browser-local HH:MM for the existing %s dictionary', (locale, labels) => {
-  setLocale(locale)
-  const { active, ended } = buildStudentRail([
-    student('done', { today: { state: 'completed', completed_at: new Date(2026, 10, 2, 9, 5).toISOString() }, pending_video_count: 3 }),
-    student('scheduled', { today: { state: 'scheduled', completed_at: null } }),
-    student('rest', { alias: null, today: { state: 'rest', completed_at: null } }),
-    student('z-legacy'),
-    student('ended', { bond_status: 'ended', today: null }),
-  ], '')
-  expect(active.map(row => row.status)).toEqual([
-    { key: 'completed', time: '09:05' }, { key: 'scheduled' }, { key: 'rest' }, { key: 'rest' },
-  ])
-  expect(active.map(({ status }) => status?.key === 'completed'
-    ? S.workspace.studentRail.completed(status.time)
-    : status ? S.workspace.studentRail[status.key] : null)).toEqual(labels)
-  expect(active.map(row => row.pendingVideoCount)).toEqual([3, 0, 0, 0])
-  expect(ended[0].status).toBeNull()
-})
 
 it('orders completed students by the server-provided earliest completion, then scheduled, then rest', () => {
   const roster = Object.freeze([
@@ -91,17 +68,48 @@ it('sorts scheduled and rest groups by display-name pinyin, including legacy stu
   ]
   const { active } = buildStudentRail(roster, '')
   expect(active.map(row => row.student.id)).toEqual(['scheduled-chen', 'scheduled-zhou', 'null-li', 'rest-wang', 'legacy-zhang'])
-  expect(active.map(row => [row.displayName, row.subtitle])).toEqual([
-    ['陈强', '王强'], ['周明', null], ['李明', null], ['王明', null], ['张明', null],
-  ])
+  expect(active.map(row => row.displayName)).toEqual(['陈强', '周明', '李明', '王明', '张明'])
 })
 
-it('024 exposes a service capsule only on an active binding, including the gray tier', () => {
-  const roster = [student('active', { service_until: '2026-11-12' }), student('unset'),
-    student('ended', { bond_status: 'ended', service_until: '2026-11-07' })]
-  const rows = buildStudentRail(roster, '', new Date(2026, 10, 4))
-  expect(rows.active.find(row => row.student.id === 'active')?.serviceTerm).toMatchObject({ daysLeft: 8, tone: 'gray', shortLabel: '剩 8 天' })
-  expect(rows.active.find(row => row.student.id === 'unset')?.serviceTerm).toBeNull()
-  expect(rows.ended[0].serviceTerm).toBeNull()
-  expect(buildStudentRail([student('ended', { bond_status: 'active', service_until: null })], '').active[0].serviceTerm).toBeNull()
+it('shows the newest message or upload, and orders unread students by their newest unread activity within the group', () => {
+  const roster = ['quiet', 'both', 'chat', 'coach', 'image', 'clip'].map(id => student(id))
+  const at = (hour: number) => new Date(2026, 11, 10, hour).toISOString()
+  const conversation = (id: string, hour: number, unread_count: number, kind = 'text', sender_id = id) => ({
+    id, other_party: { id, display_name: id }, unread_count, my_last_read: null, other_last_read: null,
+    last_message_at: at(hour), last_message: { id, seq: 1, sender_id, kind, preview: '内容', created_at: at(hour) },
+  })
+  const rows = buildStudentRail(roster, '', {
+    coachId: 'teacher', conversations: [conversation('both', 8, 2), conversation('chat', 10, 1),
+      conversation('coach', 11, 0, 'text', 'teacher'), conversation('image', 9, 0, 'image'), conversation('clip', 9, 0, 'video')],
+    videosByStudent: { both: [{ created_at: at(14), viewed_at: at(15) }, { created_at: at(9), viewed_at: null }],
+      coach: [{ created_at: at(7), viewed_at: at(8) }] },
+  }).active
+  expect(rows.map(row => row.student.id)).toEqual(['chat', 'both', 'clip', 'coach', 'image', 'quiet'])
+  expect(rows.map(row => row.preview)).toEqual(['内容', '[视频]', '[视频]', '我：内容', '[图片]', ''])
+  expect(rows[1]).toMatchObject({ unreadCount: 2, pendingVideoCount: 1, lastAt: at(14) })
+})
+
+it('formats local calendar dates and the first character of a display name', () => {
+  const today = new Date(2026, 11, 10)
+  expect([new Date(2026, 11, 10, 7, 4), new Date(2026, 11, 9), new Date(2026, 1, 3), new Date(2025, 11, 1)]
+    .map(date => railTime(date.toISOString(), today))).toEqual(['07:04', '昨天', '2/3', '2025/12/1'])
+  expect(railInitial('kevin')).toBe('K')
+  expect(railInitial('小林')).toBe('小')
+})
+
+it.each([
+  ['zh', '我：[视频]', '我：[图片]', '昨天'],
+  ['zh-Hant', '我：[影片]', '我：[圖片]', '昨天'],
+  ['en', 'Me: [Video]', 'Me: [Image]', 'Yesterday'],
+] as const)('uses the %s labels for media previews and yesterday', (locale, clip, image, yesterday) => {
+  setLocale(locale)
+  const created_at = new Date(2026, 11, 9, 23).toISOString()
+  const conversations = ['video', 'image'].map(kind => ({
+    id: kind, other_party: { id: kind, display_name: kind }, unread_count: 0,
+    last_message_at: created_at, my_last_read: null, other_last_read: null,
+    last_message: { id: kind, seq: 1, kind, sender_id: 'coach', preview: '', created_at },
+  }))
+  const { active } = buildStudentRail([student('image'), student('video')], '', { coachId: 'coach', conversations })
+  expect(active.map(row => row.preview)).toEqual([image, clip])
+  expect(railTime(created_at, new Date(2026, 11, 10))).toBe(yesterday)
 })
