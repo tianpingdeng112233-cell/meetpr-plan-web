@@ -18,8 +18,9 @@ import { useGlobalKeyboardHandler } from '../../workspace/globalKeyboard'
 import { DayFeedbackDetail, feedbackDayDate, feedbackDayPlace } from './DayFeedback'
 const noRefresh = async () => {}
 
-export function BlockHistory({ renderCommunication, communicationOpen = true, onCommunicationOpenChange, onAnnotationPrepared, feedbackItems = [], dayOpenKey = null, readOnly = false, datesFailed, onRetryDates, days = [], feedbackFailed, feedbackLoaded, onRetryFeedback, onFeedbackSent, onRefreshFeedback, onOpenDay, hoveredDayId, onHoverDay, studentId, studentName, row: currentRow, onVideos, onVideoVisibilityChange, videos, entries = [], feedback = null, onFeedbackChange, onHighlight, onVideoViewed, onRefreshVideos }: {
+export function BlockHistory({ renderCommunication, showCommunication, communicationOpen = true, onCommunicationOpenChange, onAnnotationPrepared, feedbackItems = [], dayOpenKey = null, readOnly = false, datesFailed, onRetryDates, days = [], feedbackFailed, feedbackLoaded, onRetryFeedback, onFeedbackSent, onRefreshFeedback, onOpenDay, hoveredDayId, onHoverDay, studentId, studentName, row: currentRow, onVideos, onVideoVisibilityChange, videos, entries = [], feedback = null, onFeedbackChange, onHighlight, onVideoViewed, onRefreshVideos }: {
   renderCommunication?: (context: CommunicationContext) => React.ReactNode
+  showCommunication?: boolean
   communicationOpen?: boolean
   onCommunicationOpenChange?: (open: boolean) => void
   onAnnotationPrepared?: (videoId: string, image: PreparedAnnotation) => void
@@ -80,6 +81,13 @@ export function BlockHistory({ renderCommunication, communicationOpen = true, on
     if (!communicationOpen) onCommunicationOpenChange?.(true)
   }, [trigger])
   const holdForDay = () => { if (dayOpenKey) manualHold.current = dayOpenKey }
+
+  useEffect(() => {
+    if (showCommunication) {
+      manualHold.current = dayOpenKey
+      setTab('communication')
+    }
+  }, [showCommunication, dayOpenKey])
 
   const dayList = useRef<HTMLDivElement>(null)
   const [earlier, setEarlier] = useState(false)

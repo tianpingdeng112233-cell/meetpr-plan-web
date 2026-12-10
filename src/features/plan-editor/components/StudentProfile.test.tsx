@@ -162,7 +162,7 @@ it('024 keeps the profile, rail and overview in sync through save, clear, unbind
     expect(host.querySelector<HTMLInputElement>('input[type=date]')?.value).toBe('2026-12-04')
     expect(put).not.toHaveBeenCalled()
     await act(async () => button('保存').click())
-    expect(host.querySelector('.student-rail-name .service-term-capsule')?.textContent).toBe('剩 30 天')
+    expect(host.querySelector('.student-rail .service-term-capsule')).toBeNull()
     expect(host.querySelector('[data-alert-kind=service_term]')).toBeNull()
     // Re-read the contract through GET, then recreate the component (refresh).
     await act(async () => root.render(null))
@@ -186,17 +186,17 @@ it('024 keeps the profile, rail and overview in sync through save, clear, unbind
   } finally { put.mockRestore(); get.mockRestore(); post.mockRestore() }
 })
 
-it('024 translates all three surfaces when the locale changes and retains service errors in the active locale', async () => {
+it('translates the profile and overview when the locale changes and retains service errors in the active locale', async () => {
   const { api } = await import('../../../api/client')
   const put = vi.spyOn(api, 'put').mockRejectedValue(new Error('offline'))
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(2026, 10, 4))
   const current = { ...student, service_until: '2026-11-07' }
   const students = [current]
   try {
-    for (const [locale, full, short, label, edit, failure] of [
-      ['zh', '服务剩 3 天', '剩 3 天', '服务至', '修改', '保存服务期失败，请稍后重试'],
-      ['zh-Hant', '服務剩 3 天', '剩 3 天', '服務至', '修改', '儲存服務期失敗，請稍後重試'],
-      ['en', '3 days left', '3 d left', 'Coaching until', 'Edit', "Couldn't save the term. Try again later."],
+    for (const [locale, full, label, edit, failure] of [
+      ['zh', '服务剩 3 天', '服务至', '修改', '保存服务期失败，请稍后重试'],
+      ['zh-Hant', '服務剩 3 天', '服務至', '修改', '儲存服務期失敗，請稍後重試'],
+      ['en', '3 days left', 'Coaching until', 'Edit', "Couldn't save the term. Try again later."],
     ] as const) {
       setLocale(locale)
       const board = deriveOverviewBoard({ students, dataByStudent: {}, plansByStudent: {}, conversations: [] })
@@ -205,10 +205,9 @@ it('024 translates all three surfaces when the locale changes and retains servic
         <OverviewTags tags={board.attention[0].tags} onOpen={vi.fn()} /></>))
       expect(host.querySelector('.service-term-card')?.textContent).toContain(label)
       expect(host.querySelector('.service-term-card .service-term-capsule')?.textContent).toBe(full)
-      expect(host.querySelector('.student-rail-name .service-term-capsule')?.textContent).toBe(short)
       expect(host.querySelector('[data-alert-kind=service_term]')?.textContent).toBe(full)
-      const nameColumn = host.querySelector('.student-rail-name')!
-      expect([...nameColumn.children].map(el => el.textContent)).toEqual(['小王', '王学员', short])
+      await act(async () => host.querySelector('aside.student-rail')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
+      expect(host.querySelector('.student-rail-name')?.textContent).toBe('小王')
       await act(async () => button(edit).click())
       await act(async () => button(S.common.save).click())
       expect(host.querySelector('[role=alert]')?.textContent).toBe(failure)

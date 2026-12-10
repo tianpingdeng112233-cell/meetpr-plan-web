@@ -20,7 +20,7 @@ const me: AuthUser = {
 function ShellHarness({
   initialView = 'editor',
   unreadCount = 0,
-  requestCount = 0,
+  overviewItems = new Set<string>(),
   videoCount = 0,
   exerciseCount = 0,
   onLogout = () => undefined,
@@ -33,7 +33,7 @@ function ShellHarness({
 }: {
   initialView?: CoachView
   unreadCount?: number
-  requestCount?: number
+  overviewItems?: ReadonlySet<string> | null
   videoCount?: number
   exerciseCount?: number
   onLogout?: () => void | Promise<void>
@@ -51,9 +51,8 @@ function ShellHarness({
       onChange={setView}
       me={me}
       exerciseCount={exerciseCount}
-      attentionCount={3}
+      overviewItems={overviewItems}
       unreadCount={unreadCount}
-      requestCount={requestCount}
       videoCount={videoCount}
       lastSyncedAt={new Date(2026, 6, 27, 9, 12)}
       onLogout={onLogout}
@@ -131,15 +130,49 @@ describe('CoachShell', () => {
   })
 
   it('derives danger and muted badges from the supplied data counts', async () => {
+    window.localStorage.setItem('meetpr:overview-seen:coach', JSON.stringify(['request:old']))
+    const overviewItems = new Set(['request:old', 'request:new', 'service:s:2026-12-10'])
     await act(async () => {
-      root.render(<ShellHarness unreadCount={5} requestCount={2} videoCount={3} exerciseCount={1} />)
+      root.render(<ShellHarness unreadCount={5} overviewItems={overviewItems} videoCount={3} exerciseCount={1} />)
     })
 
     expect(navButton(host, '计划编排').querySelector('.coach-nav-badge.danger')?.textContent).toBe('8')
     expect(navButton(host, '计划编排').querySelector('.coach-nav-badge')?.getAttribute('aria-label'))
       .toBe('5 条未读，3 段待看视频')
-    expect(navButton(host, '总览').querySelector('.coach-nav-badge.danger')?.textContent).toBe('5')
+    expect(navButton(host, '总览').querySelector('.coach-nav-badge.danger')?.textContent).toBe('2')
     expect(navButton(host, '动作库').querySelector('.coach-nav-badge.muted')?.textContent).toBe('1')
+  })
+
+  it('starts a returning coach at zero on the first complete snapshot, and remembers opening the board', async () => {
+    const badge = () => navButton(host, '总览').querySelector('.coach-nav-badge')
+    await act(async () => root.render(<ShellHarness overviewItems={null} />))
+    expect(window.localStorage.getItem('meetpr:overview-seen:coach')).toBeNull()
+    const historical = new Set(['request:old', 'service:a:2026-12-09'])
+    await act(async () => root.render(<ShellHarness overviewItems={historical} />))
+    expect(badge()).toBeNull()
+    const current = new Set([...historical, 'request:new', 'service:b:2026-12-12'])
+    await act(async () => root.render(<ShellHarness overviewItems={current} />))
+    expect(badge()?.textContent).toBe('2')
+    await act(async () => navButton(host, '总览').click())
+    expect(badge()).toBeNull()
+    await act(async () => root.render(null))
+    await act(async () => root.render(<ShellHarness overviewItems={current} />))
+    expect(badge()).toBeNull()
+  })
+
+  it('reacts when another tab visits the board or clears the same coach’s history', async () => {
+    const key = 'meetpr:overview-seen:coach'
+    const current = new Set(['request:new'])
+    window.localStorage.setItem(key, '[]')
+    await act(async () => root.render(<ShellHarness overviewItems={current} />))
+    const badge = () => navButton(host, '总览').querySelector('.coach-nav-badge')
+    expect(badge()?.textContent).toBe('1')
+    window.localStorage.setItem(key, JSON.stringify([...current]))
+    await act(async () => window.dispatchEvent(new StorageEvent('storage', { key })))
+    expect(badge()).toBeNull()
+    window.localStorage.clear()
+    await act(async () => window.dispatchEvent(new StorageEvent('storage', { key: null })))
+    expect(JSON.parse(window.localStorage.getItem(key)!)).toEqual(['request:new'])
   })
 
   it.each(['申请', '学员申请', '邀请'])('019 command %s opens overview', async query => {

@@ -514,6 +514,22 @@ describe('PlanWorkspace editor remount', () => {
     expect(host.querySelector('.history-player')).toBeNull()
   })
 
+  it('opens communication from an unread avatar even for the current student on the History tab', async () => {
+    api.realEditor = true
+    api.getPlan.mockResolvedValue(plan('沟通切换'))
+    api.getStudentVideos.mockResolvedValue([video('new-clip', '深蹲')])
+    await act(async () => { root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle() })
+    const rail = host.querySelector<HTMLElement>('[data-block-history]')!
+    await act(async () => clickButton(rail, '历史'))
+    expect(rail.querySelector('.communication-pane')?.hasAttribute('hidden')).toBe(true)
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('.student-rail-compact button')!.click()
+      await settle()
+    })
+    expect(rail.querySelector('.communication-pane')?.hasAttribute('hidden')).toBe(false)
+    expect(host.querySelector('.rail-video-mark')).not.toBeNull()
+  })
+
   it('013 unread opens chat, remembers collapse, and switches the conversation with the editor athlete', async () => {
     api.getPlan.mockResolvedValue(plan('聊天计划'))
     api.refreshCoachStudents.mockResolvedValue([
@@ -660,6 +676,7 @@ describe('PlanWorkspace editor remount', () => {
     expect(host.querySelector('.feedback-head input')).toBeNull()
     expect(host.querySelector('.communication-video-list')).not.toBeNull()
     expect(host.querySelector('[data-feedback-video="v1"]')?.textContent).not.toContain('W1')
+    await act(async () => host.querySelector('aside.student-rail')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
     const switchStudent = async (name: string) => {
       await act(async () => {
         const button = [...host.querySelectorAll<HTMLButtonElement>('.student-rail-row')].find(el => el.querySelector('b')?.textContent === name)!
@@ -2101,7 +2118,7 @@ describe('PlanWorkspace editor remount', () => {
     expect(host.querySelector('.coach-statusbar')?.textContent).not.toContain('待排')
   }, 15_000)
 
-  it('部分计划加载时 404 回退只将已知待排学员列入需要注意', async () => {
+  it('部分计划加载时 404 回退只为已知待排学员显示标签', async () => {
     api.getExerciseStatsOverview.mockResolvedValue(null)
     api.getOverviewAlerts.mockRejectedValue(new ApiException(404, 'NOT_FOUND'))
     let keepSecondPending!: (rows: PlanResponse[]) => void
@@ -2127,7 +2144,8 @@ describe('PlanWorkspace editor remount', () => {
       clickButton(host, '总览')
       await settle()
     })
-    expect(host.querySelector('.overview-section.attention .overview-section-head')?.textContent).toBe('需要注意1')
+    expect(host.querySelector('.overview-section.attention .overview-section-head')?.textContent).toBe('需要注意0')
+    expect(host.querySelector('[data-student-id="student"] [data-alert-kind="plan_ending"]')).not.toBeNull()
     expect(host.querySelector('[data-student-id="student-2"] [data-alert-kind="plan_ending"]')).toBeNull()
 
     await act(async () => {
@@ -2477,7 +2495,7 @@ describe('PlanWorkspace editor remount', () => {
       await settle()
     })
     const requestsTab = [...host.querySelectorAll('button')].find((item) => item.textContent?.startsWith('总览'))
-    expect(requestsTab?.querySelector('.coach-nav-badge')?.textContent).toBe('1')
+    expect(requestsTab?.querySelector('.coach-nav-badge')).toBeNull()
 
     await act(async () => {
       clickButton(host, '总览')
@@ -2501,7 +2519,7 @@ describe('PlanWorkspace editor remount', () => {
     expect(api.getBindRequests).toHaveBeenCalledTimes(2)
     expect(host.querySelector('.requests-count')).toBeNull()
     expect(host.querySelector('.request-list')?.textContent).not.toContain('新学员')
-    expect(requestsTab?.querySelector('.coach-nav-badge')?.textContent).toBe('1')
+    expect(requestsTab?.querySelector('.coach-nav-badge')).toBeNull()
     await act(async () => { clickButton(host, '写计划'); await settle() })
     expect(host.querySelector('[data-testid="current-student"]')?.textContent).toBe('student-2')
   }, 15_000)
@@ -2547,7 +2565,7 @@ describe('PlanWorkspace editor remount', () => {
     })
     expect(api.getBindRequests).toHaveBeenCalledTimes(3)
     expect(host.querySelector('.requests-count')).toBeNull()
-    expect(requestsTab?.querySelector('.coach-nav-badge')?.textContent).toBe('1')
+    expect(requestsTab?.querySelector('.coach-nav-badge')).toBeNull()
 
     await act(async () => {
       resolveStale([bindRequest])
@@ -2555,7 +2573,7 @@ describe('PlanWorkspace editor remount', () => {
     })
     expect(host.querySelector('.requests-count')).toBeNull()
     expect(host.querySelector('.request-list')?.textContent).not.toContain('新学员')
-    expect(requestsTab?.querySelector('.coach-nav-badge')?.textContent).toBe('1')
+    expect(requestsTab?.querySelector('.coach-nav-badge')).toBeNull()
   }, 15_000)
 
   it('markRead 清零后丢弃更早采样的 inbox 响应，红点不复活', async () => {

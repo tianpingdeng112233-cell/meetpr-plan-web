@@ -19,8 +19,9 @@ export const zhWorkspace = {
     fromDate: (date: string) => `从原日期 ${date} 往后算`, failed: '保存服务期失败，请稍后重试',
   },
   studentRail: {
+    videoPreview: '[视频]', myPreview: (preview: string) => `我：${preview}`,
     title: (n: number) => `学员 · ${n}`, collapse: '折叠学员栏', expand: '展开学员栏', search: '搜索姓名 / 备注 / 拼音',
-    completedGroup: '今天已完成', scheduledGroup: '今天有安排', restGroup: '今天休息',
+    completedGroup: '今天已完成', scheduledGroup: '今天待练', restGroup: '今天休息',
     activeCount: (n: number) => `在训 · ${n}`, endedCount: (n: number) => `已解绑 · ${n}`, ended: '已解绑',
     unboundAt: (date: string) => `解绑于 ${date}`, empty: '没有匹配的学员', emptyHint: '试试拼音首字母，如 wym',
     returningStudent: (date: string) => `老学员 · 上次解绑于 ${date}`,
@@ -169,6 +170,7 @@ export const enWorkspace = {
     fromDate: (date) => `Count from the original date ${date}`, failed: "Couldn't save the term. Try again later.",
   },
   studentRail: {
+    videoPreview: '[Video]', myPreview: (preview) => `Me: ${preview}`,
     title: (n: number) => `Students · ${n}`, collapse: 'Collapse student rail', expand: 'Expand student rail', search: 'Search name / alias / pinyin',
     completedGroup: 'Completed today', scheduledGroup: 'Scheduled today', restGroup: 'Resting today',
     activeCount: (n: number) => `Active · ${n}`, endedCount: (n: number) => `Unbound · ${n}`, ended: 'Unbound',

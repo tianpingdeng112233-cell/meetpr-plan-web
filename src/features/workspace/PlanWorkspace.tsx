@@ -10,7 +10,7 @@ import type { PlanAction } from '../plan-editor/components/TopBar'
 import { getOverviewAlerts, markPlanViewed, type OverviewAlerts } from '../../api/overviewAlerts'
 import { TrainingAlertBanners, TrainingAlertToasts } from './TrainingAlertToasts'
 import { deriveTrainingAlerts, type SetAlertCard, type TrainingAlertCard } from './trainingAlertsModel'
-import { deriveOverviewBoard, type AlertsState, type OverviewTag } from './overviewBoard'
+import { overviewItemKeys, deriveOverviewBoard, type AlertsState, type OverviewTag } from './overviewBoard'
 import { loadCoachInvitation } from '../onboarding/invitation'
 import { CoachTour } from './CoachTour'
 import { OverviewInvite } from './OverviewInvite'
@@ -38,6 +38,7 @@ import type { Week } from '../plan-editor/types'
 import { planEndISO, todayISO, weekdayIndex } from '../plan-editor/components/PlanCalendarControls'
 import { BackfillHistoryDialog, CompletePlanDialog, DeletePlanDialog, NewPlanDialog } from './PlanDialogs'
 import { getBindRequests, getExerciseStatsOverview, getStudentVideos, refreshCoachStudents } from '../../api/coach'
+import { pendingVideos } from './studentRailModel'
 import { StudentRail } from './StudentRail'
 import { CoachShell, type CoachView } from './CoachShell'
 import { StudentBoard } from './StatsViews'
@@ -145,7 +146,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const [accepted, setAccepted] = useState<CoachBindRequest | null>(null)
   useEffect(() => { if (view !== 'board') setAccepted(null) }, [view])
   const [openedEndedId, setOpenedEndedId] = useState('')
-  const [bindRequests, setBindRequests] = useState<CoachBindRequest[]>([])
+  const [bindRequests, setBindRequests] = useState<CoachBindRequest[] | null>(null)
   const [conversations, setConversations] = useState<ChatConversation[] | null>(null)
   const [sessionDead, setSessionDead] = useState(false)
   const [bindLostIds, setBindLostIds] = useState<Set<string>>(() => new Set())
@@ -1075,13 +1076,18 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
 
   const overviewBoard = useMemo(() => {
     const board = deriveOverviewBoard({
-      students: activeStudents, dataByStudent: rosterDataByStudent, plansByStudent, conversations, videosByStudent,
-      alerts, requestCount: bindRequests.length,
+      students: activeStudents, dataByStudent: rosterDataByStudent, plansByStudent, conversations, videosByStudent, alerts,
     })
-    const fresh = accepted && [...board.attention, ...board.normal].find(row => row.student.id === accepted.student_id)
-    if (!fresh) return board
-    return { ...board, attention: [fresh, ...board.attention.filter(row => row !== fresh)], normal: board.normal.filter(row => row !== fresh) }
-  }, [accepted, activeStudents, rosterDataByStudent, plansByStudent, conversations, videosByStudent, alerts, bindRequests.length])
+    if (accepted) {
+      for (const group of [board.normal, board.attention]) {
+        const index = group.findIndex(row => row.student.id === accepted.student_id)
+        if (index > 0) group.unshift(...group.splice(index, 1))
+      }
+    }
+    return board
+  }, [accepted, activeStudents, rosterDataByStudent, plansByStudent, conversations, videosByStudent, alerts])
+  const overviewItems = useMemo(() => bindRequests && catalog ? overviewItemKeys(bindRequests, overviewBoard.attention) : null,
+    [bindRequests, catalog, overviewBoard])
 
   const retryWorkspace = async () => {
     if (!error || errorRetrying) return
@@ -1171,12 +1177,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const studentEnded = selectedStudent?.bond_status === 'ended'
   const studentName = selectedStudent?.alias ?? selectedStudent?.display_name ?? ''
   const studentOpts = students.map((s) => ({ id: s.id, label: s.alias ?? s.display_name, tag: s.status === 'in_evaluation' ? S.workspace.plan.assessment : undefined }))
-  const hasEveryVideoArray = activeStudents.every((student) => Array.isArray(videosByStudent[student.id]))
-  const videoCount = hasEveryVideoArray
-    ? activeStudents.reduce((total, student) => (
-        total + (videosByStudent[student.id] ?? []).filter((video) => video.viewed_at == null).length
-      ), 0)
-    : null
+  const videoCount = activeStudents.reduce((total, student) => total + pendingVideos(student, videosByStudent[student.id]), 0)
   const unreadCount = unreadTotal(conversations?.filter(conversation => !students.some(student => student.id === conversation.other_party.id && student.bond_status === 'ended')) ?? null)
   const openStudentEditor = async (id: string, preserveIntent = false, targetDayId?: string) => {
     if (!preserveIntent) cancelEditorIntent()
@@ -1346,9 +1347,8 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       onChange={(next) => { void changeView(next) }}
       me={me}
       exerciseCount={exerciseList.length}
-      attentionCount={overviewBoard.attention.length}
+      overviewItems={overviewItems}
       unreadCount={unreadCount}
-      requestCount={bindRequests.length}
       videoCount={videoCount}
       lastSyncedAt={lastSyncedAt}
       onLogout={onLogout}
@@ -1361,7 +1361,9 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       }))}
       onCommandStudent={async id => { await openStudentEditor(id) }}
       onCommandExercise={openExerciseFromCommand}
-      studentRail={view === 'editor' && students.length > 0 ? <StudentRail students={students.map(student => Array.isArray(videosByStudent[student.id]) ? { ...student, pending_video_count: videosByStudent[student.id]!.filter(video => video.viewed_at == null).length } : student)} currentStudentId={studentId} onSelect={async id => { await openStudentEditor(id) }} /> : undefined}
+      studentRail={view === 'editor' && students.length > 0 ? <StudentRail students={students}
+        currentStudentId={studentId} conversations={conversations} videosByStudent={videosByStudent} coachId={me.id}
+        onSelect={async (id, unread) => { if (unread) await openFromOverview(id, 'chat'); else await openStudentEditor(id) }} /> : undefined}
     >
       <TrainingAlertToasts cards={cards} dismissed={dismissed} studentName={id => studentOpts.find(s => s.id === id)?.label ?? ''}
         onDismiss={dismissAlert} {...alertActions} />
@@ -1567,6 +1569,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
             ? { ...prev, plan: { ...prev.plan, pending_revision_saved_at: savedAt } }
             : prev)
         } : undefined}
+        showCommunication={editorIntent?.studentId === studentId && editorIntent.ready && editorIntent.kind === 'chat'}
         communicationOpen={chatOpen} onCommunicationOpenChange={changeChatOpen}
         onAnnotationPrepared={(videoId, image) => {
           const key = communicationDraftKey(studentId, videoId)
@@ -1647,7 +1650,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       onCommandExerciseHandled={() => setCommandExerciseId(null)}
     />}
     {view === 'board' && <div className="overview-page">
-      <div className="overview-top"><OverviewInvite loadInvitation={loadOverviewInvitation} /><RequestsPanel requests={bindRequests} onRequestsChanged={applyBindRequests} onAccepted={refreshStudentsAfterAccept} /></div>
+      <div className="overview-top"><OverviewInvite loadInvitation={loadOverviewInvitation} /><RequestsPanel requests={bindRequests ?? []} onRequestsChanged={applyBindRequests} onAccepted={refreshStudentsAfterAccept} /></div>
       {alerts.status === 'failed' && <div className="overview-alert-error" role="alert">{S.workspace.overview.failed} · <button onClick={() => void refreshAlerts()}>{S.common.retry}</button></div>}
       <StudentBoard acceptedId={accepted?.student_id}
           students={activeStudents} selectedStudentId={studentId} dataByStudent={rosterDataByStudent}

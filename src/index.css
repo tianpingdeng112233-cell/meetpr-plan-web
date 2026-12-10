@@ -3770,8 +3770,6 @@ textarea {
 .student-rail > header button { width:28px; height:28px; border:1px solid var(--bd); background:var(--card-bg); color:var(--ink); border-radius:6px; cursor:pointer; flex-shrink:0; }
 .student-rail.collapsed > header { padding:12px 8px; }
 .student-rail.collapsed > header b { display:none; }
-.student-rail > input { min-width:0; margin:0 10px 10px; padding:9px 8px; font:12px var(--font-sans); border:1px solid var(--bd); border-radius:7px; color:var(--txt); background:var(--card-bg); }
-.student-rail > input:focus { outline:1px solid var(--ink); box-shadow:0 0 0 3px var(--tint); }
 .student-rail-list { flex:1; overflow:auto; min-height:0; padding:0 8px 10px; }
 .student-rail h3 { margin:14px 8px 7px; font-size:11px; color:var(--mut); font-weight:500; }
 .student-rail-row { width:100%; min-height:48px; display:flex; align-items:center; gap:6px; border:0; border-radius:7px; padding:8px; background:transparent; color:var(--txt); text-align:left; cursor:pointer; font:inherit; }
@@ -3784,9 +3782,32 @@ textarea {
 .student-rail-row[aria-current="true"] b { color:var(--ink); font-weight:700; }
 .student-rail-row.ended { color:var(--mut); }
 .student-rail-row.ended[aria-current="true"] { background:var(--bd); }
-.student-rail-status.completed { color:var(--ok); }
-.student-rail-status.scheduled { color:var(--warn); }
-.student-rail-video-count { min-width:18px; padding:2px 5px; box-sizing:border-box; text-align:center; border-radius:10px; color:white; background:var(--bad); font:11px var(--font-mono); }
+.student-rail-row:not(.ended) { gap:10px; }
+.rail-avatar { position:relative; display:grid; place-items:center; flex:0 0 40px; width:40px; height:40px; border-radius:8px; background:#e4e3e0; color:#4b5563; font-size:16px; font-weight:600; }
+.rail-message-mark, .rail-video-mark { position:absolute; right:-6px; border-radius:8px; box-shadow:0 0 0 2px var(--panel-bg); }
+.rail-message-mark { top:-6px; min-width:16px; height:16px; padding:0 4px; background:var(--bad); color:#fff; font-size:10px; line-height:16px; text-align:center; }
+.rail-video-mark { bottom:-5px; width:16px; height:16px; display:grid; place-items:center; background:#fff; border:1px solid var(--bd); }
+.rail-video-mark::before { content:""; border-left:5px solid var(--mut); border-block:3.5px solid transparent; margin-left:1px; }
+.rail-video-mark.top { top:-6px; bottom:auto; }
+.rail-name-line { display:flex; align-items:baseline; gap:6px; }
+.rail-name-line b, .student-rail-row .rail-preview { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.rail-name-line b { flex:1; }
+.rail-name-line time { flex:none; font-size:11px; color:var(--faint); }
+.student-rail-row .rail-preview { margin-top:2px; min-height:18px; font-size:12px; color:var(--faint); }
+.student-rail-row.unread .rail-preview { color:var(--txt); }
+.student-rail section h3 { margin:12px 8px 4px; }
+.rail-group { display:inline-flex; align-items:center; gap:5px; height:20px; padding:0 8px; border-radius:10px; }
+.rail-group.completed { color:var(--ok); background:#e6f1ec; }
+.rail-group.scheduled { color:var(--warn); background:#f7eedf; }
+.rail-group.rest { color:#6b7280; background:#ececea; }
+.rail-group em { font-style:normal; opacity:.7; }
+.student-rail-compact { overflow-y:auto; scrollbar-width:none; }
+.student-rail-compact:not(:empty)::before { content:""; display:block; margin:0 auto 5px; width:20px; border-top:1px solid var(--bd); }
+.student-rail-compact .student-rail-row { justify-content:center; min-height:40px; padding:5px 0; }
+.student-rail-compact .rail-avatar { flex-basis:30px; width:30px; height:30px; border-radius:6px; font-size:13px; }
+.student-rail-compact .rail-message-mark { top:-5px; min-width:15px; height:15px; line-height:15px; }
+.student-rail-compact .rail-video-mark { width:14px; height:14px; bottom:-4px; }
+.student-rail-compact .rail-video-mark.top { top:-5px; bottom:auto; }
 .student-rail-ended { border-top:1px solid var(--bd); padding:8px; max-height:40%; display:flex; flex-direction:column; }
 .student-rail-ended > div { overflow:auto; }
 .student-rail-ended-toggle { flex-shrink:0; padding:8px; border:0; background:transparent; color:var(--mut); text-align:left; font:inherit; cursor:pointer; }
@@ -3808,8 +3829,6 @@ textarea {
 .service-term-capsule.gray { color:var(--mut); background:#F1F3F5; }
 .service-term-capsule.yellow { color:var(--warn); background:#FDF3E3; }
 .service-term-capsule.red { color:var(--bad); background:#FCEBEA; }
-.student-rail-row.has-service-term { min-height:48px; padding-top:6px; padding-bottom:6px; }
-.student-rail-name .service-term-capsule { display:flex; margin-top:3px; font-size:11px; line-height:16px; border-radius:8px; }
 .service-term-card { margin:12px 0; padding:12px; border:1px solid var(--bd); border-radius:8px; }
 .service-term-card.editing { border-color:var(--tint-bd); background:var(--tint); }
 .service-term-heading { display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-bottom:8px; color:var(--mut); font-size:13px; }
@@ -3859,7 +3878,6 @@ textarea {
 .accepted-notice i { display: grid; place-items: center; height: 18px; width: 18px; border-radius: 50%; background: #1f9d55; font: 11px var(--font-sans); }
 .accepted-notice button { height: 30px; padding: 0 14px; border: 0; border-radius: var(--r-pill); background: white; color: var(--ink); font-weight: 600; }
 
-.student-rail-row.has-service-term .student-rail-status { font-size:12px; }
 
 /* 025: use the editor's existing light card and selection palette. */
 .exercise-ref-card { display: block; width: 320px; max-width: 100%; padding: 11px 13px; border: 1px solid var(--bd); border-radius: var(--r-lg); background: var(--card-bg); color: var(--txt); text-align: left; cursor: pointer; }
@@ -3870,7 +3888,6 @@ textarea {
 .exercise-ref-card:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
 .student-rail-content { display:contents; }
-.student-rail-content[hidden] { display:none; }
 .student-rail-content > input { min-width:0; margin:0 10px 10px; padding:9px 8px; font:12px var(--font-sans); border:1px solid var(--bd); border-radius:7px; color:var(--txt); background:var(--card-bg); }
 
 /* SPEC 043 · viewport stack, 10px below the 42px coach header. */

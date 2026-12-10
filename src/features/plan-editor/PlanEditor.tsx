@@ -156,6 +156,7 @@ export interface PlanEditorProps {
   }
   restDaysEnabled?: boolean
   renderCommunication?: (context: CommunicationContext) => React.ReactNode
+  showCommunication?: boolean
   communicationOpen?: boolean
   onCommunicationOpenChange?: (open: boolean) => void
   onAnnotationPrepared?: (videoId: string, image: PreparedAnnotation) => void
@@ -3279,7 +3280,7 @@ export function PlanEditor(props: PlanEditorProps) {
             editorProps={{ studentName, studentId: props.studentId, student: props.student, exerciseIndex: props.exerciseIndex,
               onCreateExercise: props.onCreateExercise, suspended: props.suspended, videos: props.videos, onLeaveGuardChange: setPreviousLeaveGuard,
               exerciseStatsOverview: props.exerciseStatsOverview, onboardingProfile: props.onboardingProfile,
-              renderCommunication: props.renderCommunication, communicationOpen: props.communicationOpen, onCommunicationOpenChange: props.onCommunicationOpenChange,
+              renderCommunication: props.renderCommunication, showCommunication: props.showCommunication, communicationOpen: props.communicationOpen, onCommunicationOpenChange: props.onCommunicationOpenChange,
               onAnnotationPrepared: props.onAnnotationPrepared, onStudentChanged: props.onStudentChanged, onVideoViewed: props.onVideoViewed,
               onRefreshVideos: props.onRefreshVideos, onOpenVideos: props.onOpenVideos }}
             presentation={{ crossCycleFill: readOnly ? undefined : crossCycleFill, active: previousActive, layout: blockLayout, onLayout: setBlockLayout, comparisonRows,
@@ -3289,7 +3290,7 @@ export function PlanEditor(props: PlanEditorProps) {
     setLogsFailed, beforeUnbindPrevious, historyTarget, saving, publishingVisible, runWrite,
   ])
 
-  const historyRail = (<BlockHistory renderCommunication={props.renderCommunication} communicationOpen={props.communicationOpen} onCommunicationOpenChange={props.onCommunicationOpenChange} onAnnotationPrepared={props.onAnnotationPrepared} feedbackItems={studentFeedback.items} dayOpenKey={editingDay ? `${editingDay.wnum}:${editingDay.dow}` : null} readOnly={studentEnded} datesFailed={props.embedded?.logsFailed ?? setLogsFailed} onRetryDates={props.embedded?.retryLogs ?? (() => setSetLogsRetry(value => value + 1))} days={dayFeedback.days} feedbackFailed={studentFeedback.failed} feedbackLoaded={!!studentFeedback.items && !studentFeedback.failed}
+  const historyRail = (<BlockHistory showCommunication={props.showCommunication} renderCommunication={props.renderCommunication} communicationOpen={props.communicationOpen} onCommunicationOpenChange={props.onCommunicationOpenChange} onAnnotationPrepared={props.onAnnotationPrepared} feedbackItems={studentFeedback.items} dayOpenKey={editingDay ? `${editingDay.wnum}:${editingDay.dow}` : null} readOnly={studentEnded} datesFailed={props.embedded?.logsFailed ?? setLogsFailed} onRetryDates={props.embedded?.retryLogs ?? (() => setSetLogsRetry(value => value + 1))} days={dayFeedback.days} feedbackFailed={studentFeedback.failed} feedbackLoaded={!!studentFeedback.items && !studentFeedback.failed}
           onRetryFeedback={studentFeedback.refresh} onFeedbackSent={item => { studentFeedback.append(item); if (studentFeedback.failed) void studentFeedback.refresh() }} onRefreshFeedback={studentFeedback.refresh}
           onOpenDay={openFeedbackDay} hoveredDayId={hoveredFeedbackDay} onHoverDay={setHoveredFeedbackDay}
           videos={props.videos} entries={videoFeedback.entries} feedback={feedback} onFeedbackChange={changeFeedback}
