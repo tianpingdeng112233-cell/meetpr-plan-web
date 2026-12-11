@@ -1182,8 +1182,7 @@ describe('PlanWorkspace editor remount', () => {
     })
     api.undoPlanShift.mockImplementation(async () => { trees.set('previous', old) })
     const area = host.querySelector('[data-previous-cycle]') as HTMLElement
-    await act(async () => { area.querySelector<HTMLElement>('[data-block-week="1"][data-dow="0"]')!.click(); await settle() })
-    await act(async () => { clickButton(area, '后移…'); await settle() })
+    await act(async () => { area.querySelector<HTMLButtonElement>('[data-block-week="1"][data-dow="0"] [aria-label="后移…"]')!.click(); await settle() })
     await act(async () => { clickButton(document.querySelector('[data-plan-shift-panel]') as HTMLElement, '后移 1 天'); await settle() })
     expect(api.shiftPlan).toHaveBeenCalledWith('previous', { anchor_date: '2026-10-19', offset_days: 1 })
     expect(area.textContent).toContain('10/20')
@@ -2838,10 +2837,7 @@ describe('PlanWorkspace editor remount', () => {
     api.getStudentPlans.mockResolvedValue([current]); api.getPlan.mockResolvedValue(current)
     api.shiftPlan.mockRejectedValue(new ApiException(409, 'PLAN_DATES_OVERLAP', { conflicts: [{ id: 'next', name: '下一周期', start_date: '2026-01-12', end_date: '2026-02-08' }], required_shift_days: 3 }))
     await act(async () => { root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle() })
-    openBlockDay(host)
-    const monday = host.querySelector<HTMLElement>('.day[data-dow="0"]')!
-    act(() => monday.click())
-    act(() => clickButton(monday, '后移…'))
+    act(() => host.querySelector<HTMLButtonElement>('[data-block-week="1"][data-dow="0"] [aria-label="后移…"]')!.click())
     const panel = document.body.querySelector<HTMLElement>('[data-plan-shift-panel]')!
     await act(async () => { clickButton(panel, '后移 1 天'); await settle() })
     expect(panel.querySelector('[role="alert"]')?.textContent).toContain('下一周期（2026-01-12 — 2026-02-08）')

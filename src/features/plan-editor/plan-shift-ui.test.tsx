@@ -107,6 +107,17 @@ function button(host: ParentNode, label: string): HTMLButtonElement {
   return found
 }
 
+function shiftMonday(host: HTMLElement) {
+  const entry = host.querySelector<HTMLButtonElement>('[data-block-day-id="day-0"] button[aria-label="后移…"]')
+  expect(entry).not.toBeNull()
+  act(() => click(entry!))
+  expect(host.querySelector('.block-edit-head')).toBeNull()
+}
+
+function collapseDay(host: HTMLElement) {
+  act(() => click(button(host, 'Esc 收起')))
+}
+
 describe('coach plan shift UI', () => {
   let host: HTMLDivElement
   let root: Root
@@ -139,10 +150,28 @@ describe('coach plan shift UI', () => {
     await act(async () => root.render(<PlanEditor initialWeeks={[week()]} weeksCount={1} studentName="学员" planName="计划"
       currentPlanId="plan" planStartDate="2026-07-20" planStatus="published" initialPublished
       dayIntent={{ token: 1, planDayId: 'day-4', openShift: true }} />))
-    expect(host.querySelector('.block-edit-head .day-shift-action')).not.toBeNull()
+    expect(host.querySelector('.block-edit-head .day-shift-action')).toBeNull()
     expect(host.querySelector('.block-edit-footer .day-shift-action')).toBeNull()
     expect(host.querySelector('.block-edit-head')?.textContent).toContain('7/24')
-    expect(document.querySelector('[data-plan-shift-panel]')).not.toBeNull()
+    const panel = document.querySelector<HTMLElement>('[data-plan-shift-panel]')!
+    const increment = button(panel, '+')
+    act(() => { increment.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); click(increment) })
+    expect(panel.textContent).toContain('后移 2 天')
+    expect(host.querySelector('.block-edit-head')).not.toBeNull()
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    expect(document.querySelector('[data-plan-shift-panel]')).toBeNull()
+  })
+
+  it.each(['contextmenu', 'more'])('opens the shift preview for the menu target via %s', async gesture => {
+    await act(async () => root.render(<PlanEditor initialWeeks={[week()]} weeksCount={1} studentName="学员" planName="计划"
+      currentPlanId="plan" planStartDate="2026-07-20" planStatus="published" restDaysEnabled initialPublished />))
+    const cell = host.querySelector<HTMLElement>('[data-block-day-id="day-4"]')!
+    if (gesture === 'more') act(() => click(cell.querySelector('[data-day-menu]')!))
+    else act(() => cell.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })))
+    act(() => click(button(host.querySelector('[role="menu"]')!, '后移…')))
+    expect(host.querySelector('[role="menu"]')).toBeNull()
+    expect(host.querySelector('.block-edit-head')).toBeNull()
+    expect(document.querySelector('[data-plan-shift-panel]')?.textContent).toContain('从 7/24（W1D3）起后移')
   })
 
   it('offers shifting for a newly saved day after the plan is published', async () => {
@@ -158,14 +187,10 @@ describe('coach plan shift UI', () => {
         studentName="学员" planName="计划" currentPlanId="plan" planStatus="published"
         initialPublished />,
     ))
-    openBlockDay(host)
-
-
-    const monday = host.querySelector<HTMLElement>('.day[data-dow="0"]')!
-    act(() => click(monday))
-    const entry = monday.querySelector<HTMLButtonElement>('.day-shift-action')
+    const entry = host.querySelector<HTMLButtonElement>('[data-block-day-id="day-0"] button[aria-label="后移…"]')
     expect(entry).not.toBeNull()
     act(() => click(entry!))
+    expect(host.querySelector('.block-edit-head')).toBeNull()
     expect(document.querySelector('[data-plan-shift-panel]')?.textContent).toContain('从 7/20（W1D1）起后移')
   })
 
@@ -191,10 +216,11 @@ describe('coach plan shift UI', () => {
     await act(async () => click(button(host, '发布给学员')))
     act(() => historyKey())
     expect(note.value).toBe('')
-    act(() => click(monday))
-    expect(monday.querySelector('.day-shift-action')).not.toBeNull()
+    collapseDay(host)
+    expect(host.querySelector('[data-block-day-id="day-0"] button[aria-label="后移…"]')).not.toBeNull()
+    openBlockDay(host)
     act(() => historyKey(true))
-    expect(note.value).toBe('draft edit')
+    expect(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('draft edit')
     await act(async () => click(button(host, '更新计划')))
     expect(onSave.mock.calls[1][0][0].days[0].serverDayId).toBe('day-0')
   })
@@ -221,12 +247,7 @@ describe('coach plan shift UI', () => {
         initialPublished totalShiftDays={0} latestShift={null}
         onSave={onSave} />,
     ))
-    openBlockDay(host)
-
-
-    const monday = host.querySelector<HTMLElement>('.day[data-dow="0"]')!
-    act(() => click(monday))
-    act(() => click(button(monday, '后移…')))
+    shiftMonday(host)
 
     const panel = document.body.querySelector<HTMLElement>('[data-plan-shift-panel]')!
     expect(panel.textContent).toContain('从 7/20（W1D1）起后移')
@@ -242,6 +263,7 @@ describe('coach plan shift UI', () => {
 
     expect(planApi.shiftPlan).toHaveBeenCalledWith('plan', { anchor_date: '2026-07-20', offset_days: 2 })
     expect(planApi.getPlan).toHaveBeenCalledWith('plan')
+    openBlockDay(host)
     expect(host.querySelector('.day[data-dow="0"] [data-day-calendar-label]')?.textContent).toContain('7/22')
     expect(host.querySelector('.day[data-dow="0"] [data-shift-badge]')?.getAttribute('title'))
       .toBe('原定 7/20 · 已后移 2 天')
@@ -278,22 +300,26 @@ describe('coach plan shift UI', () => {
     act(() => setInput(note, 'second edit'))
     act(() => historyKey())
     expect(note.value).toBe('first edit')
-    act(() => click(monday))
-    act(() => click(button(monday, '后移…')))
+    collapseDay(host)
+    shiftMonday(host)
     const panel = document.body.querySelector<HTMLElement>('[data-plan-shift-panel]')!
     act(() => click(button(panel, '+')))
     await act(async () => { click(button(panel, '后移 2 天')); await Promise.resolve() })
 
+    openBlockDay(host)
+    const reopened = host.querySelector<HTMLElement>('.day[data-dow="0"]')!
+    const reopenedNote = reopened.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!
     act(() => historyKey())
-    expect(note.value).toBe('')
-    expect(monday.querySelector('[data-day-calendar-label]')?.textContent).toContain('7/22')
-    expect(monday.querySelector('[data-shift-badge]')?.getAttribute('title')).toBe('原定 7/20 · 已后移 2 天')
+    expect(reopenedNote.value).toBe('')
+    expect(reopened.querySelector('[data-day-calendar-label]')?.textContent).toContain('7/22')
+    expect(reopened.querySelector('[data-shift-badge]')?.getAttribute('title')).toBe('原定 7/20 · 已后移 2 天')
     act(() => historyKey(true))
-    expect(note.value).toBe('first edit')
+    expect(reopenedNote.value).toBe('first edit')
     act(() => historyKey(true))
-    expect(note.value).toBe('second edit')
-    expect(monday.querySelector('[data-day-calendar-label]')?.textContent).toContain('7/22')
-    act(() => click(button(monday, '后移…')))
+    expect(reopenedNote.value).toBe('second edit')
+    expect(reopened.querySelector('[data-day-calendar-label]')?.textContent).toContain('7/22')
+    collapseDay(host)
+    shiftMonday(host)
     expect(document.body.querySelector('[data-plan-shift-panel]')?.textContent).toContain('从 7/22（W1D1）起后移')
   })
 
@@ -425,12 +451,7 @@ describe('coach plan shift UI', () => {
       )
       await Promise.resolve()
     })
-    openBlockDay(host)
-
-
-    const monday = host.querySelector<HTMLElement>('.day[data-dow="0"]')!
-    act(() => click(monday))
-    act(() => click(button(monday, '后移…')))
+    shiftMonday(host)
 
     const panel = document.body.querySelector<HTMLElement>('[data-plan-shift-panel]')!
     expect(panel.textContent).toContain('周期结束日 7/26 → 7/26')
@@ -513,18 +534,19 @@ describe('coach plan shift UI', () => {
     expect(host.querySelector('[data-plan-shift-undo]')).toBeNull()
   })
 
-  it('does not render the shift entry for a draft plan', () => {
-    act(() => root.render(
-      <PlanEditor initialWeeks={[week()]} weeksCount={1} planStartDate="2026-07-20"
-        studentName="学员" planName="草稿" currentPlanId="plan" planStatus="draft"
+  it.each(['draft', 'read-only', 'rest'] as const)('hides both shift entries for a %s day', async mode => {
+    const source = week()
+    if (mode === 'rest') source.days[0].dayType = 'rest'
+    await act(async () => root.render(
+      <PlanEditor initialWeeks={[source]} weeksCount={1} planStartDate="2026-07-20"
+        studentName="学员" planName="计划" currentPlanId="plan" planStatus={mode === 'draft' ? 'draft' : 'published'}
+        readOnly={mode === 'read-only'} restDaysEnabled
         totalShiftDays={0} latestShift={null} />,
     ))
-    openBlockDay(host)
-
-
-    const monday = host.querySelector<HTMLElement>('.day[data-dow="0"]')!
-    act(() => click(monday))
-    expect([...monday.querySelectorAll('button')].some((item) => item.textContent?.includes('后移'))).toBe(false)
+    const cell = host.querySelector<HTMLElement>('[data-block-day-id="day-0"]')!
+    expect(cell.querySelector('button[aria-label="后移…"]')).toBeNull()
+    act(() => cell.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })))
+    expect(host.querySelector('[role="menu"]')!.textContent).not.toContain('后移…')
   })
 
   it('disables shifting when no incomplete training day remains at the anchor', async () => {
@@ -537,12 +559,7 @@ describe('coach plan shift UI', () => {
       )
       await Promise.resolve()
     })
-    openBlockDay(host)
-
-
-    const monday = host.querySelector<HTMLElement>('.day[data-dow="0"]')!
-    act(() => click(monday))
-    act(() => click(button(monday, '后移…')))
+    shiftMonday(host)
 
     const panel = document.body.querySelector<HTMLElement>('[data-plan-shift-panel]')!
     expect(panel.textContent).toContain('影响 0 个训练日')
@@ -559,11 +576,7 @@ describe('coach plan shift UI', () => {
         studentName="学员" planName="计划" currentPlanId="plan" planStatus="published"
         initialPublished totalShiftDays={0} latestShift={null} />,
     ))
-    openBlockDay(host)
-
-    const monday = host.querySelector<HTMLElement>('.day[data-dow="0"]')!
-    act(() => click(monday))
-    act(() => click(button(monday, '后移…')))
+    shiftMonday(host)
     const panel = document.body.querySelector<HTMLElement>('[data-plan-shift-panel]')!
 
     await act(async () => { click(button(panel, '后移 1 天')); await Promise.resolve() })
