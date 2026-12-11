@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>单日展开 · 实际排合成一行（各种情况）</title>
+<style>
+  :root{
+    --ink:#111827; --mut:#6B7686; --faint:#98A0AC; --line:#E7EAEE; --line-2:#EDEFF2;
+    --panel-bg:#FAFBFC; --card:#fff; --page:#F4F5F7;
+    --warn:#A15C00; --warn-soft:color-mix(in srgb,#A15C00 10%,#fff);
+    --bad:#A81E17; --bad-soft:color-mix(in srgb,#A81E17 9%,#fff);
+    --plan:#EEF0F3;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+    --sans: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--page);font:13px/1.45 var(--sans);color:var(--ink)}
+  .wrap{max-width:1080px;margin:0 auto;padding:28px 24px 80px}
+  h1{font-size:20px;margin:0 0 4px}
+  .lede{color:var(--mut);margin:0 0 22px}
+  h2{font-size:15px;margin:34px 0 10px}
+  .case{display:grid;grid-template-columns:180px 1fr;gap:16px;align-items:start;margin-bottom:10px}
+  .case-title{font-weight:600;font-size:13px;padding-top:12px}
+  .case-title small{display:block;font-weight:400;color:var(--mut);font-size:12px;margin-top:2px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;overflow-x:auto}
+  .row{display:grid;grid-template-columns:22px 150px 64px max-content;column-gap:10px;align-items:start}
+  .idx{color:var(--faint);font-size:12px;padding-top:20px}
+  .meta .name{font-weight:600;font-size:14px;padding-top:16px}
+  .meta .name .tag{font:500 10px var(--sans);color:var(--mut);background:var(--line-2);border-radius:4px;padding:1px 5px;margin-left:6px;vertical-align:2px}
+  .meta .sxr{color:var(--ink);font-size:13px;margin-top:6px}
+  .labels{padding-top:15px;color:var(--ink);font-size:12px;text-align:right}
+  .labels div{height:27px;line-height:27px}
+  .sets{display:grid;column-gap:6px;row-gap:3px;align-items:center;justify-content:start;width:max-content}
+  .gnum{color:var(--faint);font-size:10px;text-align:center;height:14px}
+  .gnum.extra{color:var(--mut)}
+  .intensity{color:var(--mut);font-size:12px;height:22px;line-height:22px;text-align:center}
+  .icell{height:24px;line-height:24px;text-align:center;font:600 12px var(--mono);color:var(--ink)}
+  .icell.on{background:var(--plan);border-radius:6px}
+  .pcell{background:var(--plan);border-radius:6px;height:24px;line-height:24px;text-align:center;font:600 13px var(--mono)}
+  .pcell.empty{background:transparent}
+  .alabel{color:var(--faint);font:500 9px var(--sans);letter-spacing:.06em;text-align:right;justify-self:end;white-space:nowrap}
+  .chip{justify-self:center;padding:1px 6px;border-radius:7px;font:600 10px var(--mono);white-space:nowrap;color:var(--warn);background:var(--warn-soft)}
+  .chip .eff{font-weight:500;opacity:.85}
+  .chip.off{color:var(--bad);background:var(--bad-soft)}
+  .chip.missed{color:var(--faint);background:var(--panel-bg);text-decoration:line-through}
+  .chip.added{color:var(--mut);background:var(--line-2)}
+  .chip.filled{background:transparent;border:1px dashed var(--faint);color:var(--mut)}
+  .note{color:var(--mut);font-size:12px;padding-top:16px}
+  .sep{height:1px;background:var(--line);margin:6px 0}
+  .compare{display:grid;grid-template-columns:1fr;gap:14px}
+  .compare h3{font-size:12px;color:var(--mut);margin:0 0 6px;font-weight:500}
+  .old .alabel-row{grid-column:1/-1}
+  .h-badge{display:inline-block;font:600 11px var(--sans);padding:2px 8px;border-radius:999px;background:#E9F6EE;color:#2E7D4F;margin-left:6px}
+  .h-badge.old{background:#F4ECEC;color:#8A2B2B}
+  /* week bricks */
+  .topbar{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:12px}
+  .pill{border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:12px}
+  .pill.dark{background:#111827;color:#fff;border-color:#111827}
+  .pill.ghost{color:var(--faint);text-decoration:line-through;border-style:dashed}
+  .spacer{flex:1}
+  .week{display:grid;grid-template-columns:repeat(3,210px);gap:10px}
+  .day{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px}
+  .day .d{color:var(--mut);font-size:11px;margin-bottom:6px}
+  .brick{display:flex;justify-content:space-between;align-items:center;background:#F6F7F9;border-radius:6px;padding:5px 7px;margin-bottom:4px;font-size:12.5px;position:relative}
+  .brick code{font:600 11.5px var(--mono)}
+  .brick .ok{color:#2E9E5B;margin-left:3px;font-size:11px}
+  .brick.actual{background:var(--warn-soft)}
+  .brick .w-off{color:var(--bad)}
+  .brick .tip{position:absolute;left:8px;top:-26px;background:#111827;color:#fff;font:500 11px var(--sans);padding:3px 7px;border-radius:5px;white-space:nowrap}
+  .legend{color:var(--mut);font-size:12px;margin-top:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>单日展开 · 「实际」合成一行</h1>
+  <p class="lede">规则：计划的强度、重量两行不变（已打卡的锁定行里「不设强度 / 不设重量」的空行不显示）；只改实际——每组一个小格写 <code>重量×次数</code>，学员填了强度就用 <code>@</code> 紧跟后面（RPE <code>@8.5</code>、RIR <code>@2</code>，类型看计划那一行）；「实际」标签和小格在同一行。颜色、删除线、+1 列、虚线框都沿用现状。名字均为示例。</p>
+
+  <h2>改前 vs 改后（同一个动作）</h2>
+  <div class="compare" id="compare"></div>
+
+  <h2>各种情况（改后）</h2>
+  <div id="cases"></div>
+
+  <h2>周视图：去掉「显示实际」开关后</h2>
+  <div class="topbar">
+    <span style="font-weight:700">MEETPR</span><span class="pill">学员 示例学员</span><span class="pill">周期 12.10 · 4 周</span>
+    <span class="spacer"></span>
+    <span class="pill">反馈 16</span><span class="pill ghost">显示实际 ◯</span><span style="color:var(--mut);font-size:12px">● 已保存</span><span class="pill dark">更新计划</span>
+  </div>
+  <div class="week">
+    <div class="day"><div class="d">D1 · 12/10 · 已练</div>
+      <div class="brick actual"><span>低杠位深蹲</span><code>4×5 · 100<span class="ok">✓</span></code></div>
+      <div class="brick actual"><span>竞技卧推</span><code>4×5 · <span class="w-off">52.5</span><span class="ok">✓</span><span class="tip">处方 4×5 · 55</span></code></div>
+      <div class="brick actual"><span>传统硬拉</span><code>4×5 @8 · 120<span class="ok">✓</span></code></div>
+    </div>
+    <div class="day"><div class="d">D2 · 12/11 · 未练</div>
+      <div class="brick"><span>低杠位深蹲</span><code>4×5 · 105</code></div>
+      <div class="brick"><span>竞技卧推</span><code>4×5 · 60</code></div>
+      <div class="brick"><span>传统硬拉</span><code>4×5 · 125</code></div>
+    </div>
+    <div class="day"><div class="d">D3 · 12/12 · 未练</div>
+      <div class="brick"><span>低杠位深蹲</span><code>4×5 · 110</code></div>
+      <div class="brick"><span>竞技卧推</span><code>4×5 · 65</code></div>
+      <div class="brick"><span>传统硬拉</span><code>4×5 · 130</code></div>
+    </div>
+  </div>
+  <p class="legend">顶栏划掉的「显示实际」= 去掉。练过的方块一律显示实际（偏离的重量标红，悬停显示原处方，如上图卧推）；没练的方块照常显示计划，不变灰。</p>
+</div>
+
+<script>
+// cell spec: plan cells + actual chips. chip: [text, eff, tone]  tone: ok|off|missed|added|filled
+const C = (t, eff='', tone='ok') => ({t, eff, tone});
+function setsHTML({plan, pint=null, chips, extra=0, editable=false, noWeight=false}) {
+  const cols = chips.length ? chips : Array(4).fill(null);
+  const n = cols.length;               // columns incl. extra
+  const planN = n - extra;
+  let h = `<div class="sets" style="grid-template-columns:max-content repeat(${n}, minmax(52px, max-content))">`;
+  // group numbers
+  if (chips.length) h += `<div></div>` + cols.map((_, i) => i < planN ? `<div class="gnum">${i+1}</div>` : `<div class="gnum extra">+${i-planN+1}</div>`).join('');
+  // plan intensity row (unchanged, as today) — hidden on locked rows when 不设强度
+  if (pint == null && !editable) {} else
+  if ((h += `<div></div>`, pint == null)) { h += cols.map(() => `<div class="icell"></div>`).join(''); }
+  else if (!Array.isArray(pint)) { h += `<div class="icell on" style="grid-column:span ${planN}">${pint}</div>` + Array(extra).fill(`<div class="icell"></div>`).join(''); }
+  else { h += pint.map(p => `<div class="icell on">${p}</div>`).join('') + Array(extra).fill(`<div class="icell"></div>`).join(''); }
+  // plan weight row — hidden on locked rows when 不设重量
+  if ((noWeight || plan == null) && !editable) {} else
+  if ((h += `<div></div>`, plan == null)) { h += cols.map(() => `<div class="pcell empty"></div>`).join(''); }
+  else if (!Array.isArray(plan)) {
+    h += `<div class="pcell" style="grid-column:span ${planN}">${plan}</div>` + Array(extra).fill(`<div class="pcell empty"></div>`).join('');
+  } else {
+    h += plan.map(p => `<div class="pcell">${p}</div>`).join('') + Array(extra).fill(`<div class="pcell empty"></div>`).join('');
+  }
+  // actual row (one line)
+  if (chips.length) h += `<div class="alabel">实际</div>` + chips.map(c => `<span class="chip ${c.tone}">${c.t}${c.eff ? `<span class="eff">@${c.eff.replace(/^@/, '').replace(/^RIR\s*/, '')}</span>` : ''}</span>`).join('');
+  return h + `</div>`;
+}
+function row({idx, name, tag, sxr, intensity='不设强度', note='', sets, segments}) {
+  const body = segments ? segments.map(setsHTML).join('<div style="height:6px"></div>') : setsHTML(sets);
+  return `<div class="row"><div class="idx">${idx}</div>
+    <div class="meta"><div class="name">${name}${tag ? `<span class="tag">${tag}</span>` : ''}</div><div class="sxr">${sxr}</div></div>
+    <div class="labels" style="${sets && sets.editable ? 'padding-top:0' : ''}">${(sets && sets.pint == null && !sets.editable) || (segments && segments[0].pint == null) ? '' : `<div>${intensity}</div>`}${sets && (sets.noWeight || sets.plan == null) && !sets.editable ? '' : `<div>${sets && sets.noWeight ? '不设重量' : '重量'}</div>`}</div>
+    <div>${body}${note ? `<div class="note">${note}</div>` : ''}</div></div>`;
+}
+const cases = [
+  ['全部按计划，没填强度', '最常见：一行搞定', {idx:1, name:'竞技卧推', sxr:'4 组 × 5 次', sets:{plan:'55', chips:[C('55×5'),C('55×5'),C('55×5'),C('55×5')]}}],
+  ['填了 RPE', '重量×次数后紧跟 @RPE', {idx:2, name:'低杠位深蹲', sxr:'4 组 × 3 次', intensity:'RPE', sets:{pint:'8', plan:'172.5', chips:[C('172.5×3','@7.5'),C('172.5×3','@8'),C('172.5×3','@8'),C('172.5×3','@8.5')]}}],
+  ['填了 RIR', '同样用 @，强度类型看上面计划那一行', {idx:3, name:'传统硬拉', sxr:'3 组 × 5 次', intensity:'RIR', sets:{pint:'2', plan:'120', chips:[C('120×5','RIR 3'),C('120×5','RIR 2'),C('120×5','RIR 2')]}}],
+  ['只填了部分组', '没填的组只写重量×次数', {idx:4, name:'竞技卧推', sxr:'4 组 × 5 次', sets:{plan:'60', chips:[C('60×5'),C('60×5','@8'),C('60×5'),C('60×5','@9')]}}],
+  ['偏离计划', '重量不同或次数不够 → 整格标红', {idx:5, name:'低杠位深蹲', sxr:'4 组 × 5 次', intensity:'RPE', sets:{pint:'8', plan:'100', chips:[C('100×5','@8'),C('100×5','@8.5'),C('102.5×5','@9','off'),C('100×4','@9.5','off')]}}],
+  ['有组没完成', '灰色删除线，沿用现状', {idx:6, name:'传统硬拉', sxr:'4 组 × 5 次', sets:{plan:'130', chips:[C('130×5','@8.5'),C('130×5','@9'),C('130×3','@10','off'),C('130×5','','missed')]}}],
+  ['学员多练了一组', '+1 列，上面计划格留空，灰色', {idx:7, name:'竞技卧推', sxr:'3 组 × 5 次', sets:{plan:'57.5', extra:1, chips:[C('57.5×5'),C('57.5×5'),C('57.5×5'),C('57.5×5','@9','added')]}}],
+  ['系统补齐的组', '学员没逐组记、系统按计划补的：虚线框', {idx:8, name:'高箱深蹲', sxr:'3 组 × 5 次', sets:{plan:'110', chips:[C('110×5','','filled'),C('110×5','','filled'),C('110×5','','filled')]}}],
+  ['计划逐组重量不同', '计划格一组一格，实际照样对齐在正下方', {idx:9, name:'低杠位深蹲', sxr:'4 组 × 3 次', intensity:'RPE', sets:{pint:['7','7.5','8','8.5'], plan:['160','165','170','175'], chips:[C('160×3','@7'),C('165×3','@7.5'),C('170×3','@8'),C('172.5×3','@9','off')]}}],
+  ['8 组（超过 6 组分段）', '每段左边都有「实际」', {idx:10, name:'暂停卧推', sxr:'8 组 × 3 次', segments:[
+    {plan:'50', chips:[C('50×3'),C('50×3'),C('50×3'),C('50×3'),C('50×3'),C('50×3')]},
+    {plan:'50', chips:[C('50×3','@8'),C('50×2','@9','off')]}]}],
+  ['只设 RPE、不设重量', '计划没有重量行；学员记了重量就照写（第 1、2 组加了 10kg），没记才只写次数', {idx:12, name:'引体向上', sxr:'3 组 × 8 次', intensity:'RPE', sets:{pint:'8', plan:null, noWeight:true, chips:[C('10×8','@7.5'),C('10×8','@8'),C('×7','@9','off')]}}],
+  ['不设强度也不设重量', '锁定行只剩组号和实际一行；学员没记重量，只写次数', {idx:13, name:'平板支撑', sxr:'3 组 × 60 秒', sets:{plan:null, noWeight:true, chips:[C('×60s'),C('×60s'),C('×45s','','off')]}}],
+  ['没打卡、还能编辑的行', '两行都保留：左边选择器是设强度 / 重量的入口', {idx:14, name:'竞技卧推', sxr:'4 组 × 5 次', sets:{plan:'60', editable:true, chips:[]}}],
+  ['学员自加动作', '没有计划，只有实际一行', {idx:11, name:'哑铃侧平举', tag:'学员自加', sxr:'– × –', intensity:'', sets:{plan:null, chips:[C('10×15'),C('10×15'),C('10×12','@9')]}}],
+];
+document.getElementById('cases').innerHTML = cases.map(([t, s, r]) =>
+  `<div class="case"><div class="case-title">${t}<small>${s}</small></div><div class="card">${row(r)}</div></div>`).join('');
+
+// compare: old = label on its own line (effort row), chips below
+const oldSets = `<div class="sets" style="grid-template-columns:max-content repeat(4, minmax(52px, max-content))">
+  <div></div>${[1,2,3,4].map(i=>`<div class="gnum">${i}</div>`).join('')}
+  <div></div><div class="icell"></div><div class="icell"></div><div class="icell"></div><div class="icell"></div>
+  <div></div><div class="pcell" style="grid-column:span 4">55</div>
+  <div class="alabel" style="height:20px;line-height:20px;align-self:start">实际</div><div style="height:20px"></div><div></div><div></div><div></div>
+  <div></div>${Array(4).fill('<span class="chip ok">55×5</span>').join('')}</div>`;
+const oldRow = `<div class="row"><div class="idx">2</div><div class="meta"><div class="name">竞技卧推</div><div class="sxr">4 组 × 5 次</div></div>
+  <div class="labels"><div>不设强度</div><div>重量</div></div><div>${oldSets}</div></div>`;
+document.getElementById('compare').innerHTML =
+  `<div><h3>现在 <span class="h-badge old">「实际」单独一行</span></h3><div class="card">${oldRow}</div></div>
+   <div><h3>改后 <span class="h-badge">同一行，省一行高</span></h3><div class="card">${row(cases[0][2])}</div></div>`;
+</script>
+</body>
+</html>
