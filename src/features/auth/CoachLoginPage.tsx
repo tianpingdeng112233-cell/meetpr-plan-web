@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { AuthRoleError, clearLoginNotice, emailLogin, login, peekLoginNotice } from '../../api/auth'
 import { ApiException } from '../../api/client'
+import { isAccountSuspended } from '../../api/errors'
 import type { AuthUser } from '../../api/types'
 import { S } from '../../i18n/strings'
 import { ForgotPasswordScreen } from './ForgotPasswordScreen'
@@ -9,16 +10,17 @@ import { CoachAccessPage } from './CoachAccessPage'
 import { isValidLoginEmail } from './validation'
 
 interface Props {
+  initiallySuspended?: boolean
   smsEnabled: boolean
   onLogin: (user: AuthUser) => void
 }
 
-export function CoachLoginPage({ smsEnabled, onLogin }: Props) {
+export function CoachLoginPage({ smsEnabled, onLogin, initiallySuspended = false }: Props) {
   const [recovering, setRecovering] = useState(false)
   const [sms, setSms] = useState(false)
   const [account, setAccount] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
+  const [error, setError] = useState(initiallySuspended ? S.auth.suspended + ' ' + S.auth.suspendedContact : '')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(peekLoginNotice)
   const pending = useRef(false)
@@ -61,7 +63,8 @@ export function CoachLoginPage({ smsEnabled, onLogin }: Props) {
     try {
       onLogin(email ? await emailLogin(account, password, 'coach', smsEnabled) : await login('+86' + account, password, 'coach'))
     } catch (failure) {
-      if (failure instanceof AuthRoleError) setError('请使用教练账号登录')
+      if (isAccountSuspended(failure)) setError(S.auth.suspended + ' ' + S.auth.suspendedContact)
+      else if (failure instanceof AuthRoleError) setError('请使用教练账号登录')
       else if (failure instanceof ApiException && failure.status === 401) setError('账号或密码不正确')
       else setError('登录失败，请重试')
     } finally { pending.current = false; setBusy(false) }

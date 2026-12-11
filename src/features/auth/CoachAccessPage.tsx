@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { registerCoach, smsLogin } from '../../api/auth'
 import { ApiException, request } from '../../api/client'
+import { isAccountSuspended } from '../../api/errors'
+import { S } from '../../i18n/strings'
 import type { AuthUser } from '../../api/types'
 import { ForgotPasswordScreen } from './ForgotPasswordScreen'
 import { readReceipt, saveReceipt, type SmsReceipt } from './smsReceipt'
@@ -57,6 +59,10 @@ export function CoachAccessPage(props: Props) {
   }
 
   function report(failure: unknown) {
+    if (purpose === 'login' && isAccountSuspended(failure)) {
+      setError({ field: 'form', message: S.auth.suspended + ' ' + S.auth.suspendedContact })
+      return
+    }
     if (failure instanceof ApiException) {
       switch (failure.code) {
         case 'COACH_PHONE_TAKEN':

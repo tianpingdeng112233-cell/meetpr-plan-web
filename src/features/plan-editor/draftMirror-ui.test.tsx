@@ -2,6 +2,7 @@ import { openBlockDay } from './blockGridTestUtils'
 import { StrictMode, act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ACCOUNT_SUSPENDED_EVENT } from '../../api/client'
 import { PlanEditor } from './PlanEditor'
 import { createDraftMirror, loadDraftMirror, saveDraftMirror } from './draftMirror'
 import type { ExerciseRow, Week } from './types'
@@ -299,6 +300,20 @@ describe('PlanEditor local draft recovery', () => {
 
 
     expect(host.querySelector('[data-testid="draft-mirror-banner"]')).toBeNull()
+  })
+
+  it('flushes the latest local edit before suspension unmounts the editor', async () => {
+    vi.useFakeTimers()
+    await act(async () => root.render(
+      <PlanEditor initialWeeks={weeks('server')} weeksCount={1} planStartDate="2026-01-01"
+        studentName="学员" planName="计划" currentPlanId="plan" initialPublished />,
+    ))
+    openBlockDay(host)
+    act(() => setInput(host.querySelector<HTMLInputElement>('[data-c="note"] input')!, 'last edit'))
+    expect(loadDraftMirror('plan')).toBeNull()
+    act(() => { window.dispatchEvent(new Event(ACCOUNT_SUSPENDED_EVENT)); root.render(null) })
+    expect(loadDraftMirror('plan')?.content.weeks[0].days[0].rows[0].note).toBe('last edit')
+    expect(pendingApi.putPendingRevision).not.toHaveBeenCalled()
   })
 
   it('clears the mirror after an explicit save covers the same published edit', async () => {

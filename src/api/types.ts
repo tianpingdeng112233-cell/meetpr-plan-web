@@ -242,6 +242,7 @@ export interface CoachFeedbackPayload {
   text: string
 }
 export interface CoachFeedbackResponse {
+  removed?: boolean
   id: string
   coach_id: string
   student_id: string
@@ -268,6 +269,7 @@ export interface ChatReadCursor {
 }
 
 export interface ChatLastMessage {
+  removed?: boolean
   id: string
   seq: number
   kind: string
@@ -320,6 +322,7 @@ export interface ChatExerciseRefV1 {
 }
 
 export interface ChatMessage {
+  removed?: boolean
   id: string
   conversation_id: string
   seq: number

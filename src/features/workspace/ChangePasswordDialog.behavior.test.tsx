@@ -2,7 +2,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChangePasswordDialog, PASSWORD_CHANGED_NOTICE } from './ChangePasswordDialog'
-import { ApiException } from '../../api/client'
+import { ApiException, clearTokens, getAccessToken, getRefreshToken, setTokens } from '../../api/client'
 import { isReloadBlocked } from '../../reloadSafety'
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -163,6 +163,18 @@ describe('ChangePasswordDialog', () => {
     expect(logout).not.toHaveBeenCalled()
   })
 
+  it('leaves suspended sessions to the suspension handler so local mirrors survive', async () => {
+    changePassword.mockRejectedValue(new ApiException(401, 'ACCOUNT_SUSPENDED'))
+    const { onSessionInvalidated } = render()
+    fillValidForm()
+    click('确认修改')
+    await flush()
+    expect(logout).not.toHaveBeenCalled()
+    expect(onSessionInvalidated).not.toHaveBeenCalled()
+    // A stale response does not navigate away if another tab replaced the session.
+    expect(document.querySelector<HTMLInputElement>('[role=dialog] input')?.disabled).toBe(false)
+  })
+
   it('takes the session-invalidated exit on 401 instead of showing a form error', async () => {
     changePassword.mockRejectedValue(new ApiException(401, 'AUTH_INVALID_TOKEN'))
     const { onSessionInvalidated } = render()
@@ -171,6 +183,42 @@ describe('ChangePasswordDialog', () => {
     await flush()
     expect(onSessionInvalidated).toHaveBeenCalled()
     expect(document.body.textContent).not.toContain('修改失败')
+  })
+
+  it.each([401, 204])('closes the old password form when its %i arrives after a new login', async status => {
+    const auth = await vi.importActual<typeof import('../../api/auth')>('../../api/auth')
+    changePassword.mockImplementation(auth.changePassword)
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+    })
+    setTokens({ accessToken: 'old', refreshToken: 'r1' })
+    let finish!: (response: Response) => void
+    const pending = new Promise<Response>(resolve => { finish = resolve })
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockReturnValue(pending)
+    try {
+      const { onClose, onSessionInvalidated } = render({ onSessionInvalidated: vi.fn(clearTokens) })
+      fillValidForm()
+      click('确认修改')
+      expect(fetcher).toHaveBeenCalledTimes(1)
+      setTokens({ accessToken: 'other', refreshToken: 'r2' })
+      await act(async () => {
+        finish(new Response(status === 204 ? null : JSON.stringify({ error: 'AUTH_INVALID_TOKEN' }), { status }))
+        await changePassword.mock.results[0].value.catch(() => {})
+      })
+      expect(onSessionInvalidated).not.toHaveBeenCalled()
+      expect(logout).not.toHaveBeenCalled()
+      expect(setLoginNotice).not.toHaveBeenCalled()
+      expect(onClose).toHaveBeenCalledOnce()
+      expect(getAccessToken()).toBe('other')
+      expect(getRefreshToken()).toBe('r2')
+      expect(fetcher).toHaveBeenCalledTimes(1)
+    } finally {
+      fetcher.mockRestore()
+      vi.unstubAllGlobals()
+    }
   })
 
   it('stays retryable after a network failure', async () => {

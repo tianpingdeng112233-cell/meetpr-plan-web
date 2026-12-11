@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { currentUser } from '../../api/auth'
-import { ApiException } from '../../api/client'
+import { isSessionExpired } from '../../api/errors'
 import type { AuthUser } from '../../api/types'
 import { LoginScreen } from '../auth/LoginScreen'
 import { OnboardingFrame } from './OnboardingPages'
@@ -22,7 +22,7 @@ export function CoachWelcomePage() {
       if (!cancelled) setData(next)
     }).catch(err => {
       if (cancelled) return
-      if (err instanceof ApiException && err.status === 401) setUser(null)
+      if (isSessionExpired(err)) setUser(null)
       else setError(errorText(err))
     })
     return () => { cancelled = true }

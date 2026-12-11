@@ -58,6 +58,7 @@ export function chatRelativeTime(iso: string | null, now: number): string {
 }
 
 export function conversationPreview(conversation: ChatConversation): string {
+  if (conversation.last_message?.removed) return S.chat.removed
   return conversation.last_message?.preview ?? S.chat.noMessages
 }
 

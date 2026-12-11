@@ -17,7 +17,7 @@ import { getPlan, shiftPlan, undoPlanShift } from '../../api/plans'
 import {
   type EmptyWeightChoice, freeWeightEnabled, materializeIntensityRow, isSingleValueIntensity, rowIntensity, rowIntensityBoxes, rowWeightBoxes,
 } from './intensityModel'
-import { ApiException } from '../../api/client'
+import { ACCOUNT_SUSPENDED_EVENT, ApiException } from '../../api/client'
 import { clearDayDeletionIntent, loadDayDeletionIntent, saveDayDeletionIntent, type ExplicitDayDeletion } from './dayDeletionIntent'
 import { useBlockLayout } from './blockLayout'
 import { BlockGrid, CopyToNextWeekIcon, type CrossCycleFill, type IncomingFill } from './components/BlockGrid'
@@ -1156,7 +1156,13 @@ export function PlanEditor(props: PlanEditorProps) {
 
   useEffect(() => {
     const writer = mirrorWriter.current
+    const onSuspended = () => {
+      writer.flush()
+      remoteWriter.current?.cancel()
+    }
+    window.addEventListener(ACCOUNT_SUSPENDED_EVENT, onSuspended)
     return () => {
+      window.removeEventListener(ACCOUNT_SUSPENDED_EVENT, onSuspended)
       writer.cancel()
     }
   }, [])

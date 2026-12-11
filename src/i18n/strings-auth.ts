@@ -1,6 +1,7 @@
 import type { Translations } from './types'
 
 export const zhAuth = {
+  suspended: '账号已停用', suspendedContact: '如有疑问，请联系 support@meetpr.cn',
   forgotLink: '忘记密码？',
   forgotTitle: '找回密码',
   resetTitle: '重置密码',
@@ -40,6 +41,7 @@ export const zhAuth = {
 } as const
 
 export const enAuth = {
+  suspended: 'Account suspended', suspendedContact: 'For questions, contact support@meetpr.cn',
   forgotLink: 'Forgot password?',
   forgotTitle: 'Reset your password',
   resetTitle: 'Reset your password',

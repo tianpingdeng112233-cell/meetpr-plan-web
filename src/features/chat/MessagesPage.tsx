@@ -1,3 +1,5 @@
+import { useBlockedChatDraft } from './useBlockedChatDraft'
+import { RemovedContent } from './RemovedContent'
 import { ExerciseRefCard, parseExerciseRefMessage } from './exerciseRef'
 import type { ChatExerciseRefV1 } from '../../api/types'
 import {
@@ -521,6 +523,7 @@ function ConversationThread({
                 id: latest.id,
                 seq: latest.seq,
                 kind: latest.kind,
+                removed: latest.removed,
                 preview: latest.kind === 'text' ? latest.body ?? '' : latest.kind === 'image' ? S.chat.imagePreview : S.chat.unsupportedPreview,
                 created_at: latest.created_at,
                 sender_id: latest.sender_id,
@@ -832,6 +835,7 @@ function PendingBubble({ item }: { item: OutboxItem }) {
     <small className={`chat-send-state${failure ? ' failed' : ''}`}>
       {failure ? S.chat.sendFailed : S.chat.sending}
       {failure?.retryable && <button type="button" onClick={() => chatOutbox.retry(item.clientId)}>{S.common.retry}</button>}
+      {failure?.retryable && <button type="button" onClick={() => chatOutbox.discard(item.clientId)}>{S.editor.discard}</button>}
     </small>
   </div>
 }
@@ -844,6 +848,7 @@ function ChatComposer({ conversationId, initialDraft, disabled, onDraftChange, c
   onDraftChange: (text: string) => void
 }) {
   const [draft, setDraft] = useState(initialDraft)
+  const [blocked, setBlocked] = useState(false)
   const draftRef = useRef(initialDraft)
   const composing = useRef(false)
   const quickReplies = S.chat.quickReplies
@@ -852,9 +857,16 @@ function ChatComposer({ conversationId, initialDraft, disabled, onDraftChange, c
   useEffect(() => registerReloadBlocker(() => draftRef.current.trim() !== ''), [])
 
   const changeDraft = (text: string) => {
+    setBlocked(false)
+    chatOutbox.editBlockedDraft(conversationId, text)
     draftRef.current = text
     setDraft(text)
   }
+  useBlockedChatDraft(conversationId, draftRef, restored => {
+    setDraft(restored)
+    onDraftChange(restored)
+    setBlocked(true)
+  })
   const applyQuickReply = (reply: string) => {
     const current = draftRef.current
     // Programmatic writes bypass the textarea's maxLength, so clamp here too.
@@ -881,7 +893,7 @@ function ChatComposer({ conversationId, initialDraft, disabled, onDraftChange, c
   const send = () => {
     const body = draftRef.current.trim()
     if (disabled || body === '' || body.length > MAX_MESSAGE_CHARS) return
-    chatOutbox.enqueue(conversationId, body)
+    chatOutbox.enqueue(conversationId, draftRef.current)
     changeDraft('')
     onDraftChange('')
   }
@@ -897,7 +909,10 @@ function ChatComposer({ conversationId, initialDraft, disabled, onDraftChange, c
     }
   }
 
+  const tooLong = draft.trim().length > MAX_MESSAGE_CHARS
   return <form className="chat-composer" onSubmit={submit}>
+    {tooLong && <small role="alert">{S.chat.messageTooLong}</small>}
+    {blocked && <small role="alert">{S.chat.contentBlocked}</small>}
     {!compact && <div className="chat-quick-replies" aria-label={S.chat.quickRepliesAria}>
       {quickReplies.map((reply, index) => <button
         type="button"
@@ -924,7 +939,7 @@ function ChatComposer({ conversationId, initialDraft, disabled, onDraftChange, c
         onKeyDown={keyDown}
         onBlur={() => onDraftChange(draftRef.current)}
       />
-      <button type="submit" disabled={disabled || draft.trim() === ''}>
+      <button type="submit" disabled={disabled || tooLong || draft.trim() === ''}>
         {S.common.send} {!compact && <span>⌘↵</span>}
       </button>
     </div>
@@ -948,8 +963,8 @@ function ChatBubble({ exerciseCard, videoCapsule, message, mine, senderLabel, re
       <span>{mine ? S.chat.me : senderLabel}</span>
       <time>{chatClockTime(message.created_at)}</time>
     </div>
-    <div className={`chat-bubble${mine ? ' mine' : ''}${hasSetRef || exerciseCard ? ' set-ref-bubble' : ''}`}>
-      {exerciseCard || videoCapsule || renderMessageBody(message, onImageError, imageUnavailable, onPlayVideo)}
+    <div className={`chat-bubble${mine && !message.removed ? ' mine' : ''}${hasSetRef || exerciseCard ? ' set-ref-bubble' : ''}`}>
+      {message.removed ? <RemovedContent/> : exerciseCard || videoCapsule || renderMessageBody(message, onImageError, imageUnavailable, onPlayVideo)}
     </div>
     {/* No set-ref guard needed: a receipt only ever attaches to a message this
         coach sent, and §3 lets only the student send a set card (a coach who

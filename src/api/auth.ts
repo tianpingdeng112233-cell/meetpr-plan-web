@@ -104,11 +104,15 @@ export function clearLoginNotice(): void {
   try { sessionStorage.removeItem(NOTICE_KEY) } catch { /* privacy mode */ }
 }
 
-export function logout(): void {
+export function clearSession(): void {
   // Each cleanup step is independent: a throwing localStorage (privacy mode)
   // must not stop the token clear, the user clear, or the mirror sweep.
   try { clearTokens() } catch { /* storage-backed token clear may throw */ }
   try { localStorage.removeItem(USER_KEY) } catch { /* ditto */ }
+}
+
+export function logout(): void {
+  clearSession()
   try { clearAllDraftMirrors() } catch { /* ditto */ }
 }
 

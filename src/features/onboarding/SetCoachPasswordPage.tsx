@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { isAccountSuspended } from '../../api/errors'
 import { coachSelfSignupEnabled } from '../../api/coachSignupConfig'
 import { emailLogin } from '../../api/auth'
 import { resendCoachApplication, setCoachPassword } from '../../api/onboarding'
@@ -6,7 +7,7 @@ import { OnboardingFrame } from './OnboardingPages'
 import { text, errorText } from './text'
 import { trackOnboarding } from './telemetry'
 
-export function SetCoachPasswordPage({ navigate = (url: string) => window.location.assign(url) }: { navigate?: (url: string) => void }) {
+export function SetCoachPasswordPage({ onSuspended, navigate = (url: string) => window.location.assign(url) }: { onSuspended?: () => void; navigate?: (url: string) => void }) {
   const [link] = useState(() => {
     const params = new URLSearchParams(location.hash.slice(1))
     return { email: params.get('email') ?? '', token: params.get('token') ?? '' }
@@ -18,6 +19,10 @@ export function SetCoachPasswordPage({ navigate = (url: string) => window.locati
   const [resent, setResent] = useState(false)
   useEffect(() => { history.replaceState(history.state, '', location.pathname + location.search) }, [])
   const validLink = /^[a-f0-9]{64}$/i.test(link.token) && link.email.includes('@')
+  function showError(err: unknown) {
+    if (onSuspended && isAccountSuspended(err)) onSuspended()
+    else setError(errorText(err))
+  }
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); setError('')
     const fields = new FormData(e.currentTarget)
@@ -32,7 +37,7 @@ export function SetCoachPasswordPage({ navigate = (url: string) => window.locati
       await emailLogin(link.email, password, 'coach', await coachSelfSignupEnabled())
       navigate('/coach')
     } catch (err) {
-      setError(errorText(err))
+      showError(err)
       if (err && typeof err === 'object' && 'code' in err && err.code === 'AUTH_INVALID_RESET_CODE') setExpired(true)
     } finally { setBusy(false) }
   }
@@ -44,11 +49,11 @@ export function SetCoachPasswordPage({ navigate = (url: string) => window.locati
       // never reuse an unrelated coach/admin session left in this browser.
       await emailLogin(link.email, password, 'coach', await coachSelfSignupEnabled())
       navigate('/coach')
-    } catch (err) { setError(errorText(err)) } finally { setBusy(false) }
+    } catch (err) { showError(err) } finally { setBusy(false) }
   }
   async function resend() {
     setBusy(true); setError('')
-    try { await resendCoachApplication(link.email); setResent(true) } catch (err) { setError(errorText(err)) } finally { setBusy(false) }
+    try { await resendCoachApplication(link.email); setResent(true) } catch (err) { showError(err) } finally { setBusy(false) }
   }
   return <OnboardingFrame title={text('设置你的登录密码', 'Set your password')}>
     {saved ? <><p role="status">{text('密码已设置。请使用邮箱和新密码登录。', 'Your password is set. Sign in with your email and new password.')}</p><p><strong>{link.email}</strong></p><form onSubmit={retrySignIn} className="onboarding-form"><label>{text('登录密码', 'Password')}<input name="signInPassword" type="password" autoComplete="current-password" required /></label><button className="onboarding-primary" disabled={busy}>{busy ? text('正在登录…', 'Signing in…') : text('继续登录', 'Continue to sign in')}</button></form></>

@@ -269,6 +269,41 @@ async function signIn(account: string) {
   await click('登录')
 }
 
+it('keeps the password login and both inputs when the account is suspended', async () => {
+  api.mockImplementation(() => json({ error: 'ACCOUNT_SUSPENDED' }, 403))
+  await open('/coach/login')
+  await signIn('coach@example.test')
+  expect(host.textContent).toContain('账号已停用')
+  expect(host.textContent).toContain('support@meetpr.cn')
+  expect(field('account').value).toBe('coach@example.test')
+  expect(field('password').value).toBe('test-password')
+  expect(location.pathname).toBe('/coach/login')
+  expect(host.textContent).not.toContain('工作台')
+  api.mockImplementation(() => json({ error: 'AUTH_INVALID_CREDENTIALS' }, 401))
+  await signIn('other@example.test')
+  expect(host.textContent).toContain('账号或密码不正确')
+  expect(host.textContent).not.toContain('账号已停用')
+})
+
+it('keeps the SMS login, phone and code when the account is suspended', async () => {
+  api.mockImplementation(path => path === '/auth/coach/sms'
+    ? new Response(null, { status: 204 }) : json({ error: 'ACCOUNT_SUSPENDED' }, 403))
+  await open('/coach/login')
+  await click('验证码登录')
+  fill('phone', phone.slice(3))
+  await click('获取验证码')
+  fill('code', '123456')
+  const displayedPhone = field('phone').value
+  await click('登录')
+  expect(host.textContent).toContain('账号已停用')
+  expect(host.textContent).toContain('support@meetpr.cn')
+  expect(button('验证码登录').getAttribute('aria-pressed')).toBe('true')
+  expect(field('phone').value).toBe(displayedPhone)
+  expect(field('code').value).toBe('123456')
+  expect(location.pathname).toBe('/coach/login')
+  expect(host.textContent).not.toContain('工作台')
+})
+
 it.each([
   ['138 0013 8000', '/auth/login', { phone, role: 'coach' }],
   ['coach@example.test', '/auth/email/login', { email: 'coach@example.test' }],

@@ -3,11 +3,13 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
+  reports: vi.fn(), decide: vi.fn(),
   overview: vi.fn(), users: vi.fn(), user: vi.fn(), bindings: vi.fn(), exerciseUsage: vi.fn(),
 }))
 
 vi.mock('../../api/admin', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../api/admin')>(),
+  getAdminReports: api.reports, decideAdminReport: api.decide,
   getAdminOverview: api.overview,
   getAdminUsers: api.users,
   getAdminUser: api.user,
@@ -15,6 +17,7 @@ vi.mock('../../api/admin', async (importOriginal) => ({
   getAdminExerciseUsage: api.exerciseUsage,
 }))
 
+import { ApiException } from '../../api/client'
 import { AdminWorkspace } from './AdminWorkspace'
 import { setLocale } from '../../i18n/locale'
 import simplifiedOnly from '../../i18n/simplified-only.json'
@@ -56,6 +59,7 @@ describe('AdminWorkspace', () => {
       { id: 'app-1', name: '王雪', email: 'wang@example.test', contact: '', student_count: 12, device: 'iphone', status: 'pending', created_at: '2026-10-22T12:58:00Z' },
       { id: 'app-2', name: '陈默', email: 'chen@example.test', contact: '', student_count: 3, device: 'both', status: 'pending', created_at: '2026-10-21T21:40:00Z' },
     ] }))))
+    api.reports.mockResolvedValue({ reports: [] })
     api.overview.mockResolvedValue({ stats: { coaches: 1, coachedStudents: 1, selfTrainStudents: 0, activeBonds: 1, publishedPlans: 1 }, recentUsers: [], recentPlans: [] })
     api.users.mockResolvedValue({ users: [{ id: 'c1', displayName: '教练甲', role: 'coach', phone: '13800000000', createdAt: '2026-07-18T00:00:00Z', relation: { studentCount: 1 } }, { id: 's1', displayName: null, role: 'coached_student', phone: '13900000000', createdAt: '2026-07-17T00:00:00Z', relation: { coachId: 'c1', coachName: '教练甲' } }] })
     api.user.mockResolvedValue({ user: { id: 'c1', displayName: '教练甲', role: 'coach', phone: '13800000000', createdAt: '2026-07-18T00:00:00Z', relation: { studentCount: 1 } }, relations: [], plans: [] })
@@ -82,6 +86,110 @@ describe('AdminWorkspace', () => {
     status: 'published', rejection_reason: null, submitted_by: null, reviewed_by: null, reviewed_at: null, created_at: '2026-11-01', updated_at: '2026-11-09',
   }
 
+  it('shows selected report evidence, decides it and refreshes a conflicting decision', async () => {
+    const base = {
+      reporter: { id: 's1', display_name: '学员甲', role: 'coached_student' },
+      reported: { id: 'c1', display_name: '教练甲', role: 'coach' },
+      created_at: '2026-11-28T12:34:00Z', reason: 'harassment', explanation: '请核对', age_seconds: 97200, overdue: true,
+    }
+    const first = { ...base, id: 'r1', items: [
+      { id: 'm1', kind: 'message', sent_at: base.created_at, text: '所选文字', image_url: '/signed/photo', removed: true },
+      { id: 'f1', kind: 'feedback', sent_at: base.created_at, video_url: '/signed/movie' },
+    ] }
+    const second = { ...base, id: 'r2', created_at: '2026-11-30T12:00:00Z', reason: 'other', overdue: false, items: [] }
+    api.reports.mockResolvedValueOnce({ reports: [] })
+      .mockResolvedValueOnce({ reports: [second, first] })
+      .mockResolvedValueOnce({ reports: [second] }).mockResolvedValue({ reports: [] })
+    api.decide.mockResolvedValueOnce({}).mockRejectedValueOnce(new ApiException(409, 'REPORT_CLOSED'))
+    await act(async () => { root.render(<AdminWorkspace onLogout={vi.fn()}/>); await settle() })
+    await act(async () => { button(host.querySelector('nav')!, '举报').click(); await settle() })
+    expect(button(host.querySelector('nav')!, '举报2')).toBeDefined()
+    const [older, newer] = host.querySelectorAll('main section')
+    for (const value of ['骚扰辱骂', '学员甲', '教练甲', '所选文字', '已移除', '请核对', '超时']) {
+      expect(older.textContent).toContain(value)
+    }
+    expect([...older.querySelectorAll('a')].map(a => a.getAttribute('href'))).toEqual(['/signed/photo', '/signed/movie'])
+    expect(button(older as HTMLElement, '保留')).toBeDefined()
+    expect([...newer.querySelectorAll('button')].map(b => b.textContent)).toContain('关闭')
+    expect(newer.textContent).not.toMatch(/保留|删除|超时/)
+    await act(async () => { button(host, '删除这 2 条').click(); await settle() })
+    expect(api.decide).toHaveBeenCalledWith('r1', 'delete')
+    expect(host.textContent).not.toContain('所选文字')
+    expect(button(host.querySelector('nav')!, '举报1')).toBeDefined()
+    await act(async () => { button(host, '关闭').click(); await settle() })
+    expect(api.decide).toHaveBeenCalledWith('r2', 'close')
+    expect(host.querySelector('[role="status"]')?.textContent).toContain('已处理')
+    expect(host.textContent).toContain('没有待处理的举报')
+  })
+
+  it('updates the report count when the administrator refreshes the overview', async () => {
+    await act(async () => { root.render(<AdminWorkspace onLogout={vi.fn()}/>); await settle() })
+    expect(button(host.querySelector('nav')!, '举报')).toBeDefined()
+    api.reports.mockResolvedValue({ reports: [{ id: 'new' }] })
+    await act(async () => { button(host, '刷新').click(); await settle() })
+    expect(button(host.querySelector('nav')!, '举报1')).toBeDefined()
+  })
+
+  it('labels the detail breadcrumb with its reports destination and reloads evidence on return', async () => {
+    const report = {
+      id: 'r1', reporter: { id: 's1', display_name: '学员甲', role: 'coached_student' },
+      reported: { id: 'c1', display_name: '教练甲', role: 'coach' },
+      created_at: '2026-11-29T10:00:00Z', reason: 'other', age_seconds: 100, overdue: false,
+    }
+    const evidence = (image_url: string) => ({ reports: [{ ...report, items: [{ id: 'm1', kind: 'message', image_url }] }] })
+    api.reports.mockResolvedValue(evidence('/signed/first'))
+    await act(async () => { root.render(<AdminWorkspace onLogout={vi.fn()}/>); await settle() })
+    await act(async () => { button(host.querySelector('nav')!, '举报1').click(); await settle() })
+    expect(host.querySelector('main img')?.getAttribute('src')).toBe('/signed/first')
+    await act(async () => { button(host.querySelector('main')!, '教练甲').click(); await settle() })
+    const back = host.querySelector<HTMLButtonElement>('header button')!
+    expect(back.textContent).toBe('举报')
+    api.reports.mockResolvedValue(evidence('/signed/fresh'))
+    await act(async () => { back.click(); await settle() })
+    expect(host.querySelector('main img')?.getAttribute('src')).toBe('/signed/fresh')
+  })
+
+  async function openCoachDetail() {
+    await act(async () => { root.render(<AdminWorkspace onLogout={vi.fn()}/>); await settle() })
+    await act(async () => { button(host, '用户').click(); await settle() })
+    await act(async () => { buttonContaining(host, '教练甲教练').click(); await settle() })
+  }
+
+  it('requires the account name to suspend, refreshes access state, and can restore', async () => {
+    let suspendedAt: string | null = null
+    const user = { id: 'c1', displayName: '教练甲', role: 'coach', createdAt: '2026-07-18', relation: null }
+    api.user.mockImplementation(async () => ({ user: { ...user, suspendedAt }, relations: [], plans: [] }))
+    api.users.mockImplementation(async () => ({ users: [{ ...user, suspendedAt }] }))
+    vi.stubGlobal('fetch', vi.fn(async url => {
+      if (String(url).endsWith('/c1/suspend')) suspendedAt = '2026-11-30'
+      if (String(url).endsWith('/c1/restore')) suspendedAt = null
+      return new Response('{"applications":[]}')
+    }))
+    await openCoachDetail()
+    expect(button(host, '解绑').disabled).toBe(true)
+    await act(async () => button(host, '停用').click())
+    const dialog = host.querySelector<HTMLElement>('[role=dialog]')!
+    expect(button(dialog, '停用账号').disabled).toBe(true)
+    await act(async () => type(dialog.querySelector('input')!, '教练甲'))
+    await act(async () => { button(dialog, '停用账号').click(); await settle() })
+    expect(host.textContent).toContain('已停用')
+    await act(async () => { button(host.querySelector('nav')!, '用户').click(); await settle() })
+    const row = buttonContaining(host, '教练甲')
+    expect(row.textContent).toContain('已停用')
+    await act(async () => { row.click(); await settle() })
+    await act(async () => { button(host, '恢复账号').click(); await settle() })
+    expect(button(host, '停用').disabled).toBe(false)
+    expect(suspendedAt).toBeNull()
+  })
+
+  it.each([['admin', 'another'], ['coach', 'c1']])('protects admin and own accounts (%s, %s)', async (role, me) => {
+    localStorage.setItem('mpw.accessToken', 'test')
+    localStorage.setItem('mpw.user', JSON.stringify({ id: me, role: 'admin' }))
+    api.user.mockResolvedValue({ user: { id: 'c1', role, displayName: '教练甲', createdAt: '2026-07-18' }, relations: [], plans: [] })
+    await openCoachDetail()
+    expect([...host.querySelectorAll('button')].some(b => b.textContent === '停用' && !b.disabled)).toBe(false)
+  })
+
   function mockReviews() {
     vi.stubGlobal('fetch', vi.fn(async (url, init) => {
       const path = String(url)
@@ -99,7 +207,7 @@ describe('AdminWorkspace', () => {
   async function openReviews(page = '名录教练') {
     await act(async () => { root.render(<AdminWorkspace onLogout={vi.fn()}/>); await settle() })
     await act(async () => { button(host.querySelector('nav')!, '教练点评').click(); await settle() })
-    if (page !== '名录教练') await act(async () => { button(host, page).click(); await settle() })
+    if (page !== '名录教练') await act(async () => { button(host.querySelector('main')!, page).click(); await settle() })
   }
 
   it('marks an already refunded payment with an operator note and leaves entitlement changes separate', async () => {
@@ -650,7 +758,7 @@ describe('AdminWorkspace', () => {
   it('opens overview with four navigation items, shared pending counts and four key figures', async () => {
     await act(async () => { root.render(<AdminWorkspace onLogout={vi.fn()}/>); await settle() })
     const nav = host.querySelector('nav')!
-    expect([...nav.querySelectorAll('button')].filter(b => !b.getAttribute('aria-label')).map(b => b.textContent)).toEqual(['总览', '教练申请2', '用户', '动作库', '教练点评', 'VIP'])
+    expect([...nav.querySelectorAll('button')].filter(b => !b.getAttribute('aria-label')).map(b => b.textContent)).toEqual(['总览', '教练申请2', '用户', '动作库', '举报', '教练点评', 'VIP'])
     expect(host.textContent).not.toContain('计划总览')
     expect(nav.textContent).not.toContain('绑定关系')
     const overview = host.querySelector<HTMLElement>('[data-testid="admin-overview"]')!
@@ -687,7 +795,7 @@ describe('AdminWorkspace', () => {
     expect(page.textContent).not.toMatch(/计划|力量积累|已发布|4 周|旧关系|名下学员|无关学员/)
     expect(page.textContent).toContain('绑定记录生效 1 · 共 5 条')
     expect(page.textContent).toContain('学员状态发起响应')
-    const rows = [...page.querySelectorAll('button')]
+    const rows = [...page.querySelectorAll<HTMLButtonElement>('.overflow-x-auto button')]
     expect(rows.map(row => row.firstElementChild?.textContent)).toEqual(['待处理学员', '拒绝学员', '学员乙', '取消学员', '过期学员'])
     expect(rows.map(row => row.children[1]?.textContent)).toEqual(['待处理', '已拒绝', '已接受', '已取消', '已过期'])
     expect(rows[0].textContent).toContain('2026-10-22—')
@@ -949,7 +1057,7 @@ describe('AdminWorkspace', () => {
 
     await act(async () => { if (search) type(search, ''); await settle(); buttonContaining(host, '教练甲教练').click(); await settle() })
     expect(host.querySelector('[data-testid="admin-user-detail"]')).not.toBeNull()
-    expect(host.textContent).not.toContain('DANGER // 管理操作')
+    expect(host.textContent).toContain('DANGER // 管理操作')
     await act(async () => { const back = host.querySelector<HTMLButtonElement>('header button'); back?.click(); await settle() })
     expect(host.querySelector('[data-testid="admin-users"]')).not.toBeNull()
 

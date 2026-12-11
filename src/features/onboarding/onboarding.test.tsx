@@ -1,6 +1,8 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { beforeEach, afterEach, it, expect, vi } from 'vitest'
+import { api } from '../../api/client'
+import App from '../../App'
 import { CoachApplicationPage } from './OnboardingPages'
 import { setLocale } from '../../i18n/locale'
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -62,6 +64,64 @@ it('sets the password using a fragment token, signs in, and removes the token fr
   expect(navigate).toHaveBeenCalledWith('/coach')
   history.replaceState(null, '', '/')
 })
+it.each(['welcome-401', 'welcome-403', 'welcome-refresh', 'set-password-403', 'set-password-reset', 'set-password-retry', 'set-password-resend'])(
+  'shows suspension with support contact and clears only the authenticated session at %s', async scenario => {
+    const welcome = scenario.startsWith('welcome')
+    history.replaceState(null, '', welcome ? '/coach/welcome' : `/coach/set-password#email=coach%40example.test&token=${'a'.repeat(64)}`)
+    localStorage.setItem('mpw.accessToken', 'old')
+    localStorage.setItem('mpw.refreshToken', 'refresh')
+    localStorage.setItem('mpw.user', JSON.stringify({ id: 'c', role: 'coach' }))
+    let logins = 0
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/auth/email/reset')) {
+        if (scenario.endsWith('resend')) return Response.json({ error: 'AUTH_INVALID_RESET_CODE' }, { status: 400 })
+        if (scenario.endsWith('reset')) return Response.json({ error: 'ACCOUNT_SUSPENDED' }, { status: 403 })
+        return new Response(null, { status: 204 })
+      }
+      if (url.endsWith('/events')) return new Response(null, { status: 204 })
+      if (url.endsWith('/coach/invite-codes')) return Response.json({ invite_codes: [] })
+      if (url.endsWith('/auth/email/login') && ++logins === 1 && scenario.endsWith('retry')) throw new Error('offline')
+      if (scenario.endsWith('refresh')) return Response.json(url.endsWith('/auth/refresh')
+        ? { error: 'AUTH_INVALID_REFRESH', reason: 'ACCOUNT_SUSPENDED' } : { error: 'AUTH_INVALID_TOKEN' }, { status: 401 })
+      return Response.json({ error: 'ACCOUNT_SUSPENDED' }, { status: scenario.endsWith('401') ? 401 : 403 })
+    }))
+    await act(async () => root.render(<App />))
+    if (!welcome) {
+      input('password', 'SyntheticPass093!'); input('confirm', 'SyntheticPass093!')
+      const submit = () => act(async () => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+      await submit()
+      if (scenario.endsWith('resend')) {
+        const resend = [...host.querySelectorAll('button')].find(button => button.textContent === '重新发送')!
+        await act(async () => resend.click())
+      }
+      if (scenario.endsWith('retry')) { input('signInPassword', 'SyntheticPass093!'); await submit() }
+    }
+    expect(location.pathname).toBe('/coach/login')
+    expect(host.textContent).toContain('账号已停用')
+    expect(host.textContent).toContain('support@meetpr.cn')
+    expect(localStorage.getItem('mpw.accessToken')).toBe(welcome ? null : 'old')
+    expect(localStorage.getItem('mpw.refreshToken')).toBe(welcome ? null : 'refresh')
+    expect(localStorage.getItem('mpw.user')).toBe(welcome ? null : JSON.stringify({ id: 'c', role: 'coach' }))
+  },
+)
+
+it.each(['/coach/login', '/coach/welcome'])('preserves another session on rejected sign-in at %s', async path => {
+  history.replaceState(null, '', path)
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ coachSelfSignup: false })))
+  await act(async () => root.render(<App />))
+  input('account', 'coach@example.test')
+  input('password', 'SyntheticPass093!')
+  // A second tab signs in while this login form is open.
+  localStorage.setItem('mpw.accessToken', 'other')
+  localStorage.setItem('mpw.refreshToken', 'other-refresh')
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'ACCOUNT_SUSPENDED' }, { status: 403 })))
+  await act(async () => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(host.textContent).toContain('账号已停用')
+  expect(host.textContent).toContain('support@meetpr.cn')
+  expect(localStorage.getItem('mpw.accessToken')).toBe('other')
+  expect(localStorage.getItem('mpw.refreshToken')).toBe('other-refresh')
+})
+
 it('shows the current permanent invite and copies the full invitation with the coach name', async () => {
   localStorage.setItem('mpw.accessToken', 'synthetic-access')
   localStorage.setItem('mpw.user', JSON.stringify({ id: 'coach', role: 'coach' }))
@@ -243,4 +303,39 @@ it('keeps explicit flag-off login available to coaches with a cached session', a
   expect(host.querySelector('h1')?.textContent).toBe('登录')
   expect(host.textContent).not.toContain('用样例数据预览')
   expect(host.querySelector('canvas')).toBeNull()
+})
+
+it('notifies an idle workspace of suspension through shared storage', async () => {
+  const signIn = () => {
+    localStorage.setItem('mpw.accessToken', 'authenticated')
+    localStorage.setItem('mpw.refreshToken', 'refresh')
+    localStorage.setItem('mpw.user', JSON.stringify({ id: 'c', role: 'coach' }))
+  }
+  history.replaceState(null, '', '/coach/welcome')
+  signIn()
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/suspended')
+    ? Response.json({ error: 'ACCOUNT_SUSPENDED' }, { status: 401 })
+    : Response.json({ coachSelfSignup: false, invite_codes: [], bind_requests: [], students: [], exercises: [] })))
+  await act(async () => root.render(<App />))
+  await act(async () => { await expect(api.get('/suspended')).rejects.toMatchObject({ code: 'ACCOUNT_SUSPENDED' }) })
+  const key = 'mpw.accountSuspended'
+  const marker = localStorage.getItem(key)
+  expect(marker).toBeTruthy()
+  expect(localStorage.getItem('mpw.accessToken')).toBeNull()
+  // Render the other tab as it stood before the first tab cleared shared storage.
+  act(() => root.render(null))
+  history.replaceState(null, '', '/coach/welcome')
+  signIn()
+  await act(async () => root.render(<App />))
+  expect(host.textContent).not.toContain('账号已停用')
+  // A delayed marker must not sign out a currently authenticated browser.
+  await act(async () => window.dispatchEvent(new StorageEvent('storage', { key, newValue: marker })))
+  expect(localStorage.getItem('mpw.accessToken')).toBe('authenticated')
+  expect(location.pathname).toBe('/coach')
+  localStorage.removeItem('mpw.accessToken')
+  localStorage.removeItem('mpw.refreshToken')
+  await act(async () => window.dispatchEvent(new StorageEvent('storage', { key, newValue: marker })))
+  expect(location.pathname).toBe('/coach/login')
+  expect(host.textContent).toContain('账号已停用')
+  expect(host.textContent).toContain('support@meetpr.cn')
 })

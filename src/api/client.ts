@@ -21,15 +21,60 @@ function configuredApiBase(): string {
 
 const BASE = configuredApiBase()
 const ACCESS_KEY = 'mpw.accessToken'
+const SESSION_KEY = 'mpw.sessionId'
 const REFRESH_KEY = 'mpw.refreshToken'
+const SUSPENDED_KEY = 'mpw.accountSuspended'
+export const ACCOUNT_SUSPENDED_EVENT = 'meetpr:account-suspended'
+
+let suspensionGeneration = 0
+
+function notifySuspension(requestSessionId: string) {
+  assertSessionNotReplaced(requestSessionId)
+  const hadSession = sessionId() !== null
+  dispatchSuspension()
+  // The local listener clears the credentials synchronously. Publish afterwards
+  // so an idle tab can distinguish suspension from an ordinary logout.
+  if (hadSession && !getAccessToken() && !getRefreshToken()) {
+    localStorage.setItem(SUSPENDED_KEY, requestSessionId)
+  }
+}
+
+function dispatchSuspension() {
+  suspensionGeneration++
+  window.dispatchEvent(new Event(ACCOUNT_SUSPENDED_EVENT))
+}
+
+export function listenForSuspensionInOtherTabs() {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === SUSPENDED_KEY && event.newValue && event.newValue === localStorage.getItem(SUSPENDED_KEY)
+      && !getAccessToken() && !getRefreshToken()) dispatchSuspension()
+  }
+  window.addEventListener('storage', onStorage)
+  return () => window.removeEventListener('storage', onStorage)
+}
+
+async function suspendedResponse(res: Response): Promise<boolean> {
+  try {
+    const body = await res.clone().json()
+    return body.error === 'ACCOUNT_SUSPENDED'
+      || (body.error === 'AUTH_INVALID_REFRESH' && body.reason === 'ACCOUNT_SUSPENDED')
+  } catch { return false }
+}
 
 export function getAccessToken(): string | null { return localStorage.getItem(ACCESS_KEY) }
 export function getRefreshToken(): string | null { return localStorage.getItem(REFRESH_KEY) }
 export function setTokens(t: TokenPair): void {
+  localStorage.removeItem(SUSPENDED_KEY)
+  // A login starts a new session. Refresh rotation keeps this identifier.
+  localStorage.setItem(SESSION_KEY, crypto.getRandomValues(new Uint32Array(4)).join('-'))
+  storeTokenPair(t)
+}
+function storeTokenPair(t: TokenPair): void {
   localStorage.setItem(ACCESS_KEY, t.accessToken)
   localStorage.setItem(REFRESH_KEY, t.refreshToken)
 }
 export function clearTokens(): void {
+  localStorage.removeItem(SESSION_KEY)
   localStorage.removeItem(ACCESS_KEY)
   localStorage.removeItem(REFRESH_KEY)
 }
@@ -50,6 +95,11 @@ export class ApiException extends Error {
   }
 }
 
+export class SessionReplacedError extends Error {
+  readonly name = 'SessionReplacedError'
+  constructor() { super('SESSION_REPLACED') }
+}
+
 interface ReqOpts {
   method?: string
   body?: unknown
@@ -59,19 +109,24 @@ interface ReqOpts {
   keepalive?: boolean
 }
 
-async function raw(path: string, opts: ReqOpts): Promise<Response> {
+async function raw(path: string, opts: ReqOpts, session?: RequestSession): Promise<Response> {
   const headers: Record<string, string> = { 'X-MeetPR-Locale': localeTag(), 'X-MeetPR-Caps': 'set-weight-nullable' }
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
-  if (opts.auth !== false) {
-    const tok = getAccessToken()
-    if (tok) headers['Authorization'] = `Bearer ${tok}`
-  }
-  return fetch(`${BASE}${path}`, {
+  const token = opts.auth !== false ? getAccessToken() : null
+  if (token) headers['Authorization'] = `Bearer ${token}`
+  const response = await fetch(`${BASE}${path}`, {
     method: opts.method ?? 'GET',
     headers,
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     keepalive: opts.keepalive,
   })
+  // A refresh carries the same request session but authenticates via its body.
+  const authRejected = response.status === 401 || (token && response.status === 403)
+  if (session?.id && (token || opts.auth === false) && authRejected && await suspendedResponse(response)) {
+    notifySuspension(session.id)
+    throw new ApiException(response.status, 'ACCOUNT_SUSPENDED')
+  }
+  return response
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -97,55 +152,73 @@ function retryAfterMs(res: Response): number {
   return directedRetryAfterMs(res) ?? 2000
 }
 
+function sessionId() {
+  // Sessions created before sessionId shipped keep their identity across rotation.
+  return localStorage.getItem(SESSION_KEY) ?? (getAccessToken() || getRefreshToken() ? 'legacy' : null)
+}
+
+function assertSessionNotReplaced(id: string | null) {
+  const current = sessionId()
+  if (current !== null && current !== id) throw new SessionReplacedError()
+}
+
+interface RequestSession {
+  id: string | null
+  generation: number
+}
+
+function isCurrent(session: RequestSession) {
+  return session.generation === suspensionGeneration && session.id === sessionId()
+}
+
 // raw() + bounded 429 backoff. Shared by request() AND refreshTokens() so a rate-limited
 // refresh isn't mistaken for an invalid token (which would wipe a good session mid-import).
-async function rawRetrying(path: string, opts: ReqOpts): Promise<Response> {
-  let res = await raw(path, opts)
+async function rawRetrying(path: string, opts: ReqOpts, session?: RequestSession): Promise<Response> {
+  let res = await raw(path, opts, session)
   if (opts.retryRateLimit === false) return res
   for (let i = 0; res.status === 429 && i < MAX_RATE_LIMIT_RETRIES; i++) {
     await sleep(retryAfterMs(res))
-    res = await raw(path, opts)
+    if (session && !isCurrent(session)) break
+    res = await raw(path, opts, session)
   }
   return res
 }
 
 export const PHONE_STATUS_EVENT = 'meetpr:phone-status'
 
-let refreshPromise: Promise<boolean> | null = null
+const refreshes = new Map<string | null, Promise<boolean>>()
 
-async function refreshTokens(): Promise<boolean> {
+async function refreshTokens(session: RequestSession): Promise<boolean> {
   // Refresh tokens are rotated by the backend. A page often has several
   // authenticated requests in flight on boot, so every 401 must join the same
   // refresh rather than replay the old token and revoke the new session.
-  if (refreshPromise) return refreshPromise
+  const pending = refreshes.get(session.id)
+  if (pending) return pending
   const refreshToken = getRefreshToken()
   if (!refreshToken) return false
 
   const task = (async () => {
-    const res = await rawRetrying('/auth/refresh', { method: 'POST', body: { refreshToken }, auth: false })
-    if (res.status === 429) return false // keep a valid session on a temporary limiter failure
-    if (!res.ok) {
-      // A logout or another login may have replaced the token while this
-      // request was in flight. Never clear that newer session.
-      if (getRefreshToken() === refreshToken) clearTokens()
+    const res = await rawRetrying('/auth/refresh', { method: 'POST', body: { refreshToken }, auth: false }, session)
+    const tokens: (TokenPair & { needsPhone?: boolean }) | undefined = res.ok ? await res.json() : undefined
+    if (!isCurrent(session)) return false
+    // Another tab can finish rotating this session first. Keep its credentials
+    // for the retry instead of overwriting or clearing them on a late response.
+    if (getRefreshToken() !== refreshToken) return !!getAccessToken()
+    if (!tokens) {
+      if (!res.ok && res.status !== 429) clearTokens()
       return false
     }
-    const tokens = (await res.json()) as TokenPair & { needsPhone?: boolean }
-    if (getRefreshToken() !== refreshToken) {
-      // The caller will retry using the session which superseded this one.
-      return getAccessToken() != null
-    }
-    setTokens(tokens)
+    storeTokenPair(tokens)
     if (typeof tokens.needsPhone === 'boolean') {
       window.dispatchEvent(new CustomEvent(PHONE_STATUS_EVENT, { detail: tokens.needsPhone }))
     }
     return true
   })()
-  refreshPromise = task
+  refreshes.set(session.id, task)
   try {
     return await task
   } finally {
-    if (refreshPromise === task) refreshPromise = null
+    refreshes.delete(session.id)
   }
 }
 
@@ -153,9 +226,10 @@ export async function request<T>(path: string, opts: ReqOpts = {}): Promise<T> {
   // 429 backoff lives in rawRetrying; here we refresh once on 401. Order matters: an
   // import's backoff can span minutes, so a 401 can surface *after* the 429 retries when
   // the access token expires mid-wait — rawRetrying returns that 401, and we refresh then.
-  let res = await rawRetrying(path, opts)
-  if (res.status === 401 && opts.auth !== false) {
-    if (await refreshTokens()) res = await rawRetrying(path, opts)
+  const session = opts.auth === false ? undefined : { id: sessionId(), generation: suspensionGeneration }
+  let res = await rawRetrying(path, opts, session)
+  if (res.status === 401 && session && isCurrent(session)) {
+    if (await refreshTokens(session) && isCurrent(session)) res = await rawRetrying(path, opts, session)
   }
   if (!res.ok) {
     let code = `HTTP_${res.status}`
@@ -167,11 +241,13 @@ export async function request<T>(path: string, opts: ReqOpts = {}): Promise<T> {
     const directedRetry = res.status === 429 && res.headers.has('Retry-After')
       ? directedRetryAfterMs(res)
       : undefined
+    if (session) assertSessionNotReplaced(session.id)
     if (res.status === 402 && code === 'ENTITLEMENT_REQUIRED') routeVipGate(path, details, opts.vipStudent)
     throw new ApiException(res.status, code, details, directedRetry)
   }
-  if (res.status === 204) return undefined as T
-  return (await res.json()) as T
+  const result = res.status === 204 ? undefined : await res.json()
+  if (session) assertSessionNotReplaced(session.id)
+  return result as T
 }
 
 export const api = {

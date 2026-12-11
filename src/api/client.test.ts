@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { api, ApiException } from './client'
+import { ACCOUNT_SUSPENDED_EVENT, api, ApiException, clearTokens, setTokens } from './client'
 
 function res(status: number, body: unknown, headers: Record<string, string> = {}): Response {
   return new Response(status === 204 ? null : JSON.stringify(body), {
@@ -43,6 +43,37 @@ describe('request 429 retry', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
+  it('stops a rate-limited message from retrying after suspension clears its session', async () => {
+    setTokens({ accessToken: 'old', refreshToken: 'r1' })
+    const fetcher = vi.fn(async (url: string) => url.endsWith('/me')
+      ? res(401, { error: 'ACCOUNT_SUSPENDED' })
+      : res(429, { error: 'rate_limited' }, { 'Retry-After': '1' }))
+    vi.stubGlobal('fetch', fetcher)
+    window.addEventListener(ACCOUNT_SUSPENDED_EVENT, clearTokens, { once: true })
+    const pending = api.post('/conversations/c/messages', { body: 'hello' }).catch(error => error)
+    await expect(api.get('/me')).rejects.toMatchObject({ code: 'ACCOUNT_SUSPENDED' })
+    await vi.runAllTimersAsync()
+    expect(await pending).toBeInstanceOf(ApiException)
+    expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/messages'))).toHaveLength(1)
+  })
+
+  it.each(['write', 'refresh'])('does not replay a write when login changes during the %s', async phase => {
+    setTokens({ accessToken: 'old', refreshToken: 'r1' })
+    const fetcher = vi.fn(async (url: string) => {
+      if ((phase === 'refresh') === url.endsWith('/auth/refresh')) {
+        setTokens({ accessToken: 'other', refreshToken: 'r2' })
+      }
+      if (url.endsWith('/auth/refresh')) return res(200, { accessToken: 'fresh', refreshToken: 'r3' })
+      return res(401, { error: 'AUTH_INVALID_TOKEN' })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    await expect(api.post('/write', { value: 1 })).rejects.toMatchObject({ name: 'SessionReplacedError' })
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(
+      phase === 'write' ? ['/api/write'] : ['/api/write', '/api/auth/refresh'],
+    )
+    expect(localStorage.getItem('mpw.accessToken')).toBe('other')
+  })
+
   it('refreshes the token when a 401 surfaces after a 429 backoff', async () => {
     localStorage.setItem('mpw.accessToken', 'stale')
     localStorage.setItem('mpw.refreshToken', 'refresh-1')
@@ -57,6 +88,75 @@ describe('request 429 retry', () => {
     await vi.runAllTimersAsync()
     await expect(p).resolves.toEqual({ id: 'set-1' })
     expect(localStorage.getItem('mpw.accessToken')).toBe('fresh')
+  })
+
+  it.each([
+    ['business', 'cleared', 1], ['refresh', 'cleared', 1],
+    ['business', 'rotated', 1], ['refresh', 'rotated', 1],
+    ['business', 'replaced', 0], ['refresh', 'replaced', 0],
+  ] as const)('delivers %s suspension after tokens were %s in another tab', async (source, session, count) => {
+    setTokens({ accessToken: 'old', refreshToken: 'r1' })
+    const suspended = vi.fn()
+    window.addEventListener(ACCOUNT_SUSPENDED_EVENT, suspended)
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (source === 'refresh' && !url.endsWith('/auth/refresh')) return res(401, { error: 'AUTH_INVALID_TOKEN' })
+      if (session === 'cleared') clearTokens()
+      else if (session === 'rotated') {
+        localStorage.setItem('mpw.accessToken', 'rotated')
+        localStorage.setItem('mpw.refreshToken', 'r2')
+      } else {
+        // Even identical token strings do not make a subsequent login the owner.
+        setTokens({ accessToken: 'old', refreshToken: 'r1' })
+      }
+      return res(401, source === 'refresh'
+        ? { error: 'AUTH_INVALID_REFRESH', reason: 'ACCOUNT_SUSPENDED' }
+        : { error: 'ACCOUNT_SUSPENDED' })
+    }))
+    try {
+      await expect(api.get('/me')).rejects.toMatchObject(session === 'replaced'
+        ? { name: 'SessionReplacedError' } : { code: 'ACCOUNT_SUSPENDED' })
+      expect(suspended).toHaveBeenCalledTimes(count)
+      if (session === 'replaced') expect(localStorage.getItem('mpw.accessToken')).toBe('old')
+    } finally { window.removeEventListener(ACCOUNT_SUSPENDED_EVENT, suspended) }
+  })
+
+  it('keeps an ordinary bearerless 401 distinct from a suspension', async () => {
+    const notified = vi.fn()
+    window.addEventListener(ACCOUNT_SUSPENDED_EVENT, notified)
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      expect(new Headers(init.headers).has('Authorization')).toBe(false)
+      return res(401, { error: 'AUTH_INVALID_TOKEN' })
+    }))
+    try {
+      await expect(api.get('/me')).rejects.toMatchObject({ code: 'AUTH_INVALID_TOKEN' })
+      expect(notified).not.toHaveBeenCalled()
+    } finally { window.removeEventListener(ACCOUNT_SUSPENDED_EVENT, notified) }
+  })
+
+  it('retries both tabs with the stored credentials when both refreshes succeed', async () => {
+    vi.resetModules()
+    const otherTab = await import('./client')
+    setTokens({ accessToken: 'expired', refreshToken: 'r1' })
+    let finishSlowRefresh!: (response: Response) => void
+    let signalSlowRefresh!: () => void
+    const slowRefreshStarted = new Promise<void>(resolve => { signalSlowRefresh = resolve })
+    const slowRefresh = new Promise<Response>(resolve => { finishSlowRefresh = resolve })
+    const refresh = vi.fn().mockImplementationOnce(() => {
+      signalSlowRefresh()
+      return slowRefresh
+    }).mockResolvedValueOnce(res(200, { accessToken: 'fresh', refreshToken: 'r2' }))
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+      if (url.endsWith('/auth/refresh')) return refresh()
+      const bearer = new Headers(init.headers).get('Authorization')
+      return bearer === 'Bearer expired' ? res(401, { error: 'AUTH_INVALID_TOKEN' }) : res(200, bearer)
+    })
+
+    const pending = api.get('/me')
+    await slowRefreshStarted
+    await expect(otherTab.api.get('/me')).resolves.toBe('Bearer fresh')
+    finishSlowRefresh(res(200, { accessToken: 'late', refreshToken: 'r3' }))
+    await expect(pending).resolves.toBe('Bearer fresh')
+    expect(localStorage.getItem('mpw.refreshToken')).toBe('r2')
   })
 
   it('shares one refresh across concurrent 401 responses', async () => {
