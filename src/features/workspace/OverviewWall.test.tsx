@@ -32,12 +32,12 @@ const invitation = vi.fn(async () => ({ code: null, email: null, name: 'Coach' }
   typeof OverviewWall
 >['invitation']
 const guard = vi.fn(async () => true)
-function Harness({ count = 3 }: { count?: number }) {
+function Harness({ count = 3, incoming = [request] }: { count?: number; incoming?: CoachBindRequest[] }) {
   const [students, setStudents] = useState<CoachStudent[]>([
-    ...['A', 'B', 'C'].slice(0, count).map(makeStudent),
+    ...['A', 'B', 'C','E','F'].slice(0, count).map(makeStudent),
     { ...makeStudent('Z'), bond_status: 'ended', ended_at: today },
   ])
-  const [requests, setRequests] = useState([request]),
+  const [requests, setRequests] = useState(incoming),
     [accepted, setAccepted] = useState('')
   const profile = { is_competing: true, competition_date: addServiceMonths(today, 1) } as StudentOnboardingProfile
   return (
@@ -320,10 +320,107 @@ it('keeps the athlete, cycle position and controls separate from the ellipsized 
   for (const mode of ['.mini-body', '.detail']) {
     const header = host.querySelector(mode + ' .ch')!
     expect(header.querySelector('.who .name')?.textContent).toBe('唐晓明')
+    if (mode === '.mini-body') {
+      expect(header.querySelector('.btag')).toBeNull()
+      expect(header.querySelector('small')?.textContent).toBe('0/0')
+      expect(header.querySelector('.more')).toBeTruthy()
+      await click(header.querySelector('.name'))
+      continue
+    }
     expect(header.querySelector('.btag')?.getAttribute('title')).toBe(plan.name)
     expect(header.querySelector('.btag > .cycle-name')?.textContent).toBe(plan.name)
     expect(header.querySelector('.btag > em')?.textContent).toBe('2/3')
-    expect(header.querySelector(mode === '.mini-body' ? '.more' : '.x')).toBeTruthy()
-    if (mode === '.mini-body') await click(header.querySelector('.name'))
+    expect(header.querySelector('.x')).toBeTruthy()
+  }
+})
+
+it('limits category previews and searches the full drawer, restoring focus on Escape', async () => {
+  await act(async () => root.render(<Harness count={5} />))
+  const card = host.querySelector('[data-category=schedule]')!
+  expect(card.querySelectorAll('.trow')).toHaveLength(3)
+  const trigger = btn('查看全部 5 →', card)!
+  expect(btn('查看全部 1 →')).toBeNull()
+  await click(trigger)
+  const drawer = host.querySelector('[role=dialog]')!
+  expect(drawer.querySelectorAll('.trow')).toHaveLength(5)
+  const input = drawer.querySelector('input')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,'E')
+    input.dispatchEvent(new Event('input',{bubbles:true}))
+  })
+  expect([...drawer.querySelectorAll('.tn')].map(n => n.textContent)).toEqual(['E'])
+  await act(async () => document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'})))
+  expect(host.querySelector('[role=dialog]')).toBeNull()
+  expect(document.activeElement).toBe(trigger)
+  expect([...host.querySelectorAll('.weekly-group h4 b')].reduce((n,b)=>n+Number(b.textContent),0)).toBe(5)
+  await click(host.querySelector('.more'))
+  expect(host.querySelector('.menu')).toBeTruthy()
+  expect(host.querySelector('.detail')).toBeNull()
+})
+
+it('updates the missing-term drawer and preview after saving a term', async () => {
+  const until = addServiceMonths(today, 1)
+  vi.spyOn(coach, 'setStudentServiceTerm').mockResolvedValue({ service_until: until })
+  await act(async () => root.render(<Harness count={5} />))
+  const card = host.querySelector('[data-category=missing]')!
+  await click(btn('查看全部 4 →', card))
+  const drawer = host.querySelector('.todo-drawer')!
+  const first = drawer.querySelector('.tn')!.textContent
+  await click(drawer.querySelector('.primary'))
+  await click(host.querySelector('.pop .service-term-shortcuts button'))
+  await click(btn('保存', host.querySelector('.pop')!))
+  expect(drawer.querySelector('header small')?.textContent).toBe('3 条')
+  for (const list of [card, drawer]) {
+    expect(list.querySelectorAll('.trow')).toHaveLength(3)
+    expect([...list.querySelectorAll('.tn')].map(n => n.textContent)).not.toContain(first)
+  }
+  expect(card.querySelector('footer')).toBeNull()
+})
+
+it('preserves other pending requests when rejecting a filtered drawer row', async () => {
+  const incoming = ['王一','王二','王三','王四','王五'].map(name => ({
+    ...request, id: name, student_id: name, display_name: name,
+  }))
+  vi.spyOn(coach,'rejectBindRequest').mockResolvedValue({} as never)
+  await act(async () => root.render(<Harness incoming={incoming} />))
+  const card = host.querySelector('[data-category=request]')!
+  expect(card.querySelectorAll('.reqcard')).toHaveLength(3)
+  await click(btn('查看全部 5 →',card))
+  const drawer = host.querySelector('.todo-drawer')!
+  const input = drawer.querySelector('input')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,'王四')
+    input.dispatchEvent(new Event('input',{bubbles:true}))
+  })
+  await click(btn('拒绝',drawer))
+  await click(drawer.querySelector('dialog button[type=submit]'))
+  expect(coach.rejectBindRequest).toHaveBeenCalledWith('王四')
+  expect(drawer.textContent).toContain('没有匹配的学员')
+  expect(card.textContent).toContain('查看全部 4 →')
+})
+
+it('uses the measured chart width for the viewBox and month centers after resizing', async () => {
+  let resizeChart: ((width: number) => void) | undefined
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private callback: (entries: unknown[]) => void) {}
+    observe(target: Element) {
+      if (target.matches('.bars')) resizeChart = width => this.callback([{target, contentRect: {width}}])
+    }
+    disconnect() {}
+  })
+  try {
+    vi.spyOn(coach, 'getRosterStats').mockResolvedValue({ months: [
+      {month:'2026-11',active_at_end:3,added:1,ended:0},
+      {month:'2026-12',active_at_end:4,added:1,ended:0},
+    ] })
+    await act(async () => root.render(<Harness />))
+    for (const width of [320, 520]) {
+      await act(async () => resizeChart?.(width))
+      const svg = host.querySelector('.bars svg')!
+      expect(svg.getAttribute('viewBox')).toBe(`0 0 ${width} 112`)
+      expect(svg.querySelector('circle')?.getAttribute('cx')).toBe(String(width / 4))
+    }
+  } finally {
+    vi.unstubAllGlobals()
   }
 })

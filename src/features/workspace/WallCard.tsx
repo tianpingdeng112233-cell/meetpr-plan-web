@@ -1,14 +1,10 @@
+import { placeWallPopover, wallViewport } from './wallLayout'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CoachStudent, PlanWithChildren, PlanDayResponse, StudentSetLog } from '../../api/types'
-import {
-  getStudentSetLogs,
-  setCoachStudentAlias,
-  setStudentServiceTerm,
-  unbindCoachStudent,
-} from '../../api/coach'
+import { getStudentSetLogs, setCoachStudentAlias, setStudentServiceTerm, unbindCoachStudent } from '../../api/coach'
 import { S } from '../../i18n/strings'
 import { w, wallDate, weekday } from '../../i18n/strings-wall'
-import { cycleTag, daysBetween, priority, trainingDays, weekCells } from './overviewWallModel'
+import { cycleTag, daysBetween, priority, trainingDays, weeklySummary, weekCells } from './overviewWallModel'
 import { ServiceTermDateInput } from './ServiceTermDateInput'
 import { shorthand } from '../plan-editor/prescriptionShorthand'
 import { mapExercise } from '../plan-editor/mapping'
@@ -167,23 +163,19 @@ export function WallCard({
   const [busy, setBusy] = useState(false)
   const [pos, setPos] = useState({ top: 0, left: 0 })
   const root = useRef<HTMLElement>(null)
-  const origin = useRef<HTMLElement | null>(null)
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   useLayoutEffect(() => {
     const panel = root.current?.querySelector<HTMLElement>('.pop,.menu,.nc')
     if (!panel) return
     function position() {
-      const card = root.current?.getBoundingClientRect(),
-        r = origin.current?.getBoundingClientRect()
-      if (!panel || !card || !r) return
-      const width = panel.offsetWidth,
-        height = panel.offsetHeight
-      const top = r.bottom + height + 8 > window.innerHeight ? Math.max(8, r.top - height - 4) : r.bottom + 4
-      const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8))
-      setPos((prev) =>
-        prev.top === top - card.top && prev.left === left - card.left
-          ? prev
-          : { top: top - card.top, left: left - card.left },
-      )
+      if (!panel || !anchor || !root.current) return
+      const position = placeWallPopover(anchor.getBoundingClientRect(), panel.getBoundingClientRect(), wallViewport())
+      if (layer !== 'term') {
+        const card = root.current.getBoundingClientRect()
+        position.left -= card.left
+        position.top -= card.top
+      }
+      setPos(prev => prev.left === position.left && prev.top === position.top ? prev : position)
     }
     position()
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(position)
@@ -195,24 +187,18 @@ export function WallCard({
       window.removeEventListener('resize', position)
       window.removeEventListener('scroll', position, true)
     }
-  }, [layer, dayIndex])
+  }, [layer, dayIndex, anchor])
   const termCopy = S.workspace.serviceTerm,
     rail = S.workspace.studentRail
   const name = student.alias || student.display_name
   const term = student.service_until
   const cells = plan ? weekCells(plan, today) : []
+  const summary = weeklySummary(plan ? cells.map((c) => c.state) : null)
   const days = plan ? trainingDays(plan) : []
 
   const cell = cells[dayIndex]
-  function show(kind: typeof layer, anchor: HTMLElement | null, width = 290) {
-    origin.current = anchor?.closest('.menu') ? (root.current?.querySelector('.more') ?? null) : anchor
-    const r = anchor?.getBoundingClientRect()
-    const card = root.current?.getBoundingClientRect()
-    if (r && card)
-      setPos({
-        top: r.bottom - card.top + 4,
-        left: Math.max(6, Math.min(r.left, window.innerWidth - width - 8)) - card.left,
-      })
+  function show(kind: typeof layer, target: HTMLElement | null) {
+    setAnchor(target?.closest('.menu') ? (root.current?.querySelector<HTMLElement>('.more') ?? null) : target)
     setLayer(kind)
     setError('')
     if (kind === 'term') setValue(term ?? '')
@@ -233,7 +219,7 @@ export function WallCard({
       if (
         !root.current?.contains(target) ||
         (layer === 'day' && !target.closest('.nc,.day')) ||
-        (layer === 'term' && !target.closest('.pop') && target !== origin.current)
+        (layer === 'term' && !target.closest('.pop') && target !== anchor)
       )
         setLayer('')
     }
@@ -249,7 +235,7 @@ export function WallCard({
       document.removeEventListener('mousedown', outside)
       document.removeEventListener('keydown', key)
     }
-  }, [layer, busy, detail, expand])
+  }, [layer, busy, detail, expand, anchor])
   async function save(v: string | null) {
     if (busy) return
     setBusy(true)
@@ -337,7 +323,23 @@ export function WallCard({
           </button>
         )}
       </div>
-      {tag}
+      {detail
+        ? tag
+        : plan &&
+          layer !== 'alias' && (
+            <>
+              <span className="dots">
+                {cells
+                  .filter((c) => c.state !== 'rest')
+                  .map((c) => (
+                    <i key={c.date} className={c.state} />
+                  ))}
+              </span>
+              <small>
+                {summary.done}/{summary.total}
+              </small>
+            </>
+          )}
     </>
   )
   return (
@@ -362,12 +364,11 @@ export function WallCard({
             className="more"
             aria-label={w('more')}
             aria-expanded={layer === 'menu'}
-            onClick={(e) => show(layer === 'menu' ? '' : 'menu', e.currentTarget, 168)}
+            onClick={(e) => show(layer === 'menu' ? '' : 'menu', e.currentTarget)}
           >
             ⋯
           </button>
         </header>
-        {progress}
       </div>
       {detail && (
         <div
@@ -411,15 +412,13 @@ export function WallCard({
                   className={'day ' + c.state}
                   onClick={(e) => {
                     setDayIndex(i)
-                    show('day', e.currentTarget, 330)
+                    show('day', e.currentTarget)
                   }}
                 >
                   {{ done: '✓', miss: '✕', due: '○', plan: '◦', rest: '' }[c.state]}
                 </button>
               ))}
-              <small>
-                {w('trained', cells.filter((c) => c.state === 'done').length, cells.filter((c) => c.day).length)}
-              </small>
+              <small>{w('trained', summary.done, summary.total)}</small>
             </div>
           )}
           <footer className="cf">

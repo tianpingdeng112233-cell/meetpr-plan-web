@@ -1,3 +1,4 @@
+import { placeWallPopover, wallViewport } from './wallLayout'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   getCoachMeetResults,
@@ -91,10 +92,7 @@ export function WallMeetPrompt({
     function place() {
       const r = anchor.getBoundingClientRect()
       const { width, height } = element.getBoundingClientRect()
-      setPosition({
-        left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)),
-        top: r.bottom + height + 8 <= window.innerHeight ? r.bottom + 4 : Math.max(8, r.top - height - 4),
-      })
+      setPosition(placeWallPopover(r, { width, height }, wallViewport()))
     }
     place()
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place)

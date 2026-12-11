@@ -252,3 +252,60 @@ button{cursor:pointer}
 .overview-wall .trow .tn,.overview-wall .trow small {min-width:0;overflow-wrap:anywhere}
 .overview-wall .trow .av {width:24px;height:24px;flex-basis:24px}
 .overview-wall .trow .primary,.overview-wall .reqact {flex-shrink:0}
+
+.overview-wall {
+  .panel {height:248px;padding:18px 20px}
+  .panel h3 {font-size:17px}
+  .scale {flex:1;margin-top:10px}
+  .scale .bars {justify-content:flex-end}
+  .scale svg {height:112px}
+  .scale .big {font-size:56px}
+  .scale .big small,.facts b {font-size:16px}
+  .scale .xl {margin-top:4px;font-size:12px}
+  .facts {font-size:13px;margin-top:12px}
+  .tl .mt span {font-size:14px;line-height:18px}
+  .tl .mt small,.tl .mon {font-size:12px}
+  .tg>footer {border-top:1px solid var(--line);padding:8px 0;text-align:right}
+  .tg>footer button {border:0;background:none;cursor:pointer}
+  .drawer-mask {position:fixed;inset:0;background:rgb(17 24 39/32%);z-index:35;display:flex;justify-content:flex-end}
+  .todo-drawer {background:white;width:min(520px,100vw);box-sizing:border-box;padding:20px;overflow:auto;animation:wall-drawer .18s ease-out}
+  .todo-drawer header {display:flex;align-items:center;gap:8px}
+  .todo-drawer .x {margin-left:auto}
+  .todo-drawer input {width:100%;margin:14px 0;padding:8px;border:1px solid var(--bd);border-radius:8px}
+  .todo-drawer small,.drawer-empty {color:var(--faint)}
+  .weekly-group {margin:0 20px 10px;background:white;border:1px solid var(--bd);border-radius:12px}
+  .weekly-group h4 {display:flex;gap:8px;align-items:center;margin:0;padding:11px 14px;border-bottom:1px solid var(--line);border-radius:12px 12px 0 0;font-size:14px}
+  .weekly-group h4 b {font-weight:500;color:var(--faint)}
+  .weekly-group h4 i {width:8px;height:8px;border-radius:50%;background:#D9D7D2}
+  .behind h4 {background:#FDF3F2}
+  .behind h4 i,.dots .miss {background:#D2463C}
+  .onTrack h4 {background:#F1F8F4}
+  .onTrack h4 i,.dots .done {background:#1F8A5B}
+  .weekly-group .wall {padding:10px;gap:6px}
+  .card.mini {height:38px;border-radius:999px;box-sizing:border-box}
+  .behind .mini {border-color:#F3C9C4}
+  .onTrack .mini {border-color:#CDE6D6}
+  .noPlan .mini {background:#FBFBFA}
+  .noPlan .mini-body .name {color:var(--mut)}
+  .mini-body {padding:0 12px;height:100%}
+  .mini-body .ch {height:100%;gap:6px}
+  .mini-body .ch .av {width:24px;height:24px;flex-basis:24px;border-radius:50%;font-size:11.5px}
+  .mini-body .who button.name {font-size:14px}
+  .mini-body .more {opacity:0;width:24px;height:24px;margin-right:-6px}
+  .mini:hover .more,.mini:focus-within .more,.mini .more[aria-expanded=true] {opacity:1}
+  .dots {display:flex;gap:3px}
+  .dots i {width:7px;height:7px;border-radius:50%;background:#E8E6E2}
+  .dots i.done {background:#1F8A5B}
+  .dots i.miss {background:#D2463C}
+  .dots .due {background:#FDF3D2;box-shadow:inset 0 0 0 1.5px #E3B341}
+  .detail {width:340px;box-sizing:border-box;right:auto}
+}
+@keyframes wall-drawer {from {transform:translateX(100%)}}
+
+.overview-wall .pop {
+  position:fixed;
+  box-sizing:border-box;
+  max-width:calc(100vw - 16px);
+  z-index:45;
+}
+.overview-wall .timeline-scroll {display:flex;flex:1;overflow-x:auto;overflow-y:hidden;padding:0 0 6px 4px;margin-left:-4px}
