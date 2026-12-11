@@ -150,6 +150,22 @@ const hantAuth = {
 } as const satisfies Translations<typeof zhAuth>
 
 const hantBlock = {
+    templates: "\u7BC4\u672C", templateName: "\u7BC4\u672C\u540D\u7A31", templateBlank: "\u65B0\u5EFA\u7A7A\u767D\u7BC4\u672C", templateNew: "\u65B0\u7BC4\u672C",
+    templateFromPlan: "\u5F9E\u9019\u4EFD\u8AB2\u8868\u5B58\u70BA\u7BC4\u672C\u2026", templateSave: "\u5B58\u70BA\u7BC4\u672C", templateEmpty: "\u9084\u6C92\u6709\u7BC4\u672C",
+    templateIncomplete: "\u8ACB\u5148\u7E6B\u7D50\u52D5\u4F5C\u4E26\u586B\u597D\u7D44\u6578\u548C\u6B21\u6578", templateOverview: "\u7BC4\u672C\u7E3D\u89BD", templateMenu: "\u7BC4\u672C\u9078\u55AE",
+    templateAddToPlan: "\u653E\u9032\u8AB2\u8868", templatePickWeek: (name: string) => `\u9EDE\u4E00\u9031\u653E\u5165\u300C${name}\u300D`,
+    templateSaved: (name: string, n: number) => `\u5DF2\u5B58\u70BA\u7BC4\u672C\u300C${name}\u300D \u00B7 ${n} \u9031`,
+    templateBlankIntensity: (n: number) => `${n} \u500B\u52D5\u4F5C\u5F37\u5EA6\u7559\u7A7A`,
+    templateDeleted: (name: string) => `\u5DF2\u522A\u9664\u300C${name}\u300D`, templateUndo: "\u5FA9\u539F",
+    templateReplacing: (span: string, name: string) => `${span} \u66FF\u63DB\u70BA\u300C${name}\u300D`,
+    templateReplaced: (span: string) => `\u5DF2\u66FF\u63DB ${span}`,
+    templateReview: (n: number) => `${n} \u500B\u52D5\u4F5C\u5F85\u6838\u5C0D`,
+    templateDaysChange: (from: string, to: string) => `\u6BCF\u9031 ${from} \u7DF4 \u2192 ${to} \u7DF4`,
+    templateExtend: (n: number) => `\u8AB2\u8868\u8981\u52A0\u9577 ${n} \u9031`, templatePlace: (n: number) => `\u52A0\u9577\u5230 ${n} \u9031\u4E26\u653E\u5165`,
+    templateBack: (student: string) => `\u2190 ${student}\u7684\u8AB2\u8868`, templateSaving: "\u5132\u5B58\u4E2D\u2026", templateSynced: "\u5DF2\u5132\u5B58",
+    templateRetry: "\u5132\u5B58\u5931\u6557\uFF0C\u91CD\u8A66", templateConflict: "\u7BC4\u672C\u5DF2\u5728\u5225\u8655\u4FEE\u6539\u3002\u7528\u7576\u524D\u5167\u5BB9\u66FF\u63DB\u6700\u65B0\u7248\u672C\uFF1F",
+    templateCopyWeek: "\u8907\u88FD\u9019\u9031", templateInsertWeek: "\u5728\u5F8C\u9762\u52A0\u4E00\u9031", templateDeleteWeek: "\u522A\u9664\u9019\u9031", templateAddWeek: "\u52A0\u4E00\u9031",
+    templateFailed: "\u7BC4\u672C\u64CD\u4F5C\u5931\u6557",
     cycleDeliveryTitle: (name: string, update: boolean) => `\u53EA${update ? "\u66F4\u65B0" : "\u767C\u5E03"}\u7576\u524D\u9031\u671F\u300C${name}\u300D`,
     cycleDeliveryBody: (name: string, update: boolean) => `\u4E0A\u4E00\u9031\u671F\u300C${name}\u300D\u9084\u6709\u672A\u66F4\u65B0\u7684\u6539\u52D5\uFF0C\u9019\u6B21\u4E0D\u6703\u4E00\u8D77\u63D0\u4EA4\u3002${update ? "\u66F4\u65B0" : "\u767C\u5E03"}\u5F8C\u53EF\u4EE5\u5728\u5B83\u7684\u6A19\u984C\u689D\u4E0A\u9EDE\u300C\u66F4\u65B0\u4E0A\u4E00\u9031\u671F\u300D\u3002`,
     cycleDeliveryAction: (update: boolean) => update ? "\u66F4\u65B0\u7576\u524D\u9031\u671F" : "\u767C\u5E03\u7576\u524D\u9031\u671F",

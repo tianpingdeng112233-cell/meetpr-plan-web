@@ -1,3 +1,4 @@
+import { planTarget } from './mapping'
 import { planOverlapMessage } from './planOverlap'
 // Save write-back for draft and published plans.
 //
@@ -22,6 +23,7 @@ import { STABLE_ZH } from '../../i18n/stable-zh'
 import { isLegacyBodyweightSet } from './legacyBodyweight'
 
 interface DesiredExercise {
+  target?: string
   exercise_id: string
   is_main_lift: boolean
   notes: string | null
@@ -171,7 +173,7 @@ function rememberDesiredSets(row: ExerciseRow, sets: CreatePlanSetBody[]): void 
 }
 
 /** A bound row -> desired backend exercise. Unbound rows (no exerciseId) -> null. */
-function rowToDesired(row: ExerciseRow): DesiredExercise | null {
+export function rowToDesired(row: ExerciseRow): DesiredExercise | null {
   if (!row.exerciseId) return null
   const { reps, repsMax, amrap } = parseReps(row.reps)
   const setTypeAt = (index: number): SetType => row.reps.trim() === STABLE_ZH.failureReps
@@ -239,6 +241,7 @@ function rowToDesired(row: ExerciseRow): DesiredExercise | null {
     })
   }
   return {
+    ...(row.planTarget ? { target: row.planTarget } : {}),
     exercise_id: row.exerciseId,
     is_main_lift: row.isMain,
     notes: row.note || null,
@@ -281,14 +284,14 @@ function canonicalSet(source: CreatePlanSetBody | PlanExerciseResponse['sets'][n
 
 function canonDesiredOne(e: DesiredExercise): string {
   return JSON.stringify({
-    x: e.exercise_id, m: e.is_main_lift, n: e.notes ?? '',
+    x: e.exercise_id, m: e.is_main_lift, n: e.notes ?? '', target: planTarget(e.target),
     s: e.sets.map(canonicalSet),
   })
 }
 
 function canonServerOne(e: PlanExerciseResponse): string {
   return JSON.stringify({
-    x: e.exercise_id, m: e.is_main_lift, n: e.notes ?? '',
+    x: e.exercise_id, m: e.is_main_lift, n: e.notes ?? '', target: planTarget(e.target),
     s: [...e.sets].sort((a, b) => a.set_number - b.set_number)
       .map(canonicalSet),
   })
@@ -627,6 +630,7 @@ async function postExercise(dayId: string, entry: DesiredEntry, sortOrder: numbe
     exercise_id: entry.desired.exercise_id,
     is_main_lift: entry.desired.is_main_lift,
     sort_order: sortOrder,
+    ...(entry.desired.target ? { target: entry.desired.target } : {}),
     notes: entry.desired.notes,
   })
   for (const set of entry.desired.sets) await createSet(created.id, set)
@@ -642,6 +646,7 @@ function workToBatchDay(work: DayWork): BatchPlanDayBody {
       exercise_id: entry.desired.exercise_id,
       is_main_lift: entry.desired.is_main_lift,
       sort_order: sortOrder,
+      ...(entry.desired.target ? { target: entry.desired.target } : {}),
       notes: entry.desired.notes,
       sets: entry.desired.sets.map((set) => ({
         set_number: set.set_number,
@@ -734,6 +739,18 @@ async function reconcileFromBaseline(
         day?.dayType === 'rest' || (!options.published && server.status === 'draft'),
       )
       const original = origByKey.get(`${week.num}:${dow + 1}`)
+      // The web editor cannot edit a bound exercise's target. Keep concurrent
+      // native edits, including a cleared target, while new rows own their copy.
+      if (original) for (const { row, desired } of entries) {
+        if (!row.serverRowId) continue
+        const prior = original.exercises.find(ex => ex.id === row.serverRowId && ex.exercise_id === row.exerciseId)
+        if (prior) {
+          const target = planTarget(prior.target)
+          row.planTarget = target
+          if (target) desired.target = target
+          else delete desired.target
+        }
+      }
       const desiredRest = day?.dayType === 'rest'
       const typeChanged = !!original && !!day?.dayType && (original.is_rest ?? false) !== desiredRest
       if ((typeChanged || (!original && desiredRest)) && !server.rest_days_enabled) throw new ReconciliationError('REST_DAYS_DISABLED')

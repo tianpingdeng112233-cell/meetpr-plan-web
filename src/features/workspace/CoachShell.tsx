@@ -14,7 +14,7 @@ import { useGlobalKeyboardHandler } from './globalKeyboard'
 import { countNewOverviewItems } from './overviewBoard'
 import { fmt, S } from '../../i18n/strings'
 
-export type CoachView = 'board' | 'editor' | 'catalog' | 'tracking'
+export type CoachView = 'board' | 'editor' | 'catalog' | 'tracking' | 'template'
 
 type Badge = { count: number; tone: 'danger' | 'muted'; label: string }
 
@@ -29,11 +29,11 @@ const viewShortcuts = (): Record<CoachView, string> => ({
   board: S.workspace.shortcuts.board,
   editor: S.workspace.shortcuts.editor,
   catalog: S.workspace.shortcuts.catalog,
-  tracking: '',
+  tracking: '', template: '',
 })
 
 const viewCrumbs = (): Record<CoachView, string> => ({
-  board: S.workspace.nav.overview, editor: S.workspace.nav.editor,
+  template: S.block.templates, board: S.workspace.nav.overview, editor: S.workspace.nav.editor,
   catalog: S.workspace.nav.catalog, tracking: S.workspace.nav.tracking,
 })
 

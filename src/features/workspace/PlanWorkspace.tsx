@@ -1,3 +1,6 @@
+import { planTemplates } from '../../api/planTemplates'
+import { TemplateEditor } from '../plan-editor/TemplateEditor'
+import type { PlanTemplate } from '../../api/types'
 import { CoachMeetResultsProvider } from '../plan-editor/components/CoachMeetResults'
 import { useVip, blockPlan } from '../vip/context'
 import { selectPreviousCycle } from './previousCycle'
@@ -131,6 +134,18 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
 
   const [showTour, setShowTour] = useState(tourPending === true)
   const [view, setView] = useState<CoachView>(tourPending ? 'board' : 'editor')
+  const templateSessionKey = `meetpr.template-editor.${me.id}`
+  const [resumeTemplate] = useState<{studentId:string; templateId:string} | null>(() => {
+    try {
+      const value = JSON.parse(sessionStorage.getItem(templateSessionKey) ?? 'null')
+      return typeof value?.studentId === 'string' && typeof value.templateId === 'string' ? value : null
+    } catch {return null}
+  })
+  const [templateSession, setTemplateSession] = useState<{template:PlanTemplate; isNew:boolean} | null>(null)
+  const [returnTemplatePlan, setReturnTemplatePlan] = useState<string | null>(null)
+  useEffect(() => {
+    if (view === 'editor' && returnTemplatePlan) setReturnTemplatePlan(null)
+  }, [returnTemplatePlan, view])
   const [alerts, setAlerts] = useState<AlertsState & { data?: OverviewAlerts }>({ status: 'loading' })
   const today = todayISO()
   const cards = useMemo(() => alerts.data
@@ -742,9 +757,19 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         const cat: Catalog = new Map(ex.map((e) => [e.id, { name: displayExerciseName(e.name), nameEn: e.name_en, custom: e.created_by_coach_id != null }]))
         setExerciseList(ex); setCatalog(cat); setIndex(new ExerciseIndex(ex, {}, exerciseUsage.current)); setStudents(st)
         if (st.length > 0) {
-          const initialStudentId = st.find(student => student.id === legacyStudentFromLocation())?.id ?? st.find(student => student.bond_status !== 'ended')?.id ?? st[0].id
+          const initialStudentId = st.find(student => student.id === (legacyStudentFromLocation() ?? resumeTemplate?.studentId))?.id ?? st.find(student => student.bond_status !== 'ended')?.id ?? st[0].id
           await loadStudent(initialStudentId, cat, ex)
           if (!alive) return
+          if (resumeTemplate?.studentId === initialStudentId && !legacyStudentFromLocation()) {
+            try {
+              const template = await planTemplates.get(resumeTemplate.templateId)
+              if (!alive) return
+              setTemplateSession({template,isNew:false}); setView('template')
+            } catch (e) {
+              if (!(e instanceof ApiException && e.status === 404)) throw e
+              try {sessionStorage.removeItem(templateSessionKey)} catch { /* Storage is optional. */ }
+            }
+          }
           void refreshInbox()
           void loadRosterBackground(st.filter(student => student.bond_status !== 'ended'), initialStudentId)
         }
@@ -1093,7 +1118,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   ), [])
 
   const changeView = async (requestedView: CoachView): Promise<boolean> => {
-    const nextView = normalizeCoachView(requestedView)
+    const nextView = requestedView === 'template' ? requestedView : normalizeCoachView(requestedView)
     if (nextView === view) return true
     if (viewTransitioning.current) return false
     cancelEditorIntent()
@@ -1380,6 +1405,15 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     ? rosterDataByStudent[studentId]?.planCursor
     : null
 
+  if (view === 'template' && templateSession && catalog) return <TemplateEditor template={templateSession.template}
+    isNew={templateSession.isNew} student={studentName} catalog={catalog} index={index} onDone={async () => {
+      setReturnTemplatePlan(planId)
+      if (await changeView('editor')) {
+        setTemplateSession(null)
+        try {sessionStorage.removeItem(templateSessionKey)} catch { /* Storage is optional. */ }
+      }
+    }} />
+
   return (
     <CoachShell
       reminderNavigation={reminderNavigation}
@@ -1439,6 +1473,15 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       }}>
       <PlanEditor
         key={planId || `empty-${studentId}`}
+        initialTemplates={!!planId && returnTemplatePlan === planId}
+        onEditTemplate={catalog ? async (template,isNew=false) => {
+          if (viewTransitioning.current) return
+          setTemplateSession({template,isNew})
+          if (await changeView('template')) {
+            try {sessionStorage.setItem(templateSessionKey, JSON.stringify({studentId,templateId:template.id}))} catch { /* Storage is optional. */ }
+          }
+          else setTemplateSession(null)
+        } : undefined}
         previousCycle={previousCycle}
         reminderNavigation={reminderNavigation}
         todayIntent={todayIntent}

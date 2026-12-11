@@ -83,6 +83,8 @@ export interface ExerciseRow {
   hasLogs: boolean
   /** Scoped 409 feedback shown on the affected row. */
   conflictMessage: string | null
+  /** Optional catalog target from 083. Legacy editor snapshots used a different, retired `target` field. */
+  planTarget?: string
   exerciseId: string | null   // bound catalog exercise id; null = unbound (not yet saveable)
   name: string
   /** English display name only; canonical binding and write paths always use `name`. */

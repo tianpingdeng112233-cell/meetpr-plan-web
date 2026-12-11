@@ -545,6 +545,7 @@ export interface CreatePlanBody {
   kind?: 'regular'
 }
 export interface CreatePlanExerciseBody {
+  target?: string
   exercise_id: string
   is_main_lift: boolean
   sort_order: number
@@ -593,6 +594,7 @@ export interface BatchPlanSetBody {
   coach_note: string | null
 }
 export interface BatchPlanExerciseBody {
+  target?: string
   exercise_id: string
   is_main_lift: boolean
   sort_order: number
@@ -631,4 +633,37 @@ export interface PlanHandoffResponse {
     total_training_days: number
     handoff_status: 'current' | 'upcoming' | 'past'
   })[]
+}
+
+/** Coach-owned prescriptions use calendar weekdays (Monday = 1). */
+export interface TemplateSet {
+  set_number: number
+  target_reps: number
+  target_reps_max: number | null
+  set_type: SetType
+  load_mode: 'pct' | 'rpe' | 'free_weight' | 'bodyweight' | null
+  target_pct: number | null
+  target_rpe: number | null
+}
+export interface TemplateExercise {
+  exercise_id: string
+  sort_order: number
+  is_main_lift: boolean
+  target?: string
+  needs_review: boolean
+  sets: TemplateSet[]
+}
+export interface TemplateContent {
+  weeks: { days: { day_of_week: number; exercises: TemplateExercise[] }[] }[]
+}
+export interface PlanTemplateSummary {
+  id: string
+  name: string
+  weeks_count: number
+  updated_at: string
+  training_days: boolean[][]
+}
+export interface PlanTemplate extends Omit<PlanTemplateSummary, 'training_days'> {
+  created_at: string
+  content: TemplateContent
 }

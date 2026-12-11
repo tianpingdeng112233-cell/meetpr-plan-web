@@ -121,6 +121,7 @@ function canonicalWeek(week: Week, preserveEmptyDays: boolean) {
           : null
         return {
           exerciseId: row.exerciseId,
+          ...(row.planTarget ? {planTarget:row.planTarget} : {}),
           name: row.name,
           ku: row.ku,
           custom: row.custom,

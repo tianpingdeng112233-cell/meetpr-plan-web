@@ -85,7 +85,7 @@ main{position:relative;flex:1;min-width:0;display:flex;flex-direction:column}
 .wstrip span.new{border:1.5px dashed #111827;background:#fff}
 .wstrip span.new.tpl{background:#111827;border:0;outline:1.5px dashed #111827;outline-offset:2px}
 .ghost{position:absolute;z-index:80;pointer-events:none;width:240px;opacity:.95;transform:rotate(-2deg);box-shadow:0 18px 36px -14px rgba(17,24,39,.55)}
-.banner{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:#111827;color:#fff;border-radius:999px;padding:7px 16px;font-size:13px;z-index:70;white-space:nowrap}
+.banner{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:#111827;color:#fff;border-radius:999px;padding:7px 16px;font-size:13px;z-index:70;white-space:nowrap;transition:opacity .2s}
 /* 存为模板草稿卡 */
 .draft{border:1.5px solid #111827;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;background:#fff}
 .draft input{border:1px solid #E5E7EB;border-radius:8px;padding:7px 9px;font-size:14px;font-weight:600}
@@ -208,10 +208,10 @@ const TEMPLATES0 = [
 TEMPLATES0.forEach(t => t.weeks.forEach(w => w.forEach(d => d && d.forEach(r => { if (r.k === 'kg') { r.k = 'none'; r.v = []; delete r.kg; r.doubt = true; } }))));
 
 const S = {
-  view: 'plan', layout: 'by-week', tab: 'tpl',
+  view: 'plan', layout: 'by-week', tab: 'chat',
   plan: clone(PLAN0), templates: clone(TEMPLATES0),
   open: null, menu: null, toast: null, dialog: null, drag: null,
-  save: null, edit: null, savedAt: 0
+  save: null, edit: null, savedAt: 0, pick: null, demoSeen: false
 };
 let undoStack = null, toastTimer = null, nextId = 10;
 
@@ -272,7 +272,8 @@ function renderPlan() {
   const W = S.plan.weeks.length;
   const dc = doubtCount();
   const drag = S.drag, save = S.save;
-  const tgtRange = drag && drag.over != null ? [drag.over, drag.over + drag.len - 1] : null;
+  const pk = S.pick;
+  const tgtRange = drag && drag.over != null ? [drag.over, drag.over + drag.len - 1] : (pk && pk.over != null ? [pk.over, pk.over + pk.t.weeks.length - 1] : null);
   const inTgt = wi => tgtRange && wi >= tgtRange[0] && wi <= tgtRange[1];
   const inSave = wi => save && wi >= save.a && wi <= save.b;
   const grid = gridHTML(planWeeksView(), {
@@ -287,6 +288,7 @@ function renderPlan() {
   <main><div class="toolbar"><button class="iconbtn" data-act="layout" aria-label="${S.layout === 'by-week' ? '按周排' : '按天排'}" title="${S.layout === 'by-week' ? '按周排（点切换到按天排）' : '按天排（点切换到按周排）'}"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#111827" stroke-width="1.6" stroke-linecap="round"><path d="${S.layout === 'by-week' ? 'M2 3h10M2 7h10M2 11h10' : 'M3 2v10M7 2v10M11 2v10'}"/></svg></button><span>${S.layout === 'by-week' ? '按周排' : '按天排'}</span></div>
   <div class="scroll" id="planScroll">${grid}</div>
   ${drag && drag.over != null ? `<div class="banner">W${drag.over + 1}–W${drag.over + drag.len} 替换为「${esc(drag.t.name)}」</div>` : ''}
+  ${pk ? `<div class="banner" style="display:flex;align-items:center;gap:12px;padding-right:8px">${pk.over != null ? `W${pk.over + 1}–W${pk.over + pk.t.weeks.length} 替换为「${esc(pk.t.name)}」` : `点一周放入「${esc(pk.t.name)}」`}<button data-act="cancelPick" style="border:0;background:#fff;color:#111827;border-radius:999px;padding:3px 10px;font-size:12px">取消</button></div>` : ''}
   </main>
   <aside class="rail"><div class="tabs"><button class="tab${S.tab === 'chat' ? ' on' : ''}" data-act="tab" data-v="chat">沟通</button><button class="tab${S.tab === 'hist' ? ' on' : ''}" data-act="tab" data-v="hist">历史</button><button class="tab${S.tab === 'tpl' ? ' on' : ''}" data-act="tab" data-v="tpl">模板</button><span style="flex:1"></span>${S.tab === 'tpl' ? '<button class="iconbtn" data-act="plusMenu" aria-label="新建模板" title="新建模板">＋</button>' : ''}</div><div class="rail-body">${rail}</div></aside></div>
   ${S.open ? overviewHTML() : ''}`;
@@ -320,7 +322,7 @@ function overviewHTML() {
     g = `<div class="grid" style="grid-template-columns:40px repeat(${t.weeks.length},minmax(170px,1fr));gap:6px"><span class="hd"></span>` + t.weeks.map((_, i) => `<span class="hd" style="color:#111827;font-weight:600;font-size:12px">W${i + 1}</span>`).join('');
     WD.forEach((x, k) => { g += `<span style="font-size:12px;${used[k] ? 'padding-top:8px;font-weight:600' : 'padding-top:3px;color:#9CA3AF;text-align:center'}">${used[k] ? x : x.slice(1)}</span>` + t.weeks.map(w => box(w[k])).join(''); });
   }
-  return `<div class="pop" role="dialog" aria-label="模板总览"><div class="pop-h"><b style="font-size:17px;flex:1">${esc(t.name)} <span style="font-weight:400;font-size:13px;color:#6B7280">· ${t.weeks.length} 周</span></b><button class="btn-black" data-act="editTpl" data-id="${t.id}">编辑</button><button class="btn-round" data-act="closeOv" aria-label="关闭">×</button></div><div class="pop-b">${g}</div></div></div>`;
+  return `<div class="pop" role="dialog" aria-label="模板总览"><div class="pop-h"><b style="font-size:17px;flex:1">${esc(t.name)} <span style="font-weight:400;font-size:13px;color:#6B7280">· ${t.weeks.length} 周</span></b><button class="btn" data-act="startPick" data-id="${t.id}" style="font-weight:600">放进计划</button><button class="btn-black" data-act="editTpl" data-id="${t.id}">编辑</button><button class="btn-round" data-act="closeOv" aria-label="关闭">×</button></div><div class="pop-b">${g}</div></div></div>`;
 }
 
 // ---------- 模板编辑页 ----------
@@ -438,7 +440,7 @@ function toTemplateRow(r) {
 
 const ACT = {
   layout() { S.layout = S.layout === 'by-week' ? 'by-day' : 'by-week'; render(); },
-  tab(el) { S.tab = el.dataset.v; S.open = null; render(); },
+  tab(el) { S.tab = el.dataset.v; S.open = null; render(); if (S.tab === 'tpl' && !S.demoSeen && S.templates.length) { S.demoSeen = true; setTimeout(playDemo, 350); } },
   closeOv() { S.open = null; render(); },
   editTpl(el) { S.view = 'edit'; S.edit = { id: el.dataset.id, day: null }; S.open = null; S.menu = null; render(); },
   exitEdit() { S.view = 'plan'; S.edit = null; S.tab = 'tpl'; render(); },
@@ -466,6 +468,8 @@ const ACT = {
     else if (undoStack) S.plan = undoStack;
     undoStack = null; S.toast = null; render();
   },
+  startPick(el) { const t = S.templates.find(x => x.id === el.dataset.id); S.open = null; S.pick = { t, over: null }; render(); },
+  cancelPick() { S.pick = null; render(); },
   cancelDialog() { S.dialog = null; render(); },
   confirmExtend() { const d = S.dialog; S.dialog = null; applyDrop(d.t, d.start, true); },
   startSave(el, e, wk) { S.tab = 'tpl'; S.open = null; S.save = { a: 0, b: S.plan.weeks.length - 1, name: '许诺 · ' + S.plan.name }; render(); },
@@ -515,6 +519,7 @@ stage.addEventListener('click', e => {
     if (el.tagName === 'SELECT' || el.tagName === 'INPUT') return;
     e.stopPropagation(); ACT[el.dataset.act](el, e); return;
   }
+  if (S.pick) { const c = e.target.closest('#planScroll [data-wk]'); if (c && +c.dataset.wk >= S.plan.done) { const t = S.pick.t; S.pick = null; dropTemplate(t, +c.dataset.wk); } return; }
   const card = e.target.closest('.tcard');
   if (card && S.view === 'plan') { S.open = S.open === card.dataset.tpl ? null : card.dataset.tpl; render(); return; }
   if (S.view === 'edit' && S.edit.day && !e.target.closest('#dayCard')) { tidyDay(); S.edit.day = null; render(); }
@@ -535,7 +540,7 @@ stage.addEventListener('change', e => {
   touchSaved(); render();
 });
 stage.addEventListener('input', e => { if (e.target.dataset.f || e.target.id === 'tplName') { const el = document.getElementById('savedTag'); if (el) el.textContent = '保存中…'; } });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (S.menu) S.menu = null; else if (S.dialog) S.dialog = null; else if (S.view === 'edit' && S.edit.day) { tidyDay(); S.edit.day = null; } else if (S.open) S.open = null; else return; render(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (S.menu) S.menu = null; else if (S.pick) S.pick = null; else if (S.dialog) S.dialog = null; else if (S.view === 'edit' && S.edit.day) { tidyDay(); S.edit.day = null; } else if (S.open) S.open = null; else return; render(); } });
 
 // 拖动模板卡片进计划
 stage.addEventListener('pointerdown', e => {
@@ -546,6 +551,7 @@ stage.addEventListener('pointerdown', e => {
   S.drag = { t, len: t.weeks.length, sx: p.x, sy: p.y, x: p.x, y: p.y, live: false, over: null, id: e.pointerId };
 });
 window.addEventListener('pointermove', e => {
+  if (S.pick) { const hit = document.elementsFromPoint(e.clientX, e.clientY).find(x => x.dataset && x.dataset.wk != null && x.closest('#planScroll')); let over = hit ? +hit.dataset.wk : null; if (over != null && over < S.plan.done) over = null; if (over !== S.pick.over) { S.pick.over = over; render(); } return; }
   const d = S.drag; if (!d) return;
   const p = stagePoint(e); d.x = p.x; d.y = p.y;
   if (!d.live && Math.hypot(p.x - d.sx, p.y - d.sy) > 6) { d.live = true; S.open = null; }
@@ -563,6 +569,46 @@ window.addEventListener('pointerup', () => {
   if (d.live) { S.suppressClick = true; setTimeout(() => { S.suppressClick = false; }, 50); if (d.over != null) dropTemplate(d.t, d.over); else render(); }
 });
 
+
+// 第一次打开「模板」：演示一次拖进计划（不改计划，点任何地方或按键即停）
+let demoStop = null;
+function playDemo() {
+  if (S.view !== 'plan' || S.tab !== 'tpl' || S.drag || S.pick) return;
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const card = stage.querySelector('.tcard'); if (!card) return;
+  const t = S.templates.find(x => x.id === card.dataset.tpl);
+  const start = S.plan.done;
+  const target = stage.querySelector(`#planScroll .cell[data-wk="${start}"]:not(.rest)`) || stage.querySelector(`#planScroll .wl[data-wk="${start}"]`);
+  if (!target) return;
+  const sr = stage.getBoundingClientRect(), k = S.scale;
+  const cr = card.getBoundingClientRect(), tr = target.getBoundingClientRect();
+  const x0 = (cr.left - sr.left) / k, y0 = (cr.top - sr.top) / k;
+  const x1 = (tr.left - sr.left) / k + 20, y1 = (tr.top - sr.top) / k + 10;
+  const ghost = document.createElement('div');
+  ghost.className = 'ghost'; ghost.style.left = x0 + 'px'; ghost.style.top = y0 + 'px'; ghost.style.width = (cr.width / k) + 'px';
+  ghost.innerHTML = cardHTML(t, false); ghost.style.opacity = '0';
+  stage.appendChild(ghost);
+  const end = Math.min(S.plan.weeks.length, start + t.weeks.length) - 1;
+  const lit = [...stage.querySelectorAll('#planScroll [data-wk]')].filter(el => +el.dataset.wk >= start && +el.dataset.wk <= end);
+  const banner = document.createElement('div');
+  banner.className = 'banner'; banner.textContent = `W${start + 1}–W${start + t.weeks.length} 替换为「${t.name}」`; banner.style.opacity = '0';
+  stage.querySelector('main').appendChild(banner);
+  const anim = ghost.animate([
+    { transform: 'translate(0,0) rotate(0deg) scale(1)', opacity: 0 },
+    { transform: 'translate(0,0) rotate(-2deg) scale(1.02)', opacity: .95, offset: .15 },
+    { transform: `translate(${x1 - x0}px,${y1 - y0}px) rotate(-2deg) scale(1.02)`, opacity: .95, offset: .65 },
+    { transform: `translate(${x1 - x0}px,${y1 - y0}px) rotate(-2deg) scale(1.02)`, opacity: .95, offset: .85 },
+    { transform: `translate(${x1 - x0}px,${y1 - y0}px) rotate(0deg) scale(.96)`, opacity: 0 }
+  ], { duration: 2600, easing: 'ease-in-out' });
+  const timers = [
+    setTimeout(() => { lit.forEach(el => el.classList.add(el.classList.contains('wl') ? 'tgt' : 'tgt')); banner.style.opacity = '1'; }, 2600 * .55),
+    setTimeout(() => { lit.forEach(el => el.classList.remove('tgt')); banner.style.opacity = '0'; }, 2600 * .9)
+  ];
+  const cleanup = () => { timers.forEach(clearTimeout); anim.cancel(); ghost.remove(); banner.remove(); lit.forEach(el => el.classList.remove('tgt')); window.removeEventListener('pointerdown', cleanup, true); window.removeEventListener('keydown', cleanup, true); demoStop = null; };
+  anim.onfinish = cleanup;
+  window.addEventListener('pointerdown', cleanup, true); window.addEventListener('keydown', cleanup, true);
+  demoStop = cleanup;
+}
 fit(); render();
 })();
 </script>
