@@ -1,3 +1,6 @@
+import { editTemplateWeek } from './planTemplates'
+import { useTemplatePlacement } from './components/useTemplatePlacement'
+import type { EditTemplate } from './components/TemplateShelf'
 import { useVip, blockPlan, blockVideo } from '../vip/context'
 import { planOverlapMessage } from './planOverlap'
 import { createPortal } from 'react-dom'
@@ -7,10 +10,10 @@ import type { CommunicationContext } from '../chat/EditorChat'
 import type { PreparedAnnotation } from '../chat/CommunicationComposer'
 import type { ChatExerciseRefV1 } from '../../api/types'
 import { clearEditedDoubts, activeImportDoubts, countImportDoubts, withoutImportDoubts } from './import/doubts'
-import { useCallback, useEffect, useMemo, useRef, useState, useImperativeHandle, type Ref } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useImperativeHandle, useLayoutEffect, type Ref } from 'react'
 import type { ColKey, ColWidths, Week, DayCol, ExerciseRow } from './types'
 import { COL_DEFAULTS, COL_MIN, isContentfulUnbound, isRestDay } from './types'
-import { isValidReps, getBoundRowInputIssue, type BoundRowInputIssue } from './inputGuard'
+import { isValidReps, isValidIntensityValue, getBoundRowInputIssue, type BoundRowInputIssue } from './inputGuard'
 import { groupActualsByExercise, groupStudentAddedByDay, type ActualSet, type StudentAddedExercise } from './actuals'
 import { getStudentSetLogs } from '../../api/coach'
 import { getPlan, shiftPlan, undoPlanShift } from '../../api/plans'
@@ -136,6 +139,10 @@ export interface ExerciseNoteHandle {
   open: (target: ChatExerciseRefV1) => boolean
 }
 export interface PlanEditorProps {
+  templateMode?: boolean
+  onTemplateChange?: (weeks: Week[]) => void
+  onEditTemplate?: EditTemplate
+  initialTemplates?: boolean
   previousCycle?: { pastPlan?: boolean; plan: import('../../api/types').PlanResponse; weeks?: Week[]; restDaysEnabled?: boolean; failed?: boolean; onRetry: () => void; onSave?: PlanEditorProps['onSave']; onPlanRefreshed?: PlanEditorProps['onPlanRefreshed']; onPendingRevisionSavedAtChange?: PlanEditorProps['onPendingRevisionSavedAtChange'] }
   /** A separate plan session, embedded in the comparison's presentation only. */
   embedded?: {
@@ -446,6 +453,8 @@ export function PlanEditor(props: PlanEditorProps) {
   }, [props.exerciseIndex])
   const [weeks, setWeeks] = useState<Week[]>(initialWeeks)
   const [prescribedWeeks, setPrescribedWeeks] = useState(props.initialServerWeeks ?? initialWeeks)
+  useLayoutEffect(() => {props.onTemplateChange?.(weeks)}, [weeks, props.onTemplateChange])
+  const mutation = useRef(0)
   const latestWeeks = useRef(weeks)
   latestWeeks.current = weeks
   const sortedWeek = useMemo(() => perWeek(week => ({
@@ -647,13 +656,13 @@ export function PlanEditor(props: PlanEditorProps) {
   const [planStartDate, setPlanStartDate] = useState<string | null>(props.planStartDate ?? null)
   // Presentation-only fallback keeps cleared Dx targets available during this edit session.
   const showRestDays = useMemo(() => {
-    if (props.restDaysEnabled || weeks.some(week => week.days.some(day => day.dayType === 'rest'))) return true
+    if (props.templateMode || props.restDaysEnabled || weeks.some(week => week.days.some(day => day.dayType === 'rest'))) return true
     const date = props.todayIntent?.date
     if (!date || !planStartDate) return false
     // Legacy blocks can omit rest columns. Reveal them when today falls in one.
     return !weeks.some(week => week.days.some(day =>
       isBlockOccupiedDay(day) && recommendedDateForDay(planStartDate, week.num, day) === date))
-  }, [weeks, props.restDaysEnabled, props.todayIntent, planStartDate])
+  }, [weeks, props.templateMode, props.restDaysEnabled, props.todayIntent, planStartDate])
   const [initialColumns] = useState(() => inferTrainingColumns(initialWeeks, props.planStartDate))
   const lastBlockWeekdays = useRef(initialColumns.filter(column => column.patternIndex !== null).map(column => column.weekday))
   const [columnWeekdays, setColumnWeekdays] = useState<Record<number, number>>(() => Object.fromEntries((loadBlockWeekdays(props.currentPlanId) ?? []).map((day, dx) => [dx, day])))
@@ -1052,11 +1061,12 @@ export function PlanEditor(props: PlanEditorProps) {
 
   const setWeeksWithHistory = useCallback((update: WeeksUpdate, deleted: TrackedDayDeletion[] = []) => {
     if (readOnly) return
+    mutation.current++
     const startSnapshot = currentPlanStart.current
     setWeeks((prev) => {
       const updated = typeof update === 'function' ? update(prev) : update
       if (updated === prev) return prev
-      const next = clearEditedDoubts(prev, updated)
+      const next = props.templateMode ? updated : clearEditedDoubts(prev, updated)
       historyRef.current = [...historyRef.current.slice(-49), prev]
       historyStartRef.current = [...historyStartRef.current.slice(-49), startSnapshot]
       historyDeletedDaysRef.current = [...historyDeletedDaysRef.current.slice(-49), deletedDaysRef.current]
@@ -1069,7 +1079,7 @@ export function PlanEditor(props: PlanEditorProps) {
       redoStartRef.current = []
       return next
     })
-  }, [readOnly])
+  }, [readOnly, props.templateMode])
 
   const markMirrorCovered = useCallback((content: DraftMirrorContent) => {
     const hash = draftContentHash(content)
@@ -1182,12 +1192,13 @@ export function PlanEditor(props: PlanEditorProps) {
     // newer mirror written while the banner was open. An immediate save then
     // cleans exactly this content; a crash right after restore recovers it.
     if (published) {
-      // A published update never writes calendar metadata (importStart is
-      // always null), so restoring it would strand local-only date/weeks that
-      // could later be mistaken for covered. Merge row content week-by-week
-      // instead: the week list keeps the server's exact shape, so a shorter
-      // draft-era mirror can never turn into server-week deletions on save.
-      const merged = latestWeeks.current.map((wk) => {
+      // Keep the live calendar and every existing server week. Extend its shell
+      // for staged weeks, then restore their prescriptions on the current dates.
+      const liveWeeks = latestWeeks.current
+      const calendar = content.weeksCount > liveWeeks.length
+        ? resizeWeeksForCount(liveWeeks, content.weeksCount, currentPlanStart.current ?? isoDate(new Date()))
+        : liveWeeks
+      const merged = calendar.map((wk) => {
         const mirroredWeek = content.weeks.find((mirrored) => mirrored.num === wk.num)
         if (!mirroredWeek) return wk
         return {
@@ -1646,7 +1657,7 @@ export function PlanEditor(props: PlanEditorProps) {
   // Editor edits/bindings opt into Q7; sheet import applies the same gate when binding rows.
   const classifyEditedRow = (row: ExerciseRow): ExerciseRow => {
     const weightChoice = editingWeights.get(row.id)
-    if (!freeWeightEnabled() || (weightChoice && weightChoice !== 'new') || row.weightModeSelected
+    if (props.templateMode || !freeWeightEnabled() || (weightChoice && weightChoice !== 'new') || row.weightModeSelected
       || (!row.autoLoadMode && (row.mode === 'bodyweight' || row.weightMode === 'free_weight'))
       || row.aux || !row.exerciseId
       || row.boxes.length === 0 || !isValidReps(row.reps)
@@ -1674,7 +1685,7 @@ export function PlanEditor(props: PlanEditorProps) {
       ...wk,
       days: wk.days.map((d) => d.dow !== target.dow ? d : {
         ...d, rows: d.rows.map((r) => r.id === target.rowId && !r.hasLogs
-          ? classifyEditedRow({ ...r, exerciseId, name, nameEn, ku: !custom, custom, isMain: tier ? tier !== 'accessory' : r.isMain })
+          ? classifyEditedRow({ ...r, ...(r.exerciseId !== exerciseId ? {planTarget:undefined} : {}), exerciseId, name, nameEn, ku: !custom, custom, isMain: tier ? tier !== 'accessory' : r.isMain })
           : r),
       }),
     }))
@@ -1706,7 +1717,16 @@ export function PlanEditor(props: PlanEditorProps) {
       ...wk,
       days: wk.days.map((d) => d.dow !== dow ? d : {
         ...d,
-        rows: d.rows.map((r) => r.id === rowId && !r.hasLogs ? classifyEditedRow(updater(materializeIntensityRow(r))) : r),
+        rows: d.rows.map((r) => {
+          if (r.id !== rowId || r.hasLogs) return r
+          const next = classifyEditedRow(updater(materializeIntensityRow(r)))
+          const mode = rowIntensity(next)?.mode
+          if (props.templateMode && next.importDoubts?.length && (mode === 'pct' || mode === 'rpe')
+            && next.boxes.length && rowIntensityBoxes(next).every(b => !b.empty && isValidIntensityValue(mode,b.val))) {
+            return {...next,importDoubts:undefined}
+          }
+          return next
+        }),
       }),
     }))
   }
@@ -1722,6 +1742,7 @@ export function PlanEditor(props: PlanEditorProps) {
         return {
           ...d,
           ...(props.restDaysEnabled ? { dayType: d.dayType ?? 'training' as const, rest: d.dayType === 'rest' } : {}),
+          ...(props.templateMode && d.rows.length === 1 ? {dayType: undefined, rest: true} : {}),
           releasedSortOrders: [...released].sort((a, b) => a - b),
           rows: d.rows.filter((r) => r.id !== rowId),
         }
@@ -2094,6 +2115,7 @@ export function PlanEditor(props: PlanEditorProps) {
   }, [daySourceToken, studentAddedByDay])
 
   const undoWeeks = useCallback(() => {
+    mutation.current++
     const prev = historyRef.current.pop()
     if (!prev) {
       setStatusText(S.editor.nothingToUndo)
@@ -2115,6 +2137,7 @@ export function PlanEditor(props: PlanEditorProps) {
   }, [restoreHistoryDayDeletions])
 
   const redoWeeks = useCallback(() => {
+    mutation.current++
     const next = redoRef.current.pop()
     if (!next) return
     historyDeletedDaysRef.current = [...historyDeletedDaysRef.current.slice(-49), deletedDaysRef.current]
@@ -2218,6 +2241,7 @@ export function PlanEditor(props: PlanEditorProps) {
     const saveShortcut = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && !e.altKey && !e.shiftKey
     if (props.embedded ? !props.embedded.active || saveShortcut : previousActive && !saveShortcut) return false
     const target = e.target instanceof HTMLElement ? e.target : null
+    if (props.templateMode && e.key !== 'Escape' && !(!editable && (e.metaKey || e.ctrlKey) && ['z','y'].includes(e.key.toLowerCase()))) return false
     if (target?.closest('.block-history,[role="dialog"],[role="menu"],.block-topbar')) return false
     const gridInput = !!target?.closest('[data-plan-cell-key]')
 
@@ -3288,7 +3312,7 @@ export function PlanEditor(props: PlanEditorProps) {
             editorProps={{ studentName, studentId: props.studentId, student: props.student, exerciseIndex: props.exerciseIndex,
               onCreateExercise: props.onCreateExercise, suspended: props.suspended, videos: props.videos, onLeaveGuardChange: setPreviousLeaveGuard,
               exerciseStatsOverview: props.exerciseStatsOverview, onboardingProfile: props.onboardingProfile,
-              renderCommunication: props.renderCommunication, showCommunication: props.showCommunication, communicationOpen: props.communicationOpen, onCommunicationOpenChange: props.onCommunicationOpenChange,
+              onEditTemplate: props.onEditTemplate, renderCommunication: props.renderCommunication, showCommunication: props.showCommunication, communicationOpen: props.communicationOpen, onCommunicationOpenChange: props.onCommunicationOpenChange,
               onAnnotationPrepared: props.onAnnotationPrepared, onVideoViewed: props.onVideoViewed,
               onRefreshVideos: props.onRefreshVideos, onOpenVideos: props.onOpenVideos }}
             presentation={{ crossCycleFill: readOnly ? undefined : crossCycleFill, active: previousActive, layout: blockLayout, onLayout: setBlockLayout, comparisonRows,
@@ -3298,7 +3322,37 @@ export function PlanEditor(props: PlanEditorProps) {
     setLogsFailed, historyTarget, saving, publishingVisible, runWrite,
   ])
 
-  const historyRail = (<BlockHistory showCommunication={props.showCommunication} renderCommunication={props.renderCommunication} communicationOpen={props.communicationOpen} onCommunicationOpenChange={props.onCommunicationOpenChange} onAnnotationPrepared={props.onAnnotationPrepared} feedbackItems={studentFeedback.items} dayOpenKey={editingDay ? `${editingDay.wnum}:${editingDay.dow}` : null} readOnly={studentEnded} datesFailed={props.embedded?.logsFailed ?? setLogsFailed} onRetryDates={props.embedded?.retryLogs ?? (() => setSetLogsRetry(value => value + 1))} days={dayFeedback.days} feedbackFailed={studentFeedback.failed} feedbackLoaded={!!studentFeedback.items && !studentFeedback.failed}
+  const hasTemplateDayRecords = useCallback((day: DayCol) => !!(day.serverDayId && (studentAddedByDay.get(day.serverDayId)?.length
+      || (currentNeedsLogs && !logsReady))) || day.rows.some(row => !!row.serverRowId && !!actualsByExercise.get(row.serverRowId)?.length),
+    [studentAddedByDay, currentNeedsLogs, logsReady, actualsByExercise])
+  const templatePlacement = useTemplatePlacement({
+    weeks, startDate: planStartDate, readOnly: readOnly || !props.currentPlanId,
+    grid: weeksRef, index: props.exerciseIndex, layout: blockLayout, coachId: props.coachId,
+    name: [studentName, planName].filter(Boolean).join(' · '), onEdit: props.onEditTemplate,
+    openRail: () => props.onCommunicationOpenChange?.(true),
+    hasRecords: hasTemplateDayRecords,
+    commit: next => {
+      const deleted = weeks.flatMap((week,i) => week.days.filter(day => isBlockOccupiedDay(day)
+        && !isBlockOccupiedDay(next[i].days.find(d => d.dow === day.dow)!)).map(day => ({
+          id:day.serverDayId ?? null, weekNumber:week.num, dow:day.dow, sourceToken:daySourceToken(day.rows),
+        })))
+      closeBlockEditor()
+      setWeeksWithHistory(next,deleted)
+      const applied = mutation.current
+      return () => { if (mutation.current === applied) undoWeeks() }
+    },
+  })
+  const modifyTemplateWeek = (week: number, action: 'insert' | 'copy' | 'delete') => {
+    closeBlockEditor()
+    setWeeksWithHistory(editTemplateWeek(weeks,week,action,String(Date.now())))
+  }
+  const templateWeekControl = (week: Week) => <details className="template-week-menu"><summary aria-label={`W${week.num} · ${S.block.templateMenu}`}>···</summary>
+    <div className="template-menu">{(['copy','insert','delete'] as const).map((action,i) => <button key={action}
+      disabled={action === 'delete' ? weeks.length <= 1 : weeks.length >= 52}
+      onClick={event => {event.currentTarget.closest('details')!.open=false; modifyTemplateWeek(week.num,action)}}>
+      {[S.block.templateCopyWeek,S.block.templateInsertWeek,S.block.templateDeleteWeek][i]}</button>)}</div></details>
+
+  const historyRail = (<BlockHistory templates={templatePlacement.shelf} templateRequest={templatePlacement.request} initialTemplates={props.initialTemplates} showCommunication={props.showCommunication} renderCommunication={props.renderCommunication} communicationOpen={props.communicationOpen} onCommunicationOpenChange={props.onCommunicationOpenChange} onAnnotationPrepared={props.onAnnotationPrepared} feedbackItems={studentFeedback.items} dayOpenKey={editingDay ? `${editingDay.wnum}:${editingDay.dow}` : null} readOnly={studentEnded} datesFailed={props.embedded?.logsFailed ?? setLogsFailed} onRetryDates={props.embedded?.retryLogs ?? (() => setSetLogsRetry(value => value + 1))} days={dayFeedback.days} feedbackFailed={studentFeedback.failed} feedbackLoaded={!!studentFeedback.items && !studentFeedback.failed}
           onRetryFeedback={studentFeedback.refresh} onFeedbackSent={item => { studentFeedback.append(item); if (studentFeedback.failed) void studentFeedback.refresh() }} onRefreshFeedback={studentFeedback.refresh}
           onOpenDay={openFeedbackDay} hoveredDayId={hoveredFeedbackDay} onHoverDay={setHoveredFeedbackDay}
           videos={props.videos} entries={videoFeedback.entries} feedback={feedback} onFeedbackChange={changeFeedback}
@@ -3336,7 +3390,7 @@ export function PlanEditor(props: PlanEditorProps) {
     }}>
       {props.embedded?.header({ dirty: publishedDirty, saving: saving || otherSaving, readOnly, shiftNotice: <PlanShiftNotice totalShiftDays={totalShiftDays} latestShift={latestShift} undoingShift={undoingShift}
         undoNeedsRefresh={undoNeedsRefresh} onUndoShift={!readOnly && latestShift ? handleUndoPlanShift : undefined} />, update: () => { void handleSave() } })}
-      {!props.embedded && <TopBar samplePreview={props.samplePreview} feedbackOpen={!!feedback} pendingVideoCount={studentEnded ? 0 : videoFeedback.entries.filter(entry => entry.video.viewed_at == null).length} onToggleFeedback={() => feedback ? changeFeedback(null) : openFeedbackVideo()}
+      {!props.embedded && !props.templateMode && <TopBar samplePreview={props.samplePreview} feedbackOpen={!!feedback} pendingVideoCount={studentEnded ? 0 : videoFeedback.entries.filter(entry => entry.video.viewed_at == null).length} onToggleFeedback={() => feedback ? changeFeedback(null) : openFeedbackVideo()}
         studentName={studentName} planName={planName} published={published} publishedDirty={publishedDirty}
         student={props.student}
         onboardingProfile={props.onboardingProfile} exerciseStatsOverview={props.exerciseStatsOverview}
@@ -3420,9 +3474,10 @@ export function PlanEditor(props: PlanEditorProps) {
           {readOnly && !props.embedded && !props.samplePreview && <div role="status" className="block-readonly">{studentEnded ? <><button disabled>{S.editor.newPlan}</button><button disabled>{S.workspace.studentRail.import}</button><span>{S.workspace.studentRail.readOnlyHint}</span></> : S.editor.historyReadOnlyBanner}</div>}
           <CycleComparison enabled={!!props.previousCycle} layout={blockLayout} rows={comparisonRows?.length ?? 7}>
           {previousEditor}
-          <div ref={weeksRef} data-current-cycle={props.previousCycle ? '' : undefined}>
+          <div ref={weeksRef} {...templatePlacement.pickEvents} data-current-cycle={props.previousCycle ? '' : undefined}>
             {props.previousCycle && <header className="cycle-bar"><CycleHeading name={props.planName} start={planStartDate} count={weeks.length} status={props.planStatus} /></header>}
-            <BlockGrid todayIntent={props.todayIntent} crossCycleFill={props.embedded?.crossCycleFill} incomingFill={incomingFill} comparisonRows={comparisonRows} showRestDays={showRestDays} layout={blockLayout} onLayout={setBlockLayout} onConfirmWeekImport={num => setWeeksWithHistory(prev => prev.map(week => week.num === num ? { ...week, importDoubts: undefined } : week))} weeks={props.embedded ? weeks.slice(-props.embedded.shown) : weeks} startDate={planStartDate} weekdays={blockWeekdays} extraWeekdays={extraWeekdays} editing={editingDay}
+            <BlockGrid templateMode={props.templateMode} templateRange={templatePlacement.range} templateDrop={templatePlacement.highlighted}
+              weekControl={props.templateMode ? templateWeekControl : templatePlacement.weekControl} todayIntent={props.todayIntent} crossCycleFill={props.embedded?.crossCycleFill} incomingFill={incomingFill} comparisonRows={comparisonRows} showDayMenu={!!props.onEditTemplate && !readOnly} showRestDays={showRestDays} layout={blockLayout} onLayout={setBlockLayout} onConfirmWeekImport={num => setWeeksWithHistory(prev => prev.map(week => week.num === num ? { ...week, importDoubts: undefined } : week))} weeks={props.embedded ? weeks.slice(-props.embedded.shown) : weeks} startDate={planStartDate} weekdays={blockWeekdays} extraWeekdays={extraWeekdays} editing={editingDay}
               canCopyWeekToNext={canCopyWeekToNext} onCopyWeekToNext={copyWeekToNext}
               selectedDays={daySelection.days} selectedRows={selectedRowIds} readOnly={readOnly}
               rowTier={rowTier} onClose={closeBlockEditor} onReorderRow={reorderRow} onRowDragState={setRowDragState}
@@ -3437,7 +3492,7 @@ export function PlanEditor(props: PlanEditorProps) {
               onOpen={(week, day, event) => {
                 setBlockMenu(null)
                 handleDayClick(week.num, day.dow, event)
-                if (showRestDays && isRestDay(day)) return
+                if (!props.templateMode && showRestDays && isRestDay(day)) return
                 if (!(props.embedded && readOnly) && !event.shiftKey && !event.metaKey && !event.ctrlKey) setEditingDay({ wnum: week.num, dow: day.dow })
               }}
               onSelectRow={(week, day, rowId, modifiers) => handleSelectRow(week.num, day.dow, rowId, modifiers)}
@@ -3489,7 +3544,7 @@ export function PlanEditor(props: PlanEditorProps) {
                   setShiftTarget({ dayId: day.serverDayId!, anchor: event.currentTarget })
                 }}><ShiftArrow /></button>}
               renderDay={(wk, day, dx, dayNumber) => (
-                      <DayColumn
+                      <DayColumn templateMode={props.templateMode}
                         editingWeights={editingWeights} onWeightChoice={chooseEmptyWeight}
                         feedbackMarker={feedbackDayMarker(day)}
                         key={day.dow}
@@ -3560,16 +3615,24 @@ export function PlanEditor(props: PlanEditorProps) {
                       />
               )}
             />
+            {props.templateMode && <button className="template-add-week" disabled={weeks.length >= 52} onClick={() => modifyTemplateWeek(weeks.length,'insert')}>＋ {S.block.templateAddWeek}</button>}
           </div>
           </CycleComparison>
         </div>}
-        {!props.embedded && (previousActive ? <div ref={setHistoryTarget} className="cycle-history-slot" /> : historyRail)}
+        {!props.embedded && !props.templateMode && (previousActive ? <div ref={setHistoryTarget} className="cycle-history-slot" /> : historyRail)}
         {props.embedded?.active && props.embedded.historyTarget && createPortal(historyRail, props.embedded.historyTarget)}
       </div>
       {shiftControl && shiftDay && shiftTarget && <PlanShiftPanel control={shiftControl}
         dayName={trainingDayTheme(shiftDay.rows.find(row => rowTier(row) === 'main')?.name ?? '')}
         anchor={shiftTarget.anchor} onClose={() => setShiftTarget(null)} />}
-      {blockMenu && <div className="block-context-menu" role="menu" style={{ left: Math.min(blockMenu.x, window.innerWidth - 190), top: Math.min(blockMenu.y, window.innerHeight - 235) }}>
+      {templatePlacement.overlays}
+      {blockMenu && props.templateMode && <div className="block-context-menu" role="menu" style={{left:Math.min(blockMenu.x,window.innerWidth-170),top:Math.min(blockMenu.y,window.innerHeight-88)}}>
+        {[S.editor.setRestDay,S.editor.blockClear].map((label,i) => <button key={label} role="menuitem" onClick={() => {
+          patchSelDay(day => ({...day, rest:i===0, dayType:i===0 ? undefined : 'training', rows:[]}))
+          closeBlockEditor(); setBlockMenu(null)
+        }}>{label}</button>)}
+      </div>}
+      {blockMenu && !props.templateMode && <div className="block-context-menu" role="menu" style={{ left: Math.min(blockMenu.x, window.innerWidth - 190), top: Math.min(blockMenu.y, window.innerHeight - 235) }}>
         <button type="button" role="menuitem" disabled={readOnly || !props.restDaysEnabled || !selectedBlockDay || deleteBlockLocked}
           title={deleteBlockLocked ? S.editor.blockDeleteLocked : !props.restDaysEnabled ? S.editor.restUnavailable : undefined}
           onClick={() => {
@@ -3583,6 +3646,9 @@ export function PlanEditor(props: PlanEditorProps) {
           onClick={() => { if (selectedBlockWeek) copyWeekToNext(selectedBlockWeek.num); setBlockMenu(null) }}>
           <CopyToNextWeekIcon />{S.editor.copyWeekToNextMenu}
         </button>
+        {props.onEditTemplate && <button type="button" role="menuitem" onClick={() => {
+          closeBlockEditor(); setBlockMenu(null); templatePlacement.begin()
+        }}>{S.block.templateSave}…</button>}
         {selectedBlockWeek && selectedBlockDay && shiftOrdinal(selectedBlockWeek, selectedBlockDay) != null &&
           <button type="button" role="menuitem" onClick={() => {
             const anchor = weeksRef.current?.querySelector(`[data-block-week="${selectedBlockWeek.num}"][data-dow="${selectedBlockDay.dow}"]`)

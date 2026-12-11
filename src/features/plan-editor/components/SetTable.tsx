@@ -136,8 +136,9 @@ export function ActualLine({ row, actuals, kind, e1rm = null, highlightedSetInde
   )
 }
 
-export function EditableIntensity({ band, row, width, edit, selectedCell, selectCell, cellKey, readOnly, actuals, e1rm, highlightedSetIndex }: {
+export function EditableIntensity({ templateMode, band, row, width, edit, selectedCell, selectCell, cellKey, readOnly, actuals, e1rm, highlightedSetIndex }: {
   row: ExerciseRow
+  templateMode?: boolean
   band?: Band
   width?: number
   edit: (u: (r: ExerciseRow) => ExerciseRow) => void
@@ -211,9 +212,10 @@ export function EditableIntensity({ band, row, width, edit, selectedCell, select
   const perSet = singleValue && intensityMode === 'per_set'
   if (band?.start && (!perSet || band.start >= band.planEnd)) return null
   const RangeGroup = band ? 'span' : Fragment
+  const cardOption = templateMode && intensity?.mode === 'pct' ? 'one_rm' : cardIntensityOption(row)
   const controls = <>
     <select aria-label={S.editor.intensityType}
-      value={band ? cardIntensityOption(row) : intensity?.mode ?? ''}
+      value={band ? cardOption : intensity?.mode ?? ''}
       disabled={readOnly || row.hasLogs} title={row.hasLogs ? S.editor.rowLocked : title}
       onFocus={() => selectCell(singleValue ? 0 : undefined)}
       onClick={event => { stop(event); selectCell(singleValue ? 0 : undefined) }}
@@ -221,7 +223,7 @@ export function EditableIntensity({ band, row, width, edit, selectedCell, select
         const option = event.currentTarget.value as ReturnType<typeof cardIntensityOption>
         edit(current => selectCardIntensity(current, option))
       }}>
-      {band ? cardIntensityOptions(row).map(option =>
+      {band ? (templateMode ? ['', 'one_rm', 'rpe'] as const : cardIntensityOptions(row)).map(option =>
         <option key={option} value={option}>{intensityLabel(option)}</option>) : <>
         <option value="">{S.editor.noIntensity}</option>
         {INTENSITY_OPTIONS.filter(option => option.mode !== 'rpe_range'
@@ -527,6 +529,7 @@ function intensityLabel(option: ReturnType<typeof cardIntensityOption>) {
 
 type PrescriptionField = 'intensity' | 'weight'
 interface SetTableProps {
+  templateMode?: boolean
   row?: ExerciseRow
   newRow?: boolean
   emptyChoice?: EmptyWeightChoice
@@ -569,7 +572,7 @@ function ActualCell({ row, set, e1rm, highlighted }: {
   </span>
 }
 
-export function SetTable({ row, newRow = false, emptyChoice, onWeightChoice, actuals, e1rm, highlightedSetIndex,
+export function SetTable({ templateMode, row, newRow = false, emptyChoice, onWeightChoice, actuals, e1rm, highlightedSetIndex,
   readOnly, edit, selectedCell, selectCell, cellKey }: SetTableProps) {
   const count = row?.boxes.length ?? 0
   const prescribed = row?.opaqueSets?.length ?? count
@@ -598,8 +601,8 @@ export function SetTable({ row, newRow = false, emptyChoice, onWeightChoice, act
           })}
         </div>}
         {row && edit && <>
-          {(!row.hasLogs || cardIntensityOption(row)) && <EditableIntensity row={row} band={band} edit={edit} {...fieldProps('intensity')} />}
-          {(!row.hasLogs || cardWeightMode(row, emptyChoice) !== 'none') && <EditableWeight row={row} band={band} edit={edit} newRow={newRow} emptyChoice={emptyChoice}
+          {(!row.hasLogs || cardIntensityOption(row)) && <EditableIntensity templateMode={templateMode} row={row} band={band} edit={edit} {...fieldProps('intensity')} />}
+          {!templateMode && (!row.hasLogs || cardWeightMode(row, emptyChoice) !== 'none') && <EditableWeight row={row} band={band} edit={edit} newRow={newRow} emptyChoice={emptyChoice}
             onWeightChoice={onWeightChoice} {...fieldProps('weight')} />}
         </>}
         {actuals.length > 0 && <div className="actual-line set-line" data-actuals="combined" title={`${S.editor.actualWeightReps} · ${S.editor.actualRpe}`}>

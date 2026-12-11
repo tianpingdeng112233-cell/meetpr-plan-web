@@ -1,4 +1,4 @@
-import type { ExerciseRow, IntensityMode, LoadMode, RowIntensity } from './types'
+import { rowSetGridSignature, type ExerciseRow, type IntensityMode, type LoadMode, type RowIntensity } from './types'
 import { isSingleValueIntensity, rowIntensity, rowIntensityBoxes, rowWeightBoxes } from './intensityModel'
 import { S } from '../../i18n/strings'
 import { STABLE_ZH } from '../../i18n/stable-zh'
@@ -157,7 +157,19 @@ export function getBoundRowInputIssue(row: ExerciseRow): BoundRowInputIssue | nu
   const rowIntensityPresent = intensity != null && !singleIntensity && intensity.mode !== 'fixed_weight'
     && intensity.value.trim() !== ''
     && (intensity.mode !== 'weight_range' && intensity.mode !== 'rpe_range' || intensity.high.trim() !== '')
+  // A row selector cannot represent different load modes within one exercise.
+  // Reconciliation writes unchanged source sets verbatim, so check their own prescriptions.
+  const stored = row.opaqueSets
+  const mixedSets = stored?.some(set => set.load_mode !== stored[0].load_mode)
+    && row.opaqueSetBaseline === rowSetGridSignature(row) ? stored : undefined
   const incompleteSet = row.boxes.some((_, index) => {
+    const set = mixedSets?.[index]
+    if (set && set.target_weight == null) {
+      if (set.load_mode === 'free_weight' || set.load_mode === 'bodyweight') return false
+      if (set.load_mode === 'pct') return !isValidIntensityValue('pct', set.target_pct ?? '')
+      if (set.load_mode === 'rpe') return !isValidIntensityValue('rpe', set.target_rpe ?? '')
+      if (set.load_mode == null && set.target_value == null) return true
+    }
     const hasIntensity = singleIntensity
       ? !!intensityBoxes[index] && !intensityBoxes[index].empty && intensityBoxes[index].val.trim() !== ''
       : rowIntensityPresent

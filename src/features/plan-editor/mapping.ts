@@ -51,7 +51,7 @@ export function intensityFromSet(set: OpaqueSetSpec): RowIntensity | null {
   }
 }
 
-function singleIntensityValue(set: PlanExerciseResponse['sets'][number]): string {
+function singleIntensityValue(set: OpaqueSetSpec): string {
   if (set.load_mode === 'bodyweight' || set.load_mode === 'free_weight') return intensityFromSet(set)?.value ?? ''
   switch (set.load_mode) {
     case 'pct': return optionalNum(set.target_pct)
@@ -71,7 +71,7 @@ function intensityModeForBoxes(boxes: SetBox[]): IntensityValueMode {
   return new Set(values).size > 1 ? 'per_set' : 'uniform'
 }
 
-function withOpaqueSets(row: ExerciseRow, sets: PlanExerciseResponse['sets']): ExerciseRow {
+function withOpaqueSets(row: ExerciseRow, sets: OpaqueSetSpec[]): ExerciseRow {
   return {
     ...row,
     opaqueSets: snapshotOpaqueSets(sets),
@@ -350,7 +350,11 @@ export function resizeWeeksForCount(weeks: Week[], count: number, startDate: str
   return next
 }
 
-export function mapExercise(ex: PlanExerciseResponse, catalog: Catalog): ExerciseRow {
+export function planTarget(target: string | null | undefined): string | undefined {
+  return target && /^[a-z_]{1,32}$/.test(target) ? target : undefined
+}
+
+export function mapExercise(ex: Omit<PlanExerciseResponse, 'sets' | 'plan_day_id'> & { plan_day_id?: string; sets: OpaqueSetSpec[] }, catalog: Pick<Catalog, 'get'>): ExerciseRow {
   const entry = catalog.get(ex.exercise_id)
   const name = entry?.name ?? STABLE_ZH.unknownExercise
   const custom = entry?.custom ?? false
@@ -361,7 +365,7 @@ export function mapExercise(ex: PlanExerciseResponse, catalog: Catalog): Exercis
     return {
       id: ex.id, serverRowId: ex.id, serverSortOrder: ex.sort_order,
       hasLogs: ex.has_logs ?? false, conflictMessage: null,
-      exerciseId: ex.exercise_id, name, ...(entry?.nameEn ? { nameEn: entry.nameEn } : {}), ku: !custom, custom, isMain: ex.is_main_lift,
+      ...(planTarget(ex.target) ? { planTarget: ex.target! } : {}), exerciseId: ex.exercise_id, name, ...(entry?.nameEn ? { nameEn: entry.nameEn } : {}), ku: !custom, custom, isMain: ex.is_main_lift,
       aux: true, reps: '—', mode: 'kg', intensity: null, weightMode: 'uniform', boxes: [], note: ex.notes ?? '',
     }
   }
@@ -396,7 +400,7 @@ export function mapExercise(ex: PlanExerciseResponse, catalog: Catalog): Exercis
   return withOpaqueSets({
     id: ex.id, serverRowId: ex.id, serverSortOrder: ex.sort_order,
     hasLogs: ex.has_logs ?? false, conflictMessage: null,
-    exerciseId: ex.exercise_id, name, ...(entry?.nameEn ? { nameEn: entry.nameEn } : {}), ku: !custom, custom, isMain: ex.is_main_lift,
+    ...(planTarget(ex.target) ? { planTarget: ex.target! } : {}), exerciseId: ex.exercise_id, name, ...(entry?.nameEn ? { nameEn: entry.nameEn } : {}), ku: !custom, custom, isMain: ex.is_main_lift,
     aux: false,
     reps,
     // `mode: rpe` is provenance only: reconcile keeps load_mode=null until an

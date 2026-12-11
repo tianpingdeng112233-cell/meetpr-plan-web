@@ -1,3 +1,4 @@
+import { TemplateShelf, type TemplateShelfProps } from './TemplateShelf'
 import { blockVideo, useVip } from '../../vip/context'
 import '../../chat/communication.css'
 import type { CommunicationContext } from '../../chat/EditorChat'
@@ -18,7 +19,10 @@ import { useGlobalKeyboardHandler } from '../../workspace/globalKeyboard'
 import { DayFeedbackDetail, feedbackDayDate, feedbackDayPlace } from './DayFeedback'
 const noRefresh = async () => {}
 
-export function BlockHistory({ renderCommunication, showCommunication, communicationOpen = true, onCommunicationOpenChange, onAnnotationPrepared, feedbackItems = [], dayOpenKey = null, readOnly = false, datesFailed, onRetryDates, days = [], feedbackFailed, feedbackLoaded, onRetryFeedback, onFeedbackSent, onRefreshFeedback, onOpenDay, hoveredDayId, onHoverDay, studentId, studentName, row: currentRow, onVideos, onVideoVisibilityChange, videos, entries = [], feedback = null, onFeedbackChange, onHighlight, onVideoViewed, onRefreshVideos }: {
+export function BlockHistory({ templates, templateRequest, initialTemplates, renderCommunication, showCommunication, communicationOpen = true, onCommunicationOpenChange, onAnnotationPrepared, feedbackItems = [], dayOpenKey = null, readOnly = false, datesFailed, onRetryDates, days = [], feedbackFailed, feedbackLoaded, onRetryFeedback, onFeedbackSent, onRefreshFeedback, onOpenDay, hoveredDayId, onHoverDay, studentId, studentName, row: currentRow, onVideos, onVideoVisibilityChange, videos, entries = [], feedback = null, onFeedbackChange, onHighlight, onVideoViewed, onRefreshVideos }: {
+  templates?: TemplateShelfProps
+  templateRequest?: number
+  initialTemplates?: boolean
   renderCommunication?: (context: CommunicationContext) => React.ReactNode
   showCommunication?: boolean
   communicationOpen?: boolean
@@ -53,7 +57,8 @@ export function BlockHistory({ renderCommunication, showCommunication, communica
   const annotationEditing = useRef(false)
   const rail = useRef<HTMLElement>(null)
   const { enforced } = useVip()
-  const [tab, setTab] = useState<'communication' | 'history'>('communication')
+  const [tab, setTab] = useState<'communication' | 'history' | 'templates'>(initialTemplates ? 'templates' : 'communication')
+  useEffect(() => { if (templateRequest) setTab('templates') }, [templateRequest])
   useEffect(() => { if (feedback?.playerOpen || feedback?.dayId) { setTab('communication'); onCommunicationOpenChange?.(true) } }, [feedback])
   // Spec 042 §2.4: the last exercise stays until another exercise is selected or the student changes.
   const [remembered, setRemembered] = useState<{ studentId?: string; row: ExerciseRow | null }>({ studentId, row: null })
@@ -67,7 +72,7 @@ export function BlockHistory({ renderCommunication, showCommunication, communica
   const videoFloating = !!feedback?.playerOpen
   useEffect(() => {
     if (previousDay.current === dayOpenKey) return
-    if (previousDay.current !== null && dayOpenKey === null) setTab('communication')
+    if (previousDay.current !== null && dayOpenKey === null) setTab(current => current === 'templates' ? current : 'communication')
     previousDay.current = dayOpenKey
     manualHold.current = null
     triggered.current = null
@@ -76,7 +81,7 @@ export function BlockHistory({ renderCommunication, showCommunication, communica
   useEffect(() => {
     if (!renderCommunication || !trigger || triggered.current === trigger) return
     triggered.current = trigger
-    if (manualHold.current === dayOpenKey || videoFloating) return
+    if (tab === 'templates' || manualHold.current === dayOpenKey || videoFloating) return
     setTab('history')
     if (!communicationOpen) onCommunicationOpenChange?.(true)
   }, [trigger])
@@ -243,9 +248,11 @@ export function BlockHistory({ renderCommunication, showCommunication, communica
   }}>
     {renderCommunication ? <>
       <header className="communication-head">
-        {communicationOpen && <><button type="button" aria-pressed={tab === 'communication'} onClick={() => { holdForDay(); setTab('communication') }}>{S.block.communication}</button><button type="button" aria-pressed={tab === 'history'} onClick={() => setTab('history')}>{S.block.history}</button><small>{studentName}</small></>}
+        {communicationOpen && <><button type="button" aria-pressed={tab === 'communication'} onClick={() => { holdForDay(); templates?.cancel(); setTab('communication') }}>{S.block.communication}</button><button type="button" aria-pressed={tab === 'history'} onClick={() => {templates?.cancel(); setTab('history')}}>{S.block.history}</button>{templates && <button type="button" aria-pressed={tab === 'templates'} onClick={() => {holdForDay(); setTab('templates')}}>{S.block.templates}</button>}
+          <small>{studentName}</small></>}
         <button type="button" aria-label={communicationOpen ? S.block.collapseCommunication : S.block.expandCommunication} aria-expanded={communicationOpen} onClick={() => { if (communicationOpen) holdForDay(); onCommunicationOpenChange?.(!communicationOpen) }}>{communicationOpen ? '›' : '‹'}</button>
       </header>
+      {templates && communicationOpen && tab === 'templates' && <TemplateShelf {...templates} />}
       <div className="communication-pane" hidden={!communicationOpen || tab !== 'communication'}>
         {videos === null ? <p role="alert">{S.block.videosFailed} <button onClick={() => studentId && void onRefreshVideos?.(studentId)}>{S.common.retry}</button></p> : videos === undefined ? <p>{S.common.loadingEllipsis}</p> : <VideoQueue key={studentId} entries={queueEntries} activeId={activeVideo?.id} onOpen={openEntry} onHighlight={onHighlight} />}
         {feedbackFailed && <p role="alert">{S.block.feedbackFailed} <button onClick={() => void onRetryFeedback?.()}>{S.common.retry}</button></p>}

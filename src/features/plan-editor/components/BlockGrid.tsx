@@ -27,10 +27,15 @@ export interface IncomingFill {
 }
 
 interface Props {
+  templateMode?: boolean
+  weekControl?: (week: Week) => ReactNode
+  templateRange?: readonly [number, number] | null
+  templateDrop?: readonly [number, number] | null
   todayIntent?: { date: string; token: number } | null
   crossCycleFill?: CrossCycleFill
   incomingFill?: IncomingFill | null
   comparisonRows?: readonly number[]
+  showDayMenu?: boolean
   showRestDays?: boolean
   playback?: PlanPlayback | null
   feedbackDayMarker?: (day: DayCol) => ReactNode
@@ -209,7 +214,8 @@ const DayBricks = memo(function DayBricks({ weekNumber, day, actualsForRow, rowT
 })
 
 const WeekLabel = memo(function WeekLabel({ week, previous, index, byDay, showCopy, startDate, readOnly,
-  onFocusWeek, onCopy, onConfirm, renderCapacity }: Pick<Props, 'readOnly' | 'startDate' | 'renderCapacity'> & {
+  onFocusWeek, onCopy, onConfirm, renderCapacity, control, templateMode }: Pick<Props, 'readOnly' | 'startDate' | 'renderCapacity'> & {
+  control?: ReactNode; templateMode?: boolean
   week: Week; previous?: Week; index: number; byDay: boolean; showCopy: boolean
   onFocusWeek: (num: number | null) => void; onCopy: (num: number) => void; onConfirm: (num: number) => void
 }) {
@@ -217,15 +223,16 @@ const WeekLabel = memo(function WeekLabel({ week, previous, index, byDay, showCo
     onFocus={() => onFocusWeek(week.num)}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) onFocusWeek(null) }}
     style={byDay ? { gridColumn: index + 2, gridRow: 1 } : undefined}>
-    <b>W{week.num}</b><span>{startDate ? mdLabel(addDays(startDate, (week.num - 1) * 7)) : week.range.split(/[–—~]/)[0]}</span>
+    {control && !templateMode ? <label className="template-week-number">{control}<b>W{week.num}</b></label> : <b>W{week.num}</b>}
+    {templateMode && control}<span>{startDate ? mdLabel(addDays(startDate, (week.num - 1) * 7)) : week.range.split(/[–—~]/)[0]}</span>
     {week.isCurrent && <mark>{byDay ? S.editor.blockCurrentWeek : S.editor.currentWeek}</mark>}
     {showCopy && <CopyWeekButton onCopy={() => onCopy(week.num)} />}
     {!!activeImportDoubts(week.importDoubts).length && !week.days.some(day => day.rows.length) && <div className="import-empty-week" data-import-week={week.num}>
       {activeImportDoubts(week.importDoubts).map(kind => <span key={kind} title={S.sheetImport.doubtHints[kind]}>{S.sheetImport.doubts[kind]}</span>)}
       <button disabled={readOnly} onClick={() => onConfirm(week.num)}>{S.sheetImport.confirm}</button>
     </div>}
-    <div className="block-capacity">{byDay && <span className="block-capacity-range">{startDate
-      ? `${mdLabel(addDays(startDate, (week.num - 1) * 7))}–${mdLabel(addDays(startDate, week.num * 7 - 1))}` : week.range} · </span>}{renderCapacity(week, previous)}</div>
+    {!templateMode && <div className="block-capacity">{byDay && <span className="block-capacity-range">{startDate
+      ? `${mdLabel(addDays(startDate, (week.num - 1) * 7))}–${mdLabel(addDays(startDate, week.num * 7 - 1))}` : week.range} · </span>}{renderCapacity(week, previous)}</div>}
   </div>
 })
 
@@ -584,10 +591,10 @@ export function BlockGrid(props: Props) {
     {grid.rows.map(({ week, cells }, index) => {
       const editingDx = cells.findIndex(cell => (cell.day ?? ((props.showRestDays || grid.columns[cell.dx].patternIndex !== null) ? blockTargetDay(grid, cell, props.startDate) : null))?.dow === props.editing?.dow && week.num === props.editing?.wnum)
       const insertGaps = editingDx === -1 && !props.readOnly ? gapsByWeek[index] : []
-      const showCopy = props.canCopyWeekToNext(week) && (hoveredWeek === week.num || focusedLabel === week.num)
-      return <div key={week.num} className="block-week weekband" data-week-slot="" data-wnum={week.num}
+      const showCopy = !props.templateMode && !props.weekControl && props.canCopyWeekToNext(week) && (hoveredWeek === week.num || focusedLabel === week.num)
+      return <div key={week.num} className="block-week weekband" data-week-slot="" data-wnum={week.num} data-template-drop={props.templateDrop && week.num >= props.templateDrop[0] && week.num <= props.templateDrop[1] || undefined}
         onMouseEnter={() => setHoveredWeek(week.num)} onMouseLeave={() => setHoveredWeek(null)}>
-        <WeekLabel week={week} previous={props.weeks[index - 1]} index={index} byDay={byDay}
+        <WeekLabel control={props.weekControl?.(week)} templateMode={props.templateMode} week={week} previous={props.weeks[index - 1]} index={index} byDay={byDay}
           showCopy={showCopy} readOnly={props.readOnly} startDate={props.startDate} renderCapacity={props.renderCapacity}
           onFocusWeek={setFocusedLabel} onCopy={copyWeek} onConfirm={confirmImport} />
         {cells.map(cell => {
@@ -612,6 +619,7 @@ export function BlockGrid(props: Props) {
           const playing = props.playback?.entry.inPlan && !!day && ((!!props.playback.entry.dayId && props.playback.entry.dayId === day.serverDayId) || day.rows.some(row => row.id === props.playback?.entry.rowId))
           return <div key={cell.dx} className={`block-cell${playing ? ' video-day-selected' : ''}${day?.serverDayId && props.highlightedDayId === day.serverDayId ? ' day-feedback-highlight' : ''}${!day ? ' is-blank' : ''}${resting ? ' is-rest' : ''}${selected ? ' is-selected' : ''}${editing ? ' is-editing' : ''}${preview ? ' fill-preview' : ''}`}
             onMouseEnter={() => props.onHoverDay?.(day?.serverDayId ?? null)} onMouseLeave={() => props.onHoverDay?.(null)}
+            data-template-selected={rows.length > 0 && !!props.templateRange && week.num >= props.templateRange[0] && week.num <= props.templateRange[1] || undefined}
             data-calendar-date={calendarDate}
             data-block-day-id={day?.serverDayId ?? undefined} data-block-week={week.num} data-dx={cell.dx} data-dow={day?.dow} tabIndex={day ? 0 : -1}
             aria-label={cell.dayNumber ? `W${week.num} D${cell.dayNumber}` : `W${week.num} ${DOW_LABELS[grid.columns[cell.dx].weekday]}`}
@@ -621,12 +629,12 @@ export function BlockGrid(props: Props) {
             onClick={event => { if (day) props.onOpen(week, day, event) }}
             onContextMenu={event => { if (day) props.onContext(event, week, day) }}
             onKeyDown={event => { if (day && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) { event.preventDefault(); const bounds = event.currentTarget.getBoundingClientRect(); props.onContext({ preventDefault() {}, clientX: bounds.left + 16, clientY: bounds.top + 24 } as React.MouseEvent, week, day); return }; if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); event.stopPropagation(); event.currentTarget.click() } }}>
-            {editing && day ? props.renderDay(week, day, cell.dx, cell.dayNumber ?? cells.filter(c => c.day && c.day.dow < day.dow).length + 1) : <>
-              <div className="block-date"><span>{cell.dayNumber ? `D${cell.dayNumber} · ${day?.dateLabel}` : day?.dateLabel}</span>{day?.shiftBadge && <span data-shift-badge="">{S.editor.shifted}</span>}{progress && <DayProgressBadge progress={progress} />}{day && props.feedbackDayMarker?.(day)}</div>
+            {editing && day ? props.renderDay(week, day, cell.dx, cell.dayNumber ?? cells.filter(c => (!props.templateMode || c.dayNumber) && c.day && c.day.dow < day.dow).length + 1) : <>
+              <div className="block-date"><span>{cell.dayNumber ? props.templateMode ? `D${cell.dayNumber}` : `D${cell.dayNumber} · ${day?.dateLabel}` : day?.dateLabel}</span>{day?.shiftBadge && <span data-shift-badge="">{S.editor.shifted}</span>}{progress && <DayProgressBadge progress={progress} />}{day && props.feedbackDayMarker?.(day)}</div>
               {day && props.renderShiftAction?.(week, day)}
-              {props.showRestDays && day && <button type="button" data-day-menu className="block-day-menu" aria-label={S.editor.dayMenu} onClick={event => { event.stopPropagation(); props.onContext(event, week, day) }}>···</button>}
-              {resting && <div className="block-rest"><span aria-hidden="true">—</span><strong>{S.editor.restDay}</strong>{!!day?.rows.length && <small>{S.editor.retainedActions(day.rows.length)}</small>}</div>}
-              {day && !resting && rows.length === 0 && !props.readOnly && <span className="block-empty">
+              {(props.showRestDays || props.showDayMenu) && day && <button type="button" data-day-menu className="block-day-menu" aria-label={S.editor.dayMenu} onClick={event => { event.stopPropagation(); props.onContext(event, week, day) }}>···</button>}
+              {resting && !props.templateMode && <div className="block-rest"><span aria-hidden="true">—</span><strong>{S.editor.restDay}</strong>{!!day?.rows.length && <small>{S.editor.retainedActions(day.rows.length)}</small>}</div>}
+              {day && (!resting || props.templateMode) && rows.length === 0 && !props.readOnly && <span className="block-empty">
                 <svg width="23" height="23" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
                   <path d="M5 1v8M1 5h8" />
                 </svg>
@@ -643,7 +651,7 @@ export function BlockGrid(props: Props) {
                 <span>{props.exerciseName?.(added.exerciseId) ?? added.exerciseId} <small>{S.block.added}</small></span><div className="block-brick-summary"><code>{actualShorthand(null, added.sets)}</code><span className="block-brick-status"><span>✓</span>{props.addedVideoMarker?.(day.serverDayId, added.exerciseId)}</span></div>
               </div>)}
             </>}
-            {selected && (!props.readOnly || props.crossCycleFill) && <button type="button" className="block-fill-handle" aria-label={S.editor.blockFillHint} title={S.editor.blockFillHint}
+            {selected && !props.templateMode && (!props.readOnly || props.crossCycleFill) && <button type="button" className="block-fill-handle" aria-label={S.editor.blockFillHint} title={S.editor.blockFillHint}
               onMouseDown={event => startFill(event, cell)} onClick={event => event.stopPropagation()} />}
             {selectedCount > 1 && <div className="block-selection-hint">{S.editor.blockRowsSelected(selectedCount)}</div>}
             {preview && <div className="block-fill-ghost" aria-hidden="true">{fillRows.map(row => <div key={row.id} className="block-brick">{fmt.exerciseName({ name: row.name, name_en: row.nameEn, custom: row.custom })} <code>{shorthand(row)}</code></div>)}<small>{S.editor.blockFillPreview(incoming ? 1 : fill!.source.weekNumber + 1, incoming?.endWeek ?? fill!.endWeek, cell.dx + 1, fillRows.length)}</small></div>}

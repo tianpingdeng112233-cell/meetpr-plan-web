@@ -6,6 +6,7 @@ import type { Week, ExerciseRow, DayCol } from './types'
 import type { PlanDayResponse, PlanExerciseResponse, PlanWithChildren } from '../../api/types'
 import { mapPlanToWeeks } from './mapping'
 import { displayedWeightMode, materializeIntensityRow } from './intensityModel'
+import { placeTemplate, templateContent } from './planTemplates'
 import { reorderRowsInWeek } from './weekBandModel'
 
 vi.mock('../../api/plans')
@@ -95,7 +96,7 @@ function serverDaysFromBatch(days: Parameters<typeof plans.batchDays>[1]['upsert
       shifted_to_date: null,
       exercises: day.exercises.map((exercise, exerciseIndex) => ({
         ...exercise,
-        target: null,
+        target: exercise.target ?? null,
         notes: exercise.notes ?? null,
         id: `batch-ex-${day.week_number}-${day.day_of_week}-${exerciseIndex}`,
         plan_day_id: `batch-day-${day.week_number}-${day.day_of_week}`,
@@ -1701,4 +1702,55 @@ it('bounds pure type changes to at most 100 per request for a long plan', async 
   await reconcilePlan('p', weeks)
   expect(plans.batchDays).toHaveBeenCalledTimes(2)
   expect(live.days.every(day => !day.is_rest)).toBe(true)
+})
+
+
+describe('template placement through the plan save and reload paths', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it.each(['bench', null])('preserves a concurrent target change to %s on an existing plan row', async target => {
+    const baseline = serverPlan([serverDay([{ ...serverExercise('old', 'squat', 0), target: 'squat' }])])
+    const weeks = mapPlanToWeeks(baseline, new Map())
+    baseline.days[0].exercises[0].target = target
+    vi.mocked(plans.getPlan).mockResolvedValue(baseline)
+    const saved = await reconcilePlan('p', weeks)
+    expect(plans.batchDays).not.toHaveBeenCalled()
+    expect(saved.weeks[0].days[0].rows[0].planTarget).toBe(target ?? undefined)
+  })
+
+  it('persists an independent four-week RPE copy in W3–W6 and preserves the earlier weeks', async () => {
+    const start = '2026-01-05'
+    let live = { ...serverPlan(Array.from({length: 6}, (_, i) => ({
+      ...serverDay([serverExercise('old-' + i, 'squat', 0)], 'day-' + i), week_number: i + 1,
+    })), 'draft'), start_date: start, end_date: '2026-02-15', plan_weeks: 6 }
+    const catalog = new Map()
+    const source = legacyRpeExercise('source', 'bench', ['7','8'])
+    source.target = 'bench'
+    const content = templateContent(mapPlanToWeeks({
+      ...live, plan_weeks: 4, days: Array.from({length: 4}, (_, i) => ({
+        ...serverDay([source]), week_number: i + 1, day_of_week: 3,
+      })),
+    }, catalog), start)
+    const placed = placeTemplate(content, mapPlanToWeeks(live, catalog), 3, {rowPrefix:'copy',startDate:start,catalog})
+    vi.mocked(plans.getPlan).mockImplementation(async () => live)
+    vi.mocked(plans.batchDays).mockImplementation(async (_, body) => {
+      live = {...live, days: [
+        ...live.days.filter(day => !body.delete_day_ids.includes(day.id)),
+        ...serverDaysFromBatch(body.upsert_days),
+      ]}
+      return live
+    })
+    await reconcilePlan('p', placed.weeks)
+    const fresh = mapPlanToWeeks(await plans.getPlan('p'), catalog)
+    expect(live.days.slice(0, 2).map(day => day.id)).toEqual(['day-0','day-1'])
+    content.weeks[0].days[0].exercises[0].target = 'changed'
+    for (const week of fresh.slice(2)) {
+      expect(week.days.filter(day => day.rows.length).map(day => day.dow)).toEqual([2])
+      const copied = templateContent([week], start).weeks[0].days[0].exercises[0]
+      expect(copied.target).toBe('bench')
+      expect(copied.sets.map(set => set.target_rpe)).toEqual([7,8])
+    }
+    expect(live.source_template_id).toBeNull()
+    expect(live.source).toBe('coach')
+  })
 })

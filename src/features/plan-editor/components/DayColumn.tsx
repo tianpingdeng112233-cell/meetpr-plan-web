@@ -41,6 +41,7 @@ export interface WeekBandDayView {
 }
 
 interface Props {
+  templateMode?: boolean
   editingWeights?: ReadonlyMap<string, EmptyWeightChoice>
   onWeightChoice?: (rowId: string, choice: EmptyWeightChoice) => void
   feedbackMarker?: React.ReactNode
@@ -379,7 +380,7 @@ function TierHeader({ label, accent, width, summary }: { label: string; accent?:
 
 export function DayColumn({
   feedbackMarker, videoMarker, videoGroups, onOpenVideo, addedVideoMarker, highlightedVideo, highlightedExerciseId, flashingExerciseId,
-  blockView, editingWeights, onWeightChoice,
+  templateMode, blockView, editingWeights, onWeightChoice,
   weekNumber = 0,
   columnLetter,
   day,
@@ -576,7 +577,7 @@ export function DayColumn({
       {blockView ? <>
         <div className="block-edit-head">
           <div><strong>W{weekNumber} · D{blockView.dx + 1}</strong>{' '}
-            <span className="block-edit-date">
+            {templateMode ? <span className="block-edit-date">{day.dowLabel}</span> : <span className="block-edit-date">
               <button type="button" aria-label={S.editor.blockDate} aria-expanded={dateOpen}
                 disabled={readOnly || !!day.completedAt || hasDayLogs}
                 onClick={event => { stop(event); setDateOpen(open => !open) }}>
@@ -587,7 +588,7 @@ export function DayColumn({
                 min={blockView.minDate} max={blockView.maxDate} onClick={stop}
                 onBlur={() => setDateOpen(false)}
                 onChange={event => { blockView.onDate(event.target.value); setDateOpen(false) }} />}
-            </span>
+            </span>}
           </div>
           {feedbackMarker}
           <div className="block-edit-actions"><button type="button" onClick={event => { stop(event); blockView.onClose() }}>{S.editor.blockClose}</button></div>
@@ -628,7 +629,7 @@ export function DayColumn({
           const group = videoGroups?.get(row.id)
           const badge = weekBand && !blockView ? weekBand.badgeFor(row) : null
           return <EditorExerciseRow key={row.id} row={row} rowNumber={rowNumber} dow={day.dow}
-            weekNumber={weekNumber} weekBand={!!weekBand} blockView={!!blockView} colW={colW} readOnly={!!readOnly}
+            weekNumber={weekNumber} weekBand={!!weekBand} templateMode={templateMode} blockView={!!blockView} colW={colW} readOnly={!!readOnly}
             highlightedSetIndex={row.serverRowId === highlightedSet?.planExerciseId ? highlightedSet?.setIndex : undefined}
             isSelectedRow={selectedRowIds?.has(row.id) ?? selectedRowId === row.id}
             cellSelection={cellSelection?.rowId === row.id ? cellSelection : null}
@@ -741,6 +742,7 @@ type RowEvents = Pick<Props, 'onSelectRow' | 'onSelectCell' | 'onEditRow' | 'onN
 }
 
 interface EditorRowProps {
+  templateMode?: boolean
   row: ExerciseRow; rowNumber?: number; dow: number; weekNumber: number; weekBand: boolean; blockView: boolean
   colW: ColWidths; readOnly: boolean; highlightedSetIndex?: number; isSelectedRow: boolean; cellSelection: PlanCellSelection | null
   dropPosition: 'before' | 'after' | null; dragging: boolean; aux: boolean; dragDisabled: boolean; dragDisabledTitle: string
@@ -751,7 +753,7 @@ interface EditorRowProps {
 }
 
 const EditorExerciseRow = memo(function EditorExerciseRow({
-  row, rowNumber, dow, weekNumber, weekBand, blockView, colW, readOnly, highlightedSetIndex, isSelectedRow,
+  templateMode, row, rowNumber, dow, weekNumber, weekBand, blockView, colW, readOnly, highlightedSetIndex, isSelectedRow,
   cellSelection, dropPosition, dragging, aux, dragDisabled, dragDisabledTitle, highlighted, flashing,
   videoHighlighted, badgeLabel, badgeTone, emptyChoice, actuals, e1rm, marker, video, videoCount,
   pending, onOpenVideo, events
@@ -888,7 +890,7 @@ const EditorExerciseRow = memo(function EditorExerciseRow({
 
           </RowGroup>
         </RowGroup>
-        {blockView ? <SetTable row={row} edit={edit} newRow={emptyChoice === 'new' && !row.name && !row.exerciseId}
+        {blockView ? <SetTable templateMode={templateMode} row={row} edit={edit} newRow={emptyChoice === 'new' && !row.name && !row.exerciseId}
           emptyChoice={emptyChoice} onWeightChoice={choice => events.current.onWeightChoice?.(row.id, choice)}
           actuals={actuals ?? []} e1rm={e1rm} readOnly={readOnly}
           highlightedSetIndex={highlightedSetIndex}
@@ -930,7 +932,7 @@ const EditorExerciseRow = memo(function EditorExerciseRow({
 
         </>}
         <div className="gcell note-cell" data-c="note" data-note={blockView ? row.note : undefined} style={{ width: colW.note }}>
-          {blockView ? <textarea value={row.note} rows={2} onClick={stop} aria-label={S.editor.blockNote}
+          {templateMode ? null : blockView ? <textarea value={row.note} rows={2} onClick={stop} aria-label={S.editor.blockNote}
             placeholder={readOnly || row.hasLogs ? '' : S.editor.blockNote} disabled={readOnly || row.hasLogs}
             onChange={event => { const note = event.currentTarget.value; edit(current => ({ ...current, note })) }} />
             : <input value={row.note} inputMode="text" onClick={stop} placeholder=""
@@ -945,7 +947,7 @@ const EditorExerciseRow = memo(function EditorExerciseRow({
         </div>
         {!!activeImportDoubts(row.importDoubts).length && <div className="gcell import-row-review" data-c="import-review" onClick={stop}>
           {activeImportDoubts(row.importDoubts).map(kind => <span key={kind} className="import-doubt-label" title={S.sheetImport.doubtHints[kind]}>{S.sheetImport.doubts[kind]}</span>)}
-          <button type="button" disabled={readOnly} onClick={() => events.current.onConfirmImport ? events.current.onConfirmImport(row.id) : edit(r => ({ ...r, importDoubts: undefined }))}>{S.sheetImport.confirm}</button>
+          {!templateMode && <button type="button" disabled={readOnly} onClick={() => events.current.onConfirmImport ? events.current.onConfirmImport(row.id) : edit(r => ({ ...r, importDoubts: undefined }))}>{S.sheetImport.confirm}</button>}
         </div>}
       </div>
     </div>
