@@ -59,22 +59,41 @@ it('puts students with no activity in display-name pinyin order across training 
   expect(active.map(row => row.displayName)).toEqual(['陈强', '李明', '王明', '张明', '周明'])
 })
 
-it('orders by the displayed latest message or upload, oldest first regardless of unread, then no activity', () => {
+const at = (hour: number) => new Date(2026, 11, 10, hour).toISOString()
+const conversation = (id: string, hour: number, unread_count: number, kind = 'text', sender_id = id) => ({
+  id, other_party: { id, display_name: id }, unread_count, my_last_read: null, other_last_read: null,
+  last_message_at: at(hour), last_message: { id, seq: 1, sender_id, kind, preview: '内容', created_at: at(hour) },
+})
+
+it('compares the first unread message, unseen uploads and legacy last message, then reorders after reading', () => {
+  const roster = ['李', '陈', '周', '王', 'quiet'].map(id => student(id))
+  const order = (unread_count: number) => buildStudentRail(roster, '', {
+    conversations: [
+      { ...conversation('陈', 13, unread_count), first_unread_at: at(7) },
+      { ...conversation('李', 12, 1), first_unread_at: at(11) },
+      conversation('周', 6, 1),
+      conversation('王', 9, 0),
+    ],
+    videosByStudent: { 李: [
+      { created_at: at(10), viewed_at: null }, { created_at: at(7), viewed_at: null },
+      { created_at: at(5), viewed_at: at(6) },
+    ] },
+  }).active.map(row => row.student.id)
+  expect(order(1)).toEqual(['周', '陈', '李', '王', 'quiet'])
+  expect(order(0)).toEqual(['周', '李', '王', '陈', 'quiet'])
+})
+
+it('puts unread students first and orders remaining activity oldest first, then no activity', () => {
   const roster = ['quiet', 'both', 'chat', 'coach', 'image', 'clip'].map(id => student(id))
-  const at = (hour: number) => new Date(2026, 11, 10, hour).toISOString()
-  const conversation = (id: string, hour: number, unread_count: number, kind = 'text', sender_id = id) => ({
-    id, other_party: { id, display_name: id }, unread_count, my_last_read: null, other_last_read: null,
-    last_message_at: at(hour), last_message: { id, seq: 1, sender_id, kind, preview: '内容', created_at: at(hour) },
-  })
   const rows = buildStudentRail(roster, '', {
     coachId: 'teacher', conversations: [conversation('both', 8, 2), conversation('chat', 10, 1),
       conversation('coach', 11, 0, 'text', 'teacher'), conversation('image', 9, 0, 'image'), conversation('clip', 9, 0, 'video')],
     videosByStudent: { both: [{ created_at: at(14), viewed_at: at(15) }, { created_at: at(9), viewed_at: null }],
       coach: [{ created_at: at(7), viewed_at: at(8) }] },
   }).active
-  expect(rows.map(row => row.student.id)).toEqual(['clip', 'image', 'chat', 'coach', 'both', 'quiet'])
-  expect(rows.map(row => row.preview)).toEqual(['[视频]', '[图片]', '内容', '我：内容', '[视频]', ''])
-  expect(rows[4]).toMatchObject({ unreadCount: 3, lastAt: at(14) })
+  expect(rows.map(row => row.student.id)).toEqual(['both', 'chat', 'clip', 'image', 'coach', 'quiet'])
+  expect(rows.map(row => row.preview)).toEqual(['[视频]', '内容', '[视频]', '[图片]', '我：内容', ''])
+  expect(rows[0]).toMatchObject({ unreadCount: 3, lastAt: at(14) })
 })
 
 it('exposes today’s training state, including the rest fallback for older rosters', () => {
