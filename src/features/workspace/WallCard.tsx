@@ -1,14 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CoachStudent, PlanWithChildren, PlanDayResponse, StudentSetLog } from '../../api/types'
-import {
-  getStudentSetLogs,
-  setCoachStudentAlias,
-  setStudentServiceTerm,
-  unbindCoachStudent,
-} from '../../api/coach'
+import { getStudentSetLogs, setCoachStudentAlias, setStudentServiceTerm, unbindCoachStudent } from '../../api/coach'
 import { S } from '../../i18n/strings'
 import { w, wallDate, weekday } from '../../i18n/strings-wall'
-import { cycleTag, daysBetween, priority, trainingDays, weekCells } from './overviewWallModel'
+import { cycleTag, daysBetween, priority, trainingDays, weeklySummary, weekCells } from './overviewWallModel'
 import { ServiceTermDateInput } from './ServiceTermDateInput'
 import { shorthand } from '../plan-editor/prescriptionShorthand'
 import { mapExercise } from '../plan-editor/mapping'
@@ -201,6 +196,7 @@ export function WallCard({
   const name = student.alias || student.display_name
   const term = student.service_until
   const cells = plan ? weekCells(plan, today) : []
+  const summary = weeklySummary(plan ? cells.map((c) => c.state) : null)
   const days = plan ? trainingDays(plan) : []
 
   const cell = cells[dayIndex]
@@ -337,7 +333,23 @@ export function WallCard({
           </button>
         )}
       </div>
-      {tag}
+      {detail
+        ? tag
+        : plan &&
+          layer !== 'alias' && (
+            <>
+              <span className="dots">
+                {cells
+                  .filter((c) => c.state !== 'rest')
+                  .map((c) => (
+                    <i key={c.date} className={c.state} />
+                  ))}
+              </span>
+              <small>
+                {summary.done}/{summary.total}
+              </small>
+            </>
+          )}
     </>
   )
   return (
@@ -367,7 +379,6 @@ export function WallCard({
             ⋯
           </button>
         </header>
-        {progress}
       </div>
       {detail && (
         <div
@@ -417,9 +428,7 @@ export function WallCard({
                   {{ done: '✓', miss: '✕', due: '○', plan: '◦', rest: '' }[c.state]}
                 </button>
               ))}
-              <small>
-                {w('trained', cells.filter((c) => c.state === 'done').length, cells.filter((c) => c.day).length)}
-              </small>
+              <small>{w('trained', summary.done, summary.total)}</small>
             </div>
           )}
           <footer className="cf">

@@ -1,5 +1,10 @@
 import { resolveLocale } from './locale'
 const phrases = {
+  behind: ['本周落后','本週落後','Behind this week'],
+  onTrack: ['本周正常','本週正常','On track this week'],
+  viewAll: ['查看全部 {0} →','查看全部 {0} →','View all {0} →'],
+  rowCount: ['{0} 条','{0} 條','{0} entries'],
+  noStudents: ['没有匹配的学员','沒有符合的學員','No matching students'],
   deadlift: ['硬拉', '硬舉', 'Deadlift'],
   bench: ['卧推', '臥推', 'Bench'],
   squat: ['深蹲', '深蹲', 'Squat'],

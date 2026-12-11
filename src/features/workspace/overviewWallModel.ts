@@ -133,13 +133,7 @@ export function todoModel(rows: WallRow[], requests: CoachBindRequest[], prompts
         last: status.last,
         tone: 'org',
         reason:
-          status.kind === 'new'
-            ? w('noPlan')
-            : n > 0
-              ? w('remaining', n)
-              : n < 0
-                ? w('endedAgo', -n)
-                : w('ending'),
+          status.kind === 'new' ? w('noPlan') : n > 0 ? w('remaining', n) : n < 0 ? w('endedAgo', -n) : w('ending'),
       })
     }
     if (!student.service_until) missing.push({ ...base, reason: '' })
@@ -171,3 +165,13 @@ export function todoModel(rows: WallRow[], requests: CoachBindRequest[], prompts
   return { request, schedule, term, result, missing, training }
 }
 export const requestAge = (submitted: string, today: string) => relativeDay(localDate(new Date(submitted)), today)
+
+type WeekState = ReturnType<typeof weekCells>[number]['state']
+export function weeklySummary(states: WeekState[] | null) {
+  const group = !states ? 'noPlan' : states.includes('miss') ? 'behind' : 'onTrack'
+  return {
+    group,
+    done: states?.filter((s) => s === 'done').length ?? 0,
+    total: states?.filter((s) => s !== 'rest').length ?? 0,
+  } as const
+}

@@ -69,7 +69,7 @@ export function WallStats({
     max = Math.max(...months.map((m) => m.active_at_end))
   const points = months.map((m, i) => ({
     x: (240 * (i + 0.5)) / months.length,
-    y: 16 + ((max - m.active_at_end) / (max - min)) * 36,
+    y: 16 + ((max - m.active_at_end) / (max - min)) * 80,
   }))
   const line = points.map((p) => p.x + ',' + p.y).join(' ')
   const last = months.at(-1),
@@ -90,7 +90,7 @@ export function WallStats({
         ? w('group', names.slice(0, 2).join(resolveLocale() === 'en' ? ', ' : '、'), names.length)
         : names.join(resolveLocale() === 'en' ? ', ' : '、')
     const dotSize = people.length > 1 ? 16 : 8
-    const size = Math.min(width, Math.max(54, label.length * 12 + dotSize + 12))
+    const size = Math.min(width, Math.max(54, label.length * 14 + dotSize + 12))
     const at = x(date)
     const ideal = Math.min(at, width - size)
     const lane = rights[0] <= ideal ? 0 : rights[1] <= ideal ? 1 : Number(rights[1] < rights[0])
@@ -123,8 +123,8 @@ export function WallStats({
           </div>
           {!!months.length && (
             <div className="bars">
-              <svg viewBox="0 0 240 58" preserveAspectRatio="none">
-                <polygon points={points[0].x + ',58 ' + line + ' ' + points.at(-1)!.x + ',58'} fill="#e9e8e5" />
+              <svg viewBox="0 0 240 112" preserveAspectRatio="none">
+                <polygon points={points[0].x + ',112 ' + line + ' ' + points.at(-1)!.x + ',112'} fill="#e9e8e5" />
                 <polyline points={line} fill="none" stroke="#111827" />
                 {points.map(({ x, y }, i) => (
                   <g key={i}>
@@ -139,7 +139,7 @@ export function WallStats({
                       x={x}
                       y={y - 6}
                       textAnchor="middle"
-                      fontSize="10"
+                      fontSize="12"
                       fontWeight={i === points.length - 1 ? 700 : 400}
                     >
                       {months[i].active_at_end}
@@ -207,7 +207,7 @@ export function WallStats({
           ))}
           {!groups.length && <span className="none">{w('noMeets')}</span>}
           {markers.map(({ date, people, names, label, size, dotSize, lane, start }) => {
-            const bottom = 25 + lane * 34
+            const bottom = 38 + lane * 66
             return (
               <div key={date}>
                 <i className="stem" style={{ left: start + dotSize / 2, bottom: 16, height: bottom + 14 - 16 }} />

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { priority, weekCells } from './overviewWallModel'
+import { priority, weeklySummary, weekCells } from './overviewWallModel'
 import type { PlanWithChildren } from '../../api/types'
 const today = '2026-12-11'
 it.each([
@@ -147,4 +147,11 @@ it('sorts independent application and result dates, and orders plan gaps by urge
   expect(model.result.map((r) => r.reason)).toEqual(['今天', '昨天', '4 天前'])
   expect(model.missing.map((r) => r.id)).toEqual(model.training.map((r) => r.student.id))
   expect(todoModel(rows, [], [], today).result).toEqual([])
+})
+
+it('classifies weekly progress and excludes rest days from the denominator', () => {
+  expect(weeklySummary(null)).toEqual({ group: 'noPlan', done: 0, total: 0 })
+  expect(weeklySummary([])).toEqual({ group: 'onTrack', done: 0, total: 0 })
+  expect(weeklySummary(['done','rest','due','plan'])).toEqual({ group: 'onTrack', done: 1, total: 3 })
+  expect(weeklySummary(['done','miss'])).toEqual({ group: 'behind', done: 1, total: 2 })
 })
