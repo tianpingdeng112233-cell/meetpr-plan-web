@@ -310,7 +310,7 @@ describe('PlanEditor local draft recovery', () => {
         studentName="学员" planName="计划" currentPlanId="plan" initialPublished />,
     ))
     openBlockDay(host)
-    act(() => setInput(host.querySelector<HTMLInputElement>('[data-c="note"] input')!, 'last edit'))
+    act(() => setInput(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!, 'last edit'))
     expect(loadDraftMirror('plan')).toBeNull()
     act(() => { window.dispatchEvent(new Event(ACCOUNT_SUSPENDED_EVENT)); root.render(null) })
     expect(loadDraftMirror('plan')?.content.weeks[0].days[0].rows[0].note).toBe('last edit')

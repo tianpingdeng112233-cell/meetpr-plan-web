@@ -2,7 +2,7 @@ import { Wordmark } from '../../../components/Wordmark'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { CoachStudent, ExerciseStatsOverview, PlanShiftSummary, PlanStatus, StudentOnboardingProfile } from '../../../api/types'
-import { StudentProfileCard, type StudentProfileProps } from './StudentProfile'
+import { StudentProfileCard } from './StudentProfile'
 import { planShiftNoticeText, type StudentPlanCursor } from '../mapping'
 import { mmdd, todayISO } from './PlanCalendarControls'
 import { S } from '../../../i18n/strings'
@@ -67,8 +67,6 @@ interface Props {
   studentPlanCursor?: StudentPlanCursor | null
   /** Spec 042 §1: profile card behind the student name. */
   student?: CoachStudent
-  onStudentChanged?: StudentProfileProps['onChanged']
-  onBeforeUnbind?: StudentProfileProps['onBeforeUnbind']
   onboardingProfile?: StudentOnboardingProfile | null
   exerciseStatsOverview?: ExerciseStatsOverview | null
 }
@@ -101,7 +99,7 @@ export function TopBar(p: Props) {
       style={{ height:56, flex:'0 0 56px', flexWrap:'nowrap', overflowX:'auto', overflowY:'hidden', whiteSpace:'nowrap' }}>
       <Wordmark /><span className="plan-context-divider" />
       {p.samplePreview ? <span className="block-student-name" title={p.studentName}><small>{S.block.student}</small> {p.studentName}<small className="sample-label">{S.workspace.overview.sampleLabel}</small></span>
-        : <StudentProfileCard student={p.student} studentName={p.studentName} onChanged={p.onStudentChanged} onBeforeUnbind={p.onBeforeUnbind}
+        : <StudentProfileCard student={p.student} studentName={p.studentName}
           profile={p.onboardingProfile} overview={p.exerciseStatsOverview} />}
       <button ref={planAnchor} data-plan-menu-trigger="" title={p.planName} aria-expanded={menu === 'plan'} aria-haspopup="menu" onClick={() => setMenu(menu === 'plan' ? null : 'plan')}><small>{S.block.cycle}</small> {p.planName}{p.planStartDate ? ` · ${mmdd(p.planStartDate)}` : ''}{p.weeksCount ? ` · ${S.common.countWeeks(p.weeksCount)}` : ''} ▾</button>
       {p.handoffLabel && <small role="status" data-plan-handoff="" title={p.handoffLabel}>{p.handoffLabel}</small>}

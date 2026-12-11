@@ -78,7 +78,7 @@ function StudentHistory({ studentId }: { studentId: string }) {
   return <CoachMeetResultsProvider studentId={studentId} onAdopted={(_id, values) => setCurrent(p => ({ ...p, ...values }))}>
     {/* Spec 042: the profile (with meet results) moved from the history tab to the top-bar card. */}
     <StudentProfileCard student={{ id: studentId, display_name: '李同学', alias: null, bond_status: 'active', service_until: null, ended_at: null } as unknown as CoachStudent}
-      studentName="李同学" onChanged={() => {}} profile={current} />
+      studentName="李同学" profile={current} />
   </CoachMeetResultsProvider>
 }
 

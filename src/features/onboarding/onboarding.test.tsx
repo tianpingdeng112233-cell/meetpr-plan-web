@@ -315,7 +315,7 @@ it('notifies an idle workspace of suspension through shared storage', async () =
   signIn()
   vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/suspended')
     ? Response.json({ error: 'ACCOUNT_SUSPENDED' }, { status: 401 })
-    : Response.json({ coachSelfSignup: false, invite_codes: [], bind_requests: [], students: [], exercises: [] })))
+    : Response.json({ training: [], plan_ending: [], coachSelfSignup: false, invite_codes: [], bind_requests: [], students: [], exercises: [] })))
   await act(async () => root.render(<App />))
   await act(async () => { await expect(api.get('/suspended')).rejects.toMatchObject({ code: 'ACCOUNT_SUSPENDED' }) })
   const key = 'mpw.accountSuspended'

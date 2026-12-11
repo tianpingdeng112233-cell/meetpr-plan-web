@@ -231,7 +231,7 @@ it.each(['workspace', 'accept endpoint'] as const)('keeps accept available befor
     )
     expect(host.querySelector('.vip-banner')).toBeNull()
     await click('接受')
-    expect(host.querySelector('.request-dialog')).toBeTruthy()
+    expect(accepts).toBe(1)
     enforced = true
     await act(async () =>
       root.render(
@@ -241,18 +241,13 @@ it.each(['workspace', 'accept endpoint'] as const)('keeps accept available befor
       ),
     )
     await click('接受')
-    if (limitSource === 'accept endpoint') {
-      await act(async () => host.querySelector<HTMLFormElement>('.request-dialog form')!.requestSubmit())
-      expect(host.querySelector('.request-dialog')).toBeNull()
-    }
     expect(host.querySelector('.request-card')).not.toBeNull()
     expect(host.querySelector('.pm-reason')?.textContent).toContain('升档后可接受学员 G，申请会保留')
     await act(async () => vi.advanceTimersByTimeAsync(2000))
     expect(host.textContent).toContain('已升到成长版')
     await click('好的')
     await click('接受')
-    await act(async () => host.querySelector<HTMLFormElement>('.request-dialog form')!.requestSubmit())
-    expect(accepts).toBe(1)
+    expect(accepts).toBe(2)
     expect(host.querySelector('.request-card')).toBeNull()
   } finally {
     act(() => root.unmount())

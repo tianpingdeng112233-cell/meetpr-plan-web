@@ -844,7 +844,6 @@ const hantStats = {
         title: "\u6BD4\u8CFD\u6210\u7E3E", count: (n: number) => `${n} \u5834`, place: (n: number) => `\u7B2C ${n}`,
     },
     capacity: { title: "\u672C\u9031\u8AB2\u8868\u5BB9\u91CF", subtitle: (plan: string, week: number) => `${plan} \u00B7 \u7B2C ${week} \u9031`, loading: "\u8AB2\u8868\u5BB9\u91CF\u8F09\u5165\u4E2D\u2026", empty: "\u66AB\u7121\u8AB2\u8868\u5BB9\u91CF\u8CC7\u6599" },
-    roster: { completionLow: "\u5B8C\u6210\u7387\u4F4E", preMeet: (weeks: number) => `\u8CFD\u524D ${weeks} \u9031`, pendingPreMeet: (weeks: number) => `\u5F85\u6392 \u00B7 \u8CFD\u524D ${weeks} \u9031` },
     context: {
         profileLoading: "\u756B\u50CF\u8F09\u5165\u4E2D\u2026", profileMissing: "\u5B78\u54E1\u672A\u586B\u5BEB\u756B\u50CF", profileSuffix: "\u00B7 \u756B\u50CF", unnamedExercise: "\u672A\u547D\u540D\u52D5\u4F5C",
         recordsLoading: "\u8A13\u7DF4\u8A18\u9304\u8F09\u5165\u4E2D\u2026", recordsFailed: "\u8A18\u9304\u8F09\u5165\u5931\u6557", noRecords: "\u66AB\u7121\u8A13\u7DF4\u8A18\u9304", repsPr: "\u4E0B\u6578 PR", imported: " \u5C0E",
@@ -963,7 +962,7 @@ const hantWorkspace = {
         catalog: "\u52D5\u4F5C\u5EAB", catalogShort: "\u52D5", requests: "\u5B78\u54E1\u7533\u8ACB", requestsShort: "\u7533", tracking: "\u8FFD\u8E64", trackingShort: "\u8FFD",
     },
     shortcuts: {
-        board: "J / K \u79FB\u52D5 \u00B7 \u21B5 \u958B\u555F\u7DE8\u6392\u5668 \u00B7 \u2318K \u547D\u4EE4",
+        board: "\u2318K \u547D\u4EE4",
         editor: "\u2325\u2190 / \u2325\u2192 \u7FFB\u9031 \u00B7 Tab / \u21E7Tab \u6A6B\u79FB \u00B7 \u21B5 / \u2191\u2193 \u7E31\u79FB \u00B7 \u2318D \u5411\u4E0B\u586B\u5145 \u00B7 \u2318C / \u2318V \u00B7 \u2318Z",
         catalog: "\u2318K \u641C\u52D5\u4F5C / \u8DF3\u8F49",
     },
@@ -1002,8 +1001,6 @@ const hantWorkspace = {
         newMin: (min: number) => `\u65B0\u5BC6\u78BC\uFF08\u81F3\u5C11 ${min} \u4F4D\uFF09`, repeat: "\u518D\u8F38\u4E00\u6B21\u65B0\u5BC6\u78BC", submitting: "\u63D0\u4EA4\u4E2D\u2026", confirm: "\u78BA\u8A8D\u4FEE\u6539",
     },
     requests: {
-        acceptTitle: "\u63A5\u53D7\u7533\u8ACB", term: "\u670D\u52D9\u671F", months: ["1 \u500B\u6708", "3 \u500B\u6708", "\u81EA\u5B9A", "\u5148\u4E0D\u8A2D"], accepted: (name: string) => `\u5DF2\u63A5\u53D7 ${name}`, writePlan: "\u5BEB\u8AB2\u8868", unscheduled: "\u672A\u6392\u8AB2\u8868",
-        serviceTermHint: "\u670D\u52D9\u671F\u53EF\u5728\u5B78\u54E1\u8CC7\u6599\u6B04\u96A8\u6642\u4FEE\u6539\u3002",
         experienceMissing: "\u8A13\u7DF4\u5E74\u9650\u672A\u586B\u5BEB", copied: "\u9080\u8ACB\u78BC\u5DF2\u8907\u88FD", copyFailed: "\u8907\u88FD\u5931\u6557\uFF0C\u8ACB\u624B\u52D5\u8907\u88FD\u9080\u8ACB\u78BC",
         pending: "\u5F85\u8655\u7406\u7533\u8ACB", autoRefresh: (seconds: number) => `${seconds}s \u81EA\u52D5\u91CD\u65B0\u6574\u7406`, empty: "\u66AB\u7121\u5F85\u8655\u7406\u7533\u8ACB",
         requestCount: (count: number) => `${count} \u689D`,

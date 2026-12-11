@@ -1,0 +1,224 @@
+import { act, useState, type ComponentProps } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { it, expect, vi, afterEach, beforeEach } from 'vitest'
+import { OverviewWall } from './OverviewWall'
+import * as coach from '../../api/coach'
+import type { CoachStudent, CoachBindRequest, StudentOnboardingProfile } from '../../api/types'
+import { addServiceMonths, localDate } from './serviceTerm'
+import { w } from '../../i18n/strings-wall'
+;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+let host: HTMLElement, root: Root
+beforeEach(() => {
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+})
+afterEach(() => {
+  act(() => root.unmount())
+  host.remove()
+  vi.restoreAllMocks()
+})
+const today = localDate()
+const makeStudent = (id: string): CoachStudent => ({ id, display_name: id, status: 'active', evaluation: null })
+const request = {
+  id: 'r',
+  student_id: 'D',
+  display_name: 'D',
+  submitted_at: new Date().toISOString(),
+  onboarding: {},
+} as CoachBindRequest
+const invitation = vi.fn(async () => ({ code: null, email: null, name: 'Coach' })) as ComponentProps<
+  typeof OverviewWall
+>['invitation']
+const guard = vi.fn(async () => true)
+function Harness({ count = 3 }: { count?: number }) {
+  const [students, setStudents] = useState<CoachStudent[]>([
+    ...['A', 'B', 'C'].slice(0, count).map(makeStudent),
+    { ...makeStudent('Z'), bond_status: 'ended', ended_at: today },
+  ])
+  const [requests, setRequests] = useState([request]),
+    [accepted, setAccepted] = useState('')
+  const profile = { is_competing: true, competition_date: addServiceMonths(today, 1) } as StudentOnboardingProfile
+  return (
+    <OverviewWall
+      students={students.map((s) =>
+        s.id === 'A' && s.service_until === undefined ? { ...s, service_until: today } : s,
+      )}
+      data={{ B: { profile }, C: { profile } }}
+      plans={Object.fromEntries(students.map((s) => [s.id, []]))}
+      acceptedId={accepted}
+      invitation={invitation}
+      requests={{
+        requests,
+        onRequestsChanged: setRequests,
+        onAccepted: (r) => {
+          setStudents((v) => [...v, makeStudent(r.student_id)])
+          setAccepted(r.student_id)
+        },
+      }}
+      beforeUnbind={guard}
+      onChanged={(patch) => setStudents((v) => v.map((s) => (s.id === patch.id ? { ...s, ...patch } : s)))}
+      open={vi.fn()}
+      newPlan={vi.fn()}
+      exerciseName={(v) => v}
+    />
+  )
+}
+const click = async (el: Element | null) => {
+  expect(el).toBeTruthy()
+  await act(async () => {
+    ;(el as HTMLElement).click()
+  })
+}
+const btn = (label: string, parent: Element = host) =>
+  [...parent.querySelectorAll('button')].find((b) => b.textContent?.trim() === label) ?? null
+const ids = () => [...host.querySelectorAll<HTMLElement>('.card[data-wall-id]')].map((n) => n.dataset.wallId)
+it.each([2, 3])(
+  'accepts from the correct stage, promotes the new card and opens its service form (%i)',
+  async (count) => {
+    vi.spyOn(coach, 'getRosterStats').mockRejectedValue(Error('404'))
+    vi.spyOn(coach, 'acceptBindRequest').mockResolvedValue({})
+    await act(async () => root.render(<Harness count={count} />))
+    expect(!!host.querySelector('.overview-top')).toBe(count === 2)
+    expect(!!host.querySelector('.fbar')).toBe(count === 3)
+    await click(btn('接受'))
+    expect(coach.acceptBindRequest).toHaveBeenCalledWith('r', undefined, 'D')
+    expect(ids()[0]).toBe('D')
+    expect(host.querySelector('[data-wall-id="D"] input[type=date]')).not.toBeNull()
+    expect(host.querySelector('.big')?.textContent).toContain(String(count + 1))
+    expect(host.querySelector('.bars')).toBeNull()
+  },
+)
+it('filters by expiry and shared meet, locates ended students, saves alias and term, and guards unbinding', async () => {
+  vi.spyOn(coach, 'getRosterStats').mockResolvedValue({ months: [] })
+  const alias = vi.spyOn(coach, 'setCoachStudentAlias').mockResolvedValue({} as never)
+  const term = vi.spyOn(coach, 'setStudentServiceTerm').mockResolvedValue({ service_until: today })
+  const unbind = vi.spyOn(coach, 'unbindCoachStudent').mockResolvedValue({} as never)
+  await act(async () => root.render(<Harness />))
+  await click(host.querySelector('.facts button:last-child'))
+  expect(ids()).toEqual(['A'])
+  expect(host.querySelector('.reqcard')).toBeNull()
+  await click(host.querySelector('.mt.multi'))
+  expect(ids()).toEqual(['B', 'C'])
+  await click(host.querySelector('.fchip button'))
+  const input = host.querySelector<HTMLInputElement>('.fbox input')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Z')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+  expect(host.querySelector('[data-wall-id=Z]')).not.toBeNull()
+  const card = host.querySelector('[data-wall-id=A]')!
+  await click(card.querySelector('.more'))
+  await click(btn('修改学员备注', card))
+  await click(btn('保存', card))
+  expect(alias).toHaveBeenCalledWith('A', null)
+  await click(card.querySelector('.more'))
+  await click(btn(w('editTerm'), card))
+  await click(btn('保存', card))
+  expect(term).toHaveBeenCalledWith('A', today)
+  await click(card.querySelector('.more'))
+  await click(btn('解绑', card))
+  guard.mockResolvedValueOnce(false)
+  await click(btn('确认解绑', card))
+  expect(unbind).not.toHaveBeenCalled()
+  await click(btn('确认解绑', card))
+  expect(unbind).toHaveBeenCalledWith('A')
+  expect(host.querySelector('.overview-top')).not.toBeNull()
+  expect(host.querySelector('.erow[data-wall-id=A]')).not.toBeNull()
+})
+
+it('renders six server values and closes the invitation by button, Escape and backdrop', async () => {
+  const history = Array.from({ length: 6 }, (_, i) => ({
+    month: '2026-' + String(i + 7).padStart(2, '0'),
+    active_at_end: i + 11,
+    added: i,
+    ended: 0,
+  }))
+  vi.spyOn(coach, 'getRosterStats').mockResolvedValue({ months: history })
+  await act(async () => root.render(<Harness />))
+  expect(coach.getRosterStats).toHaveBeenCalledWith(6)
+  expect([...host.querySelectorAll('svg text')].map((n) => n.textContent)).toEqual(
+    history.map((m) => String(m.active_at_end)),
+  )
+  await act(async () =>
+    host.querySelector('.hz div:last-child')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })),
+  )
+  expect(host.querySelector('.tip')?.textContent).toContain('本月')
+  for (const way of ['button', 'Escape', 'backdrop']) {
+    await click(host.querySelector('.fbar > button'))
+    expect(host.querySelector('[role=dialog]')?.textContent).toContain(w('step'))
+    if (way === 'button') await click(host.querySelector('.wall-invite .x'))
+    else
+      await act(async () =>
+        way === 'Escape'
+          ? document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+          : host.querySelector('.dim')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })),
+      )
+    expect(host.querySelector('.wall-invite')).toBeNull()
+  }
+})
+
+import { WallCard } from './WallCard'
+import { priority } from './overviewWallModel'
+import type { PlanWithChildren, StudentSetLog } from '../../api/types'
+it('opens a shifted day, retries its logs and marks effort at the threshold', async () => {
+  const date = '2026-12-11'
+  const plan = {
+    id: 'p',
+    name: 'Block',
+    start_date: '2026-12-07',
+    end_date: date,
+    plan_weeks: 1,
+    status: 'published',
+    days: [
+      {
+        id: 'day',
+        week_number: 1,
+        day_of_week: 1,
+        completed_at: date,
+        shifted_to_date: date,
+        exercises: [
+          {
+            id: 'ex',
+            exercise_id: 'squat',
+            is_main_lift: true,
+            sets: [{ set_number: 1, intensity_mode: 'rpe', target_value: '8', target_reps: 3, set_type: 'normal' }],
+          },
+        ],
+      },
+    ],
+  } as unknown as PlanWithChildren
+  const get = vi
+    .spyOn(coach, 'getStudentSetLogs')
+    .mockRejectedValueOnce(Error('offline'))
+    .mockResolvedValueOnce([{ plan_exercise_id: 'ex', set_index: 0, rpe: '9', completed: true }] as StudentSetLog[])
+  const open = vi.fn()
+  await act(async () =>
+    root.render(
+      <WallCard
+        student={makeStudent('A')}
+        status={priority([plan], null, date)}
+        today={date}
+        accepted={false}
+        plan={plan}
+        onChanged={vi.fn()}
+        beforeUnbind={guard}
+        open={open}
+        newPlan={vi.fn()}
+        exerciseName={() => 'Squat'}
+      />,
+    ),
+  )
+  expect(get).not.toHaveBeenCalled()
+  await click(host.querySelector('.day.done'))
+  expect(get).toHaveBeenCalledWith('A', date, date)
+  await click(btn('重试'))
+  const pop = host.querySelector('.nc')!
+  expect(pop.textContent).toContain('第 1 周第 1 练')
+  expect(pop.textContent).toContain('Squat')
+  expect(pop.textContent).toContain('1×3 @8')
+  expect(pop.querySelector('.l2 span')?.getAttribute('style')).toContain('var(--bad)')
+  await click(btn(w('open'), pop))
+  expect(open).toHaveBeenCalledWith('A', 'day')
+})
