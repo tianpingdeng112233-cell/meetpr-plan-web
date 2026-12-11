@@ -62,7 +62,6 @@ async function sample(size: number) {
       <PlanEditor currentPlanId="perf-fixture" planStartDate="2026-10-19" onSave={vi.fn()} initialWeeks={weeks} weeksCount={size} planName="周期" studentName="学员" />
     </Profiler>))
     const layout = await measure(() => $('button[aria-pressed="false"][aria-label="按天排"]').click())
-    const button = await measure(() => $('.show-actuals').click())
     const columnButton = $('.block-column button')
     const menu = await measure(() => columnButton.click())
     expect(host.querySelector('.block-column select')).not.toBeNull()
@@ -82,7 +81,7 @@ async function sample(size: number) {
     const saved = mirror.loadDraftMirror('perf-fixture')
     expect(saved?.content.weeks[0].days[0].rows[0].note).toBe('字')
     expect(vi.mocked(putPendingRevision).mock.lastCall?.[1].contentHash).toBe(saved?.contentHash)
-    return { type, cell, layout, button, menu }
+    return { type, cell, layout, menu }
   } finally {
     act(() => root.unmount())
     host.remove()
@@ -101,7 +100,7 @@ it('bounds renders for one character and an adjacent selection independently of 
 })
 
 it('hashes once per edit at most and skips hashing on navigation and display changes', async () => {
-  const { type, cell, layout, button, menu } = await sample(4)
+  const { type, cell, layout, menu } = await sample(4)
   expect.soft(type.duringRender).toBe(0)
-  expect([layout.hashes, button.hashes, menu.hashes, cell.hashes, type.hashes]).toEqual([0, 0, 0, 0, 1])
+  expect([layout.hashes, menu.hashes, cell.hashes, type.hashes]).toEqual([0, 0, 0, 1])
 })

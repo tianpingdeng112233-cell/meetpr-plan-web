@@ -459,7 +459,7 @@ describe('PlanWorkspace editor remount', () => {
     expect(toggle).not.toBeNull()
     expect(toggle?.getAttribute('aria-pressed')).toBe('false')
     expect(toggle?.querySelector('[data-feedback-count]')?.textContent ?? null).toBe(count ? '1' : null)
-    expect(toggle?.nextElementSibling?.getAttribute('role')).toBe('switch')
+    expect(host.querySelector('.show-actuals')).toBeNull()
     await act(async () => { toggle!.click(); await settle() })
     expect(host.querySelector('[data-feedback-mode]')).not.toBeNull()
     expect(toggle?.getAttribute('aria-pressed')).toBe('true')
@@ -710,7 +710,7 @@ describe('PlanWorkspace editor remount', () => {
     expect(host.querySelector<HTMLButtonElement>('[aria-label="下一条视频"]')!.disabled).toBe(true)
   })
 
-  it('013 show actuals persists per coach, leaves unlogged prescriptions gray, keeps student additions read-only and copies prescriptions', async () => {
+  it('013 always shows actuals, leaves unlogged prescriptions in their normal color, keeps student additions read-only and copies prescriptions', async () => {
     api.realEditor = true
     const loaded = plan('prescribed')
     loaded.days[0].exercises[0].has_logs = true
@@ -726,15 +726,11 @@ describe('PlanWorkspace editor remount', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
     await act(async () => { root.render(<PlanWorkspace onLogout={() => {}} me={me} />); await settle() })
     const toggle = host.querySelector<HTMLButtonElement>('[role="switch"][aria-label="显示实际"]')!
-    expect(toggle).not.toBeNull()
-    expect(toggle.getAttribute('aria-checked')).toBe('false')
-    expect(host.querySelector('.block-brick')?.textContent).toContain('1×5 · 100')
-    expect(host.querySelector('.block-date [data-video-marker]')).not.toBeNull()
-    await act(async () => toggle.click())
+    expect(toggle).toBeNull()
     const actual = host.querySelector<HTMLElement>('[data-rowid="plan-exercise"]')!
     expect(actual.textContent).toContain('2×3/2 @8.5/— · 123/125')
     expect(actual.title).toContain('处方 1×5 · 100')
-    expect(host.querySelector('[data-rowid="future"]')?.classList.contains('prescribed-muted')).toBe(true)
+    expect(host.querySelector('[data-rowid="future"]')?.classList.contains('prescribed-muted')).toBe(false)
     const added = host.querySelector<HTMLElement>('.block-brick[data-student-added="curl"]')!
     expect(added.textContent).toContain('1×12 @7 · 20')
     expect(added.hasAttribute('data-rowid')).toBe(false)
@@ -747,14 +743,7 @@ describe('PlanWorkspace editor remount', () => {
     expect(writeText.mock.calls[0][0]).toContain('100')
     expect(writeText.mock.calls[0][0]).not.toContain('123')
     await act(async () => host.querySelector<HTMLElement>('[data-block-week]')!.click())
-    const actualLine = host.querySelector('[data-actuals="weight"]')?.textContent
-    await act(async () => { toggle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); toggle.click() })
-    expect(host.querySelector('.daygrid')).not.toBeNull()
-    expect(host.querySelector('[data-actuals="weight"]')?.textContent).toBe(actualLine)
-    await act(async () => toggle.click())
-    expect(localStorage.getItem('meetpr:show-actuals:coach')).toBe('true')
-    await act(async () => { root.render(<PlanWorkspace key="reload" onLogout={() => {}} me={me} />); await settle() })
-    expect(host.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('true')
+    expect(host.querySelector('[data-actuals="combined"]')?.textContent).toContain('123×3@8.5')
     expect(api.reconcilePlan).not.toHaveBeenCalled()
   })
 

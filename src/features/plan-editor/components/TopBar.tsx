@@ -15,8 +15,6 @@ interface Props {
   feedbackOpen?: boolean
   pendingVideoCount?: number
   onToggleFeedback?: () => void
-  showActuals?: boolean
-  onToggleActuals?: () => void
   studentName: string
   planName: string
   published: boolean
@@ -117,7 +115,6 @@ export function TopBar(p: Props) {
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 2h10v8H7l-4 3V2Z" /></svg>
         {S.block.feedback}{!!p.pendingVideoCount && <span data-feedback-count="">{p.pendingVideoCount}</span>}
       </button>
-      <button type="button" className="show-actuals" role="switch" aria-label={S.block.showActuals} aria-checked={p.showActuals ?? false} onClick={p.onToggleActuals}>{S.block.showActuals}<i aria-hidden="true" /></button>
       {!p.samplePreview && <span className={`plan-autosave-status${p.publishedDirty ? ' published-dirty' : ''}`} data-testid="plan-save-status" role="status" title={p.statusText}><span className={p.published ? 'published' : ''} aria-hidden="true" />{p.statusText}</span>}
       {!p.published && !p.readOnly && p.draftSaveFailed && p.onSave && <button type="button" disabled={p.saving || p.submitDisabled} onClick={p.onSave}>{S.block.retrySave}</button>}
       {!p.samplePreview && <button className="block-primary" disabled={p.studentEnded || p.readOnly || p.saving || p.submitDisabled || (p.published && !p.onSave)} onClick={p.published ? p.onSave : p.onPublish} title={p.studentEnded ? S.workspace.studentRail.readOnlyHint : p.readOnly ? S.editor.historicalReadOnlyHint : undefined}>

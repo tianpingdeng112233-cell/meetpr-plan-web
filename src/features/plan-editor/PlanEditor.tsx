@@ -145,7 +145,7 @@ export interface PlanEditorProps {
     layout: ReturnType<typeof useBlockLayout>[0]; onLayout: ReturnType<typeof useBlockLayout>[1]
     comparisonRows?: number[]
     header: (state: { dirty: boolean; saving: boolean; readOnly: boolean; shiftNotice?: React.ReactNode; update: () => void }) => React.ReactNode
-    showActuals: boolean; setLogs: StudentSetLog[]; studentFeedback: ReturnType<typeof useStudentFeedback>
+    setLogs: StudentSetLog[]; studentFeedback: ReturnType<typeof useStudentFeedback>
     logsReady: boolean; logsFailed: boolean; retryLogs: () => void
     beforeUnbind: () => Promise<boolean>
     historyTarget: HTMLElement | null
@@ -708,14 +708,6 @@ export function PlanEditor(props: PlanEditorProps) {
   const isEmbedded = !!props.embedded
   const actualsByExercise = useMemo(() => isEmbedded ? groupActualsByExercise(setLogs) : ownActualsByExercise, [isEmbedded, setLogs, ownActualsByExercise])
   const studentAddedByDay = useMemo(() => isEmbedded ? groupStudentAddedByDay(setLogs) : ownStudentAddedByDay, [isEmbedded, setLogs, ownStudentAddedByDay])
-  const actualsPreferenceKey = `meetpr:show-actuals:${props.coachId ?? 'local'}`
-  const [ownShowActuals, setShowActuals] = useState(() => { try { return localStorage.getItem(actualsPreferenceKey) === 'true' } catch { return false } })
-  const showActuals = props.embedded?.showActuals ?? ownShowActuals
-  const toggleActuals = () => {
-    const next = !showActuals
-    setShowActuals(next)
-    try { localStorage.setItem(actualsPreferenceKey, String(next)) } catch { /* Session preference still works. */ }
-  }
   const hasServerDay = weeks.some((week) => week.days.some((day) => !!day.serverDayId))
   const anyRowHasLogs = weeks.some((week) => week.days.some((day) => day.rows.some((row) => row.hasLogs)))
   const logsToday = isoDate(new Date())
@@ -728,7 +720,7 @@ export function PlanEditor(props: PlanEditorProps) {
     ...(props.previousCycle.weeks ?? []).flatMap(week => week.days.flatMap(day => day.completedAt ? [isoDate(new Date(day.completedAt))] : [])),
   ].sort()[0] : null
   const waitingPrevious = props.previousCycle && !props.previousCycle.weeks && !props.previousCycle.failed
-  const logsFrom = !waitingPrevious && (currentNeedsLogs || (showActuals && props.previousCycle))
+  const logsFrom = !waitingPrevious && (currentNeedsLogs || props.previousCycle?.weeks)
     ? props.previousCycle ? [previousLogsStart!, currentLogsFrom ?? logsToday].sort()[0] : currentLogsFrom
     : null
   useEffect(() => {
@@ -3290,9 +3282,9 @@ export function PlanEditor(props: PlanEditorProps) {
               onAnnotationPrepared: props.onAnnotationPrepared, onStudentChanged: props.onStudentChanged, onVideoViewed: props.onVideoViewed,
               onRefreshVideos: props.onRefreshVideos, onOpenVideos: props.onOpenVideos }}
             presentation={{ crossCycleFill: readOnly ? undefined : crossCycleFill, active: previousActive, layout: blockLayout, onLayout: setBlockLayout, comparisonRows,
-              showActuals, setLogs, studentFeedback, logsReady, logsFailed: setLogsFailed, retryLogs: () => setSetLogsRetry(value => value + 1), beforeUnbind: beforeUnbindPrevious, historyTarget, onDirtyChange: setPreviousDirty, onSavingChange: setPreviousSaving, otherSaving: saving || publishingVisible, runWrite }} />, [
+              setLogs, studentFeedback, logsReady, logsFailed: setLogsFailed, retryLogs: () => setSetLogsRetry(value => value + 1), beforeUnbind: beforeUnbindPrevious, historyTarget, onDirtyChange: setPreviousDirty, onSavingChange: setPreviousSaving, otherSaving: saving || publishingVisible, runWrite }} />, [
     props, studentName, setPreviousLeaveGuard, readOnly, crossCycleFill, previousActive, blockLayout,
-    setBlockLayout, comparisonRows, showActuals, setLogs, studentFeedback, logsReady,
+    setBlockLayout, comparisonRows, setLogs, studentFeedback, logsReady,
     setLogsFailed, beforeUnbindPrevious, historyTarget, saving, publishingVisible, runWrite,
   ])
 
@@ -3324,7 +3316,7 @@ export function PlanEditor(props: PlanEditorProps) {
       onFocusCapture={event => activateCycle(event.target)} data-row-drag={rowDragState ?? undefined} onMouseDownCapture={event => {
       const target = event.target as HTMLElement
       activateCycle(target)
-      if (!target.closest('[data-previous-cycle]') && !target.closest('.block-layout-switch,.show-actuals,.feedback-toggle,.block-history,.block-cell,.block-context-menu,.ex-popover,[data-popover],[role="dialog"],[data-student-profile-trigger]')) {
+      if (!target.closest('[data-previous-cycle]') && !target.closest('.block-layout-switch,.feedback-toggle,.block-history,.block-cell,.block-context-menu,.ex-popover,[data-popover],[role="dialog"],[data-student-profile-trigger]')) {
         closeBlockEditor(); setBlockMenu(null)
       }
     }} className={props.embedded ? "embedded-plan-editor" : "plan-editor"} style={props.embedded ? { display: 'contents' } : {
@@ -3334,7 +3326,7 @@ export function PlanEditor(props: PlanEditorProps) {
     }}>
       {props.embedded?.header({ dirty: publishedDirty, saving: saving || otherSaving, readOnly, shiftNotice: <PlanShiftNotice totalShiftDays={totalShiftDays} latestShift={latestShift} undoingShift={undoingShift}
         undoNeedsRefresh={undoNeedsRefresh} onUndoShift={!readOnly && latestShift ? handleUndoPlanShift : undefined} />, update: () => { void handleSave() } })}
-      {!props.embedded && <TopBar samplePreview={props.samplePreview} feedbackOpen={!!feedback} pendingVideoCount={studentEnded ? 0 : videoFeedback.entries.filter(entry => entry.video.viewed_at == null).length} onToggleFeedback={() => feedback ? changeFeedback(null) : openFeedbackVideo()} showActuals={showActuals} onToggleActuals={toggleActuals}
+      {!props.embedded && <TopBar samplePreview={props.samplePreview} feedbackOpen={!!feedback} pendingVideoCount={studentEnded ? 0 : videoFeedback.entries.filter(entry => entry.video.viewed_at == null).length} onToggleFeedback={() => feedback ? changeFeedback(null) : openFeedbackVideo()}
         studentName={studentName} planName={planName} published={published} publishedDirty={publishedDirty}
         student={props.student} onStudentChanged={props.onStudentChanged} onBeforeUnbind={confirmLeave}
         onboardingProfile={props.onboardingProfile} exerciseStatsOverview={props.exerciseStatsOverview}
@@ -3424,14 +3416,13 @@ export function PlanEditor(props: PlanEditorProps) {
               canCopyWeekToNext={canCopyWeekToNext} onCopyWeekToNext={copyWeekToNext}
               selectedDays={daySelection.days} selectedRows={selectedRowIds} readOnly={readOnly}
               rowTier={rowTier} onClose={closeBlockEditor} onReorderRow={reorderRow} onRowDragState={setRowDragState}
-              dayProgress={showActuals ? dayProgress : undefined} showActuals={showActuals} actualsForRow={actualsForRow} studentAddedByDay={studentAddedByDay}
+              dayProgress={dayProgress} actualsForRow={actualsForRow} studentAddedByDay={studentAddedByDay}
               exerciseName={id => { const names = props.exerciseIndex?.namesById(id); return names ? fmt.exerciseName(names) : id }}
               feedbackDayMarker={feedbackDayMarker} highlightedDayId={feedback ? hoveredFeedbackDay ?? feedback.dayId : null}
               onHoverDay={id => { if (feedback) setHoveredFeedbackDay(id) }}
               addedVideoMarker={addedVideoMarker}
               videoGroups={videoFeedback.rows} onOpenVideo={openFeedbackVideo} highlightedVideo={highlightedVideo} highlightedExerciseId={noteHighlight} flashingExerciseId={noteFlash}
               playback={playingEntry ? { entry: playingEntry, request: videoAlignmentRequest } : null}
-              addedDayMarkers={day => day.serverDayId && [...(videoFeedback.studentAdded.get(day.serverDayId) ?? [])].map(([id, group]) => <span className="added-video-marker" key={id}>{S.block.added} <VideoMarker group={group} onOpen={openFeedbackVideo} /></span>)}
               renderCapacity={renderCapacity}
               onOpen={(week, day, event) => {
                 setBlockMenu(null)

@@ -172,7 +172,6 @@ it('keeps student-added bricks out of drag sources and drop targets', async () =
   } as StudentSetLog])
   await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="学员" planName="计划"
     planStartDate="2020-10-19" studentId="student-1" onSave={onSave} />))
-  act(() => host.querySelector<HTMLButtonElement>('.show-actuals')!.click())
   const added = host.querySelector<HTMLElement>('.block-brick[data-student-added="added"]')!
   expect(added).not.toBeNull()
   drag(added, brick('bench'))

@@ -76,13 +76,31 @@ it('aligns sparse actual efforts and loads with the prescription and +1 column o
     weight_kg: '120', reps: 3, completed: true, rpe: '8' } as StudentSetLog)))
   const card = await open(2, true)
   expect(card.querySelector('.set-numbers')?.textContent).toBe('12+1')
-  for (const field of ['intensity', 'weight']) {
-    const slots = card.querySelector(`[data-actuals="${field}"]`)!.children
-    expect(slots[1].textContent).toBe('')
-    expect(slots[2].textContent).toBe(field === 'weight' ? '120×3' : '@8')
-    expect(slots[3].textContent).toBe(slots[2].textContent)
-  }
+  expect(card.querySelectorAll('[data-actuals]')).toHaveLength(1)
+  const slots = card.querySelector('[data-actuals]')!.children
+  expect(Array.from(slots, slot => slot.textContent)).toEqual(['实际', '', '120×3@8', '120×3@8'])
   expect(card.querySelector('.exrow :is(input,select,textarea,button):enabled')).toBeNull()
+})
+
+it('shows each band’s actuals without empty prescription rows on a locked exercise', async () => {
+  api.logs.mockResolvedValue([
+    { set_index: 0, weight_kg: '10', reps: 8, actual_rir: '2' },
+    { set_index: 1, weight_kg: null, reps: 7, rpe: '7.5' },
+    { set_index: 6, weight_kg: null, reps: 8, coach_rpe: '9' },
+  ].map(set => ({ ...set, plan_exercise_id: 'exercise', completed: true })))
+  const card = await open(7, true, vi.fn(), { intensity: null, reps: '8',
+    boxes: Array.from({ length: 7 }, () => ({ val: '', empty: true })) })
+  const table = card.querySelector('.set-table')!
+  expect(table.querySelector('[data-c="int"], [data-c="weight"]')).toBeNull()
+  expect(Array.from(table.querySelectorAll('.actual-tag'), tag => tag.textContent)).toEqual(['实际', '实际'])
+  expect(Array.from(table.querySelectorAll('.actual-chip'), chip => chip.textContent)).toEqual(['10×8@2', '×7@7.5', '×8'])
+  expect(table.querySelector('.tone-off')?.textContent).toBe('×7@7.5')
+})
+
+it('keeps both empty prescription selectors available on editable exercises', async () => {
+  const card = await open(1, false, vi.fn(), { intensity: null, boxes: [{ val: '', empty: true }] })
+  expect(card.querySelector('[data-c="int"] select:enabled')).not.toBeNull()
+  expect(card.querySelector('[data-c="weight"] select:enabled')).not.toBeNull()
 })
 
 it('opens, focuses and closes a saved prescription without marking it dirty or autosaving', async () => {
@@ -192,4 +210,16 @@ it('marks a shared intensity and weight spanning several planned sets as one mer
   act(() => root.unmount()); root = createRoot(host)
   const single = await open(1, true)
   expect(single.querySelector<HTMLInputElement>('[data-guard-field="weight"]')!.dataset.uniform).toBeUndefined()
+})
+
+it('sizes logged per-set columns from the actual chips while both prescription inputs fit their tracks', async () => {
+  const boxes = Array.from({ length: 6 }, () => ({ val: '8', empty: false }))
+  api.logs.mockResolvedValue(boxes.map((_, set_index) => ({ plan_exercise_id: 'exercise', set_index,
+    weight_kg: '172.5', reps: 3, completed: true, rpe: '8.5' })))
+  const card = await open(6, true, vi.fn(), { intensityMode: 'per_set', intensityBoxes: boxes, weightMode: 'per_set' })
+  const band = card.querySelector<HTMLElement>('.set-band')!
+  expect(band.querySelectorAll('input[data-guard-field="intensity"]')).toHaveLength(6)
+  expect(band.querySelectorAll('input[data-guard-field="weight"]')).toHaveLength(6)
+  expect(band.querySelector('.actual-chip')?.textContent).toBe('172.5×3@8.5')
+  expect(band.style.gridTemplateColumns).toContain('repeat(6, min-content)')
 })

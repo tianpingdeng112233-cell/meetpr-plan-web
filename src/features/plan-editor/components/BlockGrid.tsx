@@ -39,14 +39,12 @@ interface Props {
   layout: BlockLayout
   onLayout: (layout: BlockLayout) => void
   dayProgress?: ReadonlyMap<string, DayProgress>
-  showActuals?: boolean
   actualsForRow?: (row: ExerciseRow) => ActualSet[] | null
   studentAddedByDay?: Map<string, StudentAddedExercise[]>
   exerciseName?: (id: string) => string
   addedVideoMarker?: (dayId: string | null | undefined, exerciseId: string) => ReactNode
   videoGroups: ReadonlyMap<string, VideoGroup>
   onOpenVideo: (videoId: string) => void
-  addedDayMarkers?: (day: DayCol) => ReactNode
   highlightedExerciseId?: string | null
   flashingExerciseId?: string | null
   highlightedVideo?: FeedbackEntry | null
@@ -136,7 +134,6 @@ interface BrickProps {
   weekNumber: number
   day: DayCol
   actuals: ActualSet[] | null
-  showActuals: boolean
   readOnly: boolean
   dragLocked: boolean
   selected: boolean
@@ -155,12 +152,12 @@ interface BrickProps {
   onDrag: (event: React.MouseEvent, weekNumber: number, day: DayCol, row: ExerciseRow) => void
 }
 
-const BlockBrick = memo(function BlockBrick({ row, weekNumber, day, actuals, showActuals, readOnly, dragLocked,
+const BlockBrick = memo(function BlockBrick({ row, weekNumber, day, actuals, readOnly, dragLocked,
   selected, aux, sectionStart, highlighted, flashing, videoHighlighted, dragging, drop, video, videoCount,
   pending, onOpenVideo, onSelectRow, onDrag }: BrickProps) {
   const name = fmt.exerciseName({ name: row.name, name_en: row.nameEn, custom: row.custom }) || S.common.unnamed
   const prescription = useMemo(() => shorthand(row), [row])
-  const actual = showActuals && !!actuals?.length
+  const actual = !!actuals?.length
   const recorded = useMemo(() => {
     if (!actuals?.length) return null
     return {
@@ -185,7 +182,7 @@ const BlockBrick = memo(function BlockBrick({ row, weekNumber, day, actuals, sho
       </span>
     </div>
   </>, [name, actual, recorded, actuals, row, summary, video, videoCount, pending, onOpenVideo])
-  return <div className={`block-brick${highlighted ? ' exercise-note-highlight' : ''}${flashing ? ' exercise-note-flash' : ''}${dragging ? ' brick-dragging' : ''}${drop ? ` brick-drop-${drop}` : ''}${actual ? ' actual-display' : ''}${showActuals && !actual ? ' prescribed-muted' : ''}${videoHighlighted ? ' video-highlight' : ''}${selected ? ' row-sel' : ''}${aux ? ' aux' : ''}${sectionStart ? ' section-start' : ''}`}
+  return <div className={`block-brick${highlighted ? ' exercise-note-highlight' : ''}${flashing ? ' exercise-note-flash' : ''}${dragging ? ' brick-dragging' : ''}${drop ? ` brick-drop-${drop}` : ''}${actual ? ' actual-display' : ''}${videoHighlighted ? ' video-highlight' : ''}${selected ? ' row-sel' : ''}${aux ? ' aux' : ''}${sectionStart ? ' section-start' : ''}`}
     data-drag-disabled={readOnly || dragLocked} onMouseDown={event => onDrag(event, weekNumber, day, row)}
     data-rowid={row.id} data-import-doubt={activeImportDoubts(row.importDoubts).length ? 'true' : undefined}
     data-locked={row.hasLogs} role="button" tabIndex={0} title={hint || `${name} ${summary}${row.hasLogs ? ' ✓' : ''}`} data-hint={hint || undefined}
@@ -196,7 +193,7 @@ const BlockBrick = memo(function BlockBrick({ row, weekNumber, day, actuals, sho
   </div>
 })
 
-type DayBrickProps = Pick<Props, 'showActuals' | 'readOnly' | 'actualsForRow' | 'rowTier' | 'videoGroups' | 'highlightedExerciseId' | 'flashingExerciseId' | 'onOpenVideo'> & {
+type DayBrickProps = Pick<Props, 'readOnly' | 'actualsForRow' | 'rowTier' | 'videoGroups' | 'highlightedExerciseId' | 'flashingExerciseId' | 'onOpenVideo'> & {
   weekNumber: number
   day: DayCol
   draggedId?: string
@@ -207,14 +204,14 @@ type DayBrickProps = Pick<Props, 'showActuals' | 'readOnly' | 'actualsForRow' | 
   dragBrick: BrickProps['onDrag']
 }
 
-const DayBricks = memo(function DayBricks({ weekNumber, day, actualsForRow, rowTier, videoGroups, readOnly, showActuals,
+const DayBricks = memo(function DayBricks({ weekNumber, day, actualsForRow, rowTier, videoGroups, readOnly,
   highlightedExerciseId, flashingExerciseId, draggedId, drop, highlightedVideoRow, selectedRows, onOpenVideo,
   selectBrick, dragBrick }: DayBrickProps) {
   const rows = useMemo(() => orderRowsForDisplay(day.rows, rowTier), [day.rows, rowTier])
   const dragLocked = useMemo(() => rows.some(row => row.hasLogs), [rows])
   return <>{rows.map((row, i) => {
     const group = videoGroups.get(row.id)
-    return <BlockBrick key={row.id} row={row} weekNumber={weekNumber} day={day} readOnly={readOnly} showActuals={!!showActuals}
+    return <BlockBrick key={row.id} row={row} weekNumber={weekNumber} day={day} readOnly={readOnly}
       actuals={actualsForRow?.(row) ?? null} dragLocked={dragLocked}
       highlighted={!!row.serverRowId && row.serverRowId === highlightedExerciseId}
       flashing={!!row.serverRowId && row.serverRowId === flashingExerciseId}
@@ -620,7 +617,7 @@ export function BlockGrid(props: Props) {
             onContextMenu={event => { if (day) props.onContext(event, week, day) }}
             onKeyDown={event => { if (day && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) { event.preventDefault(); const bounds = event.currentTarget.getBoundingClientRect(); props.onContext({ preventDefault() {}, clientX: bounds.left + 16, clientY: bounds.top + 24 } as React.MouseEvent, week, day); return }; if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); event.stopPropagation(); event.currentTarget.click() } }}>
             {editing && day ? props.renderDay(week, day, cell.dx, cell.dayNumber ?? cells.filter(c => c.day && c.day.dow < day.dow).length + 1) : <>
-              <div className="block-date"><span>{cell.dayNumber ? `D${cell.dayNumber} · ${day?.dateLabel}` : day?.dateLabel}</span>{day?.shiftBadge && <span data-shift-badge="">{S.editor.shifted}</span>}{progress && <DayProgressBadge progress={progress} />}{day && props.feedbackDayMarker?.(day)}{day && !props.showActuals && props.addedDayMarkers?.(day)}</div>
+              <div className="block-date"><span>{cell.dayNumber ? `D${cell.dayNumber} · ${day?.dateLabel}` : day?.dateLabel}</span>{day?.shiftBadge && <span data-shift-badge="">{S.editor.shifted}</span>}{progress && <DayProgressBadge progress={progress} />}{day && props.feedbackDayMarker?.(day)}</div>
               {props.showRestDays && day && <button type="button" data-day-menu className="block-day-menu" aria-label={S.editor.dayMenu} onClick={event => { event.stopPropagation(); props.onContext(event, week, day) }}>···</button>}
               {resting && <div className="block-rest"><span aria-hidden="true">—</span><strong>{S.editor.restDay}</strong>{!!day?.rows.length && <small>{S.editor.retainedActions(day.rows.length)}</small>}</div>}
               {day && !resting && rows.length === 0 && !props.readOnly && <span className="block-empty">
@@ -628,13 +625,13 @@ export function BlockGrid(props: Props) {
                   <path d="M5 1v8M1 5h8" />
                 </svg>
               </span>}
-              {day && !resting && <DayBricks weekNumber={week.num} day={day} readOnly={props.readOnly} showActuals={props.showActuals}
+              {day && !resting && <DayBricks weekNumber={week.num} day={day} readOnly={props.readOnly}
                 actualsForRow={props.actualsForRow} rowTier={props.rowTier} videoGroups={videoGroups}
                 highlightedExerciseId={props.highlightedExerciseId} flashingExerciseId={props.flashingExerciseId}
                 draggedId={brickDrag?.row.id} drop={brickDrag?.drop} highlightedVideoRow={props.highlightedVideo?.rowId}
                 selectedRows={selectedCount ? props.selectedRows : undefined}
                 onOpenVideo={props.onOpenVideo} selectBrick={selectBrick} dragBrick={dragBrick} />}
-              {props.showActuals && day?.serverDayId && props.studentAddedByDay?.get(day.serverDayId)?.map(added => <div key={added.exerciseId}
+              {day?.serverDayId && props.studentAddedByDay?.get(day.serverDayId)?.map(added => <div key={added.exerciseId}
                 className={`block-brick student-added-brick${props.highlightedVideo?.dayId === day.serverDayId && props.highlightedVideo?.addedExerciseId === added.exerciseId ? ' video-highlight' : ''}`}
                 data-student-added={added.exerciseId} onMouseDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}>
                 <span>{props.exerciseName?.(added.exerciseId) ?? added.exerciseId} <small>{S.block.added}</small></span><div className="block-brick-summary"><code>{actualShorthand(null, added.sets)}</code><span className="block-brick-status"><span>✓</span>{props.addedVideoMarker?.(day.serverDayId, added.exerciseId)}</span></div>

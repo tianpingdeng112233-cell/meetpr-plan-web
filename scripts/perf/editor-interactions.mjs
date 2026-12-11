@@ -158,7 +158,7 @@ async function scenario(browser, session, students, plans, size, rate, only, cap
         .filter({hasText:students[i].alias ?? students[i].display_name}).waitFor({state:'attached'})
       await cycle.waitFor();await day(1).waitFor()
     }
-    const groups=only?[only]:['view','type','cell','button','menu']
+    const groups=only?[only]:['view','type','cell','menu']
     for (const group of groups) {
       if (capture) {
         await cdp.send('Performance.enable')
@@ -218,13 +218,6 @@ async function scenario(browser, session, students, plans, size, rate, only, cap
           await column.locator('select').waitFor()
           await page.keyboard.press('Tab')
           await column.locator('select').waitFor({state:'detached'})
-        }
-      } else {
-        const button=page.locator('.show-actuals').first()
-        for(let i=0;i<20;i++) {
-          const before=await button.getAttribute('aria-checked')
-          await click(group,'actuals',button)
-          if (await button.getAttribute('aria-checked')===before) throw Error('Button postcondition failed')
         }
       }
       if (capture) {
@@ -296,7 +289,7 @@ async function main() {
     for(const [size,plans] of fixtures) for(const rate of [1,4]) {
       const result=await scenario(browser,session,students,plans,size,rate)
       output.groups.push(result)
-      for(const group of ['view','type','cell','button','menu']) {
+      for(const group of ['view','type','cell','menu']) {
         const samples=result.items.filter(s=>s.group===group), values=samples.map(s=>s.ms)
         if(values.length<20) throw Error('Too few samples: '+group)
         const p95=q(values,.95)
