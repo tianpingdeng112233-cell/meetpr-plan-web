@@ -82,6 +82,7 @@ button{cursor:pointer}
 .dl.today{color:var(--ink);font-weight:700;background:#FCEFC4;border-radius:3px}
 .day{height:18px;border-radius:4px}
 .day.train{cursor:pointer}
+.day:disabled{cursor:default}
 .day.done{background:#5DB585}
 .day.miss{background:#E39C95}
 .day.due{background:#FFF6D6;box-shadow:inset 0 0 0 1.5px var(--ink)}

@@ -42,7 +42,7 @@ const phrases = {
   plan: ['未到', '未到', 'Upcoming'],
   rest: ['休息', '休息', 'Rest'],
   session: ['第 {0} 周第 {1} 练', '第 {0} 週第 {1} 練', 'Week {0}, session {1}'],
-  open: ['在计划编排里打开', '在計畫編排裡開啟', 'Open in plan editor'],
+  open: ['在计划工作台里打开', '在課表工作台裡開啟', 'Open in plan workspace'],
   request: ['新申请', '新申請', 'New request'],
   submitted: ['提交了邀请码', '提交了邀請碼', 'submitted an invite code'],
   current: ['（本月）', '（本月）', ' (this month)'],

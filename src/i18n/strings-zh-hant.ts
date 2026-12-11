@@ -861,8 +861,8 @@ const hantStats = {
         e1rmBackend: "e1RM \u00B7 \u5F8C\u7AEF\u6EFE\u52D5\u503C", registered1rm: "\u767B\u8A18 1RM", weightRatioE1rm: (weight: number) => `${weight} \u00F7 e1RM`, playSetVideo: "\u64AD\u653E\u8A72\u7D44\u5F71\u7247", allStudents: "\u5168\u90E8\u5B78\u54E1",
         pending: "\u5F85\u6392", attention: "\u9700\u95DC\u6CE8", overview: "\u5B78\u54E1\u7E3D\u89BD", filter: "\u5B78\u54E1\u7BE9\u9078", levelWeight: "\u7D1A\u5225 / \u9AD4\u91CD",
         fourWeekTraining: "\u8FD1 4 \u9031\u8A13\u7DF4", sessionUnit: "\u7DF4", completionRate: "\u5B8C\u6210\u7387", weeklyVolume: "\u9031\u7E3D\u91CF", meetDistance: "\u8DDD\u8CFD", nextWeekPlan: "\u4E0B\u9031\u8AB2\u8868", pendingVideos: "\u5F85\u770B\u5F71\u7247", unreadMessages: "\u672A\u8B80\u8A0A\u606F",
-        openPendingVideos: (name: string) => `\u958B\u555F${name}\u7684\u8AB2\u8868\u7DE8\u6392\uFF0C\u64AD\u653E\u7B2C\u4E00\u6BB5\u5F85\u770B \u2192`,
-        openUnreadMessages: (name: string) => `\u958B\u555F${name}\u7684\u8AB2\u8868\u7DE8\u6392\uFF0C\u5C55\u958B\u804A\u5929 \u2192`, notRegistered: "\u672A\u5831\u540D",
+        openPendingVideos: (name: string) => `\u958B\u555F${name}\u7684\u8AB2\u8868\u5DE5\u4F5C\u53F0\uFF0C\u64AD\u653E\u7B2C\u4E00\u6BB5\u5F85\u770B \u2192`,
+        openUnreadMessages: (name: string) => `\u958B\u555F${name}\u7684\u8AB2\u8868\u5DE5\u4F5C\u53F0\uFF0C\u5C55\u958B\u804A\u5929 \u2192`, notRegistered: "\u672A\u5831\u540D",
         planned: "\u5DF2\u6392", planNextWeek: "\u6392\u4E0B\u9031 \u21B5", noMatchingStudents: "\u66AB\u7121\u7B26\u5408\u689D\u4EF6\u7684\u5B78\u54E1", dashboard: "\u5B78\u54E1\u770B\u677F",
         recentTraining: "\u25CF \u6700\u8FD1\u8A13\u7DF4", profile: "\u756B\u50CF", weightClassMissing: "\u672A\u586B\u7D1A\u5225", noCompetition: "\u66AB\u7121\u5099\u8CFD\u8AB2\u8868", noInjury: "\u7121\u50B7\u75C5\u5099\u8A3B",
         lastFourWeeks: "\u8FD1 4 \u9031", attendance: (days: number) => `\u51FA\u52E4 ${days} \u5929`, completion: (rate: string) => `\u5B8C\u6210\u7387 ${rate}`,
@@ -958,7 +958,7 @@ const hantWorkspace = {
     squatStyleHigh: "\u9AD8\u69D3", squatStyleLow: "\u4F4E\u69D3", deadliftConventional: "\u50B3\u7D71", deadliftSumo: "\u76F8\u64B2",
     deadliftBoth: "\u50B3\u7D71/\u76F8\u64B2", benchNarrow: "\u7A84\u8DDD", benchStandard: "\u6A19\u6E96", benchWide: "\u5BEC\u8DDD",
     nav: {
-        overview: "\u7E3D\u89BD", overviewShort: "\u7E3D", editor: "\u8AB2\u8868\u7DE8\u6392", editorShort: "\u7DE8",
+        overview: "\u7E3D\u89BD", overviewShort: "\u7E3D", editor: "\u8AB2\u8868\u5DE5\u4F5C\u53F0", editorShort: "\u8AB2",
         catalog: "\u52D5\u4F5C\u5EAB", catalogShort: "\u52D5", requests: "\u5B78\u54E1\u7533\u8ACB", requestsShort: "\u7533", tracking: "\u8FFD\u8E64", trackingShort: "\u8FFD",
     },
     shortcuts: {
@@ -990,7 +990,7 @@ const hantWorkspace = {
         overviewKeywords: "\u5B78\u54E1 \u770B\u677F board", editorKeywords: "\u8AB2\u8868 \u7DE8\u6392\u5668 editor",
         catalogKeywords: "\u52D5\u4F5C catalog",
         requestsKeywords: "\u7533\u8ACB request", trackingKeywords: "\u8CC7\u6599 \u5716\u8868 tracking analytics",
-        studentOpen: "\u5B78\u54E1 \u00B7 \u958B\u555F\u8AB2\u8868\u7DE8\u6392", screenJump: "\u87A2\u5E55 \u00B7 \u8DF3\u8F49", exerciseOpen: "\u52D5\u4F5C \u00B7 \u958B\u555F\u8A73\u60C5",
+        studentOpen: "\u5B78\u54E1 \u00B7 \u958B\u555F\u8AB2\u8868\u5DE5\u4F5C\u53F0", screenJump: "\u87A2\u5E55 \u00B7 \u8DF3\u8F49", exerciseOpen: "\u52D5\u4F5C \u00B7 \u958B\u555F\u8A73\u60C5",
         title: "\u547D\u4EE4\u9762\u677F", placeholder: "\u8DF3\u8F49\u5B78\u54E1\u3001\u87A2\u5E55\u6216\u52D5\u4F5C\u2026", search: "\u641C\u5C0B\u547D\u4EE4", empty: "\u6C92\u6709\u5339\u914D\u7684\u547D\u4EE4",
         selectHint: "\u2191\u2193 \u9078\u64C7", executeHint: "\u21B5 \u57F7\u884C", closeHint: "Esc \u95DC\u9589",
     },

@@ -490,7 +490,7 @@ describe('PlanWorkspace editor remount', () => {
       await act(async () => { root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle() })
       expect(host.querySelector('[data-testid="current-student"]')?.textContent).toBe('second')
       expect(api.markPlanViewed).not.toHaveBeenCalled()
-      expect(host.querySelector('.coach-nav-item.active')?.textContent).toContain('计划编排')
+      expect(host.querySelector('.coach-nav-item.active')?.textContent).toContain('计划工作台')
     } finally { window.history.replaceState(null, '', '/') }
   })
 
@@ -1206,7 +1206,7 @@ describe('PlanWorkspace editor remount', () => {
     expect(host.querySelector('[data-testid="editor-note"]')).toBeNull()
 
     await act(async () => {
-      clickButton(host, '计划编排')
+      clickButton(host, '计划工作台')
       await settle()
     })
 
@@ -1253,7 +1253,7 @@ describe('PlanWorkspace editor remount', () => {
     if (stored) localStorage.setItem('mpw.coachView', stored)
     api.getPlan.mockResolvedValue(plan('启动计划'))
     await act(async () => { root.render(<PlanWorkspace me={me} onLogout={() => {}} />); await settle() })
-    expect(host.querySelector('.coach-nav-item.active')?.textContent).toContain('计划编排')
+    expect(host.querySelector('.coach-nav-item.active')?.textContent).toContain('计划工作台')
     await act(async () => { clickNav(host, '总览'); await settle() })
     expect(localStorage.getItem('mpw.coachView')).toBe(stored)
   })
@@ -1309,7 +1309,7 @@ describe('PlanWorkspace editor remount', () => {
     for (let visit = 0; visit < 2; visit++) {
       await act(async () => { clickNav(host, '总览'); await settle() })
       expect(host.querySelector('.overview-invitation')?.textContent).toContain('INVITE')
-      await act(async () => { clickNav(host, '计划编排'); await settle() })
+      await act(async () => { clickNav(host, '计划工作台'); await settle() })
     }
     expect(api.meRequest).toHaveBeenCalledTimes(1)
     expect(api.getInviteCodes).toHaveBeenCalledTimes(1)
@@ -1324,7 +1324,7 @@ describe('PlanWorkspace editor remount', () => {
   it('033 visits all five tour targets and saves completion before closing', async () => {
     api.refreshCoachStudents.mockResolvedValue([])
     await act(async () => { root.render(<PlanWorkspace me={me} tourPending onLogout={() => {}} />); await settle() })
-    const headings = ['总览', '计划编排', '动作库', '追踪', '先邀请学员']
+    const headings = ['总览', '计划工作台', '动作库', '追踪', '先邀请学员']
     for (let i = 0; i < headings.length; i++) {
       const tour = host.querySelector('[role="dialog"][aria-label="首次引导"]')!
       expect(tour?.querySelector('h3')?.textContent).toBe(headings[i])
@@ -1360,7 +1360,7 @@ describe('PlanWorkspace editor remount', () => {
     expect(host.querySelector('.overview-invite [role="alert"]')).not.toBeNull()
     await act(async () => { host.querySelector<HTMLButtonElement>('.overview-invite [role="alert"] button')!.click(); await settle() })
     expect(host.querySelector('.overview-invitation')?.textContent).toContain('INVITE')
-    await act(async () => { clickNav(host, '计划编排'); await settle() })
+    await act(async () => { clickNav(host, '计划工作台'); await settle() })
     await act(async () => { clickNav(host, '总览'); await settle() })
     expect(api.meRequest).toHaveBeenCalledTimes(2)
     expect(api.getInviteCodes).toHaveBeenCalledTimes(2)
@@ -1425,7 +1425,7 @@ describe('PlanWorkspace editor remount', () => {
     await act(async () => { clickButton(banners, '定位'); await settle() })
     expect(api.captureEditorProps.mock.lastCall![0].dayIntent.token).not.toBe(token)
     await act(async () => { clickNav(host, '总览'); await settle() })
-    await act(async () => { clickNav(host, '计划编排'); await settle() })
+    await act(async () => { clickNav(host, '计划工作台'); await settle() })
     expect(host.querySelector('.training-alert-banners')).toBeNull()
   })
 
@@ -1655,7 +1655,7 @@ describe('PlanWorkspace editor remount', () => {
     await act(async () => { clickNav(host, '追踪'); await settle() })
     expect(host.querySelector('.student-select')?.textContent).toBe(bindRequest.display_name)
     expect(host.querySelector('.preview-invite')).toBeNull()
-    await act(async () => { clickNav(host, '计划编排'); await settle() })
+    await act(async () => { clickNav(host, '计划工作台'); await settle() })
     expect(host.querySelector('.preview-content')).toBeNull()
     expect(host.querySelector('.plan-context-bar')?.textContent).toContain(bindRequest.display_name)
   })
@@ -1725,7 +1725,7 @@ describe('PlanWorkspace editor remount', () => {
     expect(host.querySelector('[data-testid="editor-note"]')?.textContent).toBe('首位学员仍可编辑')
     expect(host.textContent).not.toContain('无法连接后端')
     expect(host.querySelector('.coach-statusbar')?.textContent).not.toContain('待排')
-    const studentTab = [...host.querySelectorAll('button')].find((item) => item.firstElementChild?.textContent === '计划编排')
+    const studentTab = [...host.querySelectorAll('button')].find((item) => item.firstElementChild?.textContent === '计划工作台')
     expect(studentTab?.querySelector('.coach-nav-badge')).toBeNull()
   }, 15_000)
 
@@ -2226,7 +2226,7 @@ describe('PlanWorkspace editor remount', () => {
     })
     expect(host.querySelectorAll('.coach-nav-item')).toHaveLength(4)
     expect([...host.querySelectorAll('.coach-nav-item')].map((item) => item.firstElementChild?.textContent)).toEqual([
-      '总览', '计划编排', '动作库', '追踪',
+      '总览', '计划工作台', '动作库', '追踪',
     ])
     expect(api.listConversations).not.toHaveBeenCalled()
 
@@ -2382,7 +2382,7 @@ describe('PlanWorkspace editor remount', () => {
       resolveStale([chatConversation(1)])
       await settle()
     })
-    const messagesTab = [...host.querySelectorAll('button')].find((item) => item.firstElementChild?.textContent === '计划编排')
+    const messagesTab = [...host.querySelectorAll('button')].find((item) => item.firstElementChild?.textContent === '计划工作台')
     expect(messagesTab?.querySelector('.coach-nav-badge')).toBeNull()
   }, 15_000)
 

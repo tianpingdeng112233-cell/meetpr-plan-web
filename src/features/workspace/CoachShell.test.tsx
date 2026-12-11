@@ -116,7 +116,7 @@ describe('CoachShell', () => {
   it('switches navigation with exactly one highlighted item', async () => {
     await act(async () => { root.render(<ShellHarness />) })
     expect(host.querySelectorAll('.coach-nav-item.active')).toHaveLength(1)
-    expect(host.querySelector('.coach-nav-item.active')?.firstElementChild?.textContent).toBe('计划编排')
+    expect(host.querySelector('.coach-nav-item.active')?.firstElementChild?.textContent).toBe('计划工作台')
 
     await act(async () => { navButton(host, '动作库').click() })
 
@@ -136,8 +136,8 @@ describe('CoachShell', () => {
       root.render(<ShellHarness unreadCount={5} overviewItems={overviewItems} videoCount={3} exerciseCount={1} />)
     })
 
-    expect(navButton(host, '计划编排').querySelector('.coach-nav-badge.danger')?.textContent).toBe('8')
-    expect(navButton(host, '计划编排').querySelector('.coach-nav-badge')?.getAttribute('aria-label'))
+    expect(navButton(host, '计划工作台').querySelector('.coach-nav-badge.danger')?.textContent).toBe('8')
+    expect(navButton(host, '计划工作台').querySelector('.coach-nav-badge')?.getAttribute('aria-label'))
       .toBe('5 条未读，3 段待看视频')
     expect(navButton(host, '总览').querySelector('.coach-nav-badge.danger')?.textContent).toBe('2')
     expect(navButton(host, '动作库').querySelector('.coach-nav-badge.muted')?.textContent).toBe('1')
@@ -205,9 +205,9 @@ describe('CoachShell', () => {
     expect(navigation.classList.contains('collapsed')).toBe(true)
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(window.localStorage.getItem('meetpr:sidebar:coach-shell')).toBe('true')
-    const messages = navigation.querySelector<HTMLButtonElement>('[title="计划编排"]')!
-    expect(messages.textContent).toContain('编')
-    expect(messages.getAttribute('aria-label')).toBe('计划编排，5 条未读，0 段待看视频')
+    const messages = navigation.querySelector<HTMLButtonElement>('[title="计划工作台"]')!
+    expect(messages.textContent).toContain('计')
+    expect(messages.getAttribute('aria-label')).toBe('计划工作台，5 条未读，0 段待看视频')
     expect(messages.querySelector('.coach-nav-badge.danger')?.textContent).toBe('5')
     expect(messages.querySelector('.coach-nav-badge.danger')?.getAttribute('aria-hidden')).toBe('true')
 
