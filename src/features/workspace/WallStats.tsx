@@ -86,12 +86,13 @@ export function WallStats({
       names.length > 2
         ? w('group', names.slice(0, 2).join(resolveLocale() === 'en' ? ', ' : '、'), names.length)
         : names.join(resolveLocale() === 'en' ? ', ' : '、')
-    const size = Math.min(width, Math.max(54, label.length * 12 + 20))
+    const dotSize = people.length > 1 ? 16 : 8
+    const size = Math.min(width, Math.max(54, label.length * 12 + dotSize + 12))
     const at = x(date)
     const ideal = Math.min(at, width - size)
     const lane = rights[0] <= ideal ? 0 : rights[1] <= ideal ? 1 : Number(rights[1] < rights[0])
     rights[lane] = Math.max(ideal, rights[lane]) + size + 3
-    return { date, people, names, label, at, size, lane, start: 0 }
+    return { date, people, names, label, at, size, dotSize, lane, start: 0 }
   })
   for (const lane of [0, 1]) {
     const items = markers.filter((m) => m.lane === lane)
@@ -196,11 +197,11 @@ export function WallStats({
             </span>
           ))}
           {!groups.length && <span className="none">{w('noMeets')}</span>}
-          {markers.map(({ date, people, names, label, size, at, lane, start }) => {
+          {markers.map(({ date, people, names, label, size, dotSize, lane, start }) => {
             const bottom = 25 + lane * 34
             return (
               <div key={date}>
-                <i className="stem" style={{ left: at, bottom: 16, height: bottom - 9 }} />
+                <i className="stem" style={{ left: start + dotSize / 2, bottom: 16, height: bottom + 14 - 16 }} />
                 <button
                   className={'mt ' + (people.length > 1 ? 'multi' : '')}
                   style={{ left: start, bottom, width: size, transform: 'none', overflow: 'hidden' }}
@@ -208,7 +209,7 @@ export function WallStats({
                   onClick={() => (people.length === 1 ? locate(people[0].id) : onFilter(date))}
                 >
                   <span>
-                    <i className="dot" />
+                    <i className="dot" aria-hidden="true">{people.length > 1 ? people.length : null}</i>
                     {label}
                   </span>
                   <small>{wallDate(date)}</small>
