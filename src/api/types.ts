@@ -361,6 +361,7 @@ export type MessagesQuery =
   | { mode: 'before'; seq: number; limit?: number }
 
 export interface PlanResponse {
+  group?: { id: string; name: string; position: number; size: number } | null
   /** Optional on older servers; breaks ties between blocks with the same start date. */
   published_at?: string | null
   id: string

@@ -1,3 +1,6 @@
+import type { GroupBlock } from '../../api/plans'
+import type { PlanResponse } from '../../api/types'
+import { afterPlan, meetStart, overlapWeeks, scheduleBlocks, type BlockRow } from './blockDates'
 import { ApiException } from '../../api/client'
 import { useVip } from '../vip/context'
 import { planOverlapMessage } from '../plan-editor/planOverlap'
@@ -54,11 +57,14 @@ const primaryButton: CSSProperties = {
 
 export interface BlockPlanSettings { name: string; weeks: number; startDate: string; weekdays: number[] }
 
-export function NewPlanDialog({ open, studentName, onClose, onCreate, settings, initialStartDate, traineeId, exerciseIndex, onImported, calendarLocked = false, calendarLockedHint, weeksLocked = false }: {
+export function NewPlanDialog({ plans = [], competitionDate, onCreateGroup, open, studentName, onClose, onCreate, settings, initialStartDate, traineeId, exerciseIndex, onImported, calendarLocked = false, calendarLockedHint, weeksLocked = false }: {
   open: boolean
   studentName: string
   onClose: () => void
   onCreate: (name: string, weeks: number, startDate: string, anchorWeekday: number, weekdays: number[]) => Promise<void>
+  plans?: PlanResponse[]
+  competitionDate?: string | null
+  onCreateGroup?: (name: string, blocks: GroupBlock[], weekdays: number[]) => Promise<void>
   traineeId?: string
   exerciseIndex?: ExerciseIndex | null
   onImported?: (result: ImportedPlan) => void | Promise<void>
@@ -80,6 +86,15 @@ export function NewPlanDialog({ open, studentName, onClose, onCreate, settings, 
     void getImportStatus(traineeId).then(status => { if (live) setImportStatus(status) }).catch(() => {})
     return () => { live = false }
   }, [open, traineeId, !!settings, paidVersion])
+  const copy = S.workspace.blocks
+  const published = plans.filter(plan => plan.status === 'published')
+  const latest = published.reduce<PlanResponse | undefined>((last, plan) => !last || plan.end_date > last.end_date ? plan : last, undefined)
+  const [rows, setRows] = useState<BlockRow[]>([])
+  const [groupName, setGroupName] = useState('')
+  const [backwards, setBackwards] = useState(false)
+  const [manualMeet, setManualMeet] = useState<string | undefined>()
+  const meet = manualMeet ?? competitionDate ?? ''
+  const changeRow = (i: number, patch: Partial<BlockRow>) => setRows(prev => prev.map((r,j) => i === j ? { ...r, ...patch } : r))
   const [name, setName] = useState(S.workspace.dialogs.newPlan)
   const [weeks, setWeeks] = useState(4)
   const [days, setDays] = useState<number[]>([0, 2, 4, 5])
@@ -92,12 +107,13 @@ export function NewPlanDialog({ open, studentName, onClose, onCreate, settings, 
   useEffect(() => registerReloadBlocker(() => reloadBlockedRef.current), [])
   useEffect(() => {
     if (!open) return
-    setName(settings?.name ?? S.workspace.dialogs.newPlan)
+    setName(settings?.name ?? copy.initial)
+    setRows([{ name: copy.initial, weeks: 4 }]); setGroupName(''); setBackwards(false); setManualMeet(undefined)
     setWeeks(settings?.weeks ?? 4)
     const firstDay = initialStartDate ? weekdayIndex(initialStartDate) : 0
     setDays(settings?.weekdays ?? [0, 2, 4, 5].map(day => (day + firstDay) % 7))
     setFirst(settings?.weekdays[0] ?? firstDay)
-    setStartDate(settings?.startDate ?? initialStartDate ?? defaultFirstDate(0))
+    setStartDate(settings?.startDate ?? initialStartDate ?? (latest ? afterPlan(latest.end_date, 0) : defaultFirstDate(0)))
     setCreating(false); setError('')
   }, [open])
   if (!open) return null
@@ -109,10 +125,19 @@ export function NewPlanDialog({ open, studentName, onClose, onCreate, settings, 
     traineeId={traineeId} studentName={studentName} status={importStatus} exerciseIndex={exerciseIndex}
     onCreated={onImported} onClose={onClose} tabs={tabs} onRemainingChange={remaining => setImportStatus(prev => prev ? { ...prev, remaining_today: remaining } : prev)} />
   const ordered = orderedWeekdays(days, first)
-  const valid = name.trim().length > 0 && days.length > 0 && !!startDate
+  const total = rows.reduce((sum,row) => sum + row.weeks, 0)
+  const start = backwards ? (meet ? meetStart(meet, first, total) : '') : startDate
+  const blocks = scheduleBlocks(start, rows)
+  const conflicts = blocks.map(block => published.flatMap(plan => {
+    const weeks = overlapWeeks(block, plan)
+    return weeks ? [copy.clash(plan.name, weeks)] : []
+  }))
+  const valid = !settings ? !!blocks.length && days.length > 0 && weekdayIndex(start) === first
+    && rows.every(row => row.name.trim()) && (rows.length === 1 || (!!groupName.trim() && !!onCreateGroup)) && conflicts.every(list => !list.length)
+    : name.trim().length > 0 && days.length > 0 && !!startDate
     && (calendarLocked || weekdayIndex(startDate) === first || (settings?.startDate === startDate && settings.weekdays[0] === first))
-  const title = settings ? S.block.settings : S.workspace.dialogs.newPlanTitle
-  const chooseFirst = (value: number) => { setFirst(value); if (!calendarLocked) setStartDate(defaultFirstDate(value)) }
+  const title = settings ? S.block.settings : copy.title
+  const chooseFirst = (value: number) => { setFirst(value); if (!calendarLocked) setStartDate(!settings && latest ? afterPlan(latest.end_date, value) : defaultFirstDate(value)) }
   return <div onMouseDown={() => { if (!creating) onClose() }} style={overlay}>
     <form role="dialog" aria-modal="true" aria-label={title} className="block-plan-dialog" onMouseDown={event => event.stopPropagation()}
       onKeyDown={event => { if (event.key === 'Escape' && !creating) onClose() }}
@@ -120,33 +145,54 @@ export function NewPlanDialog({ open, studentName, onClose, onCreate, settings, 
         event.preventDefault()
         if (!valid || creating) return
         setCreating(true); setError('')
-        void onCreate(name.trim(), weeks, startDate, weekdayIndex(startDate) + 1, ordered).catch((reason: unknown) => {
+        const request = settings ? onCreate(name.trim(), weeks, startDate, weekdayIndex(startDate) + 1, ordered)
+          : rows.length === 1 ? onCreate(blocks[0].name, total, start, first + 1, ordered)
+          : onCreateGroup!(groupName.trim(), blocks, ordered)
+        void request.catch((reason: unknown) => {
           if (enforced && reason instanceof ApiException && reason.code === 'ENTITLEMENT_REQUIRED') return
           setError(planOverlapMessage(reason) ?? (reason instanceof Error && reason.message === 'PATTERN_CONFLICT' ? S.block.patternConflict : reason instanceof Error && reason.message === 'PATTERN_STORAGE_FAILED' ? S.block.patternFailed : settings ? S.block.settingsFailed : S.workspace.dialogs.createFailed))
         }).finally(() => setCreating(false))
-      }} style={{ ...panel, width: importStatus?.enabled ? 620 : 540, borderRadius: 14 }}>
+      }} style={{ ...panel, maxHeight: 'calc(100vh - 40px)', overflowY: 'auto', width: settings ? 540 : 620, borderRadius: 14 }}>
       <div className="import-title"><h3 style={{ margin: 0, fontSize: 20 }}>{title}</h3>{tabs}</div>
       <div style={{ color: 'var(--fg-tertiary)', fontSize: 12 }}>{S.workspace.dialogs.studentPrefix}{studentName}</div>
-      <div className="block-plan-name-weeks" style={{ display: 'grid', gridTemplateColumns: '1fr' }}>
+      {settings ? <div className="block-plan-name-weeks" style={{ display: 'grid', gridTemplateColumns: '1fr' }}>
         <label><span style={calendarFieldLabel}>{S.workspace.dialogs.planName}</span>
           <input autoFocus value={name} disabled={!!settings || creating} onChange={event => setName(event.target.value)} style={calendarInputStyle} /></label>
         <fieldset disabled={creating || weeksLocked}><legend>{S.block.weeks}</legend>
           <div className="block-week-options">{Array.from({ length: 10 }, (_, i) => i + 3).map(value => <button type="button" key={value} aria-pressed={weeks === value} onClick={() => setWeeks(value)}>{value}</button>)}</div>
           {settings && (weeks < 3 || weeks > 12) && <small>{S.common.countWeeks(weeks)}</small>}
         </fieldset>
-      </div>
+      </div> : <>
+        {rows.length > 1 && <label>{copy.group}<input required maxLength={60} value={groupName} disabled={creating} onChange={e => setGroupName(e.target.value)} style={calendarInputStyle} /></label>}
+        <fieldset disabled={creating}><legend>{rows.length > 1 ? copy.list(rows.length) : S.block.cycle}</legend>
+          {rows.map((row,i) => <div className="cycle-row" key={i}><small>{i+1}</small>
+            <input aria-label={copy.name + ' ' + (i+1)} placeholder={copy.name} maxLength={60} required value={row.name} onChange={e => changeRow(i,{name:e.target.value})} style={calendarInputStyle} />
+            <div className="cycle-step"><button type="button" disabled={row.weeks <= 3} onClick={() => changeRow(i,{weeks:row.weeks-1})}>−</button>{S.common.countWeeks(row.weeks)}<button type="button" disabled={row.weeks >= 12} onClick={() => changeRow(i,{weeks:row.weeks+1})}>＋</button></div>
+            {rows.length > 1 && <button type="button" aria-label={S.common.delete + ' ' + (i+1)} onClick={() => setRows(rows.filter((_,j) => i !== j))}>×</button>}
+          </div>)}
+          <button type="button" className="cycle-add" disabled={!onCreateGroup || rows.length >= 6} onClick={() => setRows([...rows,{name:'',weeks:4}])}>{copy.add}{rows.length === 1 && <small>{copy.hint}</small>}</button>
+        </fieldset>
+      </>}
       <WeekdayPicker days={days} first={first} disabled={creating} onDaysChange={setDays} onFirstChange={chooseFirst} />
-      <label className="block-first-date"><span style={calendarFieldLabel}>{S.block.firstDate}</span>
+      {!settings && <fieldset disabled={creating}><legend>{copy.first}</legend>
+        <div className="block-first-days">{latest && <button type="button" aria-pressed={!backwards} onClick={() => setBackwards(false)}>{copy.after(latest.name)}</button>}
+          <button type="button" aria-pressed={backwards} onClick={() => setBackwards(latest ? true : !backwards)}>{copy.backwards}</button></div></fieldset>}
+      {backwards ? <label>{copy.meet}<input type="date" value={meet} disabled={creating} onChange={e => setManualMeet(e.target.value)} style={calendarInputStyle} /></label> : <label className="block-first-date">{settings && <span style={calendarFieldLabel}>{S.block.firstDate}</span>}
         <input type="date" aria-label={S.block.firstDate} value={startDate} title={calendarLocked ? calendarLockedHint : undefined} disabled={calendarLocked || creating}
           onChange={event => { setStartDate(event.target.value); setError('') }} style={calendarInputStyle} />
-      </label>
-      {startDate && !calendarLocked && !valid && weekdayIndex(startDate) !== first && <p role="alert">{S.block.invalidDate}</p>}
-      <p className="block-schedule-hint">{S.block.dateHint}<br />{S.block.ends(mmdd(planEndISO(startDate, weeks)), weeks, weeks * days.length)}</p>
+      </label>}
+      {!backwards && startDate && !calendarLocked && !valid && weekdayIndex(startDate) !== first && <p role="alert">{S.block.invalidDate}</p>}
+      {settings ? <><p className="block-schedule-hint">{S.block.dateHint}<br />{S.block.ends(mmdd(planEndISO(startDate, weeks)), weeks, weeks * days.length)}</p>
       <div className="block-pattern-preview">{ordered.map((day, index) => <span key={day}>D{index + 1} {S.common.weekdaysMondayFirst[day]}</span>)}</div>
+      </> : <>
+        <div className="cycle-preview">{blocks.map((block,i) => <span className={conflicts[i].length ? 'bad' : ''} key={i}><b>{block.name || copy.unnamed}</b> {block.start_date.slice(5)} → {block.end_date.slice(5)}</span>)}{backwards && meet && <strong>{copy.meetBadge} {meet.slice(5)}</strong>}</div>
+        {[...new Set(conflicts.flat())].map(message => <p className="cycle-warning" role="alert" key={message}>{message}</p>)}
+        <p className="block-schedule-hint">{copy.summary(rows.length,total,total*days.length)}</p>
+      </>}
       {error && <div role="alert" style={{ color: 'var(--brand-red)', fontSize: 12 }}>{error}</div>}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
         <button type="button" disabled={creating} onClick={onClose} style={secondaryButton}>{S.common.cancel}</button>
-        <button type="submit" disabled={!valid || creating} style={{ ...primaryButton, opacity: !valid || creating ? 0.55 : 1 }}>{creating ? S.editor.saving : settings ? S.editor.apply : S.workspace.dialogs.createPlan}</button>
+        <button type="submit" disabled={!valid || creating} style={{ ...primaryButton, opacity: !valid || creating ? 0.55 : 1 }}>{creating ? S.editor.saving : settings ? S.editor.apply : copy.create(rows.length)}</button>
       </div>
     </form>
   </div>

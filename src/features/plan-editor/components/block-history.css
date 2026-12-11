@@ -312,3 +312,27 @@
 .rail-meets li :is(time, b, small) { font-family:var(--font-mono); white-space:nowrap; }
 .rail-meets li :is(b, small) { text-align:right; }
 .rail-meets li small { font-size:inherit; }
+
+.block-topbar .return-today, .cycle-pill, .cycle-preview span, .cycle-step {
+  border-radius: 999px;
+}
+.cycle-pill, .cycle-preview span { background: var(--bg); padding: 4px 10px }
+.cycle-pill small, .cycle-index, .cycle-group-heading small { color: var(--fg-tertiary) }
+.cycle-index { margin-right: 10px }
+.cycle-group-heading { padding: 8px 12px; font-weight: 700 }
+.cycle-row { display: grid; grid-template-columns: 18px minmax(80px,1fr) auto 24px; gap: 8px; align-items: center; margin: 6px 0 }
+.cycle-step { display: flex; align-items: center; gap: 8px; border: 1px solid var(--bd); white-space: nowrap }
+.cycle-row button, .cycle-step button { border: 0; background: transparent; color: inherit; padding: 5px }
+.cycle-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px }
+.cycle-preview .bad, .cycle-preview strong, .cycle-warning { color: var(--bad) }
+.cycle-warning { font-size: 12px; margin: 0 }
+.cycle-toast { position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%); z-index: 145; padding: 9px 18px; border-radius: 999px; color: var(--white); background: var(--ink) }
+.today-flash { animation: cycle-today-flash 1.6s ease-out }
+@keyframes cycle-today-flash { 0%, 55% { box-shadow: inset 0 0 0 2px #F5A623 } 100% { box-shadow: inset 0 0 0 2px transparent } }
+.block-plan-dialog .cycle-row input { width: 100% }
+.block-plan-dialog .cycle-row { grid-template-columns: 18px minmax(80px,1fr) 124px 26px }
+.block-plan-dialog .cycle-step { justify-content: space-between; background: var(--bg); border-radius: 8px; overflow: hidden }
+.block-plan-dialog .cycle-step button, .block-plan-dialog .cycle-row > button, .block-plan-dialog .cycle-add { background: none; border: 0 }
+.block-plan-dialog .cycle-add { padding: 4px 0; color: var(--fg-secondary) }
+.cycle-preview .bad { background: #fdecec }
+.block-topbar .return-today { height: 32px; padding: 0 14px }

@@ -5,7 +5,7 @@ import { actualWeightTone, filledSetPrescription, splitActualSets, type ActualSe
 import { Fragment, memo, useMemo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { blockFillTargets, projectBlockGrid, DAY_CARD_INSET, DAY_CARD_MAX_HEIGHT, DAY_CARD_WIDTH, byDayCardFit, isBlockOccupiedDay, dayCardLeft, blockEditColumns, buildBlockGrid, blockTargetDay, blockInsertDates, type DayProgress, type BlockLayout, type BlockAddress } from '../blockGridModel'
 import { isRestDay, type DayCol, type ExerciseRow, type Week } from '../types'
-import { addDays, DOW_LABELS, mdLabel } from '../mapping'
+import { addDays, isoDate, recommendedDateForDay, DOW_LABELS, mdLabel } from '../mapping'
 import { fmt, S } from '../../../i18n/strings'
 import { orderRowsForDisplay, planDayKey, type PlanDayTarget } from '../selectionModel'
 import './block-grid.css'
@@ -27,6 +27,7 @@ export interface IncomingFill {
 }
 
 interface Props {
+  todayIntent?: { date: string; token: number } | null
   crossCycleFill?: CrossCycleFill
   incomingFill?: IncomingFill | null
   comparisonRows?: readonly number[]
@@ -273,6 +274,19 @@ export function BlockGrid(props: Props) {
   const totalColumns = view.columnHeaders.length + (editColumns?.extra ?? 0)
   const [hiddenWeeks, setHiddenWeeks] = useState(0)
   const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!props.todayIntent) return
+    const frame = requestAnimationFrame(() => {
+      const selector = `[data-calendar-date="${props.todayIntent!.date}"]`
+      const cell = ref.current?.querySelector<HTMLElement>(selector + '[data-block-day-id]') ?? ref.current?.querySelector<HTMLElement>(selector)
+      if (!cell) return
+      cell.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'smooth' })
+      cell.classList.remove('today-flash')
+      void cell.offsetWidth
+      cell.classList.add('today-flash')
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [props.todayIntent])
   useVideoPlanScroll(ref, props.playback, totalColumns, byDay ? 84 + totalColumns * (columnWidth + 10) : undefined)
   const cleanup = useRef<(() => void) | null>(null)
   const suppressClick = useRef(false)
@@ -542,6 +556,7 @@ export function BlockGrid(props: Props) {
     window.addEventListener('mousemove', move); window.addEventListener('mouseup', finish); window.addEventListener('blur', finish)
   }
 
+  const startWeekday = props.startDate ? (addDays(props.startDate, 0).getDay() + 6) % 7 : 0
   return <div className="block-grid" data-multi-day={props.selectedDays.size > 1 || undefined} data-layout={props.layout} ref={ref} style={{ '--block-columns': totalColumns, ...(byDay ? { '--block-column-width': `${columnWidth}px`, width: `${84 + totalColumns * (columnWidth + 10)}px` } : {}) } as React.CSSProperties}
     onMouseDown={startRectangle} onClickCapture={event => { if (suppressClick.current) { event.stopPropagation(); event.preventDefault() } }}>
     <div className="block-column-row"><div className="block-layout-switch">
@@ -577,6 +592,11 @@ export function BlockGrid(props: Props) {
           onFocusWeek={setFocusedLabel} onCopy={copyWeek} onConfirm={confirmImport} />
         {cells.map(cell => {
           const day = cell.day ?? ((props.showRestDays || grid.columns[cell.dx].patternIndex !== null) ? blockTargetDay(grid, cell, props.startDate) : null)
+          // A shifted day can vacate its original calendar cell while retaining its storage slot.
+          const calendarOffset = (grid.columns[cell.dx].weekday - startWeekday + 7) % 7
+          const calendarDate = props.startDate && (day
+            ? recommendedDateForDay(props.startDate, week.num, day)
+            : isoDate(addDays(props.startDate, (week.num - 1) * 7 + calendarOffset)))
           const editing = editingDx === cell.dx || (!cell.day && props.editing?.wnum === week.num && props.editing?.dow === day?.dow)
           const position = positions.get(`${week.num}:${cell.dx}`)!
           const covered = !!editingPosition && !!editColumns && position.row === editingPosition.row
@@ -592,6 +612,7 @@ export function BlockGrid(props: Props) {
           const playing = props.playback?.entry.inPlan && !!day && ((!!props.playback.entry.dayId && props.playback.entry.dayId === day.serverDayId) || day.rows.some(row => row.id === props.playback?.entry.rowId))
           return <div key={cell.dx} className={`block-cell${playing ? ' video-day-selected' : ''}${day?.serverDayId && props.highlightedDayId === day.serverDayId ? ' day-feedback-highlight' : ''}${!day ? ' is-blank' : ''}${resting ? ' is-rest' : ''}${selected ? ' is-selected' : ''}${editing ? ' is-editing' : ''}${preview ? ' fill-preview' : ''}`}
             onMouseEnter={() => props.onHoverDay?.(day?.serverDayId ?? null)} onMouseLeave={() => props.onHoverDay?.(null)}
+            data-calendar-date={calendarDate}
             data-block-day-id={day?.serverDayId ?? undefined} data-block-week={week.num} data-dx={cell.dx} data-dow={day?.dow} tabIndex={day ? 0 : -1}
             aria-label={cell.dayNumber ? `W${week.num} D${cell.dayNumber}` : `W${week.num} ${DOW_LABELS[grid.columns[cell.dx].weekday]}`}
             style={{ gridColumn: editing ? (editColumns ? `${editColumns.start + 2} / ${editColumns.end + 2}` : '1 / -1') : position.column + 2,
