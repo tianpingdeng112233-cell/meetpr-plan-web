@@ -108,7 +108,7 @@ it.each(['12-week import', 'published with logs', 'student-added', 'shifted', 'u
         expect(el.querySelector<HTMLInputElement>('[data-guard-field="weight"]')?.value).toBe(row.boxes[0].val)
         expect(el.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe(row.note)
       }
-      if (day === first && kind === 'published with logs') expect(target.querySelector('[data-actuals="weight"]')?.textContent).toContain('122.5×3')
+      if (day === first && kind === 'published with logs') expect(target.querySelector('[data-actuals="combined"]')?.textContent).toContain('122.5×3')
       if (day === first && kind === 'student-added') expect(target.querySelector('[data-student-added="curl"]')?.textContent).toContain('122.5×3')
     }
     await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
@@ -455,9 +455,7 @@ it('013 repair 2 keeps completion and video markers beside the final shorthand l
       expect(getComputedStyle(code).whiteSpace).toBe(actual ? 'normal' : 'nowrap')
       if (!actual) expect(getComputedStyle(code).textOverflow).toBe('ellipsis')
     }
-    checkLayout(host.querySelector(`[data-rowid="${row.id}"]`)!, false)
     expect(host.querySelector('[data-rowid="w1-0-2"] code')?.textContent).toBe('1×3 · 120')
-    click(host.querySelector('[role="switch"][aria-label="显示实际"]')!)
     checkLayout(host.querySelector(`[data-rowid="${row.id}"]`)!, true)
     checkLayout(host.querySelector('[data-student-added="curl"]')!, true)
   } finally { style.remove() }
@@ -1077,17 +1075,14 @@ it('121 shows group progress and distinguishes system-filled prescriptions from 
   draft[0].days[2].rows.push({ ...row, id: 'unsaved', serverRowId: null, hasLogs: false })
   await act(async () => root.render(<PlanEditor initialServerWeeks={weeks} initialWeeks={draft} weeksCount={1} studentId="student"
     studentName="学员" planName="Block" planStartDate="2026-01-05" />))
-  expect(cell(1, 1).textContent).not.toContain('全部完成')
-  click(host.querySelector('[role="switch"][aria-label="显示实际"]')!)
   expect(cell(1, 0).querySelector('.block-date')?.textContent).toContain('未练')
   expect(cell(1, 1).querySelector('.block-date')?.textContent).toContain('全部完成')
   expect(cell(1, 2).querySelector('.block-date')?.textContent).not.toContain('未练')
   expect(cell(1, 1).querySelector('[title="系统补齐"]')?.textContent).toBe('130')
   click(cell(1, 1))
-  const weight = cell(1, 1).querySelector('[data-actuals="weight"]')!
-  expect(weight.querySelector('.system-filled[title="系统补齐"]')?.textContent).toBe('130×3')
-  expect(weight.querySelector('.tone-off')?.textContent).toBe('110×4')
-  expect(cell(1, 1).querySelector('[data-actuals="intensity"] .system-filled')?.textContent).toBe('@7')
+  const weight = cell(1, 1).querySelector('[data-actuals="combined"]')!
+  expect(weight.querySelector('.system-filled[title="系统补齐"]')?.textContent).toBe('130×3@7')
+  expect(weight.querySelector('.tone-off')?.textContent).toBe('110×4@9')
 })
 
 it.each([

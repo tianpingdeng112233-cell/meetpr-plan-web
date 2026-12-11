@@ -1,5 +1,6 @@
 import { Fragment, useLayoutEffect, useRef } from 'react'
 import { S } from '../../../i18n/strings'
+import { parseTargetReps } from '../weeklySummary'
 import { WeightModeSelect } from './WeightModeSelect'
 import type { ExerciseRow } from '../types'
 import { filterStrengthInput, getBoundRowInputIssue, INPUT_GUARD_REASONS, intensityReason } from '../inputGuard'
@@ -91,9 +92,8 @@ function intensityPlaceholder(intensity: RowIntensity): string {
 
 /** SPEC-038 §3.2: 学员实际完成 chips,渲染在目标格正下方。
  * tone-off = 偏差红,tone-ok = 达标黄,力竭强制红,未完成灰。 */
-export function ActualLine({ row, actuals, kind, e1rm = null, highlightedSetIndex, band }: {
+export function ActualLine({ row, actuals, kind, e1rm = null, highlightedSetIndex }: {
   row?: ExerciseRow
-  band?: Band
   actuals: ActualSet[]
   kind: 'intensity' | 'weight'
   e1rm?: number | null
@@ -106,32 +106,20 @@ export function ActualLine({ row, actuals, kind, e1rm = null, highlightedSetInde
     if (set.filled_by && row && !added) {
       const { load, reps, effort } = filledSetPrescription(row, set)
       return <span key={set.set_index} className={`actual-chip system-filled${set.set_index === highlightedSetIndex ? ' overview-set-highlight' : ''}`}
-        title={S.editor.systemFilled}>{kind === 'weight' ? `${load}×${reps}` : band && effort === '—' ? '' : effort}</span>
+        title={S.editor.systemFilled}>{kind === 'weight' ? `${load}×${reps}` : effort}</span>
     }
     const rpe = actualRpe(set)
     const chip = kind === 'weight'
       ? { text: formatActualWeight(set), tone: row && !added ? actualWeightTone(row, set.set_index, set) : 'added' }
-      : row && !added ? actualIntensityChip(row, band ? set.set_index : position, set, e1rm)
+      : row && !added ? actualIntensityChip(row, position, set, e1rm)
         : { text: rpe == null ? '–' : `@${rpe}`, tone: 'added' }
     const tone = set.failed ? 'off' : !set.completed ? 'missed' : chip.tone
     return (
       <span key={set.set_index} className={`actual-chip tone-${tone}${set.set_index === highlightedSetIndex ? ' overview-set-highlight' : ''}`}
         title={kind === 'weight' ? set.failed ? S.common.failure : set.completed ? undefined : S.common.notCompleted : undefined}>
-        {band && kind === 'intensity' && /^[—–]$/.test(chip.text) ? '' : chip.text}{kind === 'weight' && set.failed ? ` ${S.common.failure}` : ''}
+        {chip.text}{kind === 'weight' && set.failed ? ` ${S.common.failure}` : ''}
       </span>
     )
-  }
-  if (band) {
-    const count = row?.opaqueSets?.length ?? row?.boxes.length ?? 0
-    return <div className="actual-line set-line" data-actuals={kind} title={kind === 'intensity' ? S.editor.actualRpe : S.editor.actualWeightReps}>
-      <span className="actual-tag">{kind === 'intensity' && band.start === 0 && S.editor.actual}</span>
-      {Array.from({ length: band.end - band.start }, (_, offset) => {
-        const index = band.start + offset
-        const added = index >= count
-        const set = added ? extra[index - count] : prescribed.find(item => item.set_index === index)
-        return set ? renderChip(set, added, index) : <span key={`empty-${index}`} />
-      })}
-    </div>
   }
   return (
     <span className="actual-line" data-actuals={kind} title={kind === 'intensity' ? S.editor.actualRpe : S.editor.actualWeightReps}>
@@ -553,15 +541,43 @@ interface SetTableProps {
   cellKey?: (field: PrescriptionField, index?: number) => string
 }
 
+function effortSuffix(text: string) {
+  return /^[—–]$/.test(text) ? '' : '@' + text.replace(/^@|^RIR /, '')
+}
+
+function ActualCell({ row, set, e1rm, highlighted }: {
+  row?: ExerciseRow; set: ActualSet; e1rm?: number | null; highlighted: boolean
+}) {
+  const highlight = highlighted ? ' overview-set-highlight' : ''
+  if (row && set.filled_by) {
+    const { load, reps, effort } = filledSetPrescription(row, set)
+    return <span className={`actual-chip system-filled${highlight}`} title={S.editor.systemFilled}>
+      {load === '—' ? '' : load}×{reps}{effortSuffix(effort)}
+    </span>
+  }
+  const effort = row ? actualIntensityChip(row, set.set_index, { ...set, coach_rpe: null }, e1rm ?? null)
+    : { text: String(set.actual_rir ?? (set.rpe == null ? '—' : Number(set.rpe))), tone: 'added' }
+  const weight = row ? actualWeightTone(row, set.set_index, set) : 'added'
+  const target = row?.opaqueSets?.find(item => item.set_number === set.set_index + 1)
+  const minimumReps = target ? target.set_type === 'failed' ? null : target.target_reps : row && parseTargetReps(row.reps)
+  const short = minimumReps != null && set.reps < minimumReps
+  const tone = set.failed ? 'off' : !set.completed ? 'missed' : short ? 'off'
+    : effort.tone === 'off' || weight === 'na' ? effort.tone : weight
+  return <span className={`actual-chip tone-${tone}${highlight}`}
+    title={set.failed ? S.common.failure : set.completed ? undefined : S.common.notCompleted}>
+    {formatActualWeight(set).replace(/^—/, '')}{effortSuffix(effort.text)}{set.failed && ` ${S.common.failure}`}
+  </span>
+}
+
 export function SetTable({ row, newRow = false, emptyChoice, onWeightChoice, actuals, e1rm, highlightedSetIndex,
   readOnly, edit, selectedCell, selectCell, cellKey }: SetTableProps) {
   const count = row?.boxes.length ?? 0
   const prescribed = row?.opaqueSets?.length ?? count
-  const extra = actuals.filter(set => set.set_index >= prescribed).length
+  const { prescribed: logged, extra } = splitActualSets(actuals, prescribed)
   const perSet = row && ((isSingleValueIntensity(displayedRowIntensity(row)) && inferredIntensityMode(row) === 'per_set')
     || cardWeightMode(row, emptyChoice) === 'per_set')
   const plannedColumns = actuals.length ? prescribed : count
-  const columns = Math.max(1, perSet || highlightedSetIndex != null ? plannedColumns : 0, actuals.length ? prescribed + extra : 0)
+  const columns = Math.max(1, perSet || highlightedSetIndex != null ? plannedColumns : 0, actuals.length ? prescribed + extra.length : 0)
   const fieldProps = (field: PrescriptionField) => ({
     selectedCell: (index?: number) => selectedCell?.(field, index) ?? false,
     selectCell: (index?: number) => selectCell?.(field, index),
@@ -574,20 +590,28 @@ export function SetTable({ row, newRow = false, emptyChoice, onWeightChoice, act
       const end = Math.min(start + 6, columns)
       const planEnd = Math.min(end, plannedColumns)
       const band = { start, end, planEnd, span: Math.max(1, planEnd - start) }
-      return <div key={segment} className="set-band">
-        {(columns > 1 || !row) && <div className="set-numbers set-line"><span />
+      return <div key={segment} className="set-band" style={actuals.length ? { gridTemplateColumns: `minmax(48px, 130px) repeat(${end - start}, min-content)` } : undefined}>
+        {(columns > 1 || actuals.length > 0 || !row) && <div className="set-numbers set-line"><span />
           {Array.from({ length: band.end - start }, (_, offset) => {
             const index = start + offset
             return <span key={index} data-alert-highlight={index === highlightedSetIndex || undefined}>{row && index >= plannedColumns ? `+${index - plannedColumns + 1}` : index + 1}</span>
           })}
         </div>}
         {row && edit && <>
-          <EditableIntensity row={row} band={band} edit={edit} {...fieldProps('intensity')} />
-          <EditableWeight row={row} band={band} edit={edit} newRow={newRow} emptyChoice={emptyChoice}
-            onWeightChoice={onWeightChoice} {...fieldProps('weight')} />
+          {(!row.hasLogs || cardIntensityOption(row)) && <EditableIntensity row={row} band={band} edit={edit} {...fieldProps('intensity')} />}
+          {(!row.hasLogs || cardWeightMode(row, emptyChoice) !== 'none') && <EditableWeight row={row} band={band} edit={edit} newRow={newRow} emptyChoice={emptyChoice}
+            onWeightChoice={onWeightChoice} {...fieldProps('weight')} />}
         </>}
-        {actuals.length > 0 && (['intensity', 'weight'] as const).map(kind =>
-          <ActualLine key={kind} band={band} row={row} actuals={actuals} kind={kind} e1rm={e1rm} highlightedSetIndex={highlightedSetIndex} />)}
+        {actuals.length > 0 && <div className="actual-line set-line" data-actuals="combined" title={`${S.editor.actualWeightReps} · ${S.editor.actualRpe}`}>
+          <span className="actual-tag">{S.editor.actual}</span>
+          {Array.from({ length: end - start }, (_, offset) => {
+            const index = start + offset
+            const added = index >= prescribed
+            const set = added ? extra[index - prescribed] : logged.find(item => item.set_index === index)
+            return set ? <ActualCell key={index} row={added ? undefined : row} set={set} e1rm={e1rm}
+              highlighted={set.set_index === highlightedSetIndex} /> : <span key={index} />
+          })}
+        </div>}
       </div>
     })}
   </div>

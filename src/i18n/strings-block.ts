@@ -22,7 +22,7 @@ export const zhBlock = {
 
   athleteRpe: '学员 RPE', coachRpe: '教练 RPE', calibrateRpe: '校准', clearCalibration: '清除',
   drawLine: '画线', drawLineCompact: '画线', addMarker: '打点',
-  showActuals: '显示实际', prescription: (value: string) => `处方 ${value}`,
+  prescription: (value: string) => `处方 ${value}`,
   videoHint: (total: number, pending: number) => pending === 0 ? `${total} 段视频 · 都看过了` : `${total} 段视频 · ${pending} 段待看 · 点开看`,
   trainingDateUnavailable: '实际训练日期暂不可用，读取后即可发送',
   feedback: '反馈',
@@ -78,7 +78,7 @@ export const enBlock: Translations<typeof zhBlock> = {
 
   athleteRpe: 'Athlete RPE', coachRpe: 'Coach RPE', calibrateRpe: 'Calibrate', clearCalibration: 'Clear',
   drawLine: 'Draw', drawLineCompact: '✎', addMarker: 'Mark',
-  showActuals: 'Show actuals', prescription: value => `Prescribed ${value}`,
+  prescription: value => `Prescribed ${value}`,
   videoHint: (total, pending) => `${countUnit(total, 'video', 'videos')} · ${pending === 0 ? 'all watched' : `${pending} to watch · Open`}`,
   trainingDateUnavailable: 'The actual training date is unavailable. Sending will be enabled after it loads.',
   feedback: 'Feedback',

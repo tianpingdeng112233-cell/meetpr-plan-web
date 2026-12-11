@@ -170,7 +170,7 @@ const hantBlock = {
     legacyDayFeedback: "\u6574\u65E5\u53CD\u994B \u00B7 \u6B77\u53F2\u8A18\u9304", sendPartsFailed: "\u90E8\u5206\u5167\u5BB9\u50B3\u9001\u5931\u6557\uFF0C\u672A\u50B3\u9001\u7684\u5167\u5BB9\u5DF2\u4FDD\u7559\uFF0C\u53EF\u91CD\u8A66",
     athleteRpe: "\u5B78\u54E1 RPE", coachRpe: "\u6559\u7DF4 RPE", calibrateRpe: "\u6821\u6E96", clearCalibration: "\u6E05\u9664",
     drawLine: "\u756B\u7DDA", drawLineCompact: "\u756B\u7DDA", addMarker: "\u6253\u9EDE",
-    showActuals: "\u986F\u793A\u5BE6\u969B", prescription: (value: string) => `\u8655\u65B9 ${value}`,
+    prescription: (value: string) => `\u8655\u65B9 ${value}`,
     videoHint: (total: number, pending: number) => pending === 0 ? `${total} \u6BB5\u5F71\u7247 \u00B7 \u90FD\u770B\u904E\u4E86` : `${total} \u6BB5\u5F71\u7247 \u00B7 ${pending} \u6BB5\u5F85\u770B \u00B7 \u9EDE\u958B\u770B`,
     trainingDateUnavailable: "\u5BE6\u969B\u8A13\u7DF4\u65E5\u671F\u66AB\u4E0D\u53EF\u7528\uFF0C\u8B80\u53D6\u5F8C\u5373\u53EF\u50B3\u9001",
     feedback: "\u53CD\u994B",

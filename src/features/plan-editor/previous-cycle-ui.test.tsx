@@ -162,7 +162,7 @@ it('030 rejects cross-block brick dragging and fill while allowing fill within c
   Reflect.deleteProperty(document, 'elementFromPoint'); Reflect.deleteProperty(document, 'elementsFromPoint')
 })
 
-it('030 shares the actuals toggle and one logs request across blocks, copying prescription rather than actual weight', async () => {
+it('030 shares one logs request across blocks, copying prescription rather than actual weight', async () => {
   const { getExerciseStats, getStudentSetLogs } = await import('../../api/coach')
   // Spec 042: selecting a logged row loads its history.
   vi.mocked(getExerciseStats).mockResolvedValue({ recent_sessions: [], rep_prs: [], by_set_count: {}, e1rm: null, one_rm_reference: null })
@@ -174,7 +174,6 @@ it('030 shares the actuals toggle and one logs request across blocks, copying pr
   const old = previous()
   old.weeks[4].days[0].rows = [blockRow('source', { serverRowId: 'old-exercise', hasLogs: true })]
   await act(async () => { render({ previousCycle: old, studentId: 'student' }); await Promise.resolve() })
-  await act(async () => { click(host.querySelector('.show-actuals')!); await Promise.resolve() })
   expect(zone().querySelector('[data-rowid="source"] code')?.textContent).toContain('132.5')
   expect(getStudentSetLogs).toHaveBeenCalledOnce()
   expect(getStudentSetLogs).toHaveBeenCalledWith('student', '2026-10-19', '2026-11-17')
@@ -198,7 +197,6 @@ it('030 shows previous actuals completed before its start date without an extra 
   const old = previous()
   old.weeks[4].days[0] = { ...old.weeks[4].days[0], serverDayId: 'early-day', completedAt: '2026-10-17T10:00:00Z', rows: [blockRow('early', { serverRowId: 'early-exercise', hasLogs: true })] }
   await act(async () => { render({ previousCycle: old, studentId: 'student' }); await Promise.resolve() })
-  await act(async () => { click(host.querySelector('.show-actuals')!); await Promise.resolve() })
   expect(zone().querySelector('[data-rowid="early"] code')?.textContent).toContain('112.5')
   expect(getStudentSetLogs).toHaveBeenCalledOnce()
 })

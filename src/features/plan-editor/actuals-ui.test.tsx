@@ -89,19 +89,13 @@ describe('plan editor actual-set chips (SPEC-038)', () => {
     expect(api.getStudentSetLogs.mock.calls[0]?.[0]).toBe('student-1')
     expect(api.getStudentSetLogs.mock.calls[0]?.[1]).toBe('2026-07-27')
 
-    const weightChips = [...host.querySelectorAll('[data-actuals="weight"] .actual-chip')]
-    expect(weightChips.map((chip) => chip.textContent)).toEqual(['92.5×5', '101×5', '100×5 力竭'])
+    const weightChips = [...host.querySelectorAll('[data-actuals="combined"] .actual-chip')]
+    expect(weightChips.map((chip) => chip.textContent)).toEqual(['92.5×5@9', '101×5@9.5', '100×5 力竭'])
     // 任意重量偏差均红：92.5 对 90、101 对 95；力竭强制红。
     expect(weightChips.map((chip) => chip.className)).toEqual([
       'actual-chip tone-off', 'actual-chip tone-off', 'actual-chip tone-off',
     ])
 
-    const rpeChips = [...host.querySelectorAll('[data-actuals="intensity"] .actual-chip')]
-    expect(rpeChips.map((chip) => chip.textContent)).toEqual(['@9', '@9.5', ''])
-    // ±1:@9 对 8 阈内黄;@9.5 超阈红;力竭组无 RPE 也红显。
-    expect(rpeChips.map((chip) => chip.className)).toEqual([
-      'actual-chip tone-ok', 'actual-chip tone-off', 'actual-chip tone-off',
-    ])
   })
 
   it('compares sparse logs with their own set target, not their recorded-list position', async () => {
@@ -114,8 +108,8 @@ describe('plan editor actual-set chips (SPEC-038)', () => {
         planName="Monster" planStartDate="2026-07-27" />,
     ))
     openBlockDay(host)
-    const chips = [...host.querySelectorAll('[data-actuals="weight"] .actual-chip')]
-    expect(chips.map(chip => chip.textContent)).toEqual(['95×5', '97.5×5'])
+    const chips = [...host.querySelectorAll('[data-actuals="combined"] .actual-chip')]
+    expect(chips.map(chip => chip.textContent)).toEqual(['95×5@8', '97.5×5@8'])
     expect(chips.map(chip => chip.className)).toEqual(['actual-chip tone-ok', 'actual-chip tone-off'])
   })
 
@@ -128,13 +122,10 @@ describe('plan editor actual-set chips (SPEC-038)', () => {
       <PlanEditor initialWeeks={[week()]} weeksCount={1} studentId="student-1" studentName="吕子豪"
         planName="Monster" planStartDate="2026-07-27" />,
     ))
-    act(() => host.querySelector<HTMLButtonElement>('.show-actuals')!.click())
     const summary = host.querySelector('[data-rowid="squat-row"] .block-brick-summary code')!
     expect(summary.textContent).toBe('2×5 @8 · 92.5/95')
     expect(summary.querySelector('.actual-weight-off')?.textContent).toBe('92.5/95')
     expect(host.querySelector('[data-rowid="squat-row"]')?.getAttribute('data-hint')).toContain('90/95/100')
-    act(() => host.querySelector<HTMLButtonElement>('.show-actuals')!.click())
-    expect(host.querySelector('.actual-weight-off')).toBeNull()
   })
 
   it.each(['matching', 'extra', 'missing', 'free', 'incomplete'] as const)(
@@ -152,10 +143,8 @@ describe('plan editor actual-set chips (SPEC-038)', () => {
         <PlanEditor initialWeeks={[source]} weeksCount={1} studentId="student-1" studentName="吕子豪"
           planName="Monster" planStartDate="2026-07-27" />,
       ))
-      act(() => host.querySelector<HTMLButtonElement>('.show-actuals')!.click())
       expect(host.querySelector('[data-rowid="squat-row"].actual-display')).not.toBeNull()
       expect(host.querySelector('.actual-weight-off')).toBeNull()
-      act(() => host.querySelector<HTMLButtonElement>('.show-actuals')!.click())
     },
   )
 
@@ -170,10 +159,8 @@ describe('plan editor actual-set chips (SPEC-038)', () => {
         planName="Monster" planStartDate="2026-07-27" />,
     ))
     openBlockDay(host)
-    expect([...host.querySelectorAll('[data-actuals="weight"] .actual-chip')].map(chip => chip.textContent))
-      .toEqual(['90×5', '95×5', '100×5'])
-    expect([...host.querySelectorAll('[data-actuals="intensity"] .actual-chip')].map(chip => chip.textContent))
-      .toEqual(['@8', '@8', '@8'])
+    expect([...host.querySelectorAll('[data-actuals="combined"] .actual-chip')].map(chip => chip.textContent))
+      .toEqual(['90×5@8', '95×5@8', '100×5@8'])
     expect(host.textContent).not.toContain('按计划')
   })
 
@@ -267,7 +254,7 @@ describe('plan editor actual-set chips (SPEC-038)', () => {
     openBlockDay(host)
     expect(host.querySelector('[data-student-added]')).toBeNull()
     expect(host.textContent).not.toContain('学员自加')
-    expect(host.querySelectorAll('[data-actuals="weight"] .actual-chip')).toHaveLength(1)
+    expect(host.querySelectorAll('[data-actuals="combined"] .actual-chip')).toHaveLength(1)
     await act(async () => root.unmount())
     root = createRoot(host)
     api.getStudentSetLogs.mockResolvedValue([log({ adhoc: true, plan_exercise_id: null, plan_day_id: 'day-1', exercise_id: 'curl' })])
@@ -296,7 +283,7 @@ describe('plan editor actual-set chips (SPEC-038)', () => {
       planName="计划" planStartDate="2026-07-27" />))
     openBlockDay(host)
     expect(api.getStudentSetLogs).toHaveBeenCalledWith('student-1', '2026-07-27', '2026-08-23')
-    expect(host.querySelectorAll('[data-rowid="squat-row"] [data-actuals="weight"] .actual-chip')).toHaveLength(2)
+    expect(host.querySelectorAll('[data-rowid="squat-row"] [data-actuals="combined"] .actual-chip')).toHaveLength(2)
     expect(host.querySelector('[data-rowid="squat-row"] .set-numbers')?.textContent).toContain('+1')
     expect(host.querySelector('[data-student-added="curl"]')).not.toBeNull()
   })
