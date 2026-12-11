@@ -1,0 +1,675 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>总览 · 卡片墙 v15</title>
+<style>
+:root{
+  --ink:#111827; --mut:#5C6371; --faint:#9AA0A8;
+  --bd:#dddcd9; --line:#e9ebee; --tint:#f2f2f0; --panel:#f7f7f5; --page:#fafafa;
+  --bad:#A81E17; --warn:#A15C00; --ok:#2E9E5B; --due:#E2A21B;
+  --font-sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;
+  --font-mono:ui-monospace,"SF Mono",Menlo,monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--page);color:var(--ink);font:13px/1.4 var(--font-sans);display:flex;flex-direction:column}
+button{font:inherit;color:inherit}
+.top{height:44px;flex:0 0 44px;display:flex;align-items:center;gap:12px;padding:0 16px;border-bottom:1px solid #e5e3df;background:#fff}
+.logo{font:900 15px var(--font-sans);letter-spacing:-.02em;background:var(--ink);color:#fff;padding:1px 6px;border-radius:3px}
+.crumb{font:11px var(--font-mono);color:var(--mut)}
+.search{width:320px;height:28px;border:1px solid var(--bd);border-radius:8px;color:var(--faint);font-size:12px;display:flex;align-items:center;padding:0 10px}
+.me{margin-left:auto;width:26px;height:26px;border-radius:50%;background:var(--tint);border:1px solid var(--bd);display:flex;align-items:center;justify-content:center;font-size:11px}
+.app{flex:1;display:flex;min-height:0}
+.nav{width:140px;flex:0 0 140px;border-right:1px solid var(--bd);padding:10px 8px;font-size:13px;display:flex;flex-direction:column;gap:2px}
+.nav small{font-size:11px;color:var(--faint);padding:4px 8px}
+.nav div{display:flex;justify-content:space-between;align-items:center;padding:7px 9px;border-radius:8px;color:var(--mut)}
+.nav div.on{background:#fff;color:var(--ink);font-weight:700;box-shadow:0 0 0 1px var(--bd)}
+.nav i{font-style:normal;font-size:11px;min-width:18px;text-align:center;border-radius:9px;padding:0 5px;color:#fff;background:var(--bad)}
+.nav i.m{background:none;color:var(--faint)}
+.main{flex:1;min-width:0;overflow:auto;position:relative}
+.btn{height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--bd);background:#fff;cursor:pointer;font-size:12.5px}
+.btn.p{background:var(--ink);border-color:var(--ink);color:#fff}
+.btn.sm{height:26px;font-size:12px;padding:0 10px}
+
+/* invite + requests (unchanged) */
+.top-cards{display:grid;grid-template-columns:1.25fr 1fr;gap:12px;padding:16px 20px 4px}
+.inv{background:#fff;border:1px solid var(--bd);border-radius:12px;padding:14px 16px}
+.inv h2{margin:0 0 10px;font-size:14px}
+.steps{list-style:none;margin:0;padding:0 0 12px;display:grid;grid-template-columns:repeat(4,1fr);gap:10px;font-size:12px;color:var(--mut);border-bottom:1px dashed var(--bd)}
+.steps li{display:flex;gap:6px}
+.steps i{flex:0 0 16px;height:16px;border-radius:50%;background:var(--ink);color:#fff;font:600 10px/16px var(--font-sans);text-align:center;font-style:normal}
+.code-row{display:flex;align-items:flex-start;gap:16px;padding-top:12px}
+.code-row > div:first-child{flex:1}
+.code-row small{color:var(--faint);font-size:11px}
+.code{font:700 22px var(--font-mono);letter-spacing:.18em;margin:2px 0}
+.code-row a{font-size:12px;color:var(--ink);text-decoration:underline}
+.btns{display:flex;gap:6px;margin-top:8px}
+.qr{width:96px;height:96px;border:1px solid var(--bd);border-radius:6px;background:repeating-conic-gradient(#111827 0 25%,#fff 0 50%) 0 0/12px 12px;opacity:.85}
+.req{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
+.req > div{flex:1}
+.req b{display:block;font-size:13px}
+.req small{color:var(--faint);font-size:11px}
+
+
+[hidden]{display:none!important}
+/* stage-aware invite: full card while onboarding, a button once settled */
+.fbar .sp{flex:1}
+.invwrap{position:relative}
+.invpop{position:fixed;left:50%;top:140px;transform:translateX(-50%);width:500px;box-shadow:0 16px 40px rgba(17,24,39,.2);padding:18px 20px;z-index:80;background:#fff;border:1px solid var(--bd);border-radius:12px;box-shadow:0 12px 32px rgba(17,24,39,.14);padding:14px 16px;z-index:40}
+.invpop .btn{white-space:nowrap}
+.invpop h4{margin:0 0 12px;font-size:15px;display:flex;align-items:center}
+.invpop h4 .x{margin-left:auto;border:0;background:none;font-size:18px;color:var(--faint);cursor:pointer;width:28px;height:28px;border-radius:6px}
+.invpop h4 .x:hover{background:var(--tint);color:var(--ink)}
+.invdim{position:fixed;inset:0;background:rgba(17,24,39,.28);z-index:79}
+.reqcard .newtag{font-size:11px;color:var(--ink);background:#FCEFC4;border-radius:4px;padding:1px 6px}
+.reqcard .meta{margin-top:0}
+.reqcard .reqact{margin-top:auto;display:flex;justify-content:flex-end;gap:6px}
+.reqcard .reqact .btn{height:26px}
+.invpop .code-row{padding-top:0}
+.invpop .steps{grid-template-columns:repeat(2,1fr);border-bottom:0;border-top:1px dashed var(--bd);padding:10px 0 0;margin-top:12px}
+.reqbar{width:420px;box-sizing:border-box;margin:12px 20px 0;background:#fff;border:1px solid var(--bd);border-radius:12px;padding:8px 12px;display:flex;flex-direction:column;gap:6px}
+.reqbar header{display:flex;align-items:baseline;gap:6px;font-size:12px;color:var(--mut)}
+.reqbar header b{color:var(--ink);font-size:13px}
+.reqbar .req{border:0;padding:4px 0}
+.reqbar .req + .req{border-top:1px solid var(--line);border-radius:0;padding-top:8px}
+.reqempty{color:var(--faint);font-size:12px;padding:8px 2px}
+.proto{position:fixed;right:16px;bottom:40px;z-index:60;display:flex;align-items:center;gap:4px;background:#111827;color:#fff;border-radius:10px;padding:4px 4px 4px 10px;font-size:11.5px;box-shadow:0 6px 20px rgba(0,0,0,.2)}
+.proto button{border:0;border-radius:7px;background:none;color:#cfd3da;padding:5px 9px;cursor:pointer;font-size:11.5px}
+.proto button.on{background:#fff;color:#111827;font-weight:600}
+
+
+/* roster stats: scale + meets (settled stage only) */
+.stats{display:grid;grid-template-columns:minmax(300px,1fr) 2fr;gap:10px;padding:14px 20px 0}
+.panel{background:#fff;border:1px solid var(--bd);border-radius:12px;padding:12px 14px;min-width:0;height:142px;box-sizing:border-box;display:flex;flex-direction:column}
+.panel h3{margin:0;font-size:12px;font-weight:500;color:var(--mut)}
+.scale{display:flex;align-items:flex-end;gap:14px;margin-top:2px}
+.scale .big{font:700 30px/1 var(--font-sans);letter-spacing:-.02em}
+.scale .big small{font-size:13px;font-weight:500;color:var(--mut);margin-left:3px}
+.scale .bars{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.scale .bars{position:relative}
+.scale svg{width:100%;height:58px;display:block;overflow:visible}
+.scale .hz{position:absolute;inset:-4px 0 0;display:flex;z-index:3}
+.scale .hz div{flex:1;border-radius:6px;cursor:default}
+.scale .hz div:hover{background:rgba(17,24,39,.05)}
+.scale .tip{position:absolute;top:2px;background:#111827;color:#fff;border-radius:8px;padding:6px 9px;font-size:11.5px;line-height:1.5;white-space:nowrap;pointer-events:none;z-index:5}
+.scale .tip b{font-weight:600}
+.scale .tip .add{color:#7FD3A2}
+.scale .tip .drop{color:#F2A49C}
+.scale .xl{display:flex;font-size:10.5px;color:var(--faint)}
+.scale .xl span{flex:1;text-align:center}
+.scale .xl span.cur{color:var(--ink);font-weight:600}
+.facts{display:flex;gap:16px;margin-top:auto;font-size:12px;color:var(--mut);white-space:nowrap}
+.facts b{color:var(--ink);font-weight:600;margin-left:3px}
+.facts button{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer}
+.facts button:hover{color:var(--ink);text-decoration:underline}
+.facts button.on{color:var(--ink);font-weight:600}
+.tl{position:relative;flex:1;margin-top:4px}
+.tl .axis{position:absolute;left:0;right:0;bottom:16px;height:1px;background:var(--bd)}
+.tl .mon{position:absolute;bottom:0;font-size:10.5px;color:var(--faint);transform:translateX(-1px);border-left:1px solid var(--bd);padding-left:4px;height:20px;line-height:26px;box-sizing:border-box}
+.tl .now{position:absolute;bottom:12px;width:9px;height:9px;border-radius:50%;background:#FCEFC4;box-shadow:inset 0 0 0 1.5px var(--ink);transform:translateX(-4px)}
+.tl .mt{position:absolute;transform:translateX(-4px);display:flex;flex-direction:column;align-items:flex-start;gap:2px;border:0;background:none;padding:0;cursor:pointer}
+.tl .mt i{width:8px;height:8px;border-radius:50%;background:var(--bad)}
+.tl .mt .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--bad);margin-right:5px;vertical-align:0}
+.tl .mt.multi .dot{width:10px;height:10px;box-shadow:0 0 0 2px #fff,0 0 0 3.5px var(--bad);margin-right:7px;vertical-align:-1px}
+.tl .mt span{font-size:11.5px;color:var(--ink);white-space:nowrap;line-height:14px}
+.tl .mt small{font-size:10.5px;color:var(--faint);white-space:nowrap;line-height:12px}
+.tl .mt:hover span{text-decoration:underline}
+.tl .stem{position:absolute;width:1px;background:#E6B4AF;transform:translateX(-0.5px)}
+.tl .none{position:absolute;left:0;top:18px;font-size:12px;color:var(--faint)}
+.fchip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 6px 0 10px;border-radius:13px;background:var(--ink);color:#fff;font-size:12px}
+.fchip button{border:0;background:none;color:#fff;cursor:pointer;font-size:14px;line-height:1;padding:0 4px}
+
+/* sections */
+.gh{display:flex;align-items:baseline;gap:6px;padding:18px 20px 8px;font-size:12px;color:var(--mut)}
+.gh b{color:var(--ink);font-size:13px}
+.gh button{border:0;background:none;padding:0;cursor:pointer;color:var(--mut);font-size:12px}
+.wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;padding:0 20px}
+
+/* card: compact, one fixed structure for every student */
+.card{background:#fff;border:1px solid var(--bd);border-radius:10px;padding:9px 11px 8px;display:flex;flex-direction:column;gap:6px;min-width:0;position:relative}
+.ch{display:flex;align-items:center;gap:7px;min-width:0;height:22px}
+.av{flex:0 0 22px;width:22px;height:22px;border-radius:6px;background:#E4E3E0;color:#4B5563;display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:600}
+.who{flex:1;min-width:0;display:flex;align-items:center;gap:6px}
+.who b{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.who input{flex:1;min-width:0;height:22px;border:1px solid var(--ink);border-radius:5px;padding:0 5px;font:600 12.5px var(--font-sans)}
+.who .btn{height:22px;padding:0 8px;font-size:11.5px}
+.more{width:22px;height:22px;border:0;border-radius:5px;background:none;color:var(--faint);cursor:pointer;font-size:14px;line-height:1;opacity:0}
+.card:hover .more,.more[aria-expanded=true]{opacity:1}
+.more:hover,.more[aria-expanded=true]{background:var(--tint);color:var(--ink)}
+.meta{font-size:11.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:16px;margin-top:-3px}
+.st{display:flex;align-items:center;gap:6px;height:22px}
+.st span{flex:1;min-width:0;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st.org span{color:var(--warn)}
+.st.red span{color:var(--bad)}
+.st .btn{flex:0 0 auto;height:22px;padding:0 8px;font-size:11.5px;border-radius:6px}
+.bar{display:flex;align-items:center;gap:6px;font:10.5px var(--font-mono);color:var(--faint);height:12px}
+.bar i{flex:1;height:3px;border-radius:2px;background:#ECEBE8;position:relative;overflow:hidden}
+.bar em{position:absolute;left:0;top:0;bottom:0;background:var(--ink);border-radius:2px}
+
+/* week: state only, no text */
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+.dl{text-align:center;font-size:9.5px;color:var(--faint);line-height:12px}
+.dl.today{color:var(--ink);font-weight:700;background:#FCEFC4;border-radius:3px}
+.day{height:18px;border-radius:4px}
+.day.train{cursor:pointer}
+.day.done{background:#5DB585}
+.day.miss{background:#E39C95}
+.day.due{background:#FFF6D6;box-shadow:inset 0 0 0 1.5px var(--ink)}
+.day.plan{background:#E9E8E5}
+.day.rest{background:none}
+.day.train:hover{outline:2px solid var(--ink);outline-offset:1px}
+.day.sel{outline:2px solid var(--ink);outline-offset:1px}
+.noweek{height:26px;display:flex;align-items:center;color:var(--faint);font-size:11.5px}
+
+.cf{display:flex;align-items:center;gap:8px;height:15px;font-size:11px;color:var(--faint);white-space:nowrap}
+.term{border:0;background:none;padding:0;cursor:pointer;color:var(--faint);font-size:11px;min-width:0;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.term:hover{color:var(--ink);text-decoration:underline}
+.meet{margin-left:auto;color:var(--mut);white-space:nowrap;flex:0 0 auto}
+
+
+/* finder: locate a student's card on this page */
+.fbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:10px;padding:12px 20px 0;background:var(--page)}
+.fbox{position:relative;width:260px}
+.fbox input{width:100%;box-sizing:border-box;height:30px;border:1px solid var(--bd);border-radius:8px;padding:0 10px 0 28px;font:13px var(--font-sans);background:#fff;color:var(--ink);outline:none}
+.fbox input:focus{border-color:var(--ink)}
+.fbox svg{position:absolute;left:9px;top:8px;width:14px;height:14px;color:var(--faint);pointer-events:none}
+.fl{position:absolute;left:0;right:0;top:34px;background:#fff;border:1px solid var(--bd);border-radius:10px;box-shadow:0 8px 24px rgba(17,24,39,.12);padding:4px;max-height:320px;overflow:auto}
+.fl button{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;padding:6px 8px;border-radius:7px;cursor:pointer;font:13px var(--font-sans);color:var(--ink);text-align:left}
+.fl button .av{flex:0 0 22px;width:22px;height:22px;font-size:11.5px;border-radius:6px}
+.fl button b{flex:1;font-weight:500}
+.fl button small{color:var(--faint);font-size:11.5px}
+.fl button.on{background:var(--tint)}
+.fl .none{padding:8px 10px;color:var(--faint);font-size:12px}
+.found{animation:found 2.2s ease-out}
+@keyframes found{0%,35%{box-shadow:0 0 0 2px var(--ink);background:#FFF6D6}100%{box-shadow:0 0 0 0 transparent}}
+
+/* ended */
+.ended{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;padding:0 20px}
+.erow{display:flex;align-items:center;gap:9px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--mut)}
+.erow .av{flex-basis:26px;width:26px;height:26px;font-size:12px;border-radius:6px;opacity:.7}
+.erow b{color:var(--ink);font-weight:500;flex:1}
+.erow small{font-size:11.5px}
+
+/* menus / popovers */
+.menu{position:absolute;z-index:40;min-width:168px;background:#fff;border:1px solid var(--bd);border-radius:10px;box-shadow:0 14px 30px -12px rgb(17 24 39/35%);padding:4px}
+.menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:7px 10px;border-radius:7px;font-size:12.5px;cursor:pointer}
+.menu button:hover{background:var(--tint)}
+.menu hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
+.menu .danger{color:var(--bad)}
+.pop{position:absolute;z-index:40;width:290px;background:#fff;border-radius:12px;box-shadow:0 0 0 1.5px var(--ink),0 18px 36px -16px rgb(17 24 39/40%);padding:12px}
+.pop h4{margin:0 0 10px;font-size:13px}
+.pop label{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut)}
+.pop input[type=date]{flex:1;height:30px;border:1px solid var(--bd);border-radius:7px;padding:0 8px;font:13px var(--font-sans)}
+.pop .sc{display:flex;gap:6px;margin:8px 0 6px}
+.pop .base{font-size:11.5px;color:var(--faint);margin:0}
+.pop footer{display:flex;align-items:center;gap:6px;margin-top:12px}
+.pop footer .sp{flex:1}
+.pop .clear{border:0;background:none;color:var(--bad);font-size:12px;cursor:pointer;padding:0}
+.dim{position:fixed;inset:0;background:rgb(17 24 39/32%);z-index:50;display:flex;align-items:center;justify-content:center}
+.dlg{width:380px;background:#fff;border-radius:14px;padding:18px 18px 14px;box-shadow:0 24px 60px rgb(0 0 0/22%)}
+.dlg h3{margin:0 0 10px;font-size:16px}
+.dlg ul{margin:0;padding-left:18px;color:var(--mut);font-size:12.5px}
+.dlg li{margin:4px 0}
+.dlg footer{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.dlg .danger{background:var(--bad);border-color:var(--bad);color:#fff}
+
+/* day pop (from v1) */
+.nc{position:absolute;z-index:30;width:330px;background:#fff;border-radius:12px;box-shadow:0 0 0 1.5px var(--ink),0 18px 36px -16px rgb(17 24 39/40%);padding:10px}
+.nc[hidden]{display:none}
+.nh2{display:flex;align-items:center;gap:6px;padding:0 2px 8px}
+.nh2 strong{font-size:13.5px}
+.nh2 .d{color:var(--mut);font-size:12px}
+.badge{height:19px;display:inline-flex;align-items:center;padding:0 7px;border-radius:999px;font-size:11px;border:1px solid var(--bd);color:var(--mut)}
+.badge.done{border-color:#CBE8D7;background:#E8F5EE;color:#1E6B4F}
+.badge.miss{border-color:#F0D2CF;background:#FBEFEE;color:var(--bad)}
+.badge.due{border-color:#F1D79A;background:#FFF8E6;color:var(--warn)}
+.nh2 .sp{flex:1}
+.x{width:24px;height:24px;border:0;background:none;color:var(--faint);cursor:pointer;font-size:15px;padding:0}
+.ex{background:var(--panel);border-radius:8px;padding:6px 9px;margin-bottom:4px}
+.ex .l1{display:flex;align-items:baseline;gap:8px}
+.ex .l1 b{font-size:12.5px;font-weight:600;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ex.aux .l1 b{font-weight:400;color:var(--mut)}
+.ex .l1 span{font:11.5px var(--font-mono);white-space:nowrap}
+.ex .l2{font:11px var(--font-mono);color:#1E6B4F;margin-top:2px}
+.ex .l2.miss{color:var(--bad)}
+.ex .l2 em{font-style:normal;color:var(--bad);font-weight:600}
+.go{display:block;width:100%;height:28px;margin-top:6px;border-radius:8px;border:1px solid var(--bd);background:#fff;font-size:12px;cursor:pointer}
+.go:hover{border-color:var(--ink)}
+
+.toast{position:fixed;left:50%;bottom:36px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:7px 14px;border-radius:8px;font-size:12.5px;opacity:0;transition:opacity .15s;pointer-events:none;z-index:60}
+.toast.on{opacity:1}
+.foot{height:26px;flex:0 0 26px;border-top:1px solid #e5e3df;background:#fff;display:flex;align-items:center;padding:0 12px;font:11px var(--font-mono);color:var(--faint)}
+</style>
+</head>
+<body>
+<div class="top"><span class="logo">MEETPR</span><span class="crumb">COACH / 总览</span><span class="search">跳转学员、屏幕、动作…</span><span class="me">教</span></div>
+<div class="app">
+  <div class="nav"><small>工作区</small><div class="on">总览</div><div>计划编排<i>16</i></div><div>动作库<i class="m">1284</i></div><div>追踪</div></div>
+  <div class="main" id="main">
+    <div class="top-cards" id="onboard">
+      <section class="inv">
+        <h2>邀请学员</h2>
+        <ol class="steps"><li><i>1</i>把邀请消息或二维码发给学员</li><li><i>2</i>学员装 App、注册账号</li><li><i>3</i>在「输入邀请码」页粘贴邀请码并提交</li><li><i>4</i>申请出现在右边，你点「接受」</li></ol>
+        <div class="code-row"><div><small>邀请码 · 长期有效，可发给所有学员</small><div class="code">AB7K2QMXTE</div>
+          <a>https://app.meetpr.cn/i/AB7K2QMXTE</a>
+          <div class="btns"><button class="btn p">复制邀请消息</button><button class="btn">复制链接</button><button class="btn">下载二维码</button></div></div>
+          <div class="qr" aria-hidden="true"></div></div>
+      </section>
+      <section class="inv">
+        <h2>学员申请</h2>
+        <div id="reqSide"></div>
+      </section>
+    </div>
+    <div class="stats" id="stats">
+      <section class="panel"><h3>在训 · 近 6 个月</h3><div class="scale"><div class="big" id="stBig"></div><div class="bars"><svg id="stLine"></svg><div class="hz" id="hz"></div><div class="tip" id="stTip" hidden></div><div class="xl" id="xl"></div></div></div><div class="facts" id="stFacts"></div></section>
+      <section class="panel"><h3>比赛 · 未来 4 个月</h3><div class="tl" id="tl"></div></section>
+    </div>
+    <div class="fbar"><div class="fbox"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.8"/><path d="M10.5 10.5 14 14"/></svg><input id="fq" placeholder="找学员" autocomplete="off" aria-label="找学员"><div class="fl" id="fl" hidden></div></div>
+      <div class="invwrap"><button class="btn" id="invBtn" aria-expanded="false">＋ 邀请学员</button><div class="invdim" id="invDim" hidden></div>
+        <div class="invpop" id="invPop" hidden>
+          <h4>邀请学员<button class="x" id="invX" aria-label="关闭">×</button></h4>
+          <div class="code-row"><div><small>邀请码 · 长期有效，可发给所有学员</small><div class="code">AB7K2QMXTE</div>
+            <a>https://app.meetpr.cn/i/AB7K2QMXTE</a>
+            <div class="btns"><button class="btn p">复制邀请消息</button><button class="btn">复制链接</button><button class="btn">下载二维码</button></div></div>
+            <div class="qr" aria-hidden="true"></div></div>
+          <ol class="steps"><li><i>1</i>把邀请消息或二维码发给学员</li><li><i>2</i>学员装 App、注册账号</li><li><i>3</i>在「输入邀请码」页粘贴邀请码并提交</li><li><i>4</i>申请出现在总览，你点「接受」</li></ol>
+        </div></div><span id="fchip"></span></div>
+    <div class="reqbar" id="reqBar" hidden></div>
+    <div class="gh"><b>需要处理</b><span id="nA"></span></div>
+    <div class="wall" id="wA"></div>
+    <div class="gh"><b>在训</b><span id="nB"></span></div>
+    <div class="wall" id="wB"></div>
+    <div class="gh"><button id="endToggle"><b>已结束</b> <span id="nE"></span> ▸</button></div>
+    <div class="ended" id="wE" hidden></div>
+    <div style="height:48px"></div>
+    <div class="nc" id="nc" hidden></div>
+  </div>
+</div>
+<div class="foot">未读 0</div>
+<div class="proto" aria-label="原型切换">原型 · 教练阶段<button data-stage="new">刚入驻（2 名学员）</button><button data-stage="stable" class="on">稳定期（25 名学员）</button></div>
+<div class="toast" id="toast"></div>
+
+<script>
+// ---------- dates ----------
+const TODAY_ISO = '2026-12-11', TODAY = 4; // Fri
+const DATES = ['12月7日','12月8日','12月9日','12月10日','12月11日','12月12日','12月13日'], DOW = ['一','二','三','四','五','六','日'];
+const d0 = s => Date.UTC(...s.split('-').map((v,i)=>i===1?v-1:+v));
+const daysFrom = iso => Math.round((d0(iso)-d0(TODAY_ISO))/864e5);
+const md = iso => `${+iso.slice(5,7)}月${+iso.slice(8,10)}日`;
+const ymd = iso => `${iso.slice(0,4)}年${+iso.slice(5,7)}月${+iso.slice(8,10)}日`;
+function addMonths(iso, n){ const [y,m,d]=iso.split('-').map(Number); const t=new Date(Date.UTC(y,m-1+n,d)); return t.toISOString().slice(0,10); }
+
+// ---------- data (all names fictional) ----------
+// wk: Mon..Sun  d=done m=missed p=due today f=planned later r=rest
+// ---------- generated roster (all names fictional) ----------
+const N = 25;
+function rng(seed){ return () => { seed = (seed*1664525 + 1013904223) >>> 0; return seed / 4294967296; }; }
+const rnd = rng(25 * 7919 + 17), pick = a => a[Math.floor(rnd()*a.length)], chance = p => rnd() < p;
+const SUR = '王李张刘陈杨赵黄周吴徐孙胡朱高林何郭马罗梁宋郑谢韩唐冯于董萧程曹袁邓许傅沈曾彭吕苏卢蒋蔡贾丁魏薛叶阎余潘杜戴夏钟汪田任姜范方石姚谭廖邹熊金陆郝孔白崔康毛邱秦江史顾侯邵孟龙万段雷钱汤尹黎易常武乔贺赖龚文'.split('');
+const GIV = '川野青禾凯一夕然北舟知岩木遥棠露宁越朗安澄言川帆远航乐彬悦晨曦朵琪睿泽涵若溪阳宇杰婷雯欣怡航铭轩浩然子墨梓萱'.split('');
+const PLANS = ['冬季力量期','力量积累','基础容量期','技术期','过渡期','备赛准备期','赛前准备','备赛巅峰期','增肌期','卧推专项'];
+const PATTERNS = ['drdrprf','rdrdprf','drdrdrf','ddrdprf','drrdprr','rdrdrpf','drdrpfr','ddrdpfr'];
+const used = new Set();
+function name(){ let n; do { n = pick(SUR) + pick(GIV) + (chance(.25) ? pick(GIV) : ''); } while (used.has(n)); used.add(n); return n; }
+function iso(offset){ const t = new Date(Date.UTC(2026,11,11) + offset*864e5); return t.toISOString().slice(0,10); }
+const S = Array.from({length:N}, () => {
+  const n = name(), sq = 100 + Math.round(rnd()*160/2.5)*2.5, e = [sq, Math.round(sq*0.62/2.5)*2.5, Math.round(sq*1.15/2.5)*2.5];
+  const until = chance(.08) ? null : iso(Math.round(-12 + rnd()*170));
+  const meet = chance(.24) ? iso(Math.round(10 + rnd()*110)) : undefined;
+  if (chance(.05)) return {n, bw:60, plan:null, ended: iso(-Math.round(2+rnd()*20)), until, meet, e};
+  const total = pick([4,4,6,6,8,8,12]), cur = 1 + Math.floor(rnd()*total);
+  let wk = pick(PATTERNS).split('').map((c,i) => c==='d' && chance(.18) ? 'm' : c==='p' && i!==4 ? 'f' : c==='p' && chance(.3) ? 'd' : c).join('');
+  const perWeek = [...wk].filter(c=>c!=='r').length, all = perWeek*total;
+  const done = Math.max(0, Math.min(all, perWeek*(cur-1) + [...wk].filter(c=>c==='d').length));
+  const endOff = (total-cur)*7 + Math.floor(rnd()*7);
+  if (endOff < 7) wk = [...wk].map((c,i) => i > 4 + endOff ? 'r' : c).join('');
+  const end = iso(endOff);
+  return {n, bw:60, plan:pick(PLANS), w:[cur,total], done:[done, all], end, next: chance(.3), wk, until, meet, e};
+});
+// demo: three students at the same meet
+S.filter(x=>!x.meet && x.plan).slice(0,2).forEach(x=>{ x.meet = '2027-03-01'; });
+const ENDED = Array.from({length: Math.max(1, Math.round(N/8))}, () => ({n:name(), at: iso(-Math.round(10+rnd()*60))}));
+
+// ---------- rules ----------
+const planGap = s => !s.plan ? (s.fresh ? -2000 : -999 + daysFrom(s.ended)) : (!s.next && daysFrom(s.end) <= 7 ? daysFrom(s.end) : null);
+const renewal = s => s.until && daysFrom(s.until) <= 7 ? daysFrom(s.until) : null;
+function sortKey(s){ const g = planGap(s), r = renewal(s); return g!=null ? [0,g] : r!=null ? [1,r] : !s.until ? [2,0] : [3, s.plan ? daysFrom(s.end) : 0]; }
+const cmp = (a,b) => { const x=sortKey(a), y=sortKey(b); return x[0]-y[0] || x[1]-y[1]; };
+
+// ---------- day detail (for the pop) ----------
+const TPL = [
+  [['竞技深蹲',4,3,8,0],['竞技卧推',4,5,7.5,1],['杠铃划船',3,10,8,null,1,60]],
+  [['相扑硬拉',4,3,8,2],['暂停卧推',3,5,7,1],['腿举',3,12,8,null,1,180]],
+  [['暂停深蹲',3,5,7,0],['窄握卧推',4,6,8,1],['引体向上',3,8,8,null,1,0]],
+  [['竞技硬拉',3,4,7.5,2],['竞技卧推',5,3,8.5,1],['哑铃罗马尼亚硬拉',3,10,8,null,1,40]],
+];
+const LIFT = ['深蹲','卧推','硬拉'];
+const r25 = x => Math.round(x/2.5)*2.5;
+const pct = (reps,rpe) => Math.max(.55, 1 - (reps + (10-rpe) - 1) * .033);
+function hash(s){let h=7;for(const c of s)h=(h*31+c.charCodeAt(0))>>>0;return h}
+const trainingDays = st => [...st.wk].map((c,i)=>c!=='r'?i:-1).filter(i=>i>=0);
+function dayDetail(st, di){
+  const k = trainingDays(st).indexOf(di), state = st.wk[di];
+  const rows = TPL[k % TPL.length].map(([name,sets,reps,rpe,lift,aux,fixed],ri)=>{
+    const w = lift==null ? fixed : r25(st.e[lift]*pct(reps,rpe));
+    let actual = null;
+    if (state==='d') actual = Array.from({length:sets},(_,s)=>{
+      const j=[-.5,0,0,.5,0][(hash(st.n+di+ri+s))%5];
+      const over = st.n==='赵野' && ri===0 && s===sets-1;
+      const a = over ? rpe+1.5 : rpe+j; return {rpe:a, off:a>=rpe+1};
+    });
+    if (state==='m') actual = 'none';
+    return {name,sets,reps,rpe,w,aux,actual};
+  });
+  return {state, rows};
+}
+
+// ---------- render ----------
+const $ = id => document.getElementById(id);
+const avatar = n => `<span class="av">${n[0]}</span>`;
+let renaming = null;
+const STATE = {d:'已完成', m:'没练', p:'今天待练', f:'未到', r:'休息'};
+function dayCell(st, i){
+  const c = st.wk[i];
+  if (c==='r') return `<div class="day rest"></div>`;
+  const cls = {d:'done',m:'miss',p:'due',f:'plan'}[c];
+  return `<div class="day train ${cls}" data-s="${st.n}" data-d="${i}" title="周${DOW[i]} ${DATES[i]} · ${STATE[c]}"></div>`;
+}
+function termText(s){
+  if (!s.until) return '未设服务期';
+  const left = daysFrom(s.until);
+  return left>0 && left<=7 ? `服务剩 ${left} 天` : left===0 ? '服务今天到期' : left<0 ? `服务已过期 ${-left} 天` : `服务至 ${left<=330 ? md(s.until) : ymd(s.until)}`;
+}
+function meetText(s){
+  if (!s.meet) return '';
+  const d = daysFrom(s.meet);
+  return `<span class="meet">比赛 ${d<14?d+' 天':Math.round(d/7)+' 周'}</span>`;
+}
+function card(s){
+  const g = planGap(s), r = renewal(s);
+  // at most one status row: the most urgent thing plus its one action
+  let st = '', cls = '', act = '';
+  if (g!=null) {
+    cls = 'org';
+    st = !s.plan ? (s.fresh ? '还没排计划' : `计划已结束 ${-daysFrom(s.ended)} 天`) : g>0 ? `计划还剩 ${g} 天` : g===0 ? '计划今天结束' : `计划已结束 ${-g} 天`;
+    act = `<button class="btn p" data-new="${s.n}">${s.plan?'去排下周':'去排计划'}</button>`;
+  } else if (r!=null) {
+    cls = 'red'; st = termText(s);
+    act = `<button class="btn p" data-term="${s.n}">延长服务期</button>`;
+  } else if (!s.until) {
+    cls = 'red'; st = '未设服务期';
+    act = `<button class="btn p" data-term="${s.n}">设置服务期</button>`;
+  }
+  const meta = s.plan ? `${s.plan} · 第 ${s.w[0]} 周 · 共 ${s.w[1]} 周` : '没有进行中的计划';
+  const name = renaming===s.n
+    ? `<input id="aliasIn" value="${s.n}" maxlength="100" aria-label="修改学员备注"><button class="btn p" data-alias-save="${s.n}">保存</button>`
+    : `<b>${s.n}</b>`;
+  const week = s.plan
+    ? `<div class="bar"><i><em style="width:${Math.round(100*s.done[0]/s.done[1])}%"></em></i>${s.done[0]} / ${s.done[1]} 天</div>
+       <div><div class="week">${DOW.map((d,i)=>`<div class="dl ${i===TODAY?'today':''}">${d}</div>`).join('')}</div>
+       <div class="week">${DOW.map((_,i)=>dayCell(s,i)).join('')}</div></div>`
+    : `<div class="noweek">${s.fresh ? '刚加入' : '本周没有训练'}</div>`;
+  const info = cls==='red' ? '' : `<button class="term" data-term="${s.n}">${termText(s)}</button>`;
+  return `<div class="card" data-card="${s.n}">
+    <div class="ch"><span class="av">${s.n[0]}</span><div class="who">${name}</div><button class="more" data-more="${s.n}" aria-label="更多">⋯</button></div>
+    <div class="meta">${meta}</div>${st?`<div class="st ${cls}"><span>${st}</span>${act}</div>`:''}${week}
+    <div class="cf">${info}${meetText(s)}</div></div>`;
+}
+function renderAll(){
+  const list = [...S].filter(x=>!FILTER||FILTER.fn(x)).sort(cmp);
+  const A = list.filter(s=>sortKey(s)[0]<3), B = list.filter(s=>sortKey(s)[0]===3);
+  $('wA').innerHTML = A.map(card).join(''); $('nA').textContent = A.length;
+  $('wB').innerHTML = B.map(card).join(''); $('nB').textContent = B.length;
+  $('nE').textContent = ENDED.length;
+  $('wE').innerHTML = ENDED.map(e=>`<div class="erow">${avatar(e.n)}<b>${e.n}</b><small>已解绑 · ${ymd(e.at)}</small></div>`).join('');
+  if (renaming) { const i = $('aliasIn'); i.focus(); i.select(); }
+  if (window.STAGE_READY) { renderStage(); renderStats(); }
+}
+renderAll();
+
+// ---------- floating layers ----------
+const main$ = $('main'); let layer = null;
+function place(el, anchor, alignRight){
+  const ar = anchor.getBoundingClientRect(), mr = main$.getBoundingClientRect();
+  let left = alignRight ? ar.right - mr.left - el.offsetWidth : ar.left - mr.left;
+  left = Math.min(Math.max(14,left), main$.clientWidth - el.offsetWidth - 14);
+  el.style.left = (left + main$.scrollLeft)+'px'; el.style.top = (ar.bottom - mr.top + main$.scrollTop + 4)+'px';
+}
+function closeLayers(){ layer?.remove(); layer = null; document.querySelectorAll('[aria-expanded=true]').forEach(b=>b.setAttribute('aria-expanded','false')); closeDay(); }
+function openMenu(btn){
+  closeLayers(); btn.setAttribute('aria-expanded','true');
+  const n = btn.dataset.more, s = S.find(x=>x.n===n);
+  layer = document.createElement('div'); layer.className = 'menu';
+  layer.innerHTML = `<button data-act="alias">修改学员备注</button><button data-act="term">${s.until?'修改服务期':'设置服务期'}</button><hr><button class="danger" data-act="unbind">解绑</button>`;
+  main$.appendChild(layer); place(layer, btn, true);
+  layer.onclick = e => { const a = e.target.dataset.act; if (!a) return; closeLayers();
+    if (a==='alias') { renaming = n; renderAll(); }
+    if (a==='term') openTerm(document.querySelector(`[data-term="${n}"]`));
+    if (a==='unbind') openUnbind(n); };
+}
+function openTerm(btn){
+  closeLayers();
+  const s = S.find(x=>x.n===btn.dataset.term), base = s.until ?? TODAY_ISO;
+  layer = document.createElement('div'); layer.className = 'pop';
+  layer.innerHTML = `<h4>${s.n} · 服务期</h4><label>服务至<input type="date" id="termIn" value="${s.until ?? ''}"></label>
+    <div class="sc"><button class="btn sm" data-m="1">+1 个月</button><button class="btn sm" data-m="3">+3 个月</button></div>
+    <p class="base">${s.until ? `从原日期 ${ymd(s.until)} 往后算` : '从今天往后算'}</p>
+    <footer>${s.until?'<button class="clear" id="termClear">清除服务期</button>':''}<span class="sp"></span><button class="btn sm" id="termCancel">取消</button><button class="btn sm p" id="termSave">保存</button></footer>`;
+  main$.appendChild(layer); place(layer, btn, false);
+  layer.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{ $('termIn').value = addMonths(base, +b.dataset.m); });
+  $('termCancel').onclick = closeLayers;
+  $('termSave').onclick = () => { if (!$('termIn').value) return; s.until = $('termIn').value; closeLayers(); renderAll(); toast(`${s.n} 服务至 ${ymd(s.until)}`); };
+  if ($('termClear')) $('termClear').onclick = () => { s.until = null; closeLayers(); renderAll(); };
+}
+function openUnbind(n){
+  const dim = document.createElement('div'); dim.className = 'dim';
+  dim.innerHTML = `<div class="dlg" role="dialog" aria-modal="true"><h3>解绑 ${n}？</h3><ul><li>对方会收到通知</li><li>对方 App 会回到输入邀请码页面，训练记录全部保留</li><li>解绑后你只能查看，不能再编辑或发布计划</li></ul>
+    <footer><button class="btn" id="ubCancel">取消</button><button class="btn danger" id="ubOk">确认解绑</button></footer></div>`;
+  document.body.appendChild(dim);
+  $('ubCancel').onclick = () => dim.remove();
+  dim.onclick = e => { if (e.target===dim) dim.remove(); };
+  $('ubOk').onclick = () => { dim.remove(); S.splice(S.findIndex(x=>x.n===n),1); ENDED.unshift({n, at:TODAY_ISO}); renderAll(); toast(`已与 ${n} 解绑`); };
+}
+
+// day pop
+const nc = $('nc'); let open = null;
+function exHTML(r){
+  const plan = `${r.sets}×${r.reps} @${r.rpe} · ${r.w ? r.w : '自重'}`;
+  let l2 = '';
+  if (Array.isArray(r.actual)) {
+    const rp = r.actual.map(x=>x.rpe), lo = Math.min(...rp), hi = Math.max(...rp), off = r.actual.some(x=>x.off);
+    l2 = `<div class="l2">✓ ${r.actual.length}/${r.sets} 组 · RPE ${lo===hi?lo:lo+'–'}${lo===hi?'':off?`<em>${hi}</em>`:hi}</div>`;
+  } else if (r.actual==='none') l2 = `<div class="l2 miss">没练</div>`;
+  return `<div class="ex ${r.aux?'aux':''}"><div class="l1"><b>${r.name}</b><span>${plan}</span></div>${l2}</div>`;
+}
+function renderDay(n, di){
+  layer?.remove(); layer = null;
+  const st = S.find(s=>s.n===n), d = dayDetail(st, di), days = trainingDays(st), at = days.indexOf(di);
+  const badge = {d:['done','已完成'],m:['miss','没练'],p:['due','今天待练'],f:['','未到']}[d.state];
+  nc.innerHTML = `<div class="nh2"><strong>${DATES[di]} 周${DOW[di]}</strong><span class="d">第 ${st.w[0]} 周第 ${at+1} 练</span><span class="badge ${badge[0]}">${badge[1]}</span>
+      <span class="sp"></span><button class="x" id="xd" aria-label="收起">×</button></div>
+    ${d.rows.map(exHTML).join('')}<button class="go" id="goEdit">在计划编排里打开</button>`;
+  nc.hidden = false; open = {n, di, days};
+  document.querySelectorAll('.day.sel').forEach(e=>e.classList.remove('sel'));
+  const cell = document.querySelector(`.day[data-s="${n}"][data-d="${di}"]`); cell.classList.add('sel');
+  const cr = cell.getBoundingClientRect(), mr = main$.getBoundingClientRect();
+  let left = cr.left - mr.left + main$.scrollLeft;
+  if (left + nc.offsetWidth > main$.clientWidth - 14) left = cr.right - mr.left + main$.scrollLeft - nc.offsetWidth;
+  nc.style.left = Math.max(14,left)+'px'; nc.style.top = (cr.top - mr.top + main$.scrollTop)+'px';
+  nc.scrollIntoView({block:'nearest', behavior:'smooth'});
+  $('xd').onclick = closeDay;
+  $('goEdit').onclick = () => toast(`（原型）打开${n}的计划，展开周${DOW[di]}`);
+}
+function closeDay(){ nc.hidden = true; open = null; document.querySelectorAll('.day.sel').forEach(e=>e.classList.remove('sel')); }
+
+document.addEventListener('click', e=>{
+  const t = e.target;
+  if (t.closest('.menu,.pop,.nc,.dim,.fbar')) return;
+  const more = t.closest('[data-more]'); if (more) { more.getAttribute('aria-expanded')==='true' ? closeLayers() : openMenu(more); return; }
+  const term = t.closest('[data-term]'); if (term) { openTerm(term); return; }
+  const day = t.closest('.day.train'); if (day) { renderDay(day.dataset.s, +day.dataset.d); return; }
+  const nw = t.closest('[data-new]'); if (nw) { toast(`（原型）给${nw.dataset.new}新建计划，第一练日期接在上一份后面`); return; }
+  const sv = t.closest('[data-alias-save]'); if (sv) { saveAlias(); return; }
+  if (t.closest('#endToggle')) { const w=$('wE'); w.hidden=!w.hidden; $('endToggle').lastChild.textContent = w.hidden?' ▸':' ▾'; return; }
+  if (t.closest('#aliasIn')) return;
+  if (renaming) { renaming = null; renderAll(); }
+  closeLayers();
+});
+function saveAlias(){
+  const s = S.find(x=>x.n===renaming), v = $('aliasIn').value.trim();
+  if (v) s.n = v; renaming = null; renderAll(); toast('备注已保存');
+}
+document.addEventListener('keydown', e=>{
+  if (renaming && e.key==='Enter') { saveAlias(); return; }
+  if (e.key==='Escape') { if (renaming) { renaming=null; renderAll(); } document.querySelector('.dim')?.remove(); closeLayers(); return; }
+});
+
+// ---------- finder ----------
+const fq = $('fq'), fl = $('fl'); let hits = [], hi = 0;
+function findList(){
+  const q = fq.value.trim(); if (!q) { fl.hidden = true; return; }
+  const list = [...S].sort(cmp);
+  const all = list.map(s=>({n:s.n, where: sortKey(s)[0]<3 ? '需要处理' : '在训'})).concat(ENDED.map(e=>({n:e.n, where:'已结束'})));
+  hits = all.filter(x=>x.n.includes(q)).slice(0,8); hi = 0;
+  fl.innerHTML = hits.length ? hits.map((h,i)=>`<button data-find="${i}" class="${i===hi?'on':''}"><span class="av">${h.n[0]}</span><b>${h.n}</b><small>${h.where}</small></button>`).join('') : '<div class="none">没有这个学员</div>';
+  fl.hidden = false;
+}
+function locate(i){
+  const h = hits[i]; if (!h) return;
+  fl.hidden = true; fq.blur();
+  let el;
+  if (h.where==='已结束') { const w=$('wE'); if (w.hidden) { w.hidden=false; $('endToggle').lastChild.textContent=' ▾'; } el=[...w.querySelectorAll('.erow')].find(r=>r.querySelector('b').textContent===h.n); }
+  else el = document.querySelector(`.card[data-card="${CSS.escape(h.n)}"]`);
+  if (!el) return;
+  el.scrollIntoView({block:'center', behavior:'smooth'});
+  el.classList.remove('found'); void el.offsetWidth; el.classList.add('found');
+}
+fq.addEventListener('input', findList);
+fq.addEventListener('focus', ()=>{ if (fq.value.trim()) findList(); });
+fq.addEventListener('keydown', e=>{
+  if (e.key==='ArrowDown'||e.key==='ArrowUp') { e.preventDefault(); if (!hits.length) return; hi=(hi+(e.key==='ArrowDown'?1:-1)+hits.length)%hits.length; fl.querySelectorAll('button').forEach((b,i)=>b.classList.toggle('on',i===hi)); }
+  else if (e.key==='Enter') { e.preventDefault(); locate(hi); }
+  else if (e.key==='Escape') { e.stopPropagation(); fq.value=''; fl.hidden=true; fq.blur(); }
+});
+fl.addEventListener('mousedown', e=>{ const b=e.target.closest('[data-find]'); if (b) { e.preventDefault(); locate(+b.dataset.find); } });
+fq.addEventListener('blur', ()=>setTimeout(()=>{ fl.hidden=true; },120));
+
+// ---------- requests + stage ----------
+let REQ = [{n:'李然', at:'12月11日 09:12'},{n:'周宁', at:'12月10日 21:40'}];
+const FULL_S = S.slice(), FULL_E = ENDED.slice();
+const reqRow = (r,i) => `<div class="req"><span class="av">${r.n[0]}</span><div><b>${r.n}</b><small>${r.at} 申请</small></div><button class="btn sm" data-rej="${i}">拒绝</button><button class="btn sm p" data-acc="${i}">接受</button></div>`;
+function renderStage(){
+  const onboarding = S.length < 3;   // 在训学员少于 3 人 = 刚入驻
+  $('onboard').hidden = !onboarding;
+  document.querySelector('.fbar').hidden = onboarding;
+  $('reqSide').innerHTML = REQ.length ? REQ.map(reqRow).join('') : '<div class="reqempty">还没有申请。学员提交邀请码后会出现在这里。</div>';
+  [['wA',S.length&&$('wA').children.length],['wB',$('wB').children.length]].forEach(([id,n])=>{ $(id).hidden=!n; $(id).previousElementSibling.hidden=!n; });
+  $('endToggle').parentElement.hidden = !ENDED.length;
+  $('reqBar').hidden = true;
+  if (!onboarding && REQ.length && !FILTER) {
+    $('wA').insertAdjacentHTML('afterbegin', REQ.map((r,i)=>`<div class="card reqcard">
+      <div class="ch"><span class="av">${r.n[0]}</span><div class="who"><b>${r.n}</b></div><span class="newtag">新申请</span></div>
+      <div class="meta">${r.at} 提交了邀请码</div>
+      <div class="reqact"><button class="btn sm" data-rej="${i}">拒绝</button><button class="btn sm p" data-acc="${i}">接受</button></div></div>`).join(''));
+    $('nA').textContent = $('wA').children.length; $('wA').hidden = false; $('wA').previousElementSibling.hidden = false;
+  }
+}
+function setStage(st){
+  S.splice(0, S.length, ...(st==='new' ? FULL_S.slice(0,2) : FULL_S));
+  ENDED.splice(0, ENDED.length, ...(st==='new' ? [] : FULL_E));
+  REQ = st==='new' ? [{n:'李然', at:'12月11日 09:12'}] : [{n:'李然', at:'12月11日 09:12'},{n:'周宁', at:'12月10日 21:40'}];
+  document.querySelectorAll('.proto button').forEach(b=>b.classList.toggle('on', b.dataset.stage===st));
+  setInv(false);
+  renderAll(); $('main').scrollTop = 0;
+}
+window.STAGE_READY = true; renderStage(); renderStats();
+document.querySelector('.proto').addEventListener('click', e=>{ const b=e.target.closest('[data-stage]'); if (b) setStage(b.dataset.stage); });
+function setInv(open){ $('invPop').hidden=!open; $('invDim').hidden=!open; $('invBtn').setAttribute('aria-expanded', String(open)); }
+$('invX').addEventListener('click', e=>{ e.stopPropagation(); setInv(false); });
+$('invDim').addEventListener('click', e=>{ e.stopPropagation(); setInv(false); });
+$('invBtn').addEventListener('click', ()=>setInv($('invPop').hidden));
+document.addEventListener('click', e=>{
+  if (!e.target.closest('.invwrap')) setInv(false);
+  const acc = e.target.closest('[data-acc]'), rej = e.target.closest('[data-rej]');
+  if (acc||rej) {
+    const r = REQ.splice(+(acc||rej).dataset[acc?'acc':'rej'],1)[0];
+    if (rej) { renderAll(); toast(`已拒绝${r.n}`); return; }
+    S.push({n:r.n, bw:60, plan:null, fresh:true, until:null, e:[0,0,0]}); FILTER = null; renderAll();
+    // after this click finishes: bring the new card into view and ask for the service term right away
+    setTimeout(()=>{ const card = document.querySelector(`.card[data-card="${CSS.escape(r.n)}"]`); card.scrollIntoView({block:'center'});
+      card.classList.add('found'); openTerm(card.querySelector('[data-term]')); }, 0);
+  }
+}, true);
+document.addEventListener('keydown', e=>{ if (e.key==='Escape') setInv(false); });
+
+// ---------- roster stats ----------
+var FILTER = null, STAT_MONTHS = null;
+const MEET_DATES = S.filter(x=>x.meet).map(x=>x.meet);
+function renderStats(){
+  const onboarding = S.length < 3;
+  $('stats').hidden = onboarding; if (onboarding) return;
+  const n = S.length, monthStart = TODAY_ISO.slice(0,8)+'01';
+  const lost = ENDED.filter(e=>e.at>=monthStart).length, gained = 3 + S.filter(x=>x.fresh).length;
+  // per-month movement; headcount is derived backwards from today's real count
+  const months = [7,8,9,10,11,12], adds = [3,4,2,3,2,gained], drops = [1,1,0,1,1,lost], hist = Array(6);
+  hist[5] = n; for (let i=5; i>0; i--) hist[i-1] = hist[i] - adds[i] + drops[i];
+  const box = $('stLine').parentElement, CW = Math.max(160, box.clientWidth), H = 58;
+  const lo = Math.min(...hist) - 2, hi = Math.max(...hist), X = i => CW*(i+.5)/6, Y = v => 16 + (hi-v)/(hi-lo)*(H-22);
+  const pts = hist.map((v,i)=>[X(i),Y(v)]);
+  $('stLine').setAttribute('viewBox', `0 0 ${CW} ${H}`);
+  $('stLine').innerHTML = `<path d="M${X(0)},${H} L${pts.map(p=>p.join(',')).join(' L')} L${X(5)},${H} Z" fill="#F1F0ED"/>
+    <polyline points="${pts.map(p=>p.join(',')).join(' ')}" fill="none" stroke="#111827" stroke-width="1.6"/>
+    ${pts.map(([x,y],i)=>`<circle cx="${x}" cy="${y}" r="${i===5?4:3}" fill="${i===5?'#111827':'#fff'}" stroke="#111827" stroke-width="1.4"/>
+      <text x="${x}" y="${y-8}" text-anchor="middle" font-size="10.5" fill="${i===5?'#111827':'#5C6371'}" font-weight="${i===5?700:400}">${hist[i]}</text>`).join('')}
+`;
+  $('hz').innerHTML = months.map((m,i)=>`<div data-mi="${i}"></div>`).join('');
+  $('xl').innerHTML = months.map((m,i)=>`<span class="${i===5?'cur':''}">${m}月</span>`).join('');
+  STAT_MONTHS = {months, adds, drops, hist, X, Y};
+  $('stBig').innerHTML = `${n}<small>人</small>`;
+  const due = S.filter(x=>x.until && daysFrom(x.until)>=0 && daysFrom(x.until)<=30).length;
+  $('stFacts').innerHTML = `<span>本月新增<b>${gained}</b></span><button data-f="lost">本月解绑<b>${lost}</b></button><button data-f="due" class="${FILTER?.k==='due'?'on':''}">30 天内到期<b>${due}</b></button>`;
+  // meets timeline
+  const tl = $('tl'), W = tl.clientWidth || 600, span = daysFrom('2027-04-11'), x = iso => Math.max(0, Math.min(1, daysFrom(iso)/span))*(W-90);
+  const meets = S.filter(x=>x.meet && daysFrom(x.meet)>=0 && daysFrom(x.meet)<=span).sort((a,b)=>a.meet.localeCompare(b.meet));
+  let html = '<div class="axis"></div><div class="now" style="left:0"></div>';
+  for (let m=1; m<=5; m++) { const d=new Date(Date.UTC(2026,11+m,1)).toISOString().slice(0,10); if (daysFrom(d)<=span) html += `<div class="mon" style="left:${x(d)}px">${+d.slice(5,7)}月</div>`; }
+  // one marker per meet date; several students at the same meet share it
+  const groups = []; meets.forEach(mt=>{ const g = groups.at(-1); if (g && g.date===mt.meet) g.names.push(mt.n); else groups.push({date:mt.meet, names:[mt.n]}); });
+  const rows = [-1e9,-1e9];
+  groups.forEach(g=>{
+    const label = g.names.length<=2 ? g.names.join('、') : `${g.names.slice(0,2).join('、')} 等 ${g.names.length} 人`;
+    const wEst = Math.max(64, label.length*12.5 + 22), px = x(g.date);
+    let r = rows.findIndex(end=>px > end); if (r<0) r = rows.indexOf(Math.min(...rows)); rows[r] = px + wEst;
+    const top = r*30, multi = g.names.length>1;
+    html += `<div class="stem" style="left:${px+4}px;top:${top+8}px;bottom:17px"></div><button class="mt${multi?' multi':''}" ${multi?`data-meetday="${g.date}"`:`data-meet="${g.names[0]}"`} title="${g.names.join('、')}" style="left:${px}px;top:${top}px"><span><i class="dot"></i>${label}</span><small>${md(g.date)}</small></button>`;
+  });
+  if (!meets.length) html += '<div class="none">未来 4 个月没有比赛</div>';
+  tl.innerHTML = html;
+  $('fchip').innerHTML = FILTER ? `<span class="fchip">只看：${FILTER.label}<button data-fclear aria-label="清除">×</button></span>` : '';
+}
+document.addEventListener('click', e=>{
+  const f = e.target.closest('[data-f]'), c = e.target.closest('[data-fclear]'), m = e.target.closest('[data-meet]');
+  if (f && f.dataset.f==='due') { FILTER = FILTER?.k==='due' ? null : {k:'due', label:'30 天内到期', fn:x=>x.until && daysFrom(x.until)>=0 && daysFrom(x.until)<=30}; renderAll(); }
+  if (f && f.dataset.f==='lost') { const w=$('wE'); w.hidden=false; $('endToggle').lastChild.textContent=' ▾'; w.scrollIntoView({block:'center',behavior:'smooth'}); }
+  if (c) { FILTER = null; renderAll(); }
+  const md2 = e.target.closest('[data-meetday]');
+  if (md2) { const d = md2.dataset.meetday; FILTER = FILTER?.k==='meet'+d ? null : {k:'meet'+d, label:`${md(d)} 比赛`, fn:x=>x.meet===d}; renderAll(); $('main').scrollTo({top:$('wA').offsetTop-120, behavior:'smooth'}); }
+  if (m) { if (FILTER) { FILTER=null; renderAll(); } const el=document.querySelector(`.card[data-card="${CSS.escape(m.dataset.meet)}"]`); if (el) { el.scrollIntoView({block:'center',behavior:'smooth'}); el.classList.remove('found'); void el.offsetWidth; el.classList.add('found'); } }
+});
+window.addEventListener('resize', ()=>{ if (window.STAGE_READY) renderStats(); });
+
+// month hover: show that month's numbers
+document.addEventListener('mouseover', e=>{
+  const r = e.target.closest && e.target.closest('[data-mi]'), tip = $('stTip');
+  if (!r || !STAT_MONTHS) { if (tip && !e.target.closest?.('#hz')) tip.hidden = true; return; }
+  const i = +r.dataset.mi, M = STAT_MONTHS;
+  tip.innerHTML = `<b>${M.months[i]}月${i===5?'（本月）':''}</b> · 在训 ${M.hist[i]} 人<br><span class="add">新增 ${M.adds[i]}</span> · <span class="drop">解绑 ${M.drops[i]}</span>`;
+  tip.style.left = (i>=4 ? M.X(i)-12 : M.X(i)+12)+'px'; tip.style.transform = i>=4 ? 'translateX(-100%)' : 'none'; tip.hidden = false;
+});
+$('hz').addEventListener('mouseleave', ()=>{ $('stTip').hidden = true; });
+let tt; function toast(m){ const t=$('toast'); t.textContent=m; t.classList.add('on'); clearTimeout(tt); tt=setTimeout(()=>t.classList.remove('on'),1800); }
+</script>
+</body>
+</html>
