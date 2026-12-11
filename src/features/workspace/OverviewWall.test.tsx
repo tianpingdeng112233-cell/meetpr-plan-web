@@ -1,3 +1,4 @@
+import { installLocalStorageMock } from '../../test/localStorageMock'
 import { act, useState, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { it, expect, vi, afterEach, beforeEach } from 'vitest'
@@ -187,7 +188,9 @@ it('opens a shifted day, retries its logs and marks effort at the threshold', as
             id: 'ex',
             exercise_id: 'squat',
             is_main_lift: true,
-            sets: [{ set_number: 1, intensity_mode: 'rpe', target_value: '8', target_reps: 3, set_type: 'normal' }],
+            sets: [
+              { set_number: 1, intensity_mode: 'rpe', target_value: '8', target_reps: 3, set_type: 'normal' },
+            ],
           },
         ],
       },
@@ -196,7 +199,9 @@ it('opens a shifted day, retries its logs and marks effort at the threshold', as
   const get = vi
     .spyOn(coach, 'getStudentSetLogs')
     .mockRejectedValueOnce(Error('offline'))
-    .mockResolvedValueOnce([{ plan_exercise_id: 'ex', set_index: 0, rpe: '9', completed: true }] as StudentSetLog[])
+    .mockResolvedValueOnce([
+      { plan_exercise_id: 'ex', set_index: 0, rpe: '9', completed: true },
+    ] as StudentSetLog[])
   const open = vi.fn()
   await act(async () =>
     root.render(
@@ -215,6 +220,11 @@ it('opens a shifted day, retries its logs and marks effort at the threshold', as
     ),
   )
   expect(get).not.toHaveBeenCalled()
+  expect(host.querySelector('.day.done')).toBeNull()
+  await click(host.querySelector('.more'))
+  expect(host.querySelector('.detail')).toBeNull()
+  await click(host.querySelector('.more'))
+  await click(host.querySelector('.name'))
   await click(host.querySelector('.day.done'))
   expect(get).toHaveBeenCalledWith('A', date, date)
   await click(btn('重试'))
@@ -225,4 +235,95 @@ it('opens a shifted day, retries its logs and marks effort at the threshold', as
   expect(pop.querySelector('.l2 span')?.getAttribute('style')).toContain('var(--bad)')
   await click(btn(w('open'), pop))
   expect(open).toHaveBeenCalledWith('A', 'day')
+})
+
+import * as alerts from '../../api/overviewAlerts'
+import * as results from '../../api/meetResults'
+it.each(['adopt', 'dismiss'])('resolves the selected meet result with %s', async (action) => {
+  vi.spyOn(alerts, 'getOverviewAlerts').mockResolvedValue({
+    generated_at: '',
+    training: [],
+    plan_ending: [],
+    meet_prompts: [{ student_id: 'B', meet_result_id: 'm', meet_date: today, name: 'Meet' }],
+  })
+  const get = vi.spyOn(results, 'getCoachMeetResults').mockResolvedValue({
+    items: [],
+    one_rm_prompt: {
+      meet_result_id: 'm',
+      meet_date: today,
+      name: 'Meet',
+      lifts: [
+        { lift: 'bench', meet_kg: '90', current_one_rm_kg: '80' },
+        { lift: 'squat', meet_kg: '95', current_one_rm_kg: '100' },
+      ],
+    },
+  })
+  const resolve = vi.spyOn(results, 'resolveOneRmPrompt').mockResolvedValue({ one_rm: null })
+  await act(async () => root.render(<Harness />))
+  expect(get).not.toHaveBeenCalled()
+  await click(btn('更新 1RM'))
+  expect(get).toHaveBeenCalledWith('B')
+  const checks = [...host.querySelectorAll<HTMLInputElement>('.meet-prompt input')]
+  expect(checks.map((c) => c.checked)).toEqual([true, false])
+  if (action === 'adopt') await click(checks[1])
+  await click(btn(action === 'adopt' ? '更新' : '不更新'))
+  expect(resolve).toHaveBeenCalledWith(
+    'B',
+    'm',
+    action === 'adopt' ? { action, one_rm: { bench_1rm_kg: '90', squat_1rm_kg: '95' } } : { action },
+  )
+  expect(btn('更新 1RM')).toBeNull()
+})
+it('persists category order across remounts', async () => {
+  installLocalStorageMock()
+  await act(async () => root.render(<Harness />))
+  const categories = () => [...host.querySelectorAll<HTMLElement>('[data-category]')]
+  const [first, second] = categories()
+  await act(async () => {
+    second.dispatchEvent(new Event('dragstart', { bubbles: true }))
+    first.dispatchEvent(new Event('drop', { bubbles: true }))
+  })
+  expect(categories()[0].dataset.category).toBe(second.dataset.category)
+  expect(JSON.parse(localStorage.getItem('meetpr:overview-todo-order')!)[0]).toBe(second.dataset.category)
+  await act(async () => root.render(null))
+  await act(async () => root.render(<Harness />))
+  expect(categories()[0].dataset.category).toBe(second.dataset.category)
+  localStorage.removeItem('meetpr:overview-todo-order')
+})
+
+it('opens one detail at the card position and closes it on a repeat click, Escape or outside click', async () => {
+  await act(async () => root.render(<Harness />))
+  const [first, second] = host.querySelectorAll('.card.mini')
+  await click(first)
+  expect(first.querySelector('.detail')).toBeTruthy()
+  await click(second)
+  expect(host.querySelectorAll('.detail')).toHaveLength(1)
+  await click(second.querySelector('.detail .av'))
+  expect(host.querySelector('.detail')).toBeNull()
+  await click(second)
+  await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+  expect(host.querySelector('.detail')).toBeNull()
+  await click(first)
+  await act(async () => document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
+  expect(host.querySelector('.detail')).toBeNull()
+})
+
+it('keeps the athlete, cycle position and controls separate from the ellipsized plan name in both headers', async () => {
+  const plan = {
+    name: '全国赛备赛 · 12 周周期', group: { id: 'g', name: '备赛', position: 2, size: 3 },
+    start_date: today, plan_weeks: 12, days: [],
+  } as unknown as PlanWithChildren
+  await act(async () => root.render(
+    <WallCard student={makeStudent('唐晓明')} today={today} plan={plan} status={priority([], null, today)}
+      accepted={false} onChanged={vi.fn()} beforeUnbind={guard} open={vi.fn()} newPlan={vi.fn()} exerciseName={id => id} />,
+  ))
+  for (const mode of ['.mini-body', '.detail']) {
+    const header = host.querySelector(mode + ' .ch')!
+    expect(header.querySelector('.who .name')?.textContent).toBe('唐晓明')
+    expect(header.querySelector('.btag')?.getAttribute('title')).toBe(plan.name)
+    expect(header.querySelector('.btag > .cycle-name')?.textContent).toBe(plan.name)
+    expect(header.querySelector('.btag > em')?.textContent).toBe('2/3')
+    expect(header.querySelector(mode === '.mini-body' ? '.more' : '.x')).toBeTruthy()
+    if (mode === '.mini-body') await click(header.querySelector('.name'))
+  }
 })

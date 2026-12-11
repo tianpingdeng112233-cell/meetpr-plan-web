@@ -1,4 +1,4 @@
-import { w, wallDate } from '../../i18n/strings-wall'
+import { wallDate } from '../../i18n/strings-wall'
 import { useVip, acceptGate } from '../vip/context'
 import { showVipGate } from '../../api/vipGate'
 import { ApiException } from '../../api/client'
@@ -12,7 +12,10 @@ import { resolveLocale, S } from '../../i18n/strings'
 
 export const REQUEST_POLL_INTERVAL_MS = 60_000
 
+import { requestAge } from './overviewWallModel'
+
 interface Props {
+  locate?: (id:string)=>void
   cards?: boolean
   requests: CoachBindRequest[]
   onRequestsChanged: (rows: CoachBindRequest[]) => void
@@ -107,7 +110,7 @@ function RequestDecision({
   )
 }
 
-export function RequestsPanel({ cards, requests, onRequestsChanged, onAccepted }: Props) {
+export function RequestsPanel({ locate, cards, requests, onRequestsChanged, onAccepted }: Props) {
   const vip = useVip()
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [choice, setChoice] = useState<string | null>(null)
@@ -158,15 +161,10 @@ export function RequestsPanel({ cards, requests, onRequestsChanged, onAccepted }
     return (
       <>
         {requests.map((request) => (
-          <article key={request.id} className="card reqcard">
-            <header className="ch">
-              <span className="av">{request.display_name[0]}</span>
-              <b>{request.display_name}</b>
-              <small className="newtag">{w('request')}</small>
-            </header>
-            <div className="meta">
-              {requestTime(request.submitted_at)} {w('submitted')}
-            </div>
+          <article key={request.id} className="trow reqcard">
+            <span className="av">{request.display_name[0]}</span>
+            <button className="tn" onClick={()=>locate?.(request.student_id)}>{request.display_name}</button>
+            <small>{requestAge(request.submitted_at,localDate())}</small>
             <div className="reqact">
               <button className="btn" onClick={() => setChoice(request.id)}>
                 {S.workspace.requests.reject}

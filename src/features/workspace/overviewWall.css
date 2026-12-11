@@ -188,3 +188,67 @@ button{cursor:pointer}
 .wall-invite .overview-invite ol{order:3}
 
 @keyframes wall-found{0%,35%{box-shadow:0 0 0 2px var(--ink);background:#FFF6D6}100%{box-shadow:0 0 0 0 transparent}}
+
+.overview-wall {
+  .gh {padding:28px 20px 10px;font-size:14px}
+  .gh>b {font-size:20px;font-weight:700}
+  .panel h3,.tg>header {font-size:15px;font-weight:700}
+  .pill,.btag {display:inline-flex;align-items:center;background:#efeeea;color:var(--mut);border-radius:999px;padding:1px 7px;font-size:11px;margin-left:6px}
+  .todo {display:grid;align-items:start;gap:10px;padding:0 20px}
+  .tg {min-width:0;background:white;border:1px solid var(--bd);border-radius:12px;padding:0 10px}
+  .tg>header {display:flex;align-items:center;gap:6px;min-height:40px;cursor:grab}
+  .tg>header i {background:var(--ink);width:7px;height:7px;border-radius:50%}
+  .tg[data-category=schedule] header i {background:var(--warn)}
+  .tg[data-category=term] header i {background:var(--bad)}
+  .tg[data-category=missing] header i {background:var(--faint)}
+  .tg>header small,.tg>header span,.trow small,.mini-body>small {color:var(--faint)}
+  .tg>header span,.trow>.primary,.trow .reqact {margin-left:auto}
+  .trow,.trow .reqact {display:flex;align-items:center;gap:5px}
+  .trow {min-height:40px;border-top:1px solid var(--line)}
+  .trow .reqact {margin-top:0}
+  .trow .tn {font-weight:600;text-align:left;font-size:14px;background:none;border:0;padding:0}
+  .trow small {font-size:12px}
+  .org,.trow .org {color:var(--warn)}
+  .red,.trow .red {color:var(--bad)}
+  .trow .btn {height:23px;padding:0 7px;font-size:12px;white-space:nowrap}
+  .trow:hover .primary,.reqcard .btn.p {background:var(--ink);color:white}
+  .wall {grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+  .mini {padding:0;border-radius:12px}
+  .mini-body,.detail {padding:15px 16px;display:grid;gap:13px}
+  .mini-body {cursor:pointer}
+  .mini .ch {height:30px;gap:8px}
+  .mini .ch .av {width:30px;height:30px;flex-basis:30px;border-radius:8px;font-size:13.5px}
+  .mini .who:has(.name) {flex:1 0 auto}
+  .mini .who .name {flex:none;overflow:visible;text-overflow:clip}
+  .mini .ch .x {flex:none}
+  .mini .more {opacity:1;width:26px;height:26px;flex:none}
+  .btag {flex:0 1 auto;min-width:0;white-space:nowrap;height:22px;padding:0 10px;font-size:11.5px;font-weight:600;color:var(--ink);gap:5px}
+  .btag .cycle-name {min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .btag em {flex:none;font-style:normal;color:var(--faint)}
+  .wk-progress {display:flex;align-items:center;gap:5px;font-size:13px}
+  .wk-progress i {flex:1;height:2px;background:#ecebe8;margin-left:5px}
+  .wk-progress em {display:block;background:var(--ink);height:100%}
+  .detail {position:absolute;inset:-1px -1px auto;z-index:20;border:2px solid #F5A623;border-radius:12px;background:white;box-shadow:0 18px 36px -16px rgb(17 24 39/35%);font-size:12px}
+  .week-symbols {display:grid;grid-template-columns:auto repeat(7,minmax(0,1fr)) auto;gap:3px;align-items:center}
+  .week-symbols small {font-size:10px;color:var(--mut)}
+  .week-symbols .day {background:none;box-shadow:none;font-weight:700}
+  .week-symbols .done {color:#28845b}
+  .week-symbols .miss {color:var(--bad)}
+  .week-symbols .plan {color:var(--faint)}
+  .meet-prompt label {margin:6px 0}
+  .meet-prompt label span {margin-left:auto}
+  button,.btn,.trow .btn,.who .btn {border-radius:999px}
+}
+@media (width < 1400px){.overview-wall .trow>.av{display:none}}
+.overview-wall {
+  .scale .big {font-size:40px}
+  .scale .big small,.facts b {font-size:14px}
+  .facts {font-size:12px}
+  .mini .who button.name {font-size:15.5px;font-weight:700}
+  .trow small.org,.trow small.red {font-weight:600;font-size:13px}
+}
+/* The editor has a wider minimum canvas. The overview fits the viewport. */
+.coach-shell:has(.overview-page) {min-width:0}
+.overview-wall .trow .tn,.overview-wall .trow small {min-width:0;overflow-wrap:anywhere}
+.overview-wall .trow .av {width:24px;height:24px;flex-basis:24px}
+.overview-wall .trow .primary,.overview-wall .reqact {flex-shrink:0}
