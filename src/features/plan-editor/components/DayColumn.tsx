@@ -145,7 +145,17 @@ function WeekBandCalendarLabel({ weekdayLabel, dateLabel }: {
   )
 }
 
-function ShiftArrow() {
+export function trainingDayTheme(firstMainName: string) {
+  return firstMainName.includes(STABLE_ZH.liftNameTokens.squat)
+    ? S.editor.squatDay
+    : firstMainName.includes(STABLE_ZH.liftNameTokens.bench)
+      ? S.editor.benchDay
+      : firstMainName.includes(STABLE_ZH.liftNameTokens.deadlift)
+        ? S.editor.deadliftDay
+        : S.editor.trainingDay
+}
+
+export function ShiftArrow() {
   return (
     <svg aria-hidden="true" viewBox="0 0 12 12" width="12" height="12" fill="none">
       <path d="M2 6h7M6.5 2.5 10 6 6.5 9.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
@@ -165,11 +175,27 @@ function PlanShiftControl({ control, dayName }: {
       setOpen(true)
     }
   }, [control.openToken])
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  return <>
+    <button ref={buttonRef} type="button" className="day-shift-action"
+      onMouseDown={event => { event.preventDefault(); event.stopPropagation() }}
+      onClick={event => { event.stopPropagation(); setOpen(value => !value) }}>
+      <ShiftArrow />{S.editor.shiftAction}
+    </button>
+    {open && <PlanShiftPanel control={control} dayName={dayName} anchor={() => buttonRef.current?.closest('.dayhead')} onClose={() => setOpen(false)} />}
+  </>
+}
+
+export function PlanShiftPanel({ control, dayName, anchor, onClose }: {
+  control: NonNullable<Props['shiftControl']>
+  dayName: string
+  anchor: Element | null | undefined | (() => Element | null | undefined)
+  onClose: () => void
+}) {
   const [draft, setDraft] = useState('1')
   const [applying, setApplying] = useState(false)
   const [error, setError] = useState('')
   const [panelPosition, setPanelPosition] = useState<{ top: number; left: number } | null>(null)
-  const buttonRef = useRef<HTMLButtonElement>(null)
   const offsetDays = Math.max(1, Math.min(30, Number.parseInt(draft, 10) || 1))
   const target = addDays(control.anchorDate, offsetDays)
   const periodEnd = addDays(control.periodEndDateAfterShift(offsetDays), 0)
@@ -177,9 +203,8 @@ function PlanShiftControl({ control, dayName }: {
   const changeBy = (delta: number) => setDraft(String(Math.max(1, Math.min(30, offsetDays + delta))))
 
   useLayoutEffect(() => {
-    if (!open) return
     const updatePosition = () => {
-      const rect = buttonRef.current?.closest('.dayhead,.block-edit-head')?.getBoundingClientRect()
+      const rect = (typeof anchor === 'function' ? anchor() : anchor)?.getBoundingClientRect()
       if (!rect) return
       setPanelPosition({
         top: rect.bottom + 6,
@@ -193,100 +218,83 @@ function PlanShiftControl({ control, dayName }: {
       window.removeEventListener('resize', updatePosition)
       window.removeEventListener('scroll', updatePosition, true)
     }
-  }, [open])
+  }, [anchor])
 
-  return (
+  return panelPosition && createPortal((
     <>
-      <button
-        ref={buttonRef}
-        type="button"
-        className="day-shift-action"
-        onMouseDown={(event) => { event.preventDefault(); event.stopPropagation() }}
-        onClick={(event) => {
-          event.stopPropagation()
-          setDraft('1')
-          setError('')
-          setOpen((value) => !value)
-        }}
+      <span className="day-shift-dismiss" onClick={(event) => { event.stopPropagation(); onClose() }} />
+      <span
+        className="day-shift-panel"
+        data-popover=""
+        data-plan-shift-panel=""
+        style={panelPosition}
+        onMouseDown={(event) => event.stopPropagation()}
+        onClick={(event) => event.stopPropagation()}
       >
-        <ShiftArrow />{S.editor.shiftAction}
-      </button>
-      {open && panelPosition && createPortal((
-        <>
-          <span className="day-shift-dismiss" onClick={(event) => { event.stopPropagation(); setOpen(false) }} />
-          <span
-            className="day-shift-panel"
-            data-plan-shift-panel=""
-            style={panelPosition}
-            onMouseDown={(event) => event.stopPropagation()}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <span className="day-shift-title">
-              {S.editor.shiftPanelTitle(mdLabel(addDays(control.anchorDate, 0)), control.weekNumber, control.dayOrdinal)}
-            </span>
-            <span className="day-shift-subtitle">{S.editor.shiftPanelSubtitle}</span>
-            <span className="day-shift-stepper-row">
-              <span className="day-shift-stepper">
-                <button type="button" aria-label={S.editor.decreaseShiftDays} disabled={offsetDays <= 1 || applying} onClick={() => changeBy(-1)}>−</button>
-                <input
-                  aria-label={S.editor.shiftDaysUnit}
-                  inputMode="numeric"
-                  value={draft}
-                  disabled={applying}
-                  onChange={(event) => {
-                    const digits = event.currentTarget.value.replace(/\D/g, '').slice(0, 2)
-                    setDraft(digits === '' ? '' : String(Math.max(1, Math.min(30, Number(digits)))))
-                  }}
-                  onBlur={clampDraft}
-                />
-                <button type="button" aria-label={S.editor.increaseShiftDays} disabled={offsetDays >= 30 || applying} onClick={() => changeBy(1)}>+</button>
-                <span>{S.editor.shiftDaysUnit}</span>
-              </span>
-              <span className="day-shift-range">{S.editor.shiftDaysRange}</span>
-            </span>
-            <span className="day-shift-preview">
-              <span>{S.editor.shiftPreviewDay(
-                control.weekNumber,
-                control.dayOrdinal,
-                dayName,
-                mdLabel(target),
-                dowLabel(target),
-              )}</span>
-              <span>{S.editor.shiftAffectedDays(control.affectedDays, control.completedDays)}</span>
-              <span>{S.editor.shiftPeriodEnd(mdLabel(addDays(control.periodEndDate, 0)), mdLabel(periodEnd))}</span>
-            </span>
-            {control.affectedDays === 0
-              ? <span className="day-shift-error">{S.editor.shiftNoTargetDays}</span>
-              : <span className="day-shift-note">{S.editor.shiftStudentNotice}</span>}
-            {error && <span className="day-shift-error" role="alert">{error}</span>}
-            <span className="day-shift-actions">
-              <button type="button" disabled={applying} onClick={() => setOpen(false)}>{S.common.cancel}</button>
-              <button
-                type="button"
-                className="apply"
-                disabled={applying || control.affectedDays === 0}
-                onClick={() => {
-                  setApplying(true)
-                  setError('')
-                  void control.onShift(offsetDays)
-                    .then(() => setOpen(false))
-                    .catch((caught: unknown) => {
-                      const code = typeof caught === 'object' && caught !== null && 'code' in caught
-                        ? String(Reflect.get(caught, 'code'))
-                        : ''
-                      setError(planOverlapMessage(caught) ?? (code === 'SHIFT_NO_TARGET_DAYS' ? S.editor.shiftNoTargetDays : S.editor.shiftFailed))
-                    })
-                    .finally(() => setApplying(false))
-                }}
-              >
-                {S.editor.shiftSubmit(offsetDays)}
-              </button>
-            </span>
+        <span className="day-shift-title">
+          {S.editor.shiftPanelTitle(mdLabel(addDays(control.anchorDate, 0)), control.weekNumber, control.dayOrdinal)}
+        </span>
+        <span className="day-shift-subtitle">{S.editor.shiftPanelSubtitle}</span>
+        <span className="day-shift-stepper-row">
+          <span className="day-shift-stepper">
+            <button type="button" aria-label={S.editor.decreaseShiftDays} disabled={offsetDays <= 1 || applying} onClick={() => changeBy(-1)}>−</button>
+            <input
+              aria-label={S.editor.shiftDaysUnit}
+              inputMode="numeric"
+              value={draft}
+              disabled={applying}
+              onChange={(event) => {
+                const digits = event.currentTarget.value.replace(/\D/g, '').slice(0, 2)
+                setDraft(digits === '' ? '' : String(Math.max(1, Math.min(30, Number(digits)))))
+              }}
+              onBlur={clampDraft}
+            />
+            <button type="button" aria-label={S.editor.increaseShiftDays} disabled={offsetDays >= 30 || applying} onClick={() => changeBy(1)}>+</button>
+            <span>{S.editor.shiftDaysUnit}</span>
           </span>
-        </>
-      ), document.body)}
+          <span className="day-shift-range">{S.editor.shiftDaysRange}</span>
+        </span>
+        <span className="day-shift-preview">
+          <span>{S.editor.shiftPreviewDay(
+            control.weekNumber,
+            control.dayOrdinal,
+            dayName,
+            mdLabel(target),
+            dowLabel(target),
+          )}</span>
+          <span>{S.editor.shiftAffectedDays(control.affectedDays, control.completedDays)}</span>
+          <span>{S.editor.shiftPeriodEnd(mdLabel(addDays(control.periodEndDate, 0)), mdLabel(periodEnd))}</span>
+        </span>
+        {control.affectedDays === 0
+          ? <span className="day-shift-error">{S.editor.shiftNoTargetDays}</span>
+          : <span className="day-shift-note">{S.editor.shiftStudentNotice}</span>}
+        {error && <span className="day-shift-error" role="alert">{error}</span>}
+        <span className="day-shift-actions">
+          <button type="button" disabled={applying} onClick={() => onClose()}>{S.common.cancel}</button>
+          <button
+            type="button"
+            className="apply"
+            disabled={applying || control.affectedDays === 0}
+            onClick={() => {
+              setApplying(true)
+              setError('')
+              void control.onShift(offsetDays)
+                .then(() => onClose())
+                .catch((caught: unknown) => {
+                  const code = typeof caught === 'object' && caught !== null && 'code' in caught
+                    ? String(Reflect.get(caught, 'code'))
+                    : ''
+                  setError(planOverlapMessage(caught) ?? (code === 'SHIFT_NO_TARGET_DAYS' ? S.editor.shiftNoTargetDays : S.editor.shiftFailed))
+                })
+                .finally(() => setApplying(false))
+            }}
+          >
+            {S.editor.shiftSubmit(offsetDays)}
+          </button>
+        </span>
+      </span>
     </>
-  )
+  ), document.body)
 }
 
 const baseInput: React.CSSProperties = {
@@ -432,14 +440,7 @@ export function DayColumn({
   const mainDaySummary = summarizeDaySection(mainRowsForDay)
   const auxDaySummary = summarizeDaySection(auxRowsForDay)
   const dayTonnage = mainDaySummary.tonnage + auxDaySummary.tonnage
-  const firstMainName = mainRowsForDay[0]?.name ?? ''
-  const dayTheme = firstMainName.includes(STABLE_ZH.liftNameTokens.squat)
-    ? S.editor.squatDay
-    : firstMainName.includes(STABLE_ZH.liftNameTokens.bench)
-      ? S.editor.benchDay
-      : firstMainName.includes(STABLE_ZH.liftNameTokens.deadlift)
-        ? S.editor.deadliftDay
-        : S.editor.trainingDay
+  const dayTheme = trainingDayTheme(mainRowsForDay[0]?.name ?? '')
   const dayMeta = S.editor.dayMeta(mainDaySummary.sets, auxDaySummary.sets, compactTonnage(dayTonnage))
   const shiftAction = shiftControl ? <PlanShiftControl control={shiftControl} dayName={dayTheme} /> : null
   const startRowDrag = (e: React.MouseEvent, rowId: string) => {
@@ -589,7 +590,7 @@ export function DayColumn({
             </span>
           </div>
           {feedbackMarker}
-          <div className="block-edit-actions">{!readOnly && shiftAction}<button type="button" onClick={event => { stop(event); blockView.onClose() }}>{S.editor.blockClose}</button></div>
+          <div className="block-edit-actions"><button type="button" onClick={event => { stop(event); blockView.onClose() }}>{S.editor.blockClose}</button></div>
         </div>
       </> : <>
       <div className="dayhead" data-day-move-handle="" title={dayMoveTitle} onMouseDown={onDayMoveStart}

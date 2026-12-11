@@ -57,6 +57,7 @@ interface Props {
   selectedRows: ReadonlySet<string>
   readOnly: boolean
   rowTier: (row: ExerciseRow) => 'main' | 'aux'
+  renderShiftAction?: (week: Week, day: DayCol) => ReactNode
   renderDay: (week: Week, day: DayCol, dx: number, dayNumber: number) => ReactNode
   onConfirmWeekImport?: (weekNumber: number) => void
   renderCapacity: (week: Week, previous?: Week) => ReactNode
@@ -618,6 +619,7 @@ export function BlockGrid(props: Props) {
             onKeyDown={event => { if (day && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) { event.preventDefault(); const bounds = event.currentTarget.getBoundingClientRect(); props.onContext({ preventDefault() {}, clientX: bounds.left + 16, clientY: bounds.top + 24 } as React.MouseEvent, week, day); return }; if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); event.stopPropagation(); event.currentTarget.click() } }}>
             {editing && day ? props.renderDay(week, day, cell.dx, cell.dayNumber ?? cells.filter(c => c.day && c.day.dow < day.dow).length + 1) : <>
               <div className="block-date"><span>{cell.dayNumber ? `D${cell.dayNumber} · ${day?.dateLabel}` : day?.dateLabel}</span>{day?.shiftBadge && <span data-shift-badge="">{S.editor.shifted}</span>}{progress && <DayProgressBadge progress={progress} />}{day && props.feedbackDayMarker?.(day)}</div>
+              {day && props.renderShiftAction?.(week, day)}
               {props.showRestDays && day && <button type="button" data-day-menu className="block-day-menu" aria-label={S.editor.dayMenu} onClick={event => { event.stopPropagation(); props.onContext(event, week, day) }}>···</button>}
               {resting && <div className="block-rest"><span aria-hidden="true">—</span><strong>{S.editor.restDay}</strong>{!!day?.rows.length && <small>{S.editor.retainedActions(day.rows.length)}</small>}</div>}
               {day && !resting && rows.length === 0 && !props.readOnly && <span className="block-empty">

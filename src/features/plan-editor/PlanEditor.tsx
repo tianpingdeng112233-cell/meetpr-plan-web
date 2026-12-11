@@ -32,7 +32,7 @@ import { VideoMarker } from './components/VideoMarker'
 import { BlockHistory } from './components/BlockHistory'
 import './components/block-history.css'
 import { TopBar, PlanShiftNotice, type PlanAction } from './components/TopBar'
-import { DayColumn } from './components/DayColumn'
+import { DayColumn, PlanShiftPanel, ShiftArrow, trainingDayTheme } from './components/DayColumn'
 import { ExercisePopover } from './components/ExercisePopover'
 import { CustomExerciseDialog } from './components/CustomExerciseDialog'
 import type { ExerciseIndex, ExerciseHit } from './exerciseIndex'
@@ -695,6 +695,7 @@ export function PlanEditor(props: PlanEditorProps) {
   const chooseEmptyWeight = (rowId: string, choice: EmptyWeightChoice) => {
     setEditingWeights(current => new Map(current).set(rowId, choice))
   }
+  const [shiftTarget, setShiftTarget] = useState<{ dayId: string; anchor: Element | (() => Element | null | undefined) } | null>(null)
   const [blockMenu, setBlockMenu] = useState<{ x: number; y: number } | null>(null)
   const [sel, setSel] = useState<Sel | null>(null)
   // SPEC-038:学员实际完成组,serverRowId → sets。失败静默(编排主流程不受影响)。
@@ -1275,6 +1276,9 @@ export function PlanEditor(props: PlanEditorProps) {
     const day = week?.days.find(day => day.serverDayId === intent.planDayId)
     if (!week || !day) return
     handledDayIntent.current = intent.token
+    if (intent.openShift) {
+      setShiftTarget({ dayId: intent.planDayId, anchor: () => weeksRef.current?.querySelector('.block-cell.is-editing .block-edit-head') })
+    }
     const row = day.rows.find(r => intent.planExerciseId != null && r.serverRowId === intent.planExerciseId)
     setVisibleWeek(week.num)
     setDaySelection(singleDaySelection({ wnum: week.num, dow: day.dow }))
@@ -2211,6 +2215,7 @@ export function PlanEditor(props: PlanEditorProps) {
     // Escape only clears the inspection selection — allowed even on
     // read-only historical plans and while a selected grid input has focus.
     if (e.key === 'Escape') {
+      setShiftTarget(null)
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
       setEditingDay(null)
       setBlockMenu(null)
@@ -3175,17 +3180,12 @@ export function PlanEditor(props: PlanEditorProps) {
     }
     return undefined
   }
+  const shiftOrdinal = (week: Week, day: DayCol) =>
+    !readOnly && props.planStatus === 'published' && planStartDate && day.serverDayId
+      ? trainingDayOrdinal(week, day.dow) : null
   const shiftControlForDay = (week: Week, day: DayCol) => {
-    if (
-      readOnly
-      || props.planStatus !== 'published'
-      || sel?.wnum !== week.num
-      || sel.dow !== day.dow
-      || !day.serverDayId
-      || !planStartDate
-    ) return undefined
-    const dayOrdinal = trainingDayOrdinal(week, day.dow)
-    if (dayOrdinal == null) return undefined
+    const dayOrdinal = shiftOrdinal(week, day)
+    if (dayOrdinal == null || !planStartDate) return undefined
     const anchorDate = recommendedDateForDay(planStartDate, week.num, day)
     const trainingDays = weeks.flatMap((candidateWeek) => candidateWeek.days
       .filter((candidateDay) => !!candidateDay.serverDayId)
@@ -3210,7 +3210,6 @@ export function PlanEditor(props: PlanEditorProps) {
       return date > latest ? date : latest
     }, anchorDate)
     return {
-      openToken: props.dayIntent?.openShift && props.dayIntent.planDayId === day.serverDayId ? props.dayIntent.token : undefined,
       anchorDate,
       weekNumber: week.num,
       dayOrdinal,
@@ -3222,6 +3221,9 @@ export function PlanEditor(props: PlanEditorProps) {
     }
   }
 
+  const shiftWeek = shiftTarget ? weeks.find(week => week.days.some(day => day.serverDayId === shiftTarget.dayId)) : undefined
+  const shiftDay = shiftWeek?.days.find(d => d.serverDayId === shiftTarget?.dayId)
+  const shiftControl = shiftWeek && shiftDay && shiftControlForDay(shiftWeek, shiftDay)
   const closeBlockEditor = () => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     setEditingDay(null)
@@ -3472,6 +3474,12 @@ export function PlanEditor(props: PlanEditorProps) {
                 handleSelect(week.num, day.dow)
                 setBlockMenu({ x: event.clientX, y: event.clientY })
               }}
+              renderShiftAction={(week, day) => shiftOrdinal(week, day) != null && <button type="button"
+                className="block-shift-action" aria-label={S.editor.shiftAction} title={S.editor.shiftAction}
+                onClick={event => {
+                  event.stopPropagation()
+                  setShiftTarget({ dayId: day.serverDayId!, anchor: event.currentTarget })
+                }}><ShiftArrow /></button>}
               renderDay={(wk, day, dx, dayNumber) => (
                       <DayColumn
                         editingWeights={editingWeights} onWeightChoice={chooseEmptyWeight}
@@ -3541,7 +3549,6 @@ export function PlanEditor(props: PlanEditorProps) {
                         }}
                         actualsForRow={actualsForRow}
                         e1rmForRow={e1rmForRow}
-                        shiftControl={shiftControlForDay(wk, day)}
                       />
               )}
             />
@@ -3551,6 +3558,9 @@ export function PlanEditor(props: PlanEditorProps) {
         {!props.embedded && (previousActive ? <div ref={setHistoryTarget} className="cycle-history-slot" /> : historyRail)}
         {props.embedded?.active && props.embedded.historyTarget && createPortal(historyRail, props.embedded.historyTarget)}
       </div>
+      {shiftControl && shiftDay && shiftTarget && <PlanShiftPanel control={shiftControl}
+        dayName={trainingDayTheme(shiftDay.rows.find(row => rowTier(row) === 'main')?.name ?? '')}
+        anchor={shiftTarget.anchor} onClose={() => setShiftTarget(null)} />}
       {blockMenu && <div className="block-context-menu" role="menu" style={{ left: Math.min(blockMenu.x, window.innerWidth - 190), top: Math.min(blockMenu.y, window.innerHeight - 235) }}>
         <button type="button" role="menuitem" disabled={readOnly || !props.restDaysEnabled || !selectedBlockDay || deleteBlockLocked}
           title={deleteBlockLocked ? S.editor.blockDeleteLocked : !props.restDaysEnabled ? S.editor.restUnavailable : undefined}
@@ -3565,6 +3575,12 @@ export function PlanEditor(props: PlanEditorProps) {
           onClick={() => { if (selectedBlockWeek) copyWeekToNext(selectedBlockWeek.num); setBlockMenu(null) }}>
           <CopyToNextWeekIcon />{S.editor.copyWeekToNextMenu}
         </button>
+        {selectedBlockWeek && selectedBlockDay && shiftOrdinal(selectedBlockWeek, selectedBlockDay) != null &&
+          <button type="button" role="menuitem" onClick={() => {
+            const anchor = weeksRef.current?.querySelector(`[data-block-week="${selectedBlockWeek.num}"][data-dow="${selectedBlockDay.dow}"]`)
+            if (anchor) setShiftTarget({ dayId: selectedBlockDay.serverDayId!, anchor: anchor.querySelector('.block-shift-action') ?? anchor })
+            setBlockMenu(null)
+          }}>{S.editor.shiftAction}</button>}
         <button type="button" role="menuitem" disabled={readOnly} onClick={() => { handleClearDay(); setBlockMenu(null) }}>{S.editor.blockClear}</button>
         <button type="button" role="menuitem" disabled={readOnly || !selectedBlockDay || !isBlockOccupiedDay(selectedBlockDay) || deleteBlockLocked}
           title={deleteBlockLocked ? S.editor.blockDeleteLocked : undefined}
