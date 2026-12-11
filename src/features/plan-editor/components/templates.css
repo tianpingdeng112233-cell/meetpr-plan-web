@@ -5,8 +5,6 @@
   cursor: pointer; color: inherit; font: inherit;
 }
 .template-page button:disabled, .template-card button:disabled, .template-menu button:disabled { opacity: .45; cursor: default; }
-.template-header-actions { position: relative; margin-left: auto; }
-.unified-rail > .communication-head .template-header-actions button { height: auto; width: auto; padding: 4px 8px; }
 .template-shelf { padding: 12px; min-height: 0; overflow-y: auto; flex: 1; }
 .template-shelf > p { color: #5c6371; padding: 6px; }
 .template-card { position: relative; border: 1px solid #e5e7eb; border-radius: 10px; background: white; margin-bottom: 8px; }
@@ -21,18 +19,21 @@
 .template-thumbnail i { width: 8px; height: 8px; border-radius: 2px; background: #eef0f2; }
 .template-thumbnail i[data-training] { background: #9cc3f5; }
 .template-card > .template-menu-wrap { position: absolute; top: 6px; right: 6px; }
-.template-menu-wrap > button { background: transparent; border: 0; padding: 4px 7px; }
+.template-shelf .template-menu-wrap > button { background: white; border: 1px solid #e5e7eb; border-radius: 999px; padding: 4px 7px; }
 .template-menu, .template-week-menu > .template-menu { position: absolute; top: 100%; right: 0; z-index: 35; display: grid; width: max-content; padding: 4px; background: white; border: 1px solid #e5e7eb; border-radius: 8px; box-shadow: 0 8px 20px #1118271a; }
-.template-menu button, .unified-rail .communication-head .template-menu button { text-align: left; padding: 7px 10px; background: white; border: 0; border-radius: 4px; }
-.template-header-actions .template-menu { left: auto; right: 0; max-width: calc(100vw - 24px); }
-.unified-rail > .communication-head .template-header-actions .template-menu button { width: 100%; white-space: nowrap; }
-.template-menu button:hover { background: #f5f6f8; }
+.template-menu button, .template-create-actions .template-menu button { text-align: left; padding: 7px 10px; background: white; border: 0; border-radius: 4px; }
+.template-create-actions { position: relative; width: fit-content; margin: 0 0 8px auto; }
+.template-shelf .template-create-actions > button { padding: 4px 10px; font-size: 12px; cursor: pointer; }
+.template-create-actions .template-menu { padding: 4px 12px; border-radius: 999px; }
+.template-create-actions .template-menu button { width: 100%; white-space: nowrap; border-radius: 999px; }
+.template-menu button:hover, .template-create-actions .template-menu button:hover { background: #f5f6f8; }
 .template-draft { padding: 12px; }
 .template-draft input, .template-page > header input { color: inherit; border: 1px solid #d1d5db; border-radius: 6px; padding: 6px 8px; min-width: 0; }
 .template-draft input { width: 100%; margin-bottom: 8px; }
 .template-draft footer, .template-mask footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 .template-draft footer button, .template-mask button, .template-overview button, .template-page > header button { background: white; border: 1px solid #d1d5db; border-radius: 20px; padding: 5px 13px; }
-button.template-primary, .template-page > header button.template-primary, .template-draft footer button.template-primary { color: white; background: #111827; border-color: #111827; border-radius: 20px; }
+button.template-primary, .template-page > header button.template-primary, .template-draft footer button.template-primary { color: white; background: #111827; border-color: #111827; }
+.template-shelf .template-draft footer button { border-radius: 999px; }
 .template-overview { position: fixed; z-index: 55; display: flex; flex-direction: column; width: 880px; border: 1px solid #e5e7eb; border-radius: 16px; background: #f5f6f8; box-shadow: 0 16px 50px #11182726; }
 .template-overview header { padding: 16px; }
 .template-overview header strong { font-size: 17px; overflow-wrap: anywhere; }

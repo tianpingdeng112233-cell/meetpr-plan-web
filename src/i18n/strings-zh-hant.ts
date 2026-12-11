@@ -150,7 +150,7 @@ const hantAuth = {
 } as const satisfies Translations<typeof zhAuth>
 
 const hantBlock = {
-    templates: "\u7BC4\u672C", templateName: "\u7BC4\u672C\u540D\u7A31", templateBlank: "\u65B0\u5EFA\u7A7A\u767D\u7BC4\u672C", templateNew: "\u65B0\u7BC4\u672C",
+    templates: "\u7BC4\u672C", templateCreate: "\uFF0B \u65B0\u5EFA\u7BC4\u672C", templateName: "\u7BC4\u672C\u540D\u7A31", templateBlank: "\u65B0\u5EFA\u7A7A\u767D\u7BC4\u672C", templateNew: "\u65B0\u7BC4\u672C",
     templateFromPlan: "\u5F9E\u9019\u4EFD\u8AB2\u8868\u5B58\u70BA\u7BC4\u672C\u2026", templateSave: "\u5B58\u70BA\u7BC4\u672C", templateEmpty: "\u9084\u6C92\u6709\u7BC4\u672C",
     templateIncomplete: "\u8ACB\u5148\u7E6B\u7D50\u52D5\u4F5C\u4E26\u586B\u597D\u7D44\u6578\u548C\u6B21\u6578", templateOverview: "\u7BC4\u672C\u7E3D\u89BD", templateMenu: "\u7BC4\u672C\u9078\u55AE",
     templateAddToPlan: "\u653E\u9032\u8AB2\u8868", templatePickWeek: (name: string) => `\u9EDE\u4E00\u9031\u653E\u5165\u300C${name}\u300D`,

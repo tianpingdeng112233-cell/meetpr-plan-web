@@ -1,7 +1,7 @@
 import type { Translations } from './types'
 import { countUnit } from './plural'
 export const zhBlock = {
-  templates: '模板', templateName: '模板名称', templateBlank: '新建空白模板', templateNew: '新模板',
+  templates: '模板', templateCreate: '＋ 新建模板', templateName: '模板名称', templateBlank: '新建空白模板', templateNew: '新模板',
   templateFromPlan: '从这份计划存为模板…', templateSave: '存为模板', templateEmpty: '还没有模板',
   templateIncomplete: '请先绑定动作并填好组数和次数', templateOverview: '模板总览', templateMenu: '模板菜单',
   templateAddToPlan: '放进计划', templatePickWeek: (name: string) => `点一周放入「${name}」`,
@@ -73,7 +73,7 @@ export const zhBlock = {
   patternLocal: '星期规律保存在本机', patternFailed: '无法在本机保存星期规律，请检查浏览器存储权限后重试',
 } as const
 export const enBlock: Translations<typeof zhBlock> = {
-  templates: 'Templates', templateName: 'Template name', templateBlank: 'New blank template', templateNew: 'New template',
+  templates: 'Templates', templateCreate: '＋ New template', templateName: 'Template name', templateBlank: 'New blank template', templateNew: 'New template',
   templateFromPlan: 'Save this plan as a template…', templateSave: 'Save as template', templateEmpty: 'No templates yet',
   templateIncomplete: 'Bind each exercise and enter sets and reps first', templateOverview: 'Template overview', templateMenu: 'Template menu',
   templateAddToPlan: 'Add to plan', templatePickWeek: name => `Choose a week for “${name}”`,

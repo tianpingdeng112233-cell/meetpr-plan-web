@@ -131,7 +131,7 @@ it('saves selected training days, opens the overview and restores a deleted temp
   expect(button('沟通').getAttribute('aria-pressed')).toBe('true')
   await act(async () => button('模板').click())
   expect(host.textContent).toContain('还没有模板')
-  await act(async () => host.querySelector<HTMLButtonElement>('.template-header-actions button')!.click())
+  await act(async () => button('＋ 新建模板', host.querySelector('.template-shelf')!).click())
   await act(async () => button('从这份计划存为模板…').click())
   expect(host.querySelectorAll('.template-week-number input:checked')).toHaveLength(6)
   await act(async () => host.querySelector<HTMLInputElement>('.template-week-number input')!.click())
@@ -407,20 +407,68 @@ it.each([
   expect(save.mock.calls[0][0][6].days[dow].rows[0].exerciseId).toBe(action === 'copy' ? 'w6-0-0' : 'w2-2-0')
 })
 
-it('opens the add menu right-aligned with single-line, full-width actions', async () => {
-  const style = mountStyles('src/features/chat/communication.css', 'src/features/plan-editor/components/templates.css')
+it('keeps the student and collapse button in the header and creates templates from the shelf', async () => {
+  const onEdit = vi.fn()
+  const template = record()
+  vi.spyOn(planTemplates, 'list').mockResolvedValue([])
+  vi.spyOn(planTemplates, 'create').mockResolvedValue(template)
+  await act(async () => root.render(<PlanEditor initialWeeks={blockWeeks([[0]])} weeksCount={1}
+    studentName="吕子豪" planName="Block" onEditTemplate={onEdit} renderCommunication={() => null}/>))
+  await act(async () => button('模板').click())
+  const header = host.querySelector('.communication-head')!
+  expect(header.textContent).toContain('吕子豪')
+  expect(header.lastElementChild).toBe(button('›', header))
+  expect(header.textContent).not.toContain('＋')
+
+  const shelf = host.querySelector('.template-shelf')!
+  const add = button('＋ 新建模板', shelf)
+  expect(add.getAttribute('aria-label') ?? add.textContent).toBe('＋ 新建模板')
+  expect(shelf.textContent).toContain('还没有模板')
+  await act(async () => add.click())
+  await act(async () => button('从这份计划存为模板…', shelf).click())
+  const draft = shelf.querySelector('.template-draft')!
+  expect(add.compareDocumentPosition(draft) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  await act(async () => button('取消', draft).click())
+  await act(async () => add.click())
+  await act(async () => button('新建空白模板', shelf).click())
+  expect(onEdit).toHaveBeenCalledWith(template, true)
+})
+
+it('uses pill-shaped shelf controls and opens a right-aligned menu with single-line, full-width actions', async () => {
+  // jsdom resolves competing declarations by source order. Load the more specific shelf rules last.
+  const style = mountStyles('src/features/plan-editor/components/block-history.css',
+    'src/features/chat/communication.css', 'src/features/plan-editor/components/templates.css')
   try {
-    vi.spyOn(planTemplates, 'list').mockResolvedValue([])
+    const template = record()
+    vi.spyOn(planTemplates, 'list').mockResolvedValue([{...template, training_days:templateTrainingDays(template.content)}])
     await act(async () => root.render(<PlanEditor initialWeeks={blockWeeks([[0]])} weeksCount={1}
       studentName="A" planName="Block" onEditTemplate={() => {}} renderCommunication={() => null}/>))
     await act(async () => button('模板').click())
-    await act(async () => host.querySelector<HTMLButtonElement>('.template-header-actions button')!.click())
+    const shelf = host.querySelector('.template-shelf')!
+    const add = button('＋ 新建模板', shelf)
+    const more = button('···', shelf)
+    await act(async () => add.click())
     const action = button('从这份计划存为模板…')
     expect(getComputedStyle(action.parentElement!).right).toBe('0px')
     expect(getComputedStyle(action).whiteSpace).toBe('nowrap')
     expect(getComputedStyle(action).width).toBe('100%')
+    expect(getComputedStyle(action.parentElement!).borderRadius).toBe('999px')
+    for (const option of [action, button('新建空白模板', shelf)]) {
+      expect(getComputedStyle(option).borderRadius).toBe('999px')
+    }
     await act(async () => action.click())
-    expect(host.querySelector('.template-draft')).not.toBeNull()
+    const draft = shelf.querySelector('.template-draft')!
+    const cancel = button('取消', draft)
+    const save = button('存为模板', draft)
+    for (const control of [add, more, cancel, save]) {
+      expect(getComputedStyle(control).borderRadius).toBe('999px')
+    }
+    for (const control of [add, more, cancel]) {
+      expect(getComputedStyle(control).backgroundColor).toBe('rgb(255, 255, 255)')
+      expect(getComputedStyle(control).borderTopStyle).toBe('solid')
+    }
+    expect(getComputedStyle(save).color).toBe('rgb(255, 255, 255)')
+    expect(getComputedStyle(save).backgroundColor).toBe('rgb(17, 24, 39)')
   } finally { style.remove() }
 })
 

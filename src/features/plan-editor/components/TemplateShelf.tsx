@@ -106,7 +106,7 @@ function playTemplateDemo(card: HTMLElement, cell: HTMLElement, highlight: () =>
   }
 }
 
-export function TemplateShelf(props: TemplateShelfProps & { header: HTMLElement | null }) {
+export function TemplateShelf(props: TemplateShelfProps) {
   const [items, setItems] = useState<PlanTemplateSummary[] | null>(null)
   const [demoItem, setDemoItem] = useState<PlanTemplateSummary | null>()
   const [error, setError] = useState('')
@@ -222,15 +222,16 @@ export function TemplateShelf(props: TemplateShelfProps & { header: HTMLElement 
   })
   const stopDrag = () => { gesture.current = null; setGhost(null); props.onHover(null) }
   return <div className="template-shelf" ref={host} onKeyDown={e => { if (e.key === 'Escape') {setMenu(null); closeOverview(); stopDrag()} }}>
-    {props.header && createPortal(<div className="template-menu-wrap">
-      <button aria-label={S.block.templateMenu} aria-expanded={menu === 'add'} disabled={busy} onClick={() => setMenu(menu === 'add' ? null : 'add')}>＋</button>
+    <div className="template-menu-wrap template-create-actions">
+      <button aria-expanded={menu === 'add'} disabled={busy} onClick={() => setMenu(menu === 'add' ? null : 'add')}>{S.block.templateCreate}</button>
       {menu === 'add' && <div role="menu" className="template-menu">
         <button onClick={() => void run(async () => {
           const item = await planTemplates.create({name:S.block.templateNew, content:{weeks:[{days:[]}]}})
           if (alive.current) {upsert(item); props.onEdit(item,true)}
         })}>{S.block.templateBlank}</button>
         <button disabled={!props.weeks.length} onClick={() => {setMenu(null); props.begin()}}>{S.block.templateFromPlan}</button>
-      </div>}</div>, props.header)}
+      </div>}
+    </div>
     {props.selecting && <section className="template-card template-draft">
       <header><strong>{S.block.templateSave}</strong><small>{props.range && `W${props.range[0]}–W${props.range[1]} · ${S.common.countWeeks(selected.length)}`}</small></header>
       <input aria-label={S.block.templateName} maxLength={60} value={name} onChange={e => setName(e.target.value)} />
