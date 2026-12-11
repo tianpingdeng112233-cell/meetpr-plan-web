@@ -51,7 +51,7 @@ describe('plan editor context bar', () => {
     await act(async () => root.render(<>
       <style>{css}</style>
       <TopBar studentName="学员 C" planName="力量积累 · 8 周" published={published} publishedDirty={published}
-        statusText={statusText} handoffLabel="学员正在练" studentProgress="学员进度 11/24"
+        statusText={statusText} handoffLabel="学员正在练"
         issueCount={1} onPublish={vi.fn()} onSave={vi.fn()} />
     </>))
 
@@ -74,6 +74,17 @@ describe('plan editor context bar', () => {
     expect(status.title).toBe(statusText)
   })
 
+  it('puts server-numbered blocks first and disables today without a covered plan', async () => {
+    const group = { id:'g', name:'春季备赛', size:2 }
+    await act(async () => root.render(<TopBar studentName="学员" planName="力量" currentPlanId="b" published={false}
+      statusText="" onPublish={vi.fn()} plans={[{id:'other', label:'单周期'}, {id:'b',label:'力量',group:{...group,position:2}}, {id:'a',label:'储备',group:{...group,position:1}}]} />))
+    expect(host.querySelector('[data-plan-menu-trigger]')?.textContent).toContain('力量 2/2')
+    expect(buttonByText(host, '回到今日').disabled).toBe(true)
+    expect(buttonByText(host, '回到今日').title).toBe('今天没有在练的计划')
+    act(() => host.querySelector<HTMLButtonElement>('[data-plan-menu-trigger]')!.click())
+    expect(document.querySelector('[role="menu"]')?.textContent).toMatch(/春季备赛.*2 个周期.*1储备.*2力量.*其他.*单周期/)
+  })
+
   it('keeps ended students read-only while allowing plan switching', async () => {
     await act(async () => root.render(<TopBar studentName="王学员" planName="力量计划" published={false}
       readOnly studentEnded statusText="" onPublish={vi.fn()} onNewPlan={vi.fn()} onPlanAction={vi.fn()}
@@ -81,7 +92,7 @@ describe('plan editor context bar', () => {
     expect(buttonByText(host, '已解绑 · 只读').disabled).toBe(true)
     await act(async () => host.querySelector<HTMLButtonElement>('[data-plan-menu-trigger]')!.click())
     expect(buttonByText(document.body, '力量计划').disabled).toBe(false)
-    expect(buttonByText(document.body, '＋ 新建计划').disabled).toBe(true)
+    expect(buttonByText(document.body, '＋ 新建周期').disabled).toBe(true)
     expect(document.querySelector('[aria-label="力量计划 · 更多操作"]')).toBeNull()
   })
 
@@ -97,7 +108,7 @@ describe('plan editor context bar', () => {
     expect(rows[0].classList.contains('current')).toBe(true)
     expect(rows[1].classList.contains('current')).toBe(false)
     expect([...rows[0].querySelectorAll(':scope > button')].map(button => button.textContent)).toEqual(['Current', '⋯'])
-    const create = buttonByText(menu, locale === 'zh' ? '＋ 新建计划' : '+ New plan')
+    const create = buttonByText(menu, locale === 'zh' ? '＋ 新建周期' : '+ New block')
     expect(create.classList.contains('plan-menu-new')).toBe(true)
     await act(async () => create.click())
     expect(onNewPlan).toHaveBeenCalledOnce()

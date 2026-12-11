@@ -1,14 +1,14 @@
 import { Wordmark } from '../../../components/Wordmark'
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { CoachStudent, ExerciseStatsOverview, PlanShiftSummary, PlanStatus, StudentOnboardingProfile } from '../../../api/types'
+import type { CoachStudent, ExerciseStatsOverview, PlanResponse, PlanShiftSummary, PlanStatus, StudentOnboardingProfile } from '../../../api/types'
 import { StudentProfileCard } from './StudentProfile'
 import { planShiftNoticeText, type StudentPlanCursor } from '../mapping'
 import { mmdd, todayISO } from './PlanCalendarControls'
 import { S } from '../../../i18n/strings'
 
 export type PlanAction = 'settings' | 'rename' | 'backfill' | 'complete' | 'delete'
-interface Option { id: string; label: string; tag?: string; sub?: string; status?: PlanStatus; startDate?: string }
+interface Option { group?: PlanResponse['group']; id: string; label: string; tag?: string; sub?: string; status?: PlanStatus; startDate?: string }
 
 interface Props {
   samplePreview?: boolean
@@ -28,7 +28,6 @@ interface Props {
   currentStudentId?: string
   onSwitchStudent?: (id: string) => void | Promise<void>
   plans?: Option[]
-  studentProgress?: string
   onOpenStudentCurrent?: () => Promise<void>
   handoffLabel?: string
   onRetryHandoff?: () => void
@@ -86,6 +85,20 @@ export function TopBar(p: Props) {
   const rect = anchor?.getBoundingClientRect()
   const options: Option[] = p.plans?.length ? p.plans : [{ id: p.currentPlanId ?? 'current', label: p.planName, status: p.currentPlanStatus, startDate: p.planStartDate }]
   const currentId = p.currentPlanId
+  const currentGroup = options.find(option => option.id === currentId)?.group
+  const groups = new Map<string, Option[]>()
+  const singles = options.filter(option => {
+    if (!option.group || option.group.size <= 1) return true
+    const rows = groups.get(option.group.id) ?? []
+    rows.push(option)
+    groups.set(option.group.id, rows)
+    return false
+  })
+  const sections = [...groups.values()].map(rows => ({
+    title: rows[0].group!.name, count: rows[0].group!.size,
+    rows: rows.sort((a,b) => a.group!.position - b.group!.position),
+  }))
+  if (singles.length) sections.push({ title: groups.size ? S.workspace.blocks.other : '', count: 0, rows: singles })
   const action = (label: string, callback?: () => void | Promise<void>, danger = false, disabled = false) => callback && <button type="button" role="menuitem" className={danger ? 'danger' : ''} disabled={disabled} onClick={() => { close(); void callback() }}>{label}</button>
   const callback = (option: Option, kind: PlanAction) => {
     if (p.onPlanAction) return () => p.onPlanAction!(option.id, kind)
@@ -101,11 +114,10 @@ export function TopBar(p: Props) {
       {p.samplePreview ? <span className="block-student-name" title={p.studentName}><small>{S.block.student}</small> {p.studentName}<small className="sample-label">{S.workspace.overview.sampleLabel}</small></span>
         : <StudentProfileCard student={p.student} studentName={p.studentName}
           profile={p.onboardingProfile} overview={p.exerciseStatsOverview} />}
-      <button ref={planAnchor} data-plan-menu-trigger="" title={p.planName} aria-expanded={menu === 'plan'} aria-haspopup="menu" onClick={() => setMenu(menu === 'plan' ? null : 'plan')}><small>{S.block.cycle}</small> {p.planName}{p.planStartDate ? ` · ${mmdd(p.planStartDate)}` : ''}{p.weeksCount ? ` · ${S.common.countWeeks(p.weeksCount)}` : ''} ▾</button>
-      {p.handoffLabel && <small role="status" data-plan-handoff="" title={p.handoffLabel}>{p.handoffLabel}</small>}
-      {p.studentProgress && <button type="button" data-student-progress="" disabled={!p.onOpenStudentCurrent} onClick={() => void p.onOpenStudentCurrent?.()} title={S.workspace.handoff.openCurrent}>
-        {p.studentProgress}{p.studentPlanCursor?.kind === 'day' ? ` · W${p.studentPlanCursor.weekNumber}D${p.studentPlanCursor.dayOrdinal}` : ''}
-      </button>}
+      <button ref={planAnchor} data-plan-menu-trigger="" title={p.planName} aria-expanded={menu === 'plan'} aria-haspopup="menu" onClick={() => setMenu(menu === 'plan' ? null : 'plan')}><small>{S.block.cycle}</small> {currentGroup ? <span className="cycle-pill">{p.planName} <small>{currentGroup.position}/{currentGroup.size}</small></span> : p.planName} ▾</button>
+      {!p.studentEnded && <button type="button" className="return-today" data-return-today="" disabled={!p.onOpenStudentCurrent}
+        onClick={() => void p.onOpenStudentCurrent?.()} title={p.onOpenStudentCurrent ? S.workspace.blocks.today : S.workspace.blocks.noToday}>{S.workspace.blocks.today}</button>}
+      {p.onRetryHandoff && p.handoffLabel === S.workspace.handoff.unknown && <small role="status">{p.handoffLabel}</small>}
       {p.onRetryHandoff && <button type="button" onClick={p.onRetryHandoff}>{S.workspace.handoff.retry}</button>}
       <span className="plan-context-spacer" />
       {(p.issueCount ?? 0) > 0 && <button title={p.issueHint} onClick={p.onJumpIssue}>{S.editor.issuesToReview(p.issueCount!)}</button>}
@@ -124,16 +136,19 @@ export function TopBar(p: Props) {
       <div className="block-menu-backdrop" onClick={close} />
       <div role="menu" className="block-plan-menu" style={{ top:rect.bottom + 6, left:Math.min(rect.left, window.innerWidth - 316) }}>
         {menu === 'plan' && <header>{S.block.switchPlan}</header>}
-        {options.map(option => <div key={option.id} className={`plan-menu-row${option.id === currentId ? ' current' : ''}`}>
-          <button type="button" role="menuitem" onClick={() => { close(); void p.onSwitchPlan?.(option.id) }}><span>{option.label}</span><small>{option.startDate ? `${mmdd(option.startDate)} · ` : ''}{option.tag}</small></button>
+        {sections.map(section => <Fragment key={section.rows[0].id}>
+          {section.title && <div className="cycle-group-heading">{section.title} {section.count > 0 && <small>{S.workspace.blocks.count(section.count)}</small>}</div>}
+          {section.rows.map(option => <div key={option.id} className={`plan-menu-row${option.id === currentId ? ' current' : ''}`}>
+          <button type="button" role="menuitem" onClick={() => { close(); void p.onSwitchPlan?.(option.id) }}><span>{section.count > 0 && <small className="cycle-index">{option.group!.position}</small>}{option.label}</span><small>{option.startDate ? `${mmdd(option.startDate)} · ` : ''}{option.tag}</small></button>
           {!p.studentEnded && menu === 'plan' && <button type="button" aria-label={S.sheetImport.planActions(option.label)} aria-haspopup="menu" aria-expanded={actions?.option.id === option.id} onClick={event => {
             const bounds = event.currentTarget.getBoundingClientRect()
             setActions(actions?.option.id === option.id ? null : { option, top: Math.min(bounds.top, window.innerHeight - 260), left: Math.min(bounds.right + 6, window.innerWidth - 316) })
           }}>⋯</button>}
         </div>)}
+        </Fragment>)}
         <hr />
         {p.onNewPlan && <button type="button" role="menuitem" className="plan-menu-new" disabled={p.studentEnded}
-          onClick={() => { close(); p.onNewPlan?.() }}>{S.editor.newPlan}</button>}
+          onClick={() => { close(); p.onNewPlan?.() }}>{S.workspace.plan.newPlan}</button>}
 
       </div>
       {!p.studentEnded && actions && menu === 'plan' && <div role="menu" data-plan-actions="" className="block-plan-menu plan-row-actions" style={{ top: Math.max(8, actions.top), left: Math.max(8, actions.left) }}>

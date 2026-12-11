@@ -22,6 +22,10 @@ export const getStudentPlanHandoff = (studentId: string) =>
 
 export const getPlan = (planId: string) => api.get<PlanWithChildren>(`/plans/${planId}?include_rest_days=true`)
 
+export interface GroupBlock { name: string; start_date: string; end_date: string; plan_weeks: number; anchor_weekday: number }
+export const createPlanGroup = (body: { trainee_id: string; name: string; plans: GroupBlock[] }) =>
+  api.post<{ group: { id: string; name: string }; plans: PlanResponse[] }>('/plan-groups', body)
+
 export const createPlan = (body: CreatePlanBody) => api.post<PlanResponse>('/plans', body)
 export const patchPlan = (
   planId: string,

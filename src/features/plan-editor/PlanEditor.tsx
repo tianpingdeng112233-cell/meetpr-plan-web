@@ -161,6 +161,7 @@ export interface PlanEditorProps {
   onAnnotationPrepared?: (videoId: string, image: PreparedAnnotation) => void
 
   exerciseNoteRef?: Ref<ExerciseNoteHandle>
+  todayIntent?: { date: string; token: number } | null
   dayIntent?: PlanDayIntent | null
   reminderNavigation?: number
   trainingAlertBanners?: React.ReactNode
@@ -217,7 +218,6 @@ export interface PlanEditorProps {
   currentStudentId?: string
   onSwitchStudent?: (id: string) => void | Promise<void>
   plans?: Switcher[]
-  studentProgress?: string
   onOpenStudentCurrent?: () => Promise<void>
   pastPlan?: boolean
   handoffLabel?: string
@@ -646,7 +646,14 @@ export function PlanEditor(props: PlanEditorProps) {
   const pendingPlanStart = useRef<string | null>(null)
   const [planStartDate, setPlanStartDate] = useState<string | null>(props.planStartDate ?? null)
   // Presentation-only fallback keeps cleared Dx targets available during this edit session.
-  const showRestDays = useMemo(() => props.restDaysEnabled === true || weeks.some(week => week.days.some(day => day.dayType === 'rest')), [weeks, props.restDaysEnabled])
+  const showRestDays = useMemo(() => {
+    if (props.restDaysEnabled || weeks.some(week => week.days.some(day => day.dayType === 'rest'))) return true
+    const date = props.todayIntent?.date
+    if (!date || !planStartDate) return false
+    // Legacy blocks can omit rest columns. Reveal them when today falls in one.
+    return !weeks.some(week => week.days.some(day =>
+      isBlockOccupiedDay(day) && recommendedDateForDay(planStartDate, week.num, day) === date))
+  }, [weeks, props.restDaysEnabled, props.todayIntent, planStartDate])
   const [initialColumns] = useState(() => inferTrainingColumns(initialWeeks, props.planStartDate))
   const lastBlockWeekdays = useRef(initialColumns.filter(column => column.patternIndex !== null).map(column => column.weekday))
   const [columnWeekdays, setColumnWeekdays] = useState<Record<number, number>>(() => Object.fromEntries((loadBlockWeekdays(props.currentPlanId) ?? []).map((day, dx) => [dx, day])))
@@ -1265,6 +1272,10 @@ export function PlanEditor(props: PlanEditorProps) {
         : current
     ))
   }, [])
+
+  useEffect(() => {
+    if (props.todayIntent) setEditingDay(null)
+  }, [props.todayIntent])
 
   const handledDayIntent = useRef<number | null>(null)
   useEffect(() => {
@@ -3339,7 +3350,7 @@ export function PlanEditor(props: PlanEditorProps) {
         } : undefined}
         onNewPlan={studentEnded ? undefined : guardLeave(props.onNewPlan)}
         onBackToBoard={props.onBackToBoard}
-        studentProgress={props.studentProgress} onOpenStudentCurrent={guardLeave(props.onOpenStudentCurrent)}
+        onOpenStudentCurrent={guardLeave(props.onOpenStudentCurrent)}
         handoffLabel={props.handoffLabel} onRetryHandoff={props.onRetryHandoff}
         currentPlanStatus={props.planStatus ?? (published ? 'published' : 'draft')}
         onDeleteCurrentDraft={guardLeave(props.onDeleteCurrentDraft)}
@@ -3411,7 +3422,7 @@ export function PlanEditor(props: PlanEditorProps) {
           {previousEditor}
           <div ref={weeksRef} data-current-cycle={props.previousCycle ? '' : undefined}>
             {props.previousCycle && <header className="cycle-bar"><CycleHeading name={props.planName} start={planStartDate} count={weeks.length} status={props.planStatus} /></header>}
-            <BlockGrid crossCycleFill={props.embedded?.crossCycleFill} incomingFill={incomingFill} comparisonRows={comparisonRows} showRestDays={showRestDays} layout={blockLayout} onLayout={setBlockLayout} onConfirmWeekImport={num => setWeeksWithHistory(prev => prev.map(week => week.num === num ? { ...week, importDoubts: undefined } : week))} weeks={props.embedded ? weeks.slice(-props.embedded.shown) : weeks} startDate={planStartDate} weekdays={blockWeekdays} extraWeekdays={extraWeekdays} editing={editingDay}
+            <BlockGrid todayIntent={props.todayIntent} crossCycleFill={props.embedded?.crossCycleFill} incomingFill={incomingFill} comparisonRows={comparisonRows} showRestDays={showRestDays} layout={blockLayout} onLayout={setBlockLayout} onConfirmWeekImport={num => setWeeksWithHistory(prev => prev.map(week => week.num === num ? { ...week, importDoubts: undefined } : week))} weeks={props.embedded ? weeks.slice(-props.embedded.shown) : weeks} startDate={planStartDate} weekdays={blockWeekdays} extraWeekdays={extraWeekdays} editing={editingDay}
               canCopyWeekToNext={canCopyWeekToNext} onCopyWeekToNext={copyWeekToNext}
               selectedDays={daySelection.days} selectedRows={selectedRowIds} readOnly={readOnly}
               rowTier={rowTier} onClose={closeBlockEditor} onReorderRow={reorderRow} onRowDragState={setRowDragState}

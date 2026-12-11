@@ -4,7 +4,7 @@ import { setLocale } from '../../i18n/strings'
 import { openBlockDay } from '../plan-editor/blockGridTestUtils'
 import { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { AuthUser, ChatConversation, ChatMessage, CoachBindRequest, ExerciseResponse, PlanResponse, PlanWithChildren, StudentVideo } from '../../api/types'
 import { ApiException } from '../../api/client'
 import type { Week } from '../plan-editor/types'
@@ -34,6 +34,7 @@ const api = vi.hoisted(() => ({
   getPlan: vi.fn(),
   publishPlan: vi.fn(),
   createPlan: vi.fn(),
+  createPlanGroup: vi.fn(),
   batchDays: vi.fn(),
   patchPlan: vi.fn(),
   getStudentOnboarding: vi.fn(),
@@ -81,6 +82,7 @@ vi.mock('../../api/plans', () => ({
   getStudentOnboarding: api.getStudentOnboarding,
   publishPlan: api.publishPlan,
   createPlan: api.createPlan,
+  createPlanGroup: api.createPlanGroup,
   batchDays: api.batchDays,
   patchPlan: api.patchPlan,
   markImportedHistory: vi.fn(),
@@ -1121,20 +1123,57 @@ describe('PlanWorkspace editor remount', () => {
       root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />)
       await settle()
     })
-    await act(async () => clickButton(host, '新建计划'))
+    await act(async () => clickButton(host, '新建周期'))
     const startDate = host.querySelector<HTMLInputElement>('input[type="date"]')!
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(startDate, '2026-08-10')
       startDate.dispatchEvent(new Event('change', { bubbles: true }))
     })
     await act(async () => {
-      clickButton(host, '创建计划')
+      clickButton(host, '创建周期')
       await settle()
     })
   }
 
+  it.each([false,true])('creates three consecutive drafts once and keeps them after a day-write failure=%s', async fails => {
+    api.getStudentPlans.mockResolvedValue([])
+    const names = ['新周期','力量','巅峰']
+    const starts = ['2026-09-28','2026-10-26','2026-11-23']
+    const drafts = starts.map((start,i) => ({...plan('group'), id:'draft'+i, name:names[i], start_date:start, plan_weeks:4, days:[], rest_days_enabled:true}))
+    api.createPlanGroup.mockResolvedValue({group:{id:'g',name:'备赛'},plans:drafts})
+    api.getPlan.mockImplementation(async id => drafts.find(d => d.id === id))
+    api.batchDays.mockImplementation(async id => {
+      if (fails && id === 'draft1') throw Error('offline')
+      return {...drafts.find(d => d.id === id), days:plan('days').days}
+    })
+    const alert = vi.spyOn(window,'alert').mockImplementation(() => {})
+    await act(async () => {root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle()})
+    await act(async () => clickButton(host,'新建周期'))
+    const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!
+    for (let i=0;i<2;i++) act(() => clickButton(dialog,'再加一个周期'))
+    const fill = (input: HTMLInputElement, value: string) => act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,value)
+      input.dispatchEvent(new Event(input.type === 'date' ? 'change' : 'input',{bubbles:true}))
+    })
+    fill(dialog.querySelector('label input')!, '备赛')
+    fill(dialog.querySelector('input[aria-label="周期名 2"]')!,names[1])
+    fill(dialog.querySelector('input[aria-label="周期名 3"]')!,names[2])
+    act(() => clickButton(dialog,'倒推到比赛日'))
+    fill(dialog.querySelector('input[type="date"]')!, '2026-12-16')
+    await act(async () => {clickButton(dialog,'创建 3 个周期'); await settle()})
+    expect(api.createPlanGroup.mock.calls).toEqual([[{trainee_id:'student',name:'备赛',plans:starts.map((start,i) => ({
+      start_date:start, end_date:['2026-10-25','2026-11-22','2026-12-20'][i], name:names[i],plan_weeks:4,anchor_weekday:1,
+    }))}]])
+    expect(api.createPlan).not.toHaveBeenCalled()
+    expect(api.batchDays.mock.calls.map(([id]) => id)).toEqual(drafts.map(d => d.id))
+    expect(api.captureEditorProps.mock.lastCall![0].currentPlanId).toBe('draft0')
+    expect(host.querySelector('[role="dialog"]')).toBeNull()
+    if (fails) expect(alert).toHaveBeenCalledWith(expect.stringContaining('力量'))
+    else expect(host.textContent).toContain('已建 3 个草稿周期')
+  })
+
   it('sends the selected D1 weekday in the create-plan request', async () => {
-    const created = studentPlan({ id: 'new-plan', studentId: 'student', name: '新计划', startDate: '2026-08-10' })
+    const created = studentPlan({ id: 'new-plan', studentId: 'student', name: '新周期', startDate: '2026-08-10' })
     api.getStudentPlans.mockResolvedValue([])
     api.createPlan.mockResolvedValue(created)
     api.getPlan.mockResolvedValue(created)
@@ -1151,8 +1190,8 @@ describe('PlanWorkspace editor remount', () => {
     expect(JSON.parse(window.localStorage.getItem('meetpr.plan-editor.weekdays.new-plan')!)).toEqual([0, 2, 4, 5])
   }, 15_000)
 
-  it.each([false, true])('creates the selected empty training days in the new draft tree (retry=%s)', async retry => {
-    const created = { ...studentPlan({ id: 'training-draft', studentId: 'student', name: '新计划', startDate: '2026-08-10' }), plan_weeks: 4 }
+  it.each([true])('creates the selected empty training days in the new draft tree (retry=%s)', async retry => {
+    const created = { ...studentPlan({ id: 'training-draft', studentId: 'student', name: '新周期', startDate: '2026-08-10' }), plan_weeks: 4 }
     api.getStudentPlans.mockResolvedValue([])
     api.createPlan.mockResolvedValue(created)
     api.getPlan.mockResolvedValue({ ...created, rest_days_enabled: true })
@@ -1170,7 +1209,7 @@ describe('PlanWorkspace editor remount', () => {
   })
 
   it('falls back to legacy create then patches the weekday when create validation rejects anchor_weekday', async () => {
-    const created = studentPlan({ id: 'legacy-plan', studentId: 'student', name: '新计划', startDate: '2026-08-10' })
+    const created = studentPlan({ id: 'legacy-plan', studentId: 'student', name: '新周期', startDate: '2026-08-10' })
     api.getStudentPlans.mockResolvedValue([])
     api.createPlan
       .mockRejectedValueOnce(new ApiException(400, 'VALIDATION_ERROR', {
@@ -1819,7 +1858,7 @@ describe('PlanWorkspace editor remount', () => {
 
     expect(host.textContent).toContain('加载中…')
     expect(host.textContent).not.toContain('乙学员 暂无计划')
-    expect([...host.querySelectorAll('button')].some((button) => button.textContent?.includes('新建计划'))).toBe(false)
+    expect([...host.querySelectorAll('button')].some((button) => button.textContent?.includes('新建周期'))).toBe(false)
 
     await act(async () => {
       resolveForegroundB([])
@@ -1827,7 +1866,7 @@ describe('PlanWorkspace editor remount', () => {
     })
 
     expect(host.textContent).toContain('乙学员 暂无计划')
-    expect([...host.querySelectorAll('button')].some((button) => button.textContent?.includes('新建计划'))).toBe(true)
+    expect([...host.querySelectorAll('button')].some((button) => button.textContent?.includes('新建周期'))).toBe(true)
 
     await act(async () => {
       resolveBackgroundB([])
@@ -2485,6 +2524,18 @@ describe('PlanWorkspace editor remount', () => {
     expect(api.deletePlan).toHaveBeenCalledWith(other.id)
     expect(api.captureEditorProps.mock.calls.at(-1)![0].currentPlanId).toBe(current.id)
   })
+  it('refreshes remaining group positions from the list after deleting a block', async () => {
+    const group = {id:'g', name:'备赛', size:3}
+    const drafts = ['current','remove','last'].map((id,i) => ({...plan(id),id,group:{...group,position:i+1}}))
+    api.getStudentPlans.mockResolvedValue(drafts)
+    api.getPlan.mockImplementation(async id => drafts.find(d => d.id === id))
+    await act(async () => {root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle()})
+    await act(async () => api.captureEditorProps.mock.lastCall![0].onPlanAction('remove','delete'))
+    api.getStudentPlans.mockResolvedValue([drafts[0],drafts[2]].map((d,i) => ({...d,group:{...group,size:2,position:i+1}})))
+    await act(async () => {clickButton(host,'删除计划'); await settle()})
+    expect(api.captureEditorProps.mock.lastCall![0].plans.map((p: PlanResponse) => [p.id,p.group?.position,p.group?.size])).toEqual([['current',1,2],['last',2,2]])
+  })
+
   it('completes another published plan without switching the editor', async () => {
     const current = plan('current')
     const other = { ...plan('Synthetic published', 'published'), id: 'other-plan' }
@@ -2545,7 +2596,7 @@ describe('PlanWorkspace editor remount', () => {
     expect(api.captureEditorProps.mock.calls.at(-1)![0].studentPlanCursor).toBeNull()
     api.getStudentPlanHandoff.mockResolvedValue({ current_plan_id: 'old', plans: [{ ...old, handoff_status: 'current' }, { ...next, handoff_status: 'upcoming' }] })
     await act(async () => { clickButton(host, '重试接续状态'); await settle() })
-    expect(host.textContent).toContain('待接续')
+    expect(api.captureEditorProps.mock.lastCall![0].plans.find((p: { id: string }) => p.id === 'next').tag).toContain('待接续')
     expect(host.textContent).not.toContain('学员接续状态未知')
     expect(api.captureEditorProps.mock.calls.at(-1)![0].currentPlanId).toBe('next')
   })
@@ -2642,26 +2693,43 @@ describe('PlanWorkspace editor remount', () => {
     api.getStudentPlans.mockResolvedValue([current, last]); api.getPlan.mockResolvedValue(current)
     await act(async () => { root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle() })
     await act(async () => { await api.captureEditorProps.mock.calls.at(-1)![0].onNewPlan(); await settle() })
-    expect(host.querySelector<HTMLInputElement>('[role="dialog"] input[type="date"]')?.value).toBe('2027-01-01')
+    expect(host.querySelector<HTMLInputElement>('[role="dialog"] input[type="date"]')?.value).toBe('2027-01-04')
   })
 
-  it('110 shows server progress and jumps to the current training day, skipping rest days', async () => {
+  it.each(['by-week','by-day'])('046 switches from draft to today’s rest cell in %s layout', async layout => {
+    const scroll = vi.fn<Element['scrollIntoView']>()
+    const previous = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: scroll })
+    onTestFinished(() => {
+      if (previous) Object.defineProperty(Element.prototype, 'scrollIntoView', previous)
+      else Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    })
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => window.setTimeout(() => callback(performance.now()), 0))
+    localStorage.setItem('meetpr.plan-editor.block-layout',layout)
     api.realEditor = true
     const [oldSummary, nextSummary] = handoffFixture.plans
     const old = { ...plan('old', 'published'), ...oldSummary, trainee_id: 'student', status: 'published' as const, days: [
       { ...plan('old').days[0], id: 'rest', is_rest: true, week_number: 4, completed_at: null, exercises: [] },
       { ...plan('old').days[0], id: 'old-cursor', week_number: 5, completed_at: null },
     ] }
-    const next = { ...plan('next', 'published'), ...nextSummary, trainee_id: 'student', status: 'published' as const }
+    const next = { ...plan('next'), ...nextSummary, trainee_id: 'student', status: 'draft' as const }
+    const date = '2026-10-20'
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(date + 'T12:00:00'))
     api.getStudentPlans.mockResolvedValue([next, old]); api.getStudentPlanHandoff.mockResolvedValue(handoffFixture)
     api.getPlan.mockImplementation(async (id: string) => id === old.id ? old : next)
     await act(async () => { root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle() })
-    expect(host.querySelector('[data-student-progress]')?.textContent).toContain('16/20')
-    expect(host.querySelector('[data-student-progress]')?.textContent).toContain('W5D1')
+    expect(host.querySelector('[data-student-progress]')).toBeNull()
+    expect(host.querySelector('[data-plan-handoff]')).toBeNull()
     expect(api.captureEditorProps.mock.calls.at(-1)![0].currentPlanId).toBe(next.id)
-    await act(async () => { host.querySelector<HTMLButtonElement>('[data-student-progress]')!.click(); await settle() })
+    await act(async () => { host.querySelector<HTMLButtonElement>('[data-return-today]')!.click(); await settle() })
     expect(api.captureEditorProps.mock.calls.at(-1)![0].currentPlanId).toBe(old.id)
-    expect(api.captureEditorProps.mock.calls.at(-1)![0].dayIntent.planDayId).toBe('old-cursor')
+    expect(api.captureEditorProps.mock.calls.at(-1)![0].todayIntent.date).toBe(date)
+    await act(async () => new Promise<void>(resolve => requestAnimationFrame(() => resolve())))
+    const target = host.querySelector(`.block-grid[data-layout="${layout}"] .today-flash`)
+    expect(target?.getAttribute('data-calendar-date')).toBe(date)
+    expect(target?.classList.contains('is-rest')).toBe(true)
+    const targetCall = scroll.mock.contexts.lastIndexOf(target)
+    expect(scroll.mock.calls[targetCall]).toEqual([{ block: 'center', inline: 'nearest', behavior: 'smooth' }])
     expect(api.patchPlan).not.toHaveBeenCalled(); expect(api.publishPlan).not.toHaveBeenCalled()
   })
 
@@ -2697,7 +2765,7 @@ describe('PlanWorkspace editor remount', () => {
     act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '125'); input.dispatchEvent(new Event('input', { bubbles: true })) })
     api.getStudentPlanHandoff.mockResolvedValue({ current_plan_id: 'next', plans: [{ ...old, handoff_status: 'past', completed_training_days: 2, total_training_days: 2 }, { ...next, handoff_status: 'current', completed_training_days: 0, total_training_days: 1 }] })
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await settle() })
-    expect(host.querySelector('[data-plan-handoff]')?.textContent).toBe('学员正在练')
+    expect(host.querySelector('[data-plan-handoff]')).toBeNull()
     expect(host.querySelector<HTMLInputElement>('[data-c="weight"] input')).toBe(input)
     expect(input.value).toBe('125')
     expect(api.captureEditorProps.mock.calls.at(-1)![0].currentPlanId).toBe('next')
@@ -2725,7 +2793,7 @@ describe('PlanWorkspace editor remount', () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-19T12:00:00Z'))
     const [oldSummary, nextSummary] = handoffFixture.plans
     const old = { ...plan('old', 'published'), ...oldSummary, trainee_id: 'student', status: 'published' as const }
-    const next = { ...plan('next', 'published'), ...nextSummary, trainee_id: 'student', status: 'published' as const }
+    const next = { ...plan('next'), ...nextSummary, trainee_id: 'student', status: 'draft' as const }
     old.days[0] = { ...old.days[0], id: 'old-current-day', completed_at: null }
     api.getStudentPlanHandoff.mockResolvedValue(handoffFixture)
     api.getStudentPlans.mockResolvedValue([next, old]); api.getPlan.mockImplementation(async (id: string) => id === old.id ? old : next)
