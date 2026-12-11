@@ -31,6 +31,7 @@ export interface TokenPair {
 }
 
 export interface CoachStudent {
+  bound_at?: string | null
   /** Optional while backend 059 rolls out; absent/null means no service term. */
   service_until?: string | null
   id: string

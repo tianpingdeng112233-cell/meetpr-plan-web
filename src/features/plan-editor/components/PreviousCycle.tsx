@@ -5,7 +5,7 @@ import { CycleHeading } from './CycleHeading'
 
 export function PreviousCycle({ cycle, coachId, editorProps, presentation }: {
   cycle: NonNullable<PlanEditorProps['previousCycle']>; coachId?: string
-  editorProps: Pick<PlanEditorProps, 'studentName' | 'studentId' | 'student' | 'exerciseIndex' | 'onCreateExercise' | 'suspended' | 'videos' | 'exerciseStatsOverview' | 'onboardingProfile' | 'onLeaveGuardChange' | 'renderCommunication' | 'showCommunication' | 'communicationOpen' | 'onCommunicationOpenChange' | 'onAnnotationPrepared' | 'onStudentChanged' | 'onVideoViewed' | 'onRefreshVideos' | 'onOpenVideos'>
+  editorProps: Pick<PlanEditorProps, 'studentName' | 'studentId' | 'student' | 'exerciseIndex' | 'onCreateExercise' | 'suspended' | 'videos' | 'exerciseStatsOverview' | 'onboardingProfile' | 'onLeaveGuardChange' | 'renderCommunication' | 'showCommunication' | 'communicationOpen' | 'onCommunicationOpenChange' | 'onAnnotationPrepared' | 'onVideoViewed' | 'onRefreshVideos' | 'onOpenVideos'>
   presentation: Omit<NonNullable<PlanEditorProps['embedded']>, 'shown' | 'collapsed' | 'header'>
 }) {
   const { plan, weeks } = cycle

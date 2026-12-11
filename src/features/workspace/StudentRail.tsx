@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { CoachStudent } from '../../api/types'
 import { S, resolveLocale } from '../../i18n/strings'
-import { buildStudentRail, previouslyEnded, railInitial, railTime, type RailActivity, type StudentRailRow } from './studentRailModel'
-import { usePersistentCollapse } from './usePersistentCollapse'
+import { buildStudentRail, railInitial, railTime, type RailActivity, type StudentRailRow } from './studentRailModel'
 
 function Avatar({ item }: { item: StudentRailRow }) {
   return <span className="rail-avatar" aria-hidden="true">
@@ -19,25 +18,15 @@ export function StudentRail({ students, currentStudentId, onSelect, conversation
 }) {
   const [query, setQuery] = useState('')
   const [collapsed, setCollapsed] = useState(true)
-  const [endedCollapsed, toggleEnded, setEndedCollapsed] = usePersistentCollapse('meetpr:student-rail:ended-collapsed', true)
   const locale = resolveLocale()
   const visibleQuery = collapsed ? '' : query
-  const { active, ended } = useMemo(() => buildStudentRail(students, visibleQuery, { conversations, videosByStudent, coachId }),
+  const { active } = useMemo(() => buildStudentRail(students, visibleQuery, { conversations, videosByStudent, coachId }),
     [students, visibleQuery, conversations, videosByStudent, coachId, locale])
-  const selectedEndedId = students.find(student => student.id === currentStudentId && student.bond_status === 'ended')?.id
-  useEffect(() => {
-    if (selectedEndedId) setEndedCollapsed(false)
-  }, [selectedEndedId, setEndedCollapsed])
   const searching = !!query.trim()
   const labels = S.workspace.studentRail
   const today = new Date()
   const row = (item: StudentRailRow) => {
     const selected = item.student.id === currentStudentId ? 'true' : undefined
-    if (item.student.bond_status === 'ended') return <button type="button" key={item.student.id}
-      className="student-rail-row ended" aria-current={selected} onClick={() => void onSelect(item.student.id)}>
-      <span className="student-rail-name"><b>{item.displayName}</b></span>
-      <small>{labels.unboundAt(previouslyEnded({ previously_ended_at: item.endedAt }) ?? '—')}</small>
-    </button>
     const unread = item.unreadCount > 0
     const badgeLabel = unread ? S.workspace.unreadBadge(item.unreadCount) : ''
     const time = railTime(item.lastAt, today)
@@ -66,13 +55,8 @@ export function StudentRail({ students, currentStudentId, onSelect, conversation
       <div className="student-rail-list">
         {searching && active.length > 0 && <h3>{labels.activeCount(active.length)}</h3>}
         {active.map(row)}
-        {searching && ended.length > 0 && <><h3>{labels.endedCount(ended.length)}</h3>{ended.map(row)}</>}
-        {active.length === 0 && ended.length === 0 && <div className="student-rail-empty"><b>{labels.empty}</b><small>{labels.emptyHint}</small></div>}
+        {active.length === 0 && <div className="student-rail-empty"><b>{labels.empty}</b><small>{labels.emptyHint}</small></div>}
       </div>
-      {!searching && <div className="student-rail-ended">
-        <button type="button" className="student-rail-ended-toggle" aria-expanded={!endedCollapsed} onClick={toggleEnded}>{endedCollapsed ? '▸' : '▾'} {labels.endedCount(ended.length)}</button>
-        {!endedCollapsed && <div>{ended.map(row)}</div>}
-      </div>}
     </div>}
   </aside>
 }

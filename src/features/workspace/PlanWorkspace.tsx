@@ -7,10 +7,10 @@ import type { ChatExerciseRefV1 } from '../../api/types'
 import type { ExerciseNoteHandle, PlanEditorProps } from '../plan-editor/PlanEditor'
 import type { ImportedPlan } from '../plan-editor/import/ImportPlanDialog'
 import type { PlanAction } from '../plan-editor/components/TopBar'
-import { getOverviewAlerts, markPlanViewed, type OverviewAlerts } from '../../api/overviewAlerts'
+import { getOverviewAlerts, markPlanViewed, type OverviewAlerts,type TrainingAlert } from '../../api/overviewAlerts'
 import { TrainingAlertBanners, TrainingAlertToasts } from './TrainingAlertToasts'
 import { deriveTrainingAlerts, type SetAlertCard, type TrainingAlertCard } from './trainingAlertsModel'
-import { overviewItemKeys, deriveOverviewBoard, type AlertsState, type OverviewTag } from './overviewBoard'
+import { overviewItemKeys, type AlertsState } from './overviewBoard'
 import { loadCoachInvitation } from '../onboarding/invitation'
 import { CoachTour } from './CoachTour'
 import { OverviewInvite } from './OverviewInvite'
@@ -41,8 +41,8 @@ import { getBindRequests, getExerciseStatsOverview, getStudentVideos, refreshCoa
 import { pendingVideos } from './studentRailModel'
 import { StudentRail } from './StudentRail'
 import { CoachShell, type CoachView } from './CoachShell'
-import { StudentBoard } from './StatsViews'
-import { REQUEST_POLL_INTERVAL_MS, RequestsPanel } from './RequestsPage'
+import { OverviewWall } from './OverviewWall'
+import { REQUEST_POLL_INTERVAL_MS } from './RequestsPage'
 import { CatalogPage } from '../catalog/CatalogPage'
 import { navigateCoachView, normalizeCoachView, legacyStudentFromLocation } from './coachViewNavigation'
 import { TrackingDashboard } from './TrackingDashboard'
@@ -448,11 +448,6 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     }
   }, [updateRosterData])
 
-  const refreshRosterProfile = useCallback((id: string) => {
-    updateRosterData(id, { profile: undefined, profileError: false })
-    void fetchRosterProfile(id)
-  }, [fetchRosterProfile, updateRosterData])
-
   const fetchRosterWeekTonnage = useCallback(async (
     id: string,
     canApply: () => boolean = () => true,
@@ -461,11 +456,13 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     const version = rosterDataRequestVersions.current.issue(key)
     let handoff: PlanHandoffResponse | null = null
     let weekTonnageKg: RosterDataByStudent[string]['weekTonnageKg'] = null
+    let currentPlan: PlanWithChildren | null = null
     let planCursor: RosterDataByStudent[string]['planCursor'] = null
     try {
       handoff = await getStudentPlanHandoff(id)
       if (handoff.current_plan_id) {
         const plan = await getPlan(handoff.current_plan_id)
+        currentPlan = plan
         weekTonnageKg = currentPublishedWeekTonnage(plan)
         planCursor = deriveStudentPlanCursor(plan)
       }
@@ -474,7 +471,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     }
     if (!canApply() || !rosterDataRequestVersions.current.isLatest(key, version)) return handoff
     setHandoffByStudent(current => ({ ...current, [id]: handoff }))
-    updateRosterData(id, { weekTonnageKg, planCursor })
+    updateRosterData(id, { weekTonnageKg, planCursor, currentPlan })
     return handoff
   }, [updateRosterData])
 
@@ -806,10 +803,6 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       setError({ message: errText(e, fallback), retry: { kind: 'student', id, fallback, openEditor: false } })
     }
   }
-  const selectBoardStudent = (id: string) => {
-    if (id === studentId) return
-    setStudentId(id)
-  }
   const refreshStudentsAfterAccept = async (request: CoachBindRequest) => {
     vip.refresh()
     setAccepted(request)
@@ -825,7 +818,8 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       setError({ message: fallback, retry: { kind: 'boot', fallback } })
       return
     }
-    setStudents(next)
+    // Older list responses omit binding dates. The successful acceptance is authoritative.
+    setStudents(previous=>next.map(s=>({...s,bound_at:s.bound_at ?? (s.id===request.student_id?new Date().toISOString():previous.find(p=>p.id===s.id)?.bound_at)})))
     setBindLostIds(previous => new Set([...previous].filter(id => !next.some(student => student.id === conversations?.find(conversation => conversation.id === id)?.other_party.id && student.bond_status !== 'ended'))))
     const firstStudentId = previousIds.size === 0 ? next.find(student => student.id === request.student_id)?.id : undefined
     if (firstStudentId && catalog) {
@@ -1074,20 +1068,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     }
   }
 
-  const overviewBoard = useMemo(() => {
-    const board = deriveOverviewBoard({
-      students: activeStudents, dataByStudent: rosterDataByStudent, plansByStudent, conversations, videosByStudent, alerts,
-    })
-    if (accepted) {
-      for (const group of [board.normal, board.attention]) {
-        const index = group.findIndex(row => row.student.id === accepted.student_id)
-        if (index > 0) group.unshift(...group.splice(index, 1))
-      }
-    }
-    return board
-  }, [accepted, activeStudents, rosterDataByStudent, plansByStudent, conversations, videosByStudent, alerts])
-  const overviewItems = useMemo(() => bindRequests && catalog ? overviewItemKeys(bindRequests, overviewBoard.attention) : null,
-    [bindRequests, catalog, overviewBoard])
+  const overviewItems = useMemo(() => bindRequests && catalog ? overviewItemKeys(bindRequests,activeStudents) : null,[bindRequests,catalog,activeStudents])
 
   const retryWorkspace = async () => {
     if (!error || errorRetrying) return
@@ -1263,15 +1244,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     if (!opened) { setEditorIntent(null); return }
     setEditorIntent({ studentId: id, kind, ready: true })
   }
-  const openOverviewTag = async (id: string, tag: OverviewTag) => {
-    if (tag.kind === 'chat' || tag.kind === 'videos') { await openFromOverview(id, tag.kind); return }
-    if (tag.kind === 'completion') {
-      if (await changeView('tracking')) setStudentId(id)
-      return
-    }
-    await openReminder(id, tag)
-  }
-  const openReminder = async (id: string, { kind, target, endDate }: Pick<OverviewTag, 'kind' | 'target' | 'endDate'>) => {
+  const openReminder = async (id: string, { kind, target, endDate }: {kind:TrainingAlert['type']|'plan_ending';target?:TrainingAlert;endDate?:string}) => {
     cancelEditorIntent()
     const sequence = intentSequence.current
     const modal = document.querySelector<HTMLDialogElement>('dialog[open]')
@@ -1453,14 +1426,6 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         } : undefined}
         readOnly={historicalReadOnly || studentEnded}
         student={selectedStudent}
-        onStudentChanged={updated => {
-          ++rosterVersion.current
-          setStudents(previous => previous.map(student => student.id === updated.id ? { ...student, ...updated } : student))
-          if (updated.bond_status === 'ended') {
-            vip.refresh()
-            void refreshAlerts()
-          }
-        }}
         initialPublished={loaded?.plan.status === 'published'}
         onBackfillAfterPublish={loaded ? async () => { await markImportedHistory(loaded.plan.id) } : undefined}
         onPublish={!studentEnded && loaded?.plan.status === 'draft' ? async () => {
@@ -1650,17 +1615,18 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       onCommandExerciseHandled={() => setCommandExerciseId(null)}
     />}
     {view === 'board' && <div className="overview-page">
-      <div className="overview-top"><OverviewInvite loadInvitation={loadOverviewInvitation} /><RequestsPanel requests={bindRequests ?? []} onRequestsChanged={applyBindRequests} onAccepted={refreshStudentsAfterAccept} /></div>
-      {alerts.status === 'failed' && <div className="overview-alert-error" role="alert">{S.workspace.overview.failed} · <button onClick={() => void refreshAlerts()}>{S.common.retry}</button></div>}
-      <StudentBoard acceptedId={accepted?.student_id}
-          students={activeStudents} selectedStudentId={studentId} dataByStudent={rosterDataByStudent}
-          plansByStudent={plansByStudent} conversations={conversations} board={overviewBoard}
-          onSelect={selectBoardStudent} onOpen={(id) => { void openStudentEditor(id) }}
-          videosByStudent={videosByStudent} onOpenTag={(id, tag) => { void openOverviewTag(id, tag) }}
-          onRetryOverview={refreshRosterOverview} onRetryProfile={refreshRosterProfile}
-        />
-      {accepted && activeStudents.some(student => student.id === accepted.student_id) && <div className="accepted-notice" role="status"><i aria-hidden="true">✓</i>{S.workspace.requests.accepted(accepted.display_name)}
-        <button onClick={() => void openStudentEditor(accepted.student_id)}>{S.workspace.requests.writePlan}</button></div>}
+      <OverviewWall students={students} plans={plansByStudent} data={rosterDataByStudent} acceptedId={accepted?.student_id} acceptedRequestId={accepted?.id}
+        invitation={loadOverviewInvitation} requests={{ requests: bindRequests ?? [], onRequestsChanged:applyBindRequests,onAccepted:refreshStudentsAfterAccept }}
+        exerciseName={alertActions.exerciseName}
+        open={async (id,day)=>{ if(await openStudentEditor(id,false,day) && day)setDayIntent({token:intentSequence.current,planDayId:day}) }}
+        newPlan={(id,endDate)=>void openReminder(id,{kind:'plan_ending',endDate})}
+        beforeUnbind={async()=>await confirmWorkspaceLeave()}
+        onChanged={patch=>{
+          ++rosterVersion.current
+          setStudents(previous=>previous.map(s=>s.id===patch.id?{...s,...patch}:s))
+          if(patch.bond_status==='ended'){vip.refresh();void refreshAlerts()}
+        }}
+      />
     </div>}
     {view === 'tracking' && <TrackingDashboard
           loadInvitation={loadOverviewInvitation}

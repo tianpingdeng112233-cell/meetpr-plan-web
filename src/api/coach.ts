@@ -40,3 +40,7 @@ export const refreshCoachStudents = (options: { include_ended?: boolean } = {}) 
 export const unbindCoachStudent = (id: string) => api.post(`/coach/students/${id}/unbind`)
 export const setCoachStudentAlias = (id: string, alias: string | null) =>
   api.patch(`/coach/students/${id}`, { alias })
+
+export interface RosterMonth { month: string; active_at_end: number; added: number; ended: number }
+export const getRosterStats = (months = 6) =>
+  api.get<{ months: RosterMonth[] }>(`/coach/roster-stats?months=${months}`)

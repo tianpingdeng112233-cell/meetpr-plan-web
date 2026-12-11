@@ -147,7 +147,6 @@ export interface PlanEditorProps {
     header: (state: { dirty: boolean; saving: boolean; readOnly: boolean; shiftNotice?: React.ReactNode; update: () => void }) => React.ReactNode
     setLogs: StudentSetLog[]; studentFeedback: ReturnType<typeof useStudentFeedback>
     logsReady: boolean; logsFailed: boolean; retryLogs: () => void
-    beforeUnbind: () => Promise<boolean>
     historyTarget: HTMLElement | null
     onDirtyChange: (dirty: boolean) => void
     onSavingChange: (saving: boolean) => void
@@ -180,7 +179,6 @@ export interface PlanEditorProps {
   studentName: string
   studentId?: string
   student?: CoachStudent
-  onStudentChanged?: (patch: Pick<CoachStudent, 'id'> & Partial<Pick<CoachStudent, 'alias' | 'bond_status' | 'ended_at' | 'service_until'>>) => void
   onboardingProfile?: StudentOnboardingProfile | null
   /** Already-cached one-request overview; the editor never fans out per exercise. */
   exerciseStatsOverview?: ExerciseStatsOverview | null
@@ -3275,19 +3273,18 @@ export function PlanEditor(props: PlanEditorProps) {
     else if (weeksRef.current?.contains(target)) setPreviousActive(false)
   }
 
-  const beforeUnbindPrevious = useEditorEvent(confirmLeave)
   const previousEditor = useMemo(() => props.previousCycle && <PreviousCycle key={props.previousCycle.plan.id} cycle={props.previousCycle} coachId={props.coachId}
             editorProps={{ studentName, studentId: props.studentId, student: props.student, exerciseIndex: props.exerciseIndex,
               onCreateExercise: props.onCreateExercise, suspended: props.suspended, videos: props.videos, onLeaveGuardChange: setPreviousLeaveGuard,
               exerciseStatsOverview: props.exerciseStatsOverview, onboardingProfile: props.onboardingProfile,
               renderCommunication: props.renderCommunication, showCommunication: props.showCommunication, communicationOpen: props.communicationOpen, onCommunicationOpenChange: props.onCommunicationOpenChange,
-              onAnnotationPrepared: props.onAnnotationPrepared, onStudentChanged: props.onStudentChanged, onVideoViewed: props.onVideoViewed,
+              onAnnotationPrepared: props.onAnnotationPrepared, onVideoViewed: props.onVideoViewed,
               onRefreshVideos: props.onRefreshVideos, onOpenVideos: props.onOpenVideos }}
             presentation={{ crossCycleFill: readOnly ? undefined : crossCycleFill, active: previousActive, layout: blockLayout, onLayout: setBlockLayout, comparisonRows,
-              setLogs, studentFeedback, logsReady, logsFailed: setLogsFailed, retryLogs: () => setSetLogsRetry(value => value + 1), beforeUnbind: beforeUnbindPrevious, historyTarget, onDirtyChange: setPreviousDirty, onSavingChange: setPreviousSaving, otherSaving: saving || publishingVisible, runWrite }} />, [
+              setLogs, studentFeedback, logsReady, logsFailed: setLogsFailed, retryLogs: () => setSetLogsRetry(value => value + 1), historyTarget, onDirtyChange: setPreviousDirty, onSavingChange: setPreviousSaving, otherSaving: saving || publishingVisible, runWrite }} />, [
     props, studentName, setPreviousLeaveGuard, readOnly, crossCycleFill, previousActive, blockLayout,
     setBlockLayout, comparisonRows, setLogs, studentFeedback, logsReady,
-    setLogsFailed, beforeUnbindPrevious, historyTarget, saving, publishingVisible, runWrite,
+    setLogsFailed, historyTarget, saving, publishingVisible, runWrite,
   ])
 
   const historyRail = (<BlockHistory showCommunication={props.showCommunication} renderCommunication={props.renderCommunication} communicationOpen={props.communicationOpen} onCommunicationOpenChange={props.onCommunicationOpenChange} onAnnotationPrepared={props.onAnnotationPrepared} feedbackItems={studentFeedback.items} dayOpenKey={editingDay ? `${editingDay.wnum}:${editingDay.dow}` : null} readOnly={studentEnded} datesFailed={props.embedded?.logsFailed ?? setLogsFailed} onRetryDates={props.embedded?.retryLogs ?? (() => setSetLogsRetry(value => value + 1))} days={dayFeedback.days} feedbackFailed={studentFeedback.failed} feedbackLoaded={!!studentFeedback.items && !studentFeedback.failed}
@@ -3330,7 +3327,7 @@ export function PlanEditor(props: PlanEditorProps) {
         undoNeedsRefresh={undoNeedsRefresh} onUndoShift={!readOnly && latestShift ? handleUndoPlanShift : undefined} />, update: () => { void handleSave() } })}
       {!props.embedded && <TopBar samplePreview={props.samplePreview} feedbackOpen={!!feedback} pendingVideoCount={studentEnded ? 0 : videoFeedback.entries.filter(entry => entry.video.viewed_at == null).length} onToggleFeedback={() => feedback ? changeFeedback(null) : openFeedbackVideo()}
         studentName={studentName} planName={planName} published={published} publishedDirty={publishedDirty}
-        student={props.student} onStudentChanged={props.onStudentChanged} onBeforeUnbind={confirmLeave}
+        student={props.student}
         onboardingProfile={props.onboardingProfile} exerciseStatsOverview={props.exerciseStatsOverview}
         readOnly={readOnly} studentEnded={studentEnded} statusText={studentEnded ? S.workspace.studentRail.readOnly : visibleStatusText} onPublish={() => void handlePublish()}
         students={props.students} currentStudentId={props.currentStudentId} onSwitchStudent={guardLeaveId(props.onSwitchStudent)}

@@ -1,0 +1,463 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { CoachStudent, PlanWithChildren, PlanDayResponse, StudentSetLog } from '../../api/types'
+import { getStudentSetLogs, setCoachStudentAlias, setStudentServiceTerm, unbindCoachStudent } from '../../api/coach'
+import { S } from '../../i18n/strings'
+import { w, wallDate, weekday } from '../../i18n/strings-wall'
+import { daysBetween, priority, trainingDays, weekCells } from './overviewWallModel'
+import { ServiceTermDateInput } from './ServiceTermDateInput'
+import { shorthand } from '../plan-editor/prescriptionShorthand'
+import { mapExercise } from '../plan-editor/mapping'
+import { groupActualsByExercise, RPE_TOLERANCE } from '../plan-editor/actuals'
+import { getServiceTerm } from './serviceTerm'
+export type StudentPatch = Pick<CoachStudent, 'id'> & Partial<CoachStudent>
+export interface CardProps {
+  student: CoachStudent
+  status: ReturnType<typeof priority>
+  plan?: PlanWithChildren | null
+  today: string
+  meet?: string | null
+  autoTerm?: boolean
+  onAutoTerm?: () => void
+  accepted: boolean
+  onChanged: (patch: StudentPatch) => void
+  beforeUnbind: () => Promise<boolean>
+  open: (id: string, day?: string) => void
+  newPlan: (id: string, end?: string) => void
+  exerciseName: (id: string) => string
+}
+function DayDetail({
+  day,
+  date,
+  studentId,
+  number,
+  state,
+  exerciseName,
+  open,
+  close,
+}: {
+  day: PlanDayResponse
+  date: string
+  studentId: string
+  number: number
+  state: ReturnType<typeof weekCells>[number]['state']
+  exerciseName: CardProps['exerciseName']
+  open: () => void
+  close: () => void
+}) {
+  const [logs, setLogs] = useState<StudentSetLog[] | null>()
+  const [attempt, retry] = useState(0)
+  useEffect(() => {
+    let alive = true
+    setLogs(undefined)
+    void getStudentSetLogs(studentId, date, date).then(
+      (rows) => {
+        if (alive) setLogs(rows)
+      },
+      () => {
+        if (alive) setLogs(null)
+      },
+    )
+    return () => {
+      alive = false
+    }
+  }, [studentId, date, attempt])
+  const actuals = groupActualsByExercise(logs ?? [])
+  return (
+    <>
+      <header className="nh2">
+        <strong>
+          {wallDate(date)} {weekday(date)}
+        </strong>
+        <span className="d">{w('session', day.week_number, number)}</span>
+        <span className={'badge ' + state}>{w(state)}</span>
+        <span className="sp" />
+        <button className="x" aria-label={S.common.close} onClick={close}>
+          ×
+        </button>
+      </header>
+      {logs === undefined ? (
+        <small>{S.common.loadingEllipsis}</small>
+      ) : logs === null ? (
+        <button onClick={() => retry((n) => n + 1)}>{S.common.retry}</button>
+      ) : null}
+      {day.exercises.map((ex) => {
+        const actual = actuals.get(ex.id) ?? []
+        const rpes = actual
+          .flatMap((row) => {
+            const value = row.rpe ?? row.coach_rpe
+            if (value == null) return []
+            const set = ex.sets.find((s) => s.set_number === row.set_index + 1)
+            const target =
+              set?.rpe_high ?? set?.target_rpe ?? (set?.intensity_mode === 'rpe' ? set.target_value : null)
+            return [{ value: Number(value), over: target != null && Number(value) - Number(target) >= RPE_TOLERANCE }]
+          })
+          .sort((a, b) => a.value - b.value)
+        const low = rpes[0]?.value,
+          high = rpes.at(-1)?.value
+        const number = (v: number) => (
+          <span style={{ color: rpes.some((r) => r.value === v && r.over) ? 'var(--bad)' : undefined }}>{v}</span>
+        )
+        return (
+          <div className={'ex ' + (ex.is_main_lift ? '' : 'aux')} key={ex.id}>
+            <div className="l1">
+              <b>{exerciseName(ex.exercise_id)}</b>
+              <span>{shorthand(mapExercise(ex, new Map()))}</span>
+            </div>
+            {!!actual.length && state !== 'plan' && (
+              <div className="l2">
+                ✓ {actual.filter((r) => r.completed).length}/{ex.sets.length} {w('sets')}{' '}
+                {low != null && high != null && (
+                  <>
+                    {' '}
+                    · RPE {number(low)}
+                    {high !== low && <>–{number(high)}</>}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        )
+      })}
+      {state === 'miss' && logs && !logs.some((l) => day.exercises.some((e) => e.id === l.plan_exercise_id)) && (
+        <small>{w('miss')}</small>
+      )}
+      <button className="go" onClick={open}>
+        {w('open')}
+      </button>
+    </>
+  )
+}
+
+export function WallCard({
+  student,
+  status,
+  plan,
+  today,
+  meet,
+  accepted,
+  autoTerm,
+  onAutoTerm,
+  onChanged,
+  beforeUnbind,
+  open,
+  newPlan,
+  exerciseName,
+}: CardProps) {
+  const [layer, setLayer] = useState<'' | 'menu' | 'term' | 'alias' | 'unbind' | 'day'>('')
+  const [dayIndex, setDayIndex] = useState(0)
+  const [value, setValue] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [pos, setPos] = useState({ top: 0, left: 0 })
+  const root = useRef<HTMLElement>(null)
+  const origin = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    const panel = root.current?.querySelector<HTMLElement>('.pop,.menu,.nc')
+    if (!panel) return
+    function position() {
+      const card = root.current?.getBoundingClientRect(),
+        r = origin.current?.getBoundingClientRect()
+      if (!panel || !card || !r) return
+      const width = panel.offsetWidth,
+        height = panel.offsetHeight
+      const top = r.bottom + height + 8 > window.innerHeight ? Math.max(8, r.top - height - 4) : r.bottom + 4
+      const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8))
+      setPos((prev) =>
+        prev.top === top - card.top && prev.left === left - card.left
+          ? prev
+          : { top: top - card.top, left: left - card.left },
+      )
+    }
+    position()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(position)
+    observer?.observe(panel)
+    window.addEventListener('resize', position)
+    window.addEventListener('scroll', position, true)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', position, true)
+    }
+  }, [layer, dayIndex])
+  const termCopy = S.workspace.serviceTerm,
+    rail = S.workspace.studentRail
+  const name = student.alias || student.display_name
+  const term = student.service_until
+  const cells = plan ? weekCells(plan, today) : []
+  const days = plan ? trainingDays(plan) : []
+  const done = days.filter((d) => d.day.completed_at).length
+  const cell = cells[dayIndex]
+  function show(kind: typeof layer, anchor: HTMLElement | null, width = 290) {
+    origin.current = anchor?.closest('.menu') ? (root.current?.querySelector('.more') ?? null) : anchor
+    const r = anchor?.getBoundingClientRect()
+    const card = root.current?.getBoundingClientRect()
+    if (r && card)
+      setPos({
+        top: r.bottom - card.top + 4,
+        left: Math.max(6, Math.min(r.left, window.innerWidth - width - 8)) - card.left,
+      })
+    setLayer(kind)
+    setError('')
+    if (kind === 'term') setValue(term ?? '')
+    if (kind === 'alias') setValue(student.alias ?? '')
+  }
+  useEffect(() => {
+    if (autoTerm) {
+      show('term', root.current?.querySelector('.term') ?? root.current)
+      onAutoTerm?.()
+    }
+  }, [autoTerm])
+  useEffect(() => {
+    if (!layer) return
+    const outside = (e: MouseEvent) => {
+      if (busy) return
+      const target = e.target as Element
+      if (
+        !root.current?.contains(target) ||
+        (layer === 'day' && !target.closest('.nc,.day')) ||
+        (layer === 'term' && !target.closest('.pop') && target !== origin.current)
+      )
+        setLayer('')
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) setLayer('')
+    }
+    document.addEventListener('mousedown', outside)
+    document.addEventListener('keydown', key)
+    return () => {
+      document.removeEventListener('mousedown', outside)
+      document.removeEventListener('keydown', key)
+    }
+  }, [layer, busy])
+  async function save(v: string | null) {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      if (layer === 'alias') {
+        await setCoachStudentAlias(student.id, v)
+        onChanged({ id: student.id, alias: v })
+      }
+      if (layer === 'term') {
+        const r = await setStudentServiceTerm(student.id, v)
+        onChanged({ id: student.id, service_until: r.service_until })
+      }
+      if (layer === 'unbind') {
+        if (!(await beforeUnbind())) return
+        await unbindCoachStudent(student.id)
+        onChanged({ id: student.id, bond_status: 'ended', ended_at: new Date().toISOString(), service_until: null })
+      }
+      setLayer('')
+    } catch {
+      setError(layer === 'alias' ? rail.aliasFailed : layer === 'term' ? termCopy.failed : rail.unbindFailed)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const gap = status.kind === 'gap' || status.kind === 'new'
+  const statusText =
+    status.kind === 'new'
+      ? w('fresh')
+      : status.kind === 'gap'
+        ? w(status.value > 0 ? 'gap' : status.value < 0 ? 'past' : 'today', Math.abs(status.value))
+        : status.kind === 'service'
+          ? getServiceTerm(term, new Date(today + 'T12:00:00'))?.label
+          : w('missing')
+  const meetDays = meet ? daysBetween(today, meet) : -1
+  return (
+    <article ref={root} className="card" data-wall-id={student.id}>
+      <header className="ch">
+        <span className="av">{name[0]}</span>
+        <div className="who">
+          {layer === 'alias' ? (
+            <>
+              <input
+                autoFocus
+                aria-label={rail.editAlias}
+                maxLength={100}
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void save(value.trim() || null)
+                }}
+              />
+              <button className="btn p" disabled={busy} onClick={() => void save(value.trim() || null)}>
+                {S.common.save}
+              </button>
+            </>
+          ) : (
+            <button className="name" onClick={() => open(student.id)}>
+              {name}
+            </button>
+          )}
+        </div>
+        <button
+          className="more"
+          aria-label={w('more')}
+          aria-expanded={layer === 'menu'}
+          onClick={(e) => show(layer === 'menu' ? '' : 'menu', e.currentTarget, 168)}
+        >
+          ⋯
+        </button>
+      </header>
+      <div className="meta">
+        {plan
+          ? plan.name +
+            ' · ' +
+            w(
+              'week',
+              Math.min(plan.plan_weeks, Math.max(1, 1 + Math.floor(daysBetween(plan.start_date, today) / 7))),
+              plan.plan_weeks,
+            )
+          : w('blank')}
+      </div>
+      {status.kind !== 'normal' && (
+        <div className={'st ' + (gap ? 'org' : 'red')}>
+          <span>{statusText}</span>
+          <button
+            className="btn p"
+            onClick={(e) => (gap ? newPlan(student.id, status.last) : show('term', e.currentTarget))}
+          >
+            {gap
+              ? w(status.kind === 'gap' && status.value >= 0 ? 'next' : 'create')
+              : term
+                ? w('extend')
+                : termCopy.set}
+          </button>
+        </div>
+      )}
+      {plan ? (
+        <>
+          <div className="bar">
+            <i>
+              <em style={{ width: (days.length ? (100 * done) / days.length : 0) + '%' }} />
+            </i>
+            {done} / {days.length} {w('days')}
+          </div>
+          <div>
+            <div className="week">
+              {cells.map((c) => (
+                <div key={c.date} className={'dl ' + (c.date === today ? 'today' : '')}>
+                  {weekday(c.date, true)}
+                </div>
+              ))}
+            </div>
+            <div className="week">
+              {cells.map((c, i) => (
+                <button
+                  key={c.date}
+                  disabled={!c.day}
+                  title={weekday(c.date) + ' ' + wallDate(c.date) + ' · ' + w(c.state)}
+                  className={
+                    'day ' + c.state + (c.day ? ' train' : '') + (layer === 'day' && dayIndex === i ? ' sel' : '')
+                  }
+                  onClick={(e) => {
+                    setDayIndex(i)
+                    show('day', e.currentTarget, 330)
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+        </>
+      ) : (
+        <div className="noweek">{accepted ? w('joined') : w('noWeek')}</div>
+      )}
+      <footer className="cf">
+        {(gap || status.kind === 'normal') && (
+          <button className="term" onClick={(e) => show('term', e.currentTarget)}>
+            {term ? w('until', wallDate(term, Math.abs(daysBetween(today, term)) > 330)) : w('missing')}
+          </button>
+        )}
+        {meetDays >= 0 && (
+          <span className="meet">
+            {meetDays < 14 ? w('meetDays', meetDays) : w('meetWeeks', Math.round(meetDays / 7))}
+          </span>
+        )}
+      </footer>
+      {layer === 'menu' && (
+        <div className="menu" style={pos}>
+          <button onClick={(e) => show('alias', e.currentTarget)}>{rail.editAlias}</button>
+          <button onClick={(e) => show('term', e.currentTarget)}>{term ? w('editTerm') : termCopy.set}</button>
+          <hr />
+          <button className="danger" onClick={() => setLayer('unbind')}>
+            {rail.unbind}
+          </button>
+        </div>
+      )}
+      {layer === 'term' && (
+        <form
+          className="pop"
+          style={pos}
+          onSubmit={(e) => {
+            e.preventDefault()
+            void save(value)
+          }}
+        >
+          <h4>
+            {name} · {w('term')}
+          </h4>
+          <ServiceTermDateInput value={value} onChange={setValue} base={term ?? today} disabled={busy} />
+          <small>{term ? termCopy.fromDate(wallDate(term, true)) : termCopy.fromToday}</small>
+          <footer>
+            {term && (
+              <button className="clear" disabled={busy} type="button" onClick={() => void save(null)}>
+                {termCopy.clear}
+              </button>
+            )}
+            <span className="sp" />
+            <button className="btn" type="button" disabled={busy} onClick={() => setLayer('')}>
+              {S.common.cancel}
+            </button>
+            <button className="btn p" disabled={busy || !value}>
+              {S.common.save}
+            </button>
+          </footer>
+          {error && <p role="alert">{error}</p>}
+        </form>
+      )}
+      {layer === 'unbind' && (
+        <div className="dim">
+          <section className="dlg" role="dialog" aria-label={rail.unbindTitle(name)}>
+            <h3>{rail.unbindTitle(name)}</h3>
+            <ul>
+              {rail.unbindConsequences.map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ul>
+            {error && <p role="alert">{error}</p>}
+            <footer>
+              <button className="btn" disabled={busy} onClick={() => setLayer('')}>
+                {S.common.cancel}
+              </button>
+              <button className="btn danger" disabled={busy} onClick={() => void save(null)}>
+                {rail.confirmUnbind}
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
+      {layer === 'day' && cell?.day && (
+        <div className="nc" style={pos}>
+          <DayDetail
+            key={cell.day.id}
+            date={cell.date}
+            day={cell.day}
+            state={cell.state}
+            studentId={student.id}
+            number={
+              days
+                .filter((d) => d.day.week_number === cell.day!.week_number)
+                .sort((a, b) => a.date.localeCompare(b.date))
+                .findIndex((d) => d.day.id === cell.day!.id) + 1
+            }
+            exerciseName={exerciseName}
+            open={() => open(student.id, cell.day!.id)}
+            close={() => setLayer('')}
+          />
+        </div>
+      )}
+      {layer === 'alias' && error && <p role="alert">{error}</p>}
+    </article>
+  )
+}

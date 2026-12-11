@@ -34,12 +34,12 @@ const overview = { exercises: [], one_rm: { squat: '150', bench: '105', deadlift
   last_trained_at: null, recent_4w: { trained_days: 0, total_planned_days: 0, completion_rate: 0 } } as ExerciseStatsOverview
 const session = { date: '2026-11-25', sets: [{ set_index: 0, weight_kg: '200', reps: 3, rpe: '8', completed: true, failed: false, assumed: false, has_video: true, video_id: 'clip' }] }
 
-let changes: unknown[]
+
 function Harness({ initialOpen = true, initialStudent = student() }: { initialOpen?: boolean; initialStudent?: CoachStudent }) {
   const [open, setOpen] = useState(initialOpen)
-  const [current, setCurrent] = useState(initialStudent)
+  const current=initialStudent
   return <PlanEditor initialWeeks={weeks} weeksCount={1} studentId="student" studentName={current.alias ?? current.display_name} planName="Block" planStartDate="2026-10-19"
-    student={current} onStudentChanged={patch => { changes.push(patch); setCurrent(value => ({ ...value, ...patch })) }}
+    student={current}
     onboardingProfile={profile} exerciseStatsOverview={overview}
     communicationOpen={open} onCommunicationOpenChange={setOpen}
     renderCommunication={() => <textarea aria-label="draft" className="draft" defaultValue="" />} />
@@ -48,7 +48,7 @@ function Harness({ initialOpen = true, initialStudent = student() }: { initialOp
 beforeEach(() => {
   const storage = new Map<string, string>()
   vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) })
-  requests = []; changes = []
+  requests = []
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     requests.push({ url, method: init?.method ?? 'GET' })
@@ -166,14 +166,7 @@ it('042 §1 opens the profile card from the student name and closes it by toggle
     expect(opened.textContent).toContain('林一')
     expect(opened.textContent).toContain('S 150 / B 105 / D 190')
     expect(opened.textContent).toContain('148.5')
-    expect(opened.textContent).not.toContain('备注只有你看得到')
-    expect(cardButton('解绑')).toBeDefined()
-    // §1.4: one pill style for the three edit buttons.
-    for (const label of ['修改学员备注', '设置服务期']) {
-      const pill = cardButton(label)!
-      expect(getComputedStyle(pill).borderRadius).toBe('999px')
-      expect(getComputedStyle(pill).whiteSpace).toBe('nowrap')
-    }
+    for (const label of ['修改学员备注','设置服务期','解绑']) expect(cardButton(label)).toBeUndefined()
     await click(trigger())
     expect(card()).toBeNull()
     await click(trigger())
@@ -190,43 +183,6 @@ it('042 §1 opens the profile card from the student name and closes it by toggle
     expect(card()).toBeNull()
     expect(host.querySelector('.daygrid')).not.toBeNull()
   } finally { style.remove() }
-})
-
-it('042 §1 edits the alias and the service term from the card', async () => {
-  await act(async () => root.render(<Harness initialStudent={student({ service_until: '2027-01-31' })} />))
-  await click(trigger())
-  expect(cardButton('修改')).toBeDefined()
-  await click(cardButton('修改学员备注')!)
-  expect(card()!.textContent).toContain('备注只有你看得到，学员 App 里的名字不变')
-  const input = card()!.querySelector<HTMLInputElement>('.student-alias-form input')!
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '小林')
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-  })
-  await act(async () => { card()!.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
-  expect(changes).toContainEqual({ id: 'student', alias: '小林' })
-  expect(trigger().textContent).toContain('小林')
-  expect(card()!.textContent).not.toContain('备注只有你看得到')
-  await click(cardButton('修改')!)
-  expect(card()!.querySelector('input[type=date]')).not.toBeNull()
-})
-
-it('042 §1.3.5/§1.5 unbinds through the confirmation, closes the card and reopens it read-only', async () => {
-  await act(async () => root.render(<Harness />))
-  await click(trigger())
-  await click(cardButton('解绑')!)
-  expect(document.querySelector('.student-unbind-dialog')).not.toBeNull()
-  expect(card()).not.toBeNull()
-  await act(async () => { cardButton('确认解绑')!.click(); await Promise.resolve() })
-  await act(async () => { await Promise.resolve() })
-  expect(requests.some(request => request.url.includes('/coach/students/student/unbind') && request.method === 'POST')).toBe(true)
-  expect(changes).toContainEqual(expect.objectContaining({ id: 'student', bond_status: 'ended' }))
-  expect(card()).toBeNull()
-  await click(trigger())
-  expect(card()!.textContent).toContain('已解绑 · ')
-  expect(cardButton('解绑')).toBeUndefined()
-  expect(cardButton('修改学员备注')!.disabled).toBe(true)
-  expect(cardButton('设置服务期')).toBeUndefined()
 })
 
 it('042 §3.1/§6.20 a logged (locked) row also brings up its history when clicked', async () => {

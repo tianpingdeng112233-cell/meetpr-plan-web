@@ -104,8 +104,8 @@ describe('024 accept with an optional service term', () => {
   const click = async (scope: Element, label: string) => act(async () =>
     [...scope.querySelectorAll('button')].find(button => button.textContent === label)!.click())
   it.each([
-    ['zh', '接受', '先不设', '自定'], ['zh-Hant', '接受', '先不設', '自定'], ['en', 'Accept', 'Skip for now', 'Custom'],
-  ] as const)('accepts with an optional term in %s', async (locale, accept, skip, custom) => {
+    ['zh','接受'],['zh-Hant','接受'],['en','Accept'],
+  ] as const)('accepts the student before setting a term in %s', async(locale,accept)=>{
     const { api } = await import('../../api/client')
     const post = vi.spyOn(api, 'post').mockResolvedValue({})
     const changed = vi.fn(), accepted = vi.fn()
@@ -113,22 +113,8 @@ describe('024 accept with an optional service term', () => {
     await act(async () => root.render(<RequestsPanel requests={[request]} onRequestsChanged={changed} onAccepted={accepted} />))
     expect(host.querySelector('input[type=date]')).toBeNull()
     await click(host, accept)
-    const dialog = () => host.querySelector('[role=dialog]')!
-    expect(dialog().querySelector('[aria-pressed=true]')?.textContent).toBe(skip)
-    expect(dialog().querySelectorAll('[aria-pressed]')).toHaveLength(4)
-    expect(post).not.toHaveBeenCalled()
-    await click(dialog(), accept)
     expect(post).toHaveBeenLastCalledWith('/coach/bind-requests/term-request/accept', { skip_evaluation: true }, { vipStudent:request.display_name })
     expect(accepted).toHaveBeenCalledWith(request)
-    await click(host, accept)
-    await click(dialog(), custom)
-    const input = dialog().querySelector('input')!
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '2026-11-07')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    await click(dialog(), accept)
-    expect(post).toHaveBeenLastCalledWith('/coach/bind-requests/term-request/accept', { skip_evaluation: true, service_until: '2026-11-07' }, { vipStudent:request.display_name })
     expect(changed).toHaveBeenCalledWith([])
   })
   it('keeps the application available after a rejected accept when billing UI is off', async () => {
@@ -137,7 +123,6 @@ describe('024 accept with an optional service term', () => {
     const changed = vi.fn()
     await act(async () => root.render(<RequestsPanel requests={[request]} onRequestsChanged={changed} onAccepted={vi.fn()} />))
     await click(host, '接受')
-    await click(host.querySelector('[role=dialog]')!, '接受')
     expect(host.querySelector('[role=alert]')?.textContent).toBe('服务器未接受')
     expect(host.textContent).not.toContain('ENTITLEMENT_REQUIRED')
     expect(changed).not.toHaveBeenCalled()
@@ -147,13 +132,7 @@ describe('024 accept with an optional service term', () => {
     const post = vi.spyOn(api, 'post').mockResolvedValue({})
     const changed = vi.fn()
     await act(async () => root.render(<RequestsPanel requests={[request]} onRequestsChanged={changed} onAccepted={vi.fn()} />))
-    await click(host, '接受')
     const dialog = () => host.querySelector('[role=dialog]')!
-    await click(dialog(), '1 个月')
-    expect(dialog().textContent).toContain('2026 年 2 月 28 日')
-    await click(dialog(), '3 个月')
-    expect(dialog().textContent).toContain('2026 年 4 月 30 日')
-    await click(dialog(), '取消')
     await click(host, '拒绝')
     expect(dialog().textContent).toContain('王明')
     expect(post).not.toHaveBeenCalled()

@@ -1,10 +1,11 @@
+import { w } from '../../i18n/strings-wall'
 import { useEffect, useState } from 'react'
 import { S } from '../../i18n/strings'
 import { invitationLink, invitationMessage, loadCoachInvitation, noInvitationMessage } from '../onboarding/invitation'
 import { copyText, QrImage } from '../onboarding/install'
 import { errorText, text } from '../onboarding/text'
 
-export function OverviewInvite({ preview = false, loadInvitation = loadCoachInvitation }: { preview?: boolean; loadInvitation?: typeof loadCoachInvitation }) {
+export function OverviewInvite({ preview = false, modal = false, loadInvitation = loadCoachInvitation }: { preview?: boolean; modal?: boolean; loadInvitation?: typeof loadCoachInvitation }) {
   const [downloadContainer, setDownloadContainer] = useState<HTMLSpanElement | null>(null)
   const [data, setData] = useState<Awaited<ReturnType<typeof loadCoachInvitation>> | null>(null)
   const [error, setError] = useState('')
@@ -23,7 +24,7 @@ export function OverviewInvite({ preview = false, loadInvitation = loadCoachInvi
   }
   return <section className={preview ? "overview-invite preview-invite" : "overview-invite"} tabIndex={-1}>
     <h2>{preview ? S.workspace.overview.noStudents : S.workspace.overview.invite}</h2>
-    {!preview && <ol>{S.workspace.overview.steps.map((step, i) => <li key={i}><b>{i + 1}</b><span>{step}</span></li>)}</ol>}
+    {!preview && <ol>{S.workspace.overview.steps.map((step, i) => <li key={i}><b>{i + 1}</b><span>{modal && i===3 ? w('step') : step}</span></li>)}</ol>}
     {error ? <p role="alert">{error} <button onClick={() => setAttempt(n => n + 1)}>{S.common.retry}</button></p>
       : !data ? <p role="status">{S.common.loadingEllipsis}</p>
         : !data.code ? <p>{noInvitationMessage()}</p> : <div className="overview-invitation">

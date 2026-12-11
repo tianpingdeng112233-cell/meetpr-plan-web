@@ -1,11 +1,10 @@
-import { STABLE_ZH } from '../../../i18n/stable-zh'
+import { shorthand } from '../prescriptionShorthand'
 import { activeImportDoubts } from '../import/doubts'
 import { actualShorthand, actualShorthandParts } from '../actualShorthand'
 import { actualWeightTone, filledSetPrescription, splitActualSets, type ActualSet, type StudentAddedExercise } from '../actuals'
 import { Fragment, memo, useMemo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { blockFillTargets, projectBlockGrid, DAY_CARD_INSET, DAY_CARD_MAX_HEIGHT, DAY_CARD_WIDTH, byDayCardFit, isBlockOccupiedDay, dayCardLeft, blockEditColumns, buildBlockGrid, blockTargetDay, blockInsertDates, type DayProgress, type BlockLayout, type BlockAddress } from '../blockGridModel'
 import { isRestDay, type DayCol, type ExerciseRow, type Week } from '../types'
-import { displayedRowIntensity, rowIntensityBoxes, rowWeightBoxes } from '../intensityModel'
 import { addDays, DOW_LABELS, mdLabel } from '../mapping'
 import { fmt, S } from '../../../i18n/strings'
 import { orderRowsForDisplay, planDayKey, type PlanDayTarget } from '../selectionModel'
@@ -73,22 +72,6 @@ interface Props {
   canCopyWeekToNext: (week: Week) => boolean
   onCopyWeekToNext: (wnum: number) => void
   onContext: (event: React.MouseEvent, week: Week, day: DayCol) => void
-}
-
-function shorthand(row: ExerciseRow): string {
-  const intensity = displayedRowIntensity(row)
-  const values = rowIntensityBoxes(row).map(box => box.empty ? '—' : box.val)
-  const value = values.length && new Set(values).size === 1 ? values[0] : values.join('/')
-  const load = intensity?.mode === 'pct' ? `${value || intensity.value}%`
-    : intensity?.mode === 'rpe' ? `@${value || intensity.value}`
-      : intensity?.mode === 'rir' ? `${value || intensity.value} RIR`
-        : intensity?.mode === 'rpe_range' ? `@${intensity.value}–${intensity.high}` : ''
-  const weights = rowWeightBoxes(row).map(box => box.empty ? '—' : box.val)
-  const weight = row.mode === 'bodyweight' ? S.common.bodyweight
-    : row.weightMode === 'free_weight' ? S.editor.freeWeightShort
-    : intensity?.mode === 'weight_range' ? `${intensity.value}–${intensity.high}`
-      : weights.some(w => w !== '—') ? (new Set(weights).size === 1 ? weights[0] : weights.join('/')) : ''
-  return [`${row.boxes.length || '—'}×${row.reps === STABLE_ZH.failureReps ? S.editor.failureReps : row.reps}`, load, weight ? `· ${weight}` : ''].filter(Boolean).join(' ')
 }
 
 const DayProgressBadge = memo(function DayProgressBadge({ progress }: { progress: DayProgress }) {
