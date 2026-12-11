@@ -11,7 +11,15 @@ import { WallStats } from './WallStats'
 import { localDate } from './serviceTerm'
 import { getOverviewAlerts, type MeetPrompt } from '../../api/overviewAlerts'
 import { WallMeetPrompt } from './WallMeetPrompt'
-import { categories, todoModel, type Category, daysBetween, wallModel } from './overviewWallModel'
+import {
+  categories,
+  weeklySummary,
+  weekCells,
+  todoModel,
+  type Category,
+  daysBetween,
+  wallModel,
+} from './overviewWallModel'
 import './overviewWall.css'
 type Props = Pick<CardProps, 'open' | 'newPlan' | 'exerciseName' | 'onChanged' | 'beforeUnbind'> & {
   students: CoachStudent[]
@@ -44,9 +52,7 @@ export function OverviewWall({
   const { rows, active, stable, meets } = wallModel(students, plans, data, today, acceptedId)
   const due = (s: CoachStudent) =>
     !!s.service_until && s.service_until >= today && daysBetween(today, s.service_until) <= 30
-  const visible = rows.filter(
-    (r) => !stable || !filter || (filter === 'term' ? due(r.student) : r.meet === filter),
-  )
+  const visible = rows.filter((r) => !stable || !filter || (filter === 'term' ? due(r.student) : r.meet === filter))
   const [prompts, setPrompts] = useState<MeetPrompt[]>([])
   const [resolved, setResolved] = useState<string[]>([])
   const [dialog, setDialog] = useState<{ prompt: MeetPrompt; name: string; anchor: HTMLElement } | null>(null)
@@ -99,6 +105,7 @@ export function OverviewWall({
     ? rows.filter((r) => r.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).slice(0, 8)
     : []
   function locate(id: string) {
+    setDrawer(null)
     setQuery('')
     setFilter('')
     if (rows.some((r) => r.student.id === id && r.section === 'ended')) setEndedOpen(true)
@@ -136,6 +143,83 @@ export function OverviewWall({
     document.addEventListener('keydown', key)
     return () => document.removeEventListener('keydown', key)
   }, [])
+  const [drawer, setDrawer] = useState<Category | null>(null)
+  const [search, setSearch] = useState('')
+  const trigger = useRef<HTMLButtonElement | null>(null)
+  function closeDrawer() {
+    setDrawer(null)
+    trigger.current?.focus()
+  }
+  useEffect(() => {
+    if (!drawer) return
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !root.current?.querySelector('.pop, dialog[open]')) closeDrawer()
+    }
+    document.addEventListener('keydown', escape)
+    return () => document.removeEventListener('keydown', escape)
+  }, [drawer])
+  function categoryRows(k: Category, all: boolean) {
+    const matchesName = (name: string) => name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
+    const empty = <p className="drawer-empty">{w('noStudents')}</p>
+    if (k === 'request') {
+      const visibleRequests = all
+        ? todo.request.filter((r) => matchesName(r.display_name))
+        : todo.request.slice(0, 3)
+      return visibleRequests.length ? (
+        <RequestsPanel
+          {...requests}
+          requests={todo.request}
+          visibleRequests={visibleRequests}
+          cards
+          locate={locate}
+        />
+      ) : (
+        empty
+      )
+    }
+    const rows = all ? todo[k].filter((r) => matchesName(r.name)) : todo[k].slice(0, 3)
+    return rows.length
+      ? rows.map((row) => (
+          <div className="trow" key={row.prompt?.meet_result_id ?? row.id}>
+            <span className="av">{row.name[0]}</span>
+            <button className="tn" onClick={() => locate(row.id)}>
+              {row.name}
+            </button>
+            <small className={row.tone}>{row.reason}</small>
+            <button
+              className="btn primary"
+              onClick={(e) => {
+                if (k === 'schedule') actions.newPlan(row.id, row.last)
+                else if (row.prompt) setDialog({ prompt: row.prompt, name: row.name, anchor: e.currentTarget })
+                else {
+                  termAnchor.current = e.currentTarget
+                  setTermTarget(row.id)
+                }
+              }}
+            >
+              {w(
+                k === 'schedule'
+                  ? 'scheduleBtn'
+                  : k === 'term'
+                    ? 'extendBtn'
+                    : k === 'result'
+                      ? 'resultBtn'
+                      : 'setBtn',
+              )}
+            </button>
+          </div>
+        ))
+      : empty
+  }
+  const groups = { behind: [], onTrack: [], noPlan: [] } as Record<
+    'behind' | 'onTrack' | 'noPlan',
+    typeof todo.training
+  >
+  for (const row of todo.training) {
+    const plan = data[row.student.id]?.currentPlan
+    const summary = weeklySummary(plan ? weekCells(plan, today).map((c) => c.state) : null)
+    groups[summary.group].push(row)
+  }
   const toggle = (k: string) => setFilter((f) => (f === k ? '' : k))
   return (
     <div ref={root} className="overview-wall">
@@ -273,45 +357,55 @@ export function OverviewWall({
                   {w(k === 'term' ? 'expiring' : k)} <small>{todo[k].length}</small>
                   <span>⋮⋮</span>
                 </header>
-                {k === 'request' ? (
-                  <RequestsPanel {...requests} requests={todo.request} cards locate={locate} />
-                ) : (
-                  todo[k].map((row) => (
-                    <div className="trow" key={row.prompt?.meet_result_id ?? row.id}>
-                      <span className="av">{row.name[0]}</span>
-                      <button className="tn" onClick={() => locate(row.id)}>
-                        {row.name}
-                      </button>
-                      <small className={row.tone}>{row.reason}</small>
-                      <button
-                        className="btn primary"
-                        onClick={(e) => {
-                          if (k === 'schedule') actions.newPlan(row.id, row.last)
-                          else if (row.prompt)
-                            setDialog({ prompt: row.prompt, name: row.name, anchor: e.currentTarget })
-                          else {
-                            termAnchor.current = e.currentTarget
-                            setTermTarget(row.id)
-                          }
-                        }}
-                      >
-                        {w(
-                          k === 'schedule'
-                            ? 'scheduleBtn'
-                            : k === 'term'
-                              ? 'extendBtn'
-                              : k === 'result'
-                                ? 'resultBtn'
-                                : 'setBtn',
-                        )}
-                      </button>
-                    </div>
-                  ))
+                {categoryRows(k, false)}
+                {todo[k].length > 3 && (
+                  <footer>
+                    <button
+                      onClick={(e) => {
+                        trigger.current = e.currentTarget
+                        setSearch('')
+                        setDrawer(k)
+                      }}
+                    >
+                      {w('viewAll', todo[k].length)}
+                    </button>
+                  </footer>
                 )}
               </article>
             ))}
           </div>
         </section>
+      )}
+      {drawer && (
+        <div
+          className="drawer-mask"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) closeDrawer()
+          }}
+        >
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label={w(drawer === 'term' ? 'expiring' : drawer)}
+            className="todo-drawer"
+          >
+            <header>
+              <strong>{w(drawer === 'term' ? 'expiring' : drawer)}</strong>
+              <small>{w('rowCount', todo[drawer].length)}</small>
+              <button className="x" aria-label={S.common.close} onClick={closeDrawer}>
+                ×
+              </button>
+            </header>
+            <input
+              autoFocus
+              aria-label={w('find')}
+              placeholder={w('find')}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            {categoryRows(drawer, true)}
+          </aside>
+        </div>
       )}
       {dialog && (
         <WallMeetPrompt
@@ -367,26 +461,37 @@ export function OverviewWall({
               <b>{w(section)}</b>
               {list.length}
             </header>
-            <div className="wall">
-              {list.map((r) => (
-                <WallCard
-                  key={r.student.id}
-                  {...actions}
-                  {...r}
-                  plan={data[r.student.id]?.currentPlan}
-                  today={today}
-                  expanded={expanded === r.student.id}
-                  onExpand={(value) =>
-                    setExpanded((prev) => (value ? r.student.id : prev === r.student.id ? '' : prev))
-                  }
-                  resultPending={todo.result.some((row) => row.id === r.student.id)}
-                  termAnchor={termAnchor.current}
-                  autoTerm={termTarget === r.student.id}
-                  onAutoTerm={() => setTermTarget('')}
-                  accepted={r.student.id === acceptedId}
-                />
-              ))}
-            </div>
+            {(['behind', 'onTrack', 'noPlan'] as const).map(
+              (group) =>
+                groups[group].length > 0 && (
+                  <section key={group} className={'weekly-group ' + group}>
+                    <h4>
+                      <i />
+                      {w(group)} <b>{groups[group].length}</b>
+                    </h4>
+                    <div className="wall">
+                      {groups[group].map((r) => (
+                        <WallCard
+                          key={r.student.id}
+                          {...actions}
+                          {...r}
+                          plan={data[r.student.id]?.currentPlan}
+                          today={today}
+                          expanded={expanded === r.student.id}
+                          onExpand={(value) =>
+                            setExpanded((prev) => (value ? r.student.id : prev === r.student.id ? '' : prev))
+                          }
+                          resultPending={todo.result.some((row) => row.id === r.student.id)}
+                          termAnchor={termAnchor.current}
+                          autoTerm={termTarget === r.student.id}
+                          onAutoTerm={() => setTermTarget('')}
+                          accepted={r.student.id === acceptedId}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                ),
+            )}
           </section>
         )
       })}

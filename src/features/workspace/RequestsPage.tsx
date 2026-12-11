@@ -16,6 +16,7 @@ import { requestAge } from './overviewWallModel'
 
 interface Props {
   locate?: (id:string)=>void
+  visibleRequests?: CoachBindRequest[]
   cards?: boolean
   requests: CoachBindRequest[]
   onRequestsChanged: (rows: CoachBindRequest[]) => void
@@ -110,7 +111,7 @@ function RequestDecision({
   )
 }
 
-export function RequestsPanel({ locate, cards, requests, onRequestsChanged, onAccepted }: Props) {
+export function RequestsPanel({ locate, cards, requests, visibleRequests = requests, onRequestsChanged, onAccepted }: Props) {
   const vip = useVip()
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [choice, setChoice] = useState<string | null>(null)
@@ -160,7 +161,7 @@ export function RequestsPanel({ locate, cards, requests, onRequestsChanged, onAc
   if (cards)
     return (
       <>
-        {requests.map((request) => (
+        {visibleRequests.map((request) => (
           <article key={request.id} className="trow reqcard">
             <span className="av">{request.display_name[0]}</span>
             <button className="tn" onClick={()=>locate?.(request.student_id)}>{request.display_name}</button>
