@@ -308,4 +308,4 @@ button{cursor:pointer}
   max-width:calc(100vw - 16px);
   z-index:45;
 }
-.overview-wall .timeline-scroll {display:flex;flex:1;overflow-x:auto;padding-left:4px;margin-left:-4px}
+.overview-wall .timeline-scroll {display:flex;flex:1;overflow-x:auto;overflow-y:hidden;padding:0 0 6px 4px;margin-left:-4px}
