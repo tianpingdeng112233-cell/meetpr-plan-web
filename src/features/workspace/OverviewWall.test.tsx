@@ -398,3 +398,29 @@ it('preserves other pending requests when rejecting a filtered drawer row', asyn
   expect(drawer.textContent).toContain('没有匹配的学员')
   expect(card.textContent).toContain('查看全部 4 →')
 })
+
+it('uses the measured chart width for the viewBox and month centers after resizing', async () => {
+  let resizeChart: ((width: number) => void) | undefined
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private callback: (entries: unknown[]) => void) {}
+    observe(target: Element) {
+      if (target.matches('.bars')) resizeChart = width => this.callback([{target, contentRect: {width}}])
+    }
+    disconnect() {}
+  })
+  try {
+    vi.spyOn(coach, 'getRosterStats').mockResolvedValue({ months: [
+      {month:'2026-11',active_at_end:3,added:1,ended:0},
+      {month:'2026-12',active_at_end:4,added:1,ended:0},
+    ] })
+    await act(async () => root.render(<Harness />))
+    for (const width of [320, 520]) {
+      await act(async () => resizeChart?.(width))
+      const svg = host.querySelector('.bars svg')!
+      expect(svg.getAttribute('viewBox')).toBe(`0 0 ${width} 112`)
+      expect(svg.querySelector('circle')?.getAttribute('cx')).toBe(String(width / 4))
+    }
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

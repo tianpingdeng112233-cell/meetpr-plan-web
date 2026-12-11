@@ -301,3 +301,11 @@ button{cursor:pointer}
   .detail {width:340px;box-sizing:border-box;right:auto}
 }
 @keyframes wall-drawer {from {transform:translateX(100%)}}
+
+.overview-wall .pop {
+  position:fixed;
+  box-sizing:border-box;
+  max-width:calc(100vw - 16px);
+  z-index:45;
+}
+.overview-wall .timeline-scroll {display:flex;flex:1;overflow-x:auto;padding-left:4px;margin-left:-4px}
