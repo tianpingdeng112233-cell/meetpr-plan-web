@@ -1,9 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CoachStudent, PlanWithChildren, PlanDayResponse, StudentSetLog } from '../../api/types'
-import { getStudentSetLogs, setCoachStudentAlias, setStudentServiceTerm, unbindCoachStudent } from '../../api/coach'
+import {
+  getStudentSetLogs,
+  setCoachStudentAlias,
+  setStudentServiceTerm,
+  unbindCoachStudent,
+} from '../../api/coach'
 import { S } from '../../i18n/strings'
 import { w, wallDate, weekday } from '../../i18n/strings-wall'
-import { daysBetween, priority, trainingDays, weekCells } from './overviewWallModel'
+import { cycleTag, daysBetween, priority, trainingDays, weekCells } from './overviewWallModel'
 import { ServiceTermDateInput } from './ServiceTermDateInput'
 import { shorthand } from '../plan-editor/prescriptionShorthand'
 import { mapExercise } from '../plan-editor/mapping'
@@ -16,6 +21,10 @@ export interface CardProps {
   plan?: PlanWithChildren | null
   today: string
   meet?: string | null
+  termAnchor?: HTMLElement | null
+  expanded?: boolean
+  onExpand?: (open: boolean) => void
+  resultPending?: boolean
   autoTerm?: boolean
   onAutoTerm?: () => void
   accepted: boolean
@@ -89,7 +98,9 @@ function DayDetail({
             const set = ex.sets.find((s) => s.set_number === row.set_index + 1)
             const target =
               set?.rpe_high ?? set?.target_rpe ?? (set?.intensity_mode === 'rpe' ? set.target_value : null)
-            return [{ value: Number(value), over: target != null && Number(value) - Number(target) >= RPE_TOLERANCE }]
+            return [
+              { value: Number(value), over: target != null && Number(value) - Number(target) >= RPE_TOLERANCE },
+            ]
           })
           .sort((a, b) => a.value - b.value)
         const low = rpes[0]?.value,
@@ -134,15 +145,21 @@ export function WallCard({
   plan,
   today,
   meet,
-  accepted,
+  expanded,
+  onExpand,
+  termAnchor,
+  resultPending,
   autoTerm,
   onAutoTerm,
   onChanged,
   beforeUnbind,
   open,
-  newPlan,
+
   exerciseName,
 }: CardProps) {
+  const [localExpanded, setLocalExpanded] = useState(false)
+  const detail = expanded ?? localExpanded
+  const expand = onExpand ?? setLocalExpanded
   const [layer, setLayer] = useState<'' | 'menu' | 'term' | 'alias' | 'unbind' | 'day'>('')
   const [dayIndex, setDayIndex] = useState(0)
   const [value, setValue] = useState('')
@@ -185,7 +202,7 @@ export function WallCard({
   const term = student.service_until
   const cells = plan ? weekCells(plan, today) : []
   const days = plan ? trainingDays(plan) : []
-  const done = days.filter((d) => d.day.completed_at).length
+
   const cell = cells[dayIndex]
   function show(kind: typeof layer, anchor: HTMLElement | null, width = 290) {
     origin.current = anchor?.closest('.menu') ? (root.current?.querySelector('.more') ?? null) : anchor
@@ -203,14 +220,15 @@ export function WallCard({
   }
   useEffect(() => {
     if (autoTerm) {
-      show('term', root.current?.querySelector('.term') ?? root.current)
+      show('term', termAnchor ?? root.current?.querySelector('.term') ?? root.current)
       onAutoTerm?.()
     }
   }, [autoTerm])
   useEffect(() => {
-    if (!layer) return
+    if (!layer && !detail) return
     const outside = (e: MouseEvent) => {
       if (busy) return
+      if (!root.current?.contains(e.target as Node)) expand(false)
       const target = e.target as Element
       if (
         !root.current?.contains(target) ||
@@ -220,7 +238,10 @@ export function WallCard({
         setLayer('')
     }
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) setLayer('')
+      if (e.key === 'Escape' && !busy) {
+        if (layer) setLayer('')
+        else expand(false)
+      }
     }
     document.addEventListener('mousedown', outside)
     document.addEventListener('keydown', key)
@@ -228,7 +249,7 @@ export function WallCard({
       document.removeEventListener('mousedown', outside)
       document.removeEventListener('keydown', key)
     }
-  }, [layer, busy])
+  }, [layer, busy, detail, expand])
   async function save(v: string | null) {
     if (busy) return
     setBusy(true)
@@ -245,7 +266,12 @@ export function WallCard({
       if (layer === 'unbind') {
         if (!(await beforeUnbind())) return
         await unbindCoachStudent(student.id)
-        onChanged({ id: student.id, bond_status: 'ended', ended_at: new Date().toISOString(), service_until: null })
+        onChanged({
+          id: student.id,
+          bond_status: 'ended',
+          ended_at: new Date().toISOString(),
+          service_until: null,
+        })
       }
       setLayer('')
     } catch {
@@ -264,117 +290,150 @@ export function WallCard({
           ? getServiceTerm(term, new Date(today + 'T12:00:00'))?.label
           : w('missing')
   const meetDays = meet ? daysBetween(today, meet) : -1
-  return (
-    <article ref={root} className="card" data-wall-id={student.id}>
-      <header className="ch">
-        <span className="av">{name[0]}</span>
-        <div className="who">
-          {layer === 'alias' ? (
-            <>
-              <input
-                autoFocus
-                aria-label={rail.editAlias}
-                maxLength={100}
-                value={value}
-                onChange={(e) => setValue(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') void save(value.trim() || null)
-                }}
-              />
-              <button className="btn p" disabled={busy} onClick={() => void save(value.trim() || null)}>
-                {S.common.save}
-              </button>
-            </>
-          ) : (
-            <button className="name" onClick={() => open(student.id)}>
-              {name}
+  const week = plan
+    ? Math.min(plan.plan_weeks, Math.max(1, 1 + Math.floor(daysBetween(plan.start_date, today) / 7)))
+    : 0
+  const progress = plan ? (
+    <div className="wk-progress">
+      {w('weekShort')}{' '}
+      <span>
+        <b>{week}</b>/{plan.plan_weeks}
+      </span>
+      <i>
+        <em style={{ width: (100 * week) / plan.plan_weeks + '%' }} />
+      </i>
+    </div>
+  ) : (
+    <small>{w('blank')}</small>
+  )
+  const tag = plan && (
+    <span className="btag" title={plan.name}>
+      <span className="cycle-name">{plan.name}</span> <em>{cycleTag(plan).split(' ').at(-1)}</em>
+    </span>
+  )
+  const heading = (
+    <>
+      <span className="av">{name[0]}</span>
+      <div className="who">
+        {layer === 'alias' ? (
+          <>
+            <input
+              autoFocus
+              aria-label={rail.editAlias}
+              maxLength={100}
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void save(value.trim() || null)
+              }}
+            />
+            <button className="btn p" disabled={busy} onClick={() => void save(value.trim() || null)}>
+              {S.common.save}
             </button>
-          )}
-        </div>
-        <button
-          className="more"
-          aria-label={w('more')}
-          aria-expanded={layer === 'menu'}
-          onClick={(e) => show(layer === 'menu' ? '' : 'menu', e.currentTarget, 168)}
-        >
-          ⋯
-        </button>
-      </header>
-      <div className="meta">
-        {plan
-          ? plan.name +
-            ' · ' +
-            w(
-              'week',
-              Math.min(plan.plan_weeks, Math.max(1, 1 + Math.floor(daysBetween(plan.start_date, today) / 7))),
-              plan.plan_weeks,
-            )
-          : w('blank')}
-      </div>
-      {status.kind !== 'normal' && (
-        <div className={'st ' + (gap ? 'org' : 'red')}>
-          <span>{statusText}</span>
-          <button
-            className="btn p"
-            onClick={(e) => (gap ? newPlan(student.id, status.last) : show('term', e.currentTarget))}
-          >
-            {gap
-              ? w(status.kind === 'gap' && status.value >= 0 ? 'next' : 'create')
-              : term
-                ? w('extend')
-                : termCopy.set}
+          </>
+        ) : (
+          <button className="name" aria-expanded={detail} onClick={() => expand(!detail)}>
+            {name}
           </button>
-        </div>
-      )}
-      {plan ? (
-        <>
-          <div className="bar">
-            <i>
-              <em style={{ width: (days.length ? (100 * done) / days.length : 0) + '%' }} />
-            </i>
-            {done} / {days.length} {w('days')}
-          </div>
-          <div>
-            <div className="week">
-              {cells.map((c) => (
-                <div key={c.date} className={'dl ' + (c.date === today ? 'today' : '')}>
-                  {weekday(c.date, true)}
-                </div>
-              ))}
+        )}
+      </div>
+      {tag}
+    </>
+  )
+  return (
+    <article
+      ref={root}
+      className="card mini"
+      data-wall-id={student.id}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) expand(!detail)
+      }}
+    >
+      <div
+        className="mini-body"
+        style={{ visibility: detail ? 'hidden' : undefined }}
+        onClick={(e) => {
+          if (!(e.target as Element).closest('button,input')) expand(true)
+        }}
+      >
+        <header className="ch">
+          {!detail && heading}
+          <button
+            className="more"
+            aria-label={w('more')}
+            aria-expanded={layer === 'menu'}
+            onClick={(e) => show(layer === 'menu' ? '' : 'menu', e.currentTarget, 168)}
+          >
+            ⋯
+          </button>
+        </header>
+        {progress}
+      </div>
+      {detail && (
+        <div
+          className="detail"
+          onClick={(e) => {
+            if (!(e.target as Element).closest('button,input')) expand(false)
+          }}
+        >
+          <header className="ch">
+            {heading}
+            <button className="x" aria-label={S.common.close} onClick={() => expand(false)}>
+              ×
+            </button>
+          </header>
+          {plan && (
+            <div>
+              {plan.group && plan.group.size > 1 ? plan.group.name + ' · ' : ''}
+              {plan.name}
+              <span className="pill">{w('weekPill', week, plan.plan_weeks)}</span>
             </div>
-            <div className="week">
+          )}
+          {(status.kind !== 'normal' || resultPending) && (
+            <div className={gap ? 'org' : 'red'}>{status.kind === 'normal' ? w('resultBtn') : statusText}</div>
+          )}
+          {progress}
+          {plan && (
+            <div className="week-symbols">
+              <span />
+              {cells.map((c) => (
+                <span key={c.date} className={'dl ' + (c.date === today ? 'today' : '')}>
+                  {weekday(c.date, true)}
+                </span>
+              ))}
+              <span />
+              <small>{w('thisWeek')}</small>
               {cells.map((c, i) => (
                 <button
                   key={c.date}
                   disabled={!c.day}
                   title={weekday(c.date) + ' ' + wallDate(c.date) + ' · ' + w(c.state)}
-                  className={
-                    'day ' + c.state + (c.day ? ' train' : '') + (layer === 'day' && dayIndex === i ? ' sel' : '')
-                  }
+                  className={'day ' + c.state}
                   onClick={(e) => {
                     setDayIndex(i)
                     show('day', e.currentTarget, 330)
                   }}
-                />
+                >
+                  {{ done: '✓', miss: '✕', due: '○', plan: '◦', rest: '' }[c.state]}
+                </button>
               ))}
+              <small>
+                {w('trained', cells.filter((c) => c.state === 'done').length, cells.filter((c) => c.day).length)}
+              </small>
             </div>
-          </div>
-        </>
-      ) : (
-        <div className="noweek">{accepted ? w('joined') : w('noWeek')}</div>
+          )}
+          <footer className="cf">
+            <button className="term" onClick={(e) => show('term', e.currentTarget)}>
+              {term ? w('until', wallDate(term)) : w('missing')}
+            </button>
+            {meetDays >= 0 && (
+              <span className="meet">
+                {meetDays < 14 ? w('meetDays', meetDays) : w('meetWeeks', Math.round(meetDays / 7))}
+              </span>
+            )}
+          </footer>
+        </div>
       )}
-      <footer className="cf">
-        {(gap || status.kind === 'normal') && (
-          <button className="term" onClick={(e) => show('term', e.currentTarget)}>
-            {term ? w('until', wallDate(term, Math.abs(daysBetween(today, term)) > 330)) : w('missing')}
-          </button>
-        )}
-        {meetDays >= 0 && (
-          <span className="meet">
-            {meetDays < 14 ? w('meetDays', meetDays) : w('meetWeeks', Math.round(meetDays / 7))}
-          </span>
-        )}
-      </footer>
       {layer === 'menu' && (
         <div className="menu" style={pos}>
           <button onClick={(e) => show('alias', e.currentTarget)}>{rail.editAlias}</button>

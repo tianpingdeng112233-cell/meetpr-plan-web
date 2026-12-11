@@ -1282,7 +1282,7 @@ describe('PlanWorkspace editor remount', () => {
       await act(async () => { search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await settle() })
     } else {
       await act(async () => { clickNav(host, '总览'); await settle() })
-      await act(async () => { host.querySelector<HTMLButtonElement>('[data-wall-id="second"] .name')!.click(); await settle() })
+      await act(async () => { clickButton([...host.querySelectorAll<HTMLElement>('[data-category=schedule] .trow')].find(row => row.querySelector('.tn')?.textContent === '乙')!, '去排'); await settle() })
     }
     expect(host.querySelector('[data-testid="current-student"]')?.textContent).toBe(target)
     expect(api.markPlanViewed).toHaveBeenCalledTimes(1)
@@ -1598,7 +1598,7 @@ describe('PlanWorkspace editor remount', () => {
     expect(host.querySelector('[data-testid="editor-note"]')?.textContent).toBe('可用计划')
     expect(api.markPlanViewed).not.toHaveBeenCalled()
     await act(async () => { clickNav(host, '总览'); await settle() })
-    await act(async () => { host.querySelector<HTMLButtonElement>('[data-wall-id="student"] .name')!.click(); await settle() })
+    await act(async () => { clickButton([...host.querySelectorAll<HTMLElement>('[data-category=schedule] .trow')].find(row => row.querySelector('.tn')?.textContent === '学员')!, '去排'); await settle() })
     expect(api.markPlanViewed).toHaveBeenCalledWith('student')
     expect(host.querySelector('[data-testid="editor-note"]')?.textContent).toBe('可用计划')
     const before = api.getOverviewAlerts.mock.calls.length
@@ -1925,8 +1925,8 @@ describe('PlanWorkspace editor remount', () => {
       clickButton(host, '总览')
       await settle()
     })
-    expect(host.querySelector('[data-wall-id="student"]')?.textContent).toContain('还没排计划')
-    expect(host.querySelector('[data-wall-id="student-2"]')?.textContent).not.toContain('还没排计划')
+    expect(host.querySelector('[data-category=schedule]')?.textContent).toContain('已知待排')
+    expect(host.querySelector('[data-category=schedule]')?.textContent).not.toContain('状态未知')
 
     await act(async () => {
       keepSecondPending([])
@@ -2291,7 +2291,7 @@ describe('PlanWorkspace editor remount', () => {
     })
 
     expect(host.querySelector('.wall .card')?.textContent).toContain('新学员')
-    expect(host.querySelector('.wall .card')?.textContent).toContain('还没排计划')
+    expect(host.querySelector('[data-category=schedule]')?.textContent).toContain('没有计划')
     expect(host.querySelector('.pop h4')?.textContent).toContain('新学员')
     expect(api.acceptBindRequest).toHaveBeenCalledWith('request', undefined, '新学员')
     expect(api.refreshCoachStudents).toHaveBeenCalledTimes(2)
@@ -2299,7 +2299,7 @@ describe('PlanWorkspace editor remount', () => {
     expect(host.querySelector('.requests-count')).toBeNull()
     expect(host.querySelector('.request-list')?.textContent).not.toContain('新学员')
     expect(requestsTab?.querySelector('.coach-nav-badge')).toBeNull()
-    await act(async () => { host.querySelector<HTMLButtonElement>('.wall .card .name')!.click(); await settle() })
+    await act(async () => { clickButton([...host.querySelectorAll<HTMLElement>('[data-category=schedule] .trow')].find(row => row.querySelector('.tn')?.textContent === '新学员')!, '去排'); await settle() })
     expect(host.querySelector('[data-testid="current-student"]')?.textContent).toBe('student-2')
   }, 15_000)
 

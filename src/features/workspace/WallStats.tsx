@@ -25,9 +25,12 @@ export function WallStats({
   onFilter: (k: string) => void
   locate: (id: string) => void
 }) {
-  const [sample, setSample] = useState<{ months: RosterMonth[]; count: number; added: number; lost: number } | null>(
-    null,
-  )
+  const [sample, setSample] = useState<{
+    months: RosterMonth[]
+    count: number
+    added: number
+    lost: number
+  } | null>(null)
   const months =
     sample?.months.map((month, i) =>
       i === sample.months.length - 1
@@ -110,7 +113,9 @@ export function WallStats({
   return (
     <section className="stats">
       <div className="panel">
-        <h3>{w('scale')}</h3>
+        <h3>
+          {w('normal')} <span className="pill">{w('scale')}</span>
+        </h3>
         <div className="scale">
           <div className="big">
             {count}
@@ -157,7 +162,9 @@ export function WallStats({
               {tip && (
                 <div
                   className="tip"
-                  style={hover! >= months.length - 2 ? { right: 0 } : { left: Math.max(0, (hover! - 1) * 12) + '%' }}
+                  style={
+                    hover! >= months.length - 2 ? { right: 0 } : { left: Math.max(0, (hover! - 1) * 12) + '%' }
+                  }
                 >
                   {monthLabel(tip.month)}
                   {tip === last ? w('current') : ''} · {w('normal')} {tip.active_at_end} {w('people')}
@@ -187,7 +194,9 @@ export function WallStats({
         </div>
       </div>
       <div className="panel">
-        <h3>{w('meets')}</h3>
+        <h3>
+          {w('meetStatsTitle')} <span className="pill">{w('meets')}</span>
+        </h3>
         <div className="tl" ref={axis}>
           <div className="axis" />
           <div className="now" />
@@ -209,7 +218,9 @@ export function WallStats({
                   onClick={() => (people.length === 1 ? locate(people[0].id) : onFilter(date))}
                 >
                   <span>
-                    <i className="dot" aria-hidden="true">{people.length > 1 ? people.length : null}</i>
+                    <i className="dot" aria-hidden="true">
+                      {people.length > 1 ? people.length : null}
+                    </i>
                     {label}
                   </span>
                   <small>{wallDate(date)}</small>

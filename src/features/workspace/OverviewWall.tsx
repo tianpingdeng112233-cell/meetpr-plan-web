@@ -3,12 +3,15 @@ import type { CoachStudent, PlanResponse } from '../../api/types'
 import { w, wallDate } from '../../i18n/strings-wall'
 import { S } from '../../i18n/strings'
 import { OverviewInvite } from './OverviewInvite'
-import { RequestsPanel } from './RequestsPage'
+import { useVisiblePolling } from '../chat/useVisiblePolling'
+import { REQUEST_POLL_INTERVAL_MS, RequestsPanel } from './RequestsPage'
 import type { RosterDataByStudent } from './rosterOverview'
 import { WallCard, type CardProps } from './WallCard'
 import { WallStats } from './WallStats'
 import { localDate } from './serviceTerm'
-import { daysBetween, wallModel } from './overviewWallModel'
+import { getOverviewAlerts, type MeetPrompt } from '../../api/overviewAlerts'
+import { WallMeetPrompt } from './WallMeetPrompt'
+import { categories, todoModel, type Category, daysBetween, wallModel } from './overviewWallModel'
 import './overviewWall.css'
 type Props = Pick<CardProps, 'open' | 'newPlan' | 'exerciseName' | 'onChanged' | 'beforeUnbind'> & {
   students: CoachStudent[]
@@ -41,7 +44,57 @@ export function OverviewWall({
   const { rows, active, stable, meets } = wallModel(students, plans, data, today, acceptedId)
   const due = (s: CoachStudent) =>
     !!s.service_until && s.service_until >= today && daysBetween(today, s.service_until) <= 30
-  const visible = rows.filter((r) => !stable || !filter || (filter === 'term' ? due(r.student) : r.meet === filter))
+  const visible = rows.filter(
+    (r) => !stable || !filter || (filter === 'term' ? due(r.student) : r.meet === filter),
+  )
+  const [prompts, setPrompts] = useState<MeetPrompt[]>([])
+  const [resolved, setResolved] = useState<string[]>([])
+  const [dialog, setDialog] = useState<{ prompt: MeetPrompt; name: string; anchor: HTMLElement } | null>(null)
+  const [expanded, setExpanded] = useState('')
+  const termAnchor = useRef<HTMLElement | null>(null)
+  const [toast, setToast] = useState('')
+  useVisiblePolling(async () => {
+    const alerts = await getOverviewAlerts()
+    setPrompts(alerts?.meet_prompts ?? [])
+  }, REQUEST_POLL_INTERVAL_MS)
+  useEffect(() => {
+    if (toast) {
+      const t = setTimeout(() => setToast(''), 3500)
+      return () => clearTimeout(t)
+    }
+  }, [toast])
+  const todo = todoModel(
+    visible.filter((r) => r.section !== 'ended'),
+    stable && !filter ? requests.requests : [],
+    prompts.filter((p) => !resolved.includes(p.meet_result_id)),
+    today,
+  )
+  const storageKey = 'meetpr:overview-todo-order'
+  const [order, setOrder] = useState<Category[]>(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
+      if (Array.isArray(saved))
+        return [...new Set([...saved.filter((v): v is Category => categories.includes(v)), ...categories])]
+    } catch {
+      /* Storage may be unavailable. */
+    }
+    return [...categories]
+  })
+  const dragging = useRef<Category | null>(null)
+  const shown = order.filter((k) => todo[k].length)
+  function drop(target: Category) {
+    const source = dragging.current
+    dragging.current = null
+    if (!source || source === target) return
+    const next = order.filter((k) => k !== source)
+    next.splice(order.indexOf(target), 0, source)
+    setOrder(next)
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next))
+    } catch {
+      /* Keep session order. */
+    }
+  }
   const matches = query.trim()
     ? rows.filter((r) => r.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).slice(0, 8)
     : []
@@ -65,6 +118,7 @@ export function OverviewWall({
   useEffect(() => {
     if (acceptedId && acceptedPresent && handled.current !== (acceptedRequestId ?? acceptedId)) {
       handled.current = acceptedRequestId ?? acceptedId
+      termAnchor.current = null
       setTermTarget(acceptedId)
       locate(acceptedId)
     }
@@ -183,10 +237,104 @@ export function OverviewWall({
           <RequestsPanel {...requests} />
         </div>
       )}
-      {(['attention', 'normal', 'ended'] as const).map((section) => {
-        const list = visible.filter((r) => r.section === section),
-          req = section === 'attention' && stable && !filter ? requests.requests.length : 0
-        if (!list.length && !req) return null
+      {shown.length > 0 && (
+        <section>
+          <header className="gh">
+            <b>{w('attention')}</b>
+            <span>
+              {w(
+                'items',
+                shown.reduce((sum, k) => sum + todo[k].length, 0),
+              )}
+            </span>
+          </header>
+          <div className="todo" style={{ gridTemplateColumns: `repeat(${shown.length},minmax(0,1fr))` }}>
+            {shown.map((k) => (
+              <article
+                key={k}
+                className="tg"
+                draggable
+                data-category={k}
+                onDragStart={(e) => {
+                  dragging.current = k
+                  e.dataTransfer?.setData('text/plain', k)
+                }}
+                onDragEnd={() => {
+                  dragging.current = null
+                }}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  drop(k)
+                }}
+              >
+                <header>
+                  <i />
+                  {w(k === 'term' ? 'expiring' : k)} <small>{todo[k].length}</small>
+                  <span>⋮⋮</span>
+                </header>
+                {k === 'request' ? (
+                  <RequestsPanel {...requests} requests={todo.request} cards locate={locate} />
+                ) : (
+                  todo[k].map((row) => (
+                    <div className="trow" key={row.prompt?.meet_result_id ?? row.id}>
+                      <span className="av">{row.name[0]}</span>
+                      <button className="tn" onClick={() => locate(row.id)}>
+                        {row.name}
+                      </button>
+                      <small className={row.tone}>{row.reason}</small>
+                      <button
+                        className="btn primary"
+                        onClick={(e) => {
+                          if (k === 'schedule') actions.newPlan(row.id, row.last)
+                          else if (row.prompt)
+                            setDialog({ prompt: row.prompt, name: row.name, anchor: e.currentTarget })
+                          else {
+                            termAnchor.current = e.currentTarget
+                            setTermTarget(row.id)
+                          }
+                        }}
+                      >
+                        {w(
+                          k === 'schedule'
+                            ? 'scheduleBtn'
+                            : k === 'term'
+                              ? 'extendBtn'
+                              : k === 'result'
+                                ? 'resultBtn'
+                                : 'setBtn',
+                        )}
+                      </button>
+                    </div>
+                  ))
+                )}
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+      {dialog && (
+        <WallMeetPrompt
+          key={dialog.prompt.meet_result_id}
+          {...dialog}
+          close={() => setDialog(null)}
+          done={(message) => {
+            setResolved((prev) => [...prev, dialog.prompt.meet_result_id])
+            setDialog((current) =>
+              current?.prompt.meet_result_id === dialog.prompt.meet_result_id ? null : current,
+            )
+            setToast(message)
+          }}
+        />
+      )}
+      {toast && (
+        <div role="status" className="toast on">
+          {toast}
+        </div>
+      )}
+      {(['normal', 'ended'] as const).map((section) => {
+        const list = section === 'normal' ? todo.training : visible.filter((r) => r.section === 'ended')
+        if (!list.length) return null
         if (section === 'ended')
           return (
             <section key={section}>
@@ -217,10 +365,9 @@ export function OverviewWall({
           <section key={section}>
             <header className="gh">
               <b>{w(section)}</b>
-              {list.length + req}
+              {list.length}
             </header>
             <div className="wall">
-              {!!req && <RequestsPanel {...requests} cards />}
               {list.map((r) => (
                 <WallCard
                   key={r.student.id}
@@ -228,6 +375,12 @@ export function OverviewWall({
                   {...r}
                   plan={data[r.student.id]?.currentPlan}
                   today={today}
+                  expanded={expanded === r.student.id}
+                  onExpand={(value) =>
+                    setExpanded((prev) => (value ? r.student.id : prev === r.student.id ? '' : prev))
+                  }
+                  resultPending={todo.result.some((row) => row.id === r.student.id)}
+                  termAnchor={termAnchor.current}
                   autoTerm={termTarget === r.student.id}
                   onAutoTerm={() => setTermTarget('')}
                   accepted={r.student.id === acceptedId}
