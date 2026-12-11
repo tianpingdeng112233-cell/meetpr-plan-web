@@ -44,7 +44,7 @@ function Harness({ count = 3 }: { count?: number }) {
       students={students.map((s) =>
         s.id === 'A' && s.service_until === undefined ? { ...s, service_until: today } : s,
       )}
-      data={{ B: { profile }, C: { profile } }}
+      data={{ A: { profile: { ...profile, competition_date: today } }, B: { profile }, C: { profile } }}
       plans={Object.fromEntries(students.map((s) => [s.id, []]))}
       acceptedId={accepted}
       invitation={invitation}
@@ -98,6 +98,10 @@ it('filters by expiry and shared meet, locates ended students, saves alias and t
   await click(host.querySelector('.facts button:last-child'))
   expect(ids()).toEqual(['A'])
   expect(host.querySelector('.reqcard')).toBeNull()
+  const badge = host.querySelector('button[title="B、C"] .dot')
+  expect(badge?.textContent).toBe('2')
+  expect(badge?.getAttribute('aria-hidden')).toBe('true')
+  expect(host.querySelector('button[title="A"] .dot')?.textContent).toBe('')
   await click(host.querySelector('.mt.multi'))
   expect(ids()).toEqual(['B', 'C'])
   await click(host.querySelector('.fchip button'))
