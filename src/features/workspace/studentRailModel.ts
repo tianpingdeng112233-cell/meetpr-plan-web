@@ -25,6 +25,9 @@ function studentActivity(student: CoachStudent, conversation: ChatConversation |
   const message = conversation?.last_message
   const unreadCount = (conversation?.unread_count ?? 0) + pendingVideos(student, videos)
   let lastAt = message?.created_at ?? null
+  const unreadMessageAt = conversation && conversation.unread_count > 0
+    ? conversation.first_unread_at ?? message?.created_at : null
+  let firstUnreadTime = unreadMessageAt ? Date.parse(unreadMessageAt) : Infinity
   let preview = message?.preview ?? ''
   if (message) {
     if (message.kind === 'image') preview = S.chat.imagePreview
@@ -33,12 +36,14 @@ function studentActivity(student: CoachStudent, conversation: ChatConversation |
   }
   for (const video of videos ?? []) {
     const at = Date.parse(video.created_at)
+    if (video.viewed_at == null) firstUnreadTime = Math.min(firstUnreadTime, at)
     if (lastAt == null || at > Date.parse(lastAt)) {
       lastAt = video.created_at
       preview = S.workspace.studentRail.videoPreview
     }
   }
-  return { preview, lastAt, unreadCount }
+  const sortTime = unreadCount > 0 ? firstUnreadTime : (lastAt ? Date.parse(lastAt) : Infinity)
+  return { preview, lastAt, unreadCount, sortTime }
 }
 
 export function buildStudentRail(students: readonly CoachStudent[], query: string, activity: RailActivity = {}) {
@@ -54,9 +59,10 @@ export function buildStudentRail(students: readonly CoachStudent[], query: strin
     ...studentActivity(student, byStudent.get(student.id), activity),
   }))
   const active = rows.filter(row => row.student.bond_status !== 'ended').sort((a, b) => {
-    const aTime = a.lastAt ? Date.parse(a.lastAt) : Infinity
-    const bTime = b.lastAt ? Date.parse(b.lastAt) : Infinity
-    if (aTime !== bTime) return aTime - bTime
+    const aUnread = a.unreadCount > 0
+    const bUnread = b.unreadCount > 0
+    if (aUnread !== bUnread) return aUnread ? -1 : 1
+    if (a.sortTime !== b.sortTime) return a.sortTime - b.sortTime
     return nameSortKey(a.displayName).localeCompare(nameSortKey(b.displayName), 'en')
   })
   return { active, ended: rows.filter(row => row.student.bond_status === 'ended') }

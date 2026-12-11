@@ -281,6 +281,7 @@ export interface ChatLastMessage {
 export interface ChatConversation {
   id: string
   other_party: { id: string; display_name: string }
+  first_unread_at?: string | null
   last_message: ChatLastMessage | null
   last_message_at: string | null
   unread_count: number
