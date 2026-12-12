@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>可拖动回复框 · 可交互稿</title>
+<style>
+:root{--ink:#172033;--sec:#475569;--mut:#94a3b8;--line:#e5e7eb;--tint:#f1f3f6;--font:-apple-system,"PingFang SC","Helvetica Neue",sans-serif;--rail:370px}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;font-family:var(--font);color:var(--ink);font-size:12px;background:#fff;user-select:none}
+.top{height:44px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px;padding:0 18px}
+.logo{font:900 14px/1 var(--font);background:var(--ink);color:#fff;padding:3px 6px;border-radius:3px}
+.search{width:300px;height:26px;border:1px solid var(--line);border-radius:999px;color:var(--mut);padding:0 12px;display:flex;align-items:center;font-size:11px}
+.body{position:absolute;top:44px;left:0;right:0;bottom:0;display:flex}
+.nav{width:150px;border-right:1px solid var(--line);padding:16px 12px;display:flex;flex-direction:column;gap:6px;color:var(--sec);font-size:13px}
+.nav span{padding:6px 10px}.nav .on{background:var(--tint);color:var(--ink);font-weight:600;border-radius:8px}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.head{height:54px;flex:0 0 54px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;padding:0 16px;font-size:13px}
+.head .pill{border:1px solid var(--line);border-radius:8px;padding:5px 10px}.head .sp{flex:1}
+.head .dark{background:var(--ink);color:#fff;border-radius:999px;padding:7px 14px;font-weight:600}
+.cols{flex:1;display:flex;min-height:0}
+.grid{flex:1;padding:14px 14px 0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-auto-rows:min-content;gap:12px;overflow:hidden;background:#fafbfc}
+.wk{font-size:12px;color:var(--sec);padding:2px 6px}
+.day{border:1px solid var(--line);background:#fff;border-radius:10px;padding:10px;min-height:130px;font-size:11px;color:var(--mut)}
+.day.tall{min-height:280px}
+.day b{display:block;color:var(--ink);font-size:12px;margin:6px 0 2px;background:var(--tint);border-radius:6px;padding:7px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.day b small{float:right;color:var(--sec);font-weight:400}
+/* rail */
+.rail{position:relative;width:var(--rail);flex:0 0 var(--rail);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;background:#fff}
+.tabs{height:44px;flex:0 0 44px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:18px;padding:0 14px;color:var(--sec)}
+.tabs .on{color:var(--ink);font-weight:600;border-bottom:2px solid var(--ink);padding:13px 0}
+.queue{padding:12px 14px;border-bottom:1px solid var(--line);background:#fafbfc;flex:0 0 auto}
+.queue h4{margin:0 0 8px;font-size:12px}
+.qi{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:#fff;border-radius:12px;padding:7px 10px;margin-bottom:4px;font-size:11px;cursor:pointer}
+.qi.sel{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.qi span{flex:1}.qi strong{display:block;font-size:12px}
+.qi em{font-style:normal;font-size:10px;background:#e8f3ec;color:#087f70;border-radius:999px;padding:2px 8px}
+.chat{flex:1;min-height:0;overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:12px}
+.chat:before{content:"";flex:1}
+.msg{align-self:flex-end;max-width:85%;background:var(--tint);border-radius:10px;padding:8px 10px;font-size:12px;user-select:text;white-space:pre-wrap}
+.msg.them{align-self:flex-start}
+.msg i{display:block;font-style:normal;color:var(--sec);font-size:10.5px;border-bottom:1px solid #cbd5e1;padding-bottom:5px;margin-bottom:5px}
+.meta{align-self:flex-end;font-size:10px;color:var(--mut);margin-top:-8px}
+/* player */
+.player{position:fixed;z-index:60;width:400px;background:#111827;color:#fff;border-radius:12px;overflow:hidden;box-shadow:0 16px 48px #11182766;display:flex;flex-direction:column}
+.player[hidden]{display:none}
+.player header{height:40px;flex:0 0 40px;display:flex;align-items:center;justify-content:space-between;padding:0 10px;font:11px ui-monospace,Menlo,monospace}
+.player header button{background:#ffffff1a;border:0;color:#fff;border-radius:4px;font:11px ui-monospace,Menlo,monospace;padding:3px 6px;cursor:pointer}
+.vid{flex:1;min-height:0;background:linear-gradient(160deg,#3b4352 0%,#5c6170 35%,#2c2f37 70%,#8a7656 100%);position:relative}
+.vid:after{content:"";position:absolute;left:39%;top:36%;width:22%;height:44%;border-radius:40% 40% 10% 10%;background:#1b1e25aa}
+.vid:before{content:"";position:absolute;left:12%;right:12%;top:38%;height:5px;background:#222}
+.track{height:4px;flex:0 0 4px;background:#ffffff33;border-radius:2px;margin:0 10px}
+.trans{height:44px;flex:0 0 44px;display:flex;align-items:center;gap:6px;padding:0 8px;font:11px ui-monospace,Menlo,monospace;color:#cbd5e1}
+.trans b{background:#fff;color:#111;border-radius:4px;padding:2px 6px}
+/* composer */
+.comp{background:#fff;display:flex;flex-direction:column;position:relative;min-height:0}
+.comp.in-rail{border-top:1px solid var(--line);flex:0 0 auto}
+.comp.in-rail.at-top{border-top:0;border-bottom:1px solid var(--line)}
+.comp.floating{position:fixed;z-index:70;border-radius:12px;box-shadow:0 12px 36px #11182740,0 0 0 1px #11182714}
+.comp.dragging{box-shadow:0 20px 50px #11182766,0 0 0 2px var(--ink);opacity:.96}
+.grip{height:18px;flex:0 0 18px;display:flex;align-items:center;justify-content:center;cursor:grab;color:#c0c7d2;font-size:13px;letter-spacing:2px}
+.grip:hover{color:var(--sec)}
+.comp.dragging .grip{cursor:grabbing}
+.cbody{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;padding:0 14px 12px}
+.quote{display:flex;justify-content:space-between;align-items:center;background:var(--tint);border-radius:10px;padding:8px 10px;font-size:12.5px;color:var(--sec);flex:0 0 auto}
+.quote button{border:0;background:none;color:var(--mut);cursor:pointer}
+textarea{flex:1;min-height:40px;border:0;outline:0;resize:none;font:14px/1.6 var(--font);color:var(--ink);padding:2px 0;user-select:text}
+textarea::placeholder{color:var(--mut)}
+.foot{display:flex;justify-content:space-between;align-items:center;flex:0 0 auto}
+.foot small{font-size:11px;color:var(--mut)}
+.send{background:var(--ink);color:#fff;border:0;border-radius:999px;padding:8px 18px;font:600 13px var(--font);cursor:pointer}
+/* resize handles */
+.rz{position:absolute;z-index:2;display:none}
+.rz.on{display:block}
+.rz[data-d=n],.rz[data-d=s]{left:14px;right:14px;height:12px;cursor:ns-resize}
+.rz[data-d=n]{top:-6px}.rz[data-d=s]{bottom:-6px}
+.rz[data-d=e],.rz[data-d=w]{top:14px;bottom:14px;width:12px;cursor:ew-resize}
+.rz[data-d=e]{right:-6px}.rz[data-d=w]{left:-6px}
+.rz[data-d=nw],.rz[data-d=ne],.rz[data-d=sw],.rz[data-d=se]{width:24px;height:24px;z-index:3}
+.rz[data-d=nw]{left:-6px;top:-6px;cursor:nwse-resize}.rz[data-d=se]{right:-6px;bottom:-6px;cursor:nwse-resize}
+.rz[data-d=ne]{right:-6px;top:-6px;cursor:nesw-resize}.rz[data-d=sw]{left:-6px;bottom:-6px;cursor:nesw-resize}
+.comp.in-rail .rz[data-d=n],.comp.in-rail .rz[data-d=s]{left:0;right:0}
+.rz[data-d=n]:after,.rz[data-d=s]:after{content:"";position:absolute;left:50%;top:4px;width:36px;height:3px;margin-left:-18px;border-radius:2px}
+.comp.in-rail .rz:hover:after{background:#c0c7d2}
+.rail-split{position:absolute;left:-6px;top:0;bottom:0;width:12px;cursor:ew-resize;z-index:20}
+.rail-split:after{content:"";position:absolute;left:5px;top:0;bottom:0;width:2px;background:transparent;transition:background .12s}
+.rail-split:hover:after,body.resizing-rail .rail-split:after{background:#94a3b8}
+body.resizing-rail,body.resizing-rail *{cursor:ew-resize!important}
+/* drop zones */
+.zone{position:fixed;z-index:65;border:2px dashed #94a3b8;border-radius:12px;background:#f8fafccc;display:flex;align-items:center;justify-content:center;color:var(--sec);font-size:13px;font-weight:600;pointer-events:none;transition:background .12s,border-color .12s}
+.zone.hot{border-color:var(--ink);border-style:solid;background:#17203314;color:var(--ink)}
+/* reviewer chip (原型辅助，不属于产品界面) */
+.chip{position:fixed;left:12px;bottom:12px;z-index:90;background:#0f172a;color:#e2e8f0;border-radius:10px;padding:8px 10px;font-size:11px;line-height:1.6;width:136px}
+.chip b{color:#fff}
+.chip button{margin-top:4px;background:#ffffff1f;color:#fff;border:0;border-radius:6px;padding:3px 8px;font:11px var(--font);cursor:pointer}
+</style>
+</head>
+<body>
+<div class="top"><span class="logo">MEETPR</span><span style="color:#64748b">COACH / 计划工作台</span><span class="search">跳转学员、屏幕、动作…</span></div>
+<div class="body">
+  <div class="nav"><span>总览</span><span class="on">计划工作台</span><span>动作库</span><span>追踪</span></div>
+  <div class="main">
+    <div class="head"><span class="logo">MEETPR</span>学员 <b>林一舟</b><span class="pill">周期 12.10 ▾</span><span class="pill">回到今日</span><span class="sp"></span><span class="pill">反馈</span><span style="color:#087f70">● 已发布给 林一舟</span><span class="dark">更新计划</span></div>
+    <div class="cols">
+      <div class="grid" id="grid"></div>
+      <div class="rail" id="rail">
+        <div class="rail-split" id="split"></div>
+        <div class="tabs"><span class="on">沟通</span><span>历史</span><span>模板</span><span style="flex:1"></span><span>林一舟 ›</span></div>
+        <div class="queue" id="queue"><h4>12月11日周五 · W01 D2</h4>
+          <div class="qi" data-set="1"><span><strong>低杠位深蹲 第 1 组</strong>105 kg × 5</span><em>已看</em></div>
+          <div class="qi sel" data-set="2"><span><strong>低杠位深蹲 第 2 组</strong>105 kg × 5</span><em>已看 · 回复中</em></div>
+        </div>
+        <div class="chat" id="chat">
+          <div class="msg"><i>W01 · D1 · 传统硬拉 · 第 2 组</i>这组锁得很稳</div><div class="meta">已读 · 12/11 15:01</div>
+          <div class="msg"><i>W01 · D2 · 低杠位保加利亚深蹲 · 第 1 组</i>下组试试慢一点下</div><div class="meta">已读 · 12/11 15:01</div>
+          <div class="msg"><i>W01 · D2 · 低杠位保加利亚深蹲 · 第 1 组</i>膝盖跟脚尖同向</div><div class="meta">已读 · 12/11 15:01</div>
+          <div class="msg them">好的教练</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="player" id="player">
+  <header><span id="ptitle">W1 · D2 · 低杠位深蹲 · 第 2 组 105×5</span><span>2/18 &nbsp;<button id="close">Esc ×</button></span></header>
+  <div class="vid"></div><div class="track"></div>
+  <div class="trans">▶ 0.25× 0.5× <b>1×</b> 2× ‹帧 帧› 画线 +打点 <span style="flex:1"></span>0:01/0:41</div>
+</div>
+
+<div class="comp" id="comp">
+  <div class="grip" id="grip">⋯⋯</div>
+  <div class="cbody">
+    <div class="quote" id="quote"><span id="qtext">▷ W01 · D2 · 低杠位深蹲 · 第 2 组</span><button id="qx">×</button></div>
+    <textarea id="ta" placeholder="指出动作问题、给出下一组建议…"></textarea>
+    <div class="foot"><small>Enter 发送 · Shift Enter 换行</small><button class="send" id="send">发送 ▷</button></div>
+  </div>
+  <div class="rz" data-d="n"></div><div class="rz" data-d="s"></div><div class="rz" data-d="e"></div><div class="rz" data-d="w"></div><div class="rz" data-d="nw"></div><div class="rz" data-d="ne"></div><div class="rz" data-d="sw"></div><div class="rz" data-d="se"></div>
+</div>
+
+<div class="chip" id="chip"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const rail=$('rail'), chat=$('chat'), queue=$('queue'), comp=$('comp'), player=$('player'), handles=[...document.querySelectorAll('.rz')];
+const PW=400, GAP=12, MIN_W=280, MIN_H=120, RAIL_MIN=110, PLAYER_MIN=360;
+const NAMES={'rail-bottom':'右栏下方','rail-top':'右栏上方','video-below':'视频下方','video-left':'视频左侧','float':'自由浮动'};
+const DEF={railW:370,dock:'rail-bottom',railH:150,w:400,h:190,fx:null,fy:null,video:true};
+const store={get(){try{return JSON.parse(localStorage.getItem('reply-box-proto')||'{}')}catch(e){return {}}},set(v){try{localStorage.setItem('reply-box-proto',v)}catch(e){}}};
+let S=Object.assign({},DEF,store.get());
+S.video=true;
+const save=()=>store.set(JSON.stringify(S));
+
+// grid
+(function(){
+  const g=$('grid');
+  const ex=(n,d)=>`<div class="day tall">D${n} · ${d}<b>低杠位深蹲<small>4×5·105 ✓</small></b><b>竞技卧推<small>4×5·60 ✓</small></b><b>传统硬拉<small>4×5·125 ✓</small></b><b>低杠位保加利亚深蹲<small>2×8·40 ✓</small></b><b>单腿罗马尼亚硬拉<small>2×8·20 ✓</small></b></div>`;
+  const rest=d=>`<div class="day tall">${d}<br><br>休息日</div>`;
+  let h=['周一','周二','周三','周四','周五'].map(w=>`<div class="wk">${w}</div>`).join('');
+  h+=rest('12/7')+rest('12/8')+rest('12/9')+ex(1,'12/10')+ex(2,'12/11');
+  for(let i=0;i<10;i++) h+='<div class="day"></div>';
+  g.innerHTML=h;
+})();
+
+function geo(){
+  const vw=innerWidth, vh=innerHeight, r=rail.getBoundingClientRect();
+  const left=r.left-GAP-PW, top=44+54+GAP, bottom=vh-14;
+  return {vw,vh,r,player:{left,top,bottom,w:PW}};
+}
+function effDock(){ return (!S.video && S.dock.startsWith('video')) ? 'rail-bottom' : S.dock; }
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+const ALLOW={'rail-bottom':'n','rail-top':'s','float':'n s e w nw ne sw se','video-below':'n e w nw ne','video-left':'n w nw'};
+function setRz(dock){ const ok=ALLOW[dock].split(' '); handles.forEach(h=>h.classList.toggle('on',ok.includes(h.dataset.d))); }
+
+function layout(live){
+  // 只在显示时夹住，不改存下来的偏好（窗口临时变窄不该把宽度永久改小）
+  const railW=clamp(S.railW,300,Math.max(300,Math.min(900,innerWidth-150-420)));
+  document.documentElement.style.setProperty('--rail',railW+'px');
+  const G=geo(), d=effDock();
+  // player
+  player.hidden=!S.video;
+  let pBottom=G.player.bottom;
+  comp.classList.remove('floating','in-rail','at-top');
+  comp.style.cssText='';
+  if(d==='rail-bottom'||d==='rail-top'){
+    comp.classList.add('in-rail'); if(d==='rail-top') comp.classList.add('at-top');
+    if(d==='rail-top'){ if(comp.previousElementSibling!==queue) queue.after(comp); }
+    else if(comp.parentElement!==rail||comp.nextElementSibling) rail.appendChild(comp);
+    const maxH=G.r.height-44-queue.offsetHeight-80;
+    S.railH=clamp(S.railH,RAIL_MIN,Math.max(RAIL_MIN,maxH));
+    comp.style.height=S.railH+'px';
+    setRz(d);
+  } else {
+    if(comp.parentElement!==document.body) document.body.appendChild(comp);
+    comp.classList.add('floating');
+    let x,y,w=S.w,h=S.h;
+    if(d==='video-below'){
+      h=clamp(h,MIN_H,G.player.bottom-G.player.top-PLAYER_MIN-8);
+      w=clamp(w,MIN_W,Math.min(G.vw-170,(G.player.left+PW/2-160)*2));
+      x=Math.min(G.player.left+(PW-w)/2, G.vw-10-w); y=G.player.bottom-h;   // 以视频中线为轴左右对称
+      pBottom=y-8; setRz(d);
+    } else if(d==='video-left'){
+      w=clamp(w,MIN_W,G.player.left-GAP-160); h=clamp(h,MIN_H,G.vh-120);
+      x=G.player.left-GAP-w; y=G.player.bottom-h; setRz(d);
+    } else {
+      w=clamp(w,MIN_W,G.vw-20); h=clamp(h,MIN_H,G.vh-60);
+      if(S.fx==null){S.fx=G.vw/2-w/2;S.fy=G.vh/2-h/2;}
+      x=clamp(S.fx,0,G.vw-w); y=clamp(S.fy,44,G.vh-h); setRz(d);
+    }
+    Object.assign(comp.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});
+  }
+  Object.assign(player.style,{left:G.player.left+'px',top:G.player.top+'px',height:(pBottom-G.player.top)+'px'});
+  if(live) return;   // 缩放中：只改尺寸，不碰 DOM、不写存储
+  chat.scrollTop=chat.scrollHeight;
+  $('chip').innerHTML=`原型辅助 · 不属于界面<br>当前位置：<b>${NAMES[d]}</b>${d!==S.dock?'（视频关了，暂回右栏）':''}<br>拖顶部 ⋯⋯ 移动，双击复位<br><button id="reset">恢复默认</button> <button id="tog">${S.video?'关视频':'开视频'}</button>`;
+  $('reset').onclick=()=>{S=Object.assign({},DEF);save();layout();};
+  $('tog').onclick=()=>{S.video=!S.video;layout();};
+  save();
+}
+
+// ---- drag ----
+let zones=[], drag=null;
+function buildZones(){
+  const G=geo(), q=queue.getBoundingClientRect();
+  const list=[
+    {id:'rail-top',x:G.r.left+8,y:q.bottom+6,w:G.r.width-16,h:96},
+    {id:'rail-bottom',x:G.r.left+8,y:G.vh-138,w:G.r.width-16,h:124},
+  ];
+  if(S.video){
+    list.push({id:'video-below',x:G.player.left,y:G.player.bottom-160,w:PW,h:160});
+    const lx=Math.max(158,G.player.left-GAP-340), lw=G.player.left-GAP-lx;
+    if(lw>=200) list.push({id:'video-left',x:lx,y:G.player.bottom-220,w:lw,h:220});
+  }
+  zones=list.map(z=>{const el=document.createElement('div');el.className='zone';el.textContent='放到'+NAMES[z.id];
+    Object.assign(el.style,{left:z.x+'px',top:z.y+'px',width:z.w+'px',height:z.h+'px'});document.body.appendChild(el);return Object.assign(z,{el});});
+}
+function hit(px,py){return zones.find(z=>px>=z.x&&px<=z.x+z.w&&py>=z.y&&py<=z.y+z.h);}
+
+$('grip').addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  const rc=comp.getBoundingClientRect();
+  const w=comp.classList.contains('in-rail')?Math.max(MIN_W,Math.min(S.w,400)):rc.width;
+  const h=comp.classList.contains('in-rail')?Math.max(S.h,MIN_H):rc.height;
+  // 在原位置弹出，保持抓点不跳
+  const ox=clamp(e.clientX-rc.left,0,w), oy=e.clientY-rc.top;
+  buildZones();
+  if(effDock()==='video-below') player.style.height=(geo().player.bottom-geo().player.top)+'px';
+  if(comp.parentElement!==document.body) document.body.appendChild(comp);
+  comp.classList.remove('in-rail','at-top'); comp.classList.add('floating','dragging');
+  Object.assign(comp.style,{left:(e.clientX-ox)+'px',top:(e.clientY-oy)+'px',width:w+'px',height:h+'px'});
+  drag={ox,oy,w,h};
+  try{$('grip').setPointerCapture(e.pointerId)}catch(_){}
+});
+$('grip').addEventListener('pointermove',e=>{
+  if(!drag) return;
+  comp.style.left=(e.clientX-drag.ox)+'px'; comp.style.top=(e.clientY-drag.oy)+'px';
+  const z=hit(e.clientX,e.clientY); zones.forEach(x=>x.el.classList.toggle('hot',x===z));
+});
+$('grip').addEventListener('pointerup',e=>{
+  if(!drag) return;
+  const z=hit(e.clientX,e.clientY);
+  zones.forEach(x=>x.el.remove()); zones=[];
+  comp.classList.remove('dragging');
+  if(z){ S.dock=z.id; }
+  else { S.dock='float'; S.fx=e.clientX-drag.ox; S.fy=e.clientY-drag.oy; S.w=drag.w; S.h=drag.h; }
+  drag=null; layout();
+});
+$('grip').addEventListener('dblclick',()=>{S.dock='rail-bottom';S.railH=DEF.railH;layout();});
+
+// ---- rail width ----
+let rw=null, rwFrame=0, rwEv=null;
+const split=$('split');
+split.addEventListener('pointerdown',e=>{e.preventDefault();rw={x:e.clientX,w:rail.getBoundingClientRect().width};document.body.classList.add('resizing-rail');try{split.setPointerCapture(e.pointerId)}catch(_){}});
+split.addEventListener('pointermove',e=>{ if(!rw) return; rwEv=e; if(rwFrame) return;
+  rwFrame=requestAnimationFrame(()=>{rwFrame=0; if(!rw) return; S.railW=clamp(rw.w-(rwEv.clientX-rw.x),300,Math.min(900,innerWidth-570)); layout(true);}); });
+const endRail=()=>{ if(!rw) return; rw=null; document.body.classList.remove('resizing-rail'); layout(); };
+split.addEventListener('pointerup',endRail); split.addEventListener('lostpointercapture',endRail);
+split.addEventListener('dblclick',()=>{S.railW=DEF.railW;layout();});
+
+// ---- resize ----
+let rs=null, rsFrame=0, rsEv=null;
+handles.forEach(h=>{
+  h.addEventListener('pointerdown',e=>{
+    e.preventDefault(); e.stopPropagation();
+    const rc=comp.getBoundingClientRect();
+    document.body.classList.add('resizing'); document.body.dataset.cur=getComputedStyle(h).cursor;
+    rs={d:h.dataset.d,dock:effDock(),x:e.clientX,y:e.clientY,w:rc.width,h:rc.height,l:rc.left,t:rc.top,railH:S.railH};
+    try{h.setPointerCapture(e.pointerId)}catch(_){}
+  });
+  h.addEventListener('pointermove',e=>{
+    if(!rs) return;
+    rsEv=e; if(rsFrame) return;
+    rsFrame=requestAnimationFrame(()=>{rsFrame=0; if(rs) applyResize(rsEv);});
+  });
+  h.addEventListener('pointerup',endResize);
+  h.addEventListener('lostpointercapture',endResize);
+});
+function applyResize(e){
+  const dx=e.clientX-rs.x, dy=e.clientY-rs.y, d=rs.d, k=rs.dock;
+  if(k==='rail-bottom'){ S.railH=rs.railH-dy; }
+  else if(k==='rail-top'){ S.railH=rs.railH+dy; }
+  else {
+    const sym = k==='video-below' ? 2 : 1;          // 贴视频下方时以中线对称缩放
+    let w=rs.w, h=rs.h;
+    if(d.includes('e')) w=rs.w+dx*sym;
+    if(d.includes('w')) w=rs.w-dx*sym;
+    if(d.includes('s')) h=rs.h+dy;
+    if(d.includes('n')) h=rs.h-dy;
+    w=Math.max(MIN_W,w); h=Math.max(MIN_H,h);
+    S.w=w; S.h=h;
+    if(k==='float'){                                   // 浮动：拖哪边哪边动，对边不动
+      S.fx = d.includes('w') ? rs.l+rs.w-w : rs.l;
+      S.fy = d.includes('n') ? rs.t+rs.h-h : rs.t;
+    }
+  }
+  layout(true);
+}
+function endResize(){ if(!rs) return; rs=null; document.body.classList.remove('resizing'); layout(); }
+
+// ---- video open/close ----
+$('close').onclick=()=>{S.video=false;layout();};
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&document.activeElement!==$('ta')){S.video=false;layout();} });
+document.querySelectorAll('.qi').forEach(q=>q.onclick=()=>{
+  document.querySelectorAll('.qi').forEach(x=>x.classList.toggle('sel',x===q));
+  const n=q.dataset.set;
+  $('ptitle').textContent=`W1 · D2 · 低杠位深蹲 · 第 ${n} 组 105×5`;
+  $('qtext').textContent=`▷ W01 · D2 · 低杠位深蹲 · 第 ${n} 组`; $('quote').style.display='';
+  S.video=true; layout(); $('ta').focus();
+});
+$('qx').onclick=()=>{$('quote').style.display='none';};
+
+// ---- send ----
+function send(){
+  const t=$('ta').value.trim(); if(!t) return;
+  const q=$('quote').style.display==='none'?'':`<i>${$('qtext').textContent.replace('▷ ','')}</i>`;
+  chat.insertAdjacentHTML('beforeend',`<div class="msg">${q}${t.replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]))}</div><div class="meta">刚刚</div>`);
+  $('ta').value=''; chat.scrollTop=chat.scrollHeight;
+}
+$('send').onclick=send;
+$('ta').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send();}});
+
+addEventListener('resize',layout);
+layout();
+</script>
+</body>
+</html>
