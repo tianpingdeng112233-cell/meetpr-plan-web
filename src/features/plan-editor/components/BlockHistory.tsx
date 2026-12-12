@@ -1,3 +1,5 @@
+import { CommunicationRailDivider } from '../../chat/CommunicationRailDivider'
+import { ReplyVideoLayoutProvider } from '../../chat/ReplyVideoLayout'
 import { TemplateShelf, type TemplateShelfProps } from './TemplateShelf'
 import { blockVideo, useVip } from '../../vip/context'
 import '../../chat/communication.css'
@@ -239,7 +241,7 @@ export function BlockHistory({ templates, templateRequest, initialTemplates, ren
     </div>
   const dayEntries = activeEntry ? queueEntries.filter(entry => videoDate(entry) === videoDate(activeEntry)) : []
   const dayIndex = dayEntries.findIndex(entry => entry.video.id === activeVideo?.id)
-  return <><aside ref={rail} data-block-history="" data-feedback-mode={feedback ? "" : undefined} tabIndex={-1} className={`block-history${renderCommunication ? ' unified-rail' : ''}${(renderCommunication ? !communicationOpen : collapsed && !feedback) ? ' collapsed' : ''}`} onMouseDown={event => {
+  return <ReplyVideoLayoutProvider><aside ref={rail} data-block-history="" data-feedback-mode={feedback ? "" : undefined} tabIndex={-1} className={`block-history${renderCommunication ? ' unified-rail' : ''}${(renderCommunication ? !communicationOpen : collapsed && !feedback) ? ' collapsed' : ''}`} onMouseDown={event => {
     const active = document.activeElement
     if (active instanceof HTMLElement && active.closest('.block-cell')) editorFocus.current = active
     // History controls never move the edit caret or invoke block-selection gestures.
@@ -247,6 +249,7 @@ export function BlockHistory({ templates, templateRequest, initialTemplates, ren
     event.stopPropagation()
   }}>
     {renderCommunication ? <>
+      <CommunicationRailDivider rail={rail} collapsed={!communicationOpen} />
       <header className="communication-head">
         {communicationOpen && <><button type="button" aria-pressed={tab === 'communication'} onClick={() => { holdForDay(); templates?.cancel(); setTab('communication') }}>{S.block.communication}</button><button type="button" aria-pressed={tab === 'history'} onClick={() => {templates?.cancel(); setTab('history')}}>{S.block.history}</button>{templates && <button type="button" aria-pressed={tab === 'templates'} onClick={() => {holdForDay(); setTab('templates')}}>{S.block.templates}</button>}
           <small>{studentName}</small></>}
@@ -303,5 +306,5 @@ export function BlockHistory({ templates, templateRequest, initialTemplates, ren
         replyTitle: activeEntry ? `${S.block.replyVideo} · ${entryPlace(activeEntry)} ${entryName(activeEntry)} ${S.video.setNumber((activeVideo?.set_index ?? 0) + 1)}` : undefined,
         onFeedbackSent: item => { onFeedbackSent?.(item); void onRefreshFeedback?.() },
         positionLabel: renderCommunication ? `${dayIndex + 1} / ${dayEntries.length}` : feedback && visibleIndex >= 0 ? `${visibleIndex + 1} / ${visibleEntries.length}` : undefined }} /> }
-  </>
+  </ReplyVideoLayoutProvider>
 }

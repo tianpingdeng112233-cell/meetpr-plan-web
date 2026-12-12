@@ -526,6 +526,58 @@ describe('PlanWorkspace editor remount', () => {
     expect(api.reconcilePlan).not.toHaveBeenCalled()
   })
 
+  it('048 keeps the draft and video reference when dropped below the player, then focuses the composer', async () => {
+    api.realEditor = true
+    api.getPlan.mockResolvedValue(plan('布局'))
+    api.getStudentVideos.mockResolvedValue([video('v1', '深蹲')])
+    const measure = HTMLElement.prototype.getBoundingClientRect
+    const geometry = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.matches('.history-player')) return new DOMRect(350, 80, 290, 520)
+      if (this.matches('.unified-rail')) return new DOMRect(650, 72, 370, 680)
+      if (this.matches('.chat-main-panel')) return new DOMRect(650, 300, 370, 452)
+      if (this.matches('.reply-box-frame')) return new DOMRect(650, 600, 370, 152)
+      return measure.call(this)
+    })
+    try {
+      await act(async () => { root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle() })
+      await act(async () => { host.querySelector<HTMLButtonElement>('[data-video-marker]')!.click(); await settle() })
+      const reply = host.querySelector<HTMLTextAreaElement>('.communication-composer textarea')!
+      const reference = host.querySelector('.communication-reply')!.textContent
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(reply, '这组还想补一句')
+        reply.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      const grip = host.querySelector<HTMLElement>('.reply-box-grip')
+      expect(grip).toBeTruthy()
+      grip!.setPointerCapture = vi.fn()
+      const point = (type: string, x: number, y: number) => act(() => {
+        grip!.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: y }))
+      })
+      point('pointerdown', 820, 608)
+      point('pointermove', 480, 599)
+      await act(async () => { await new Promise<void>(done => requestAnimationFrame(() => done())) })
+      expect(grip!.setPointerCapture).toHaveBeenCalledOnce()
+      expect(host.textContent).toContain('放到视频下方')
+      expect(host.querySelector('.reply-box-grip')).toBe(grip)
+      expect(localStorage.getItem('mpw.reply-box-layout')).toBeNull()
+      point('pointerup', 480, 599)
+      expect(host.querySelector('[data-dock="video-below"] textarea')).toBe(reply)
+      const docked = host.querySelector<HTMLElement>('[data-dock="video-below"]')!
+      expect(docked.style.left).toBe('242px')
+      expect(docked.style.width).toBe('400px')
+      expect(reply.value).toBe('这组还想补一句')
+      expect(host.querySelector('.communication-reply')?.textContent).toBe(reference)
+      expect(document.activeElement).toBe(reply)
+      const saved = localStorage.getItem('mpw.reply-box-layout')!
+      expect(JSON.parse(saved).dock).toBe('video-below')
+      await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="关闭播放"]')!.click(); await settle() })
+      expect(host.querySelector('[data-dock="rail-bottom"] textarea')).toBe(reply)
+      expect(localStorage.getItem('mpw.reply-box-layout')).toBe(saved)
+      await act(async () => { host.querySelector<HTMLButtonElement>('[data-video-marker]')!.click(); await settle() })
+      expect(host.querySelector('[data-dock="video-below"] textarea')).toBe(reply)
+    } finally { geometry.mockRestore() }
+  })
+
   it('013 repair 1 keeps the player and unsent reply when marking viewed succeeds without a list reload', async () => {
     api.realEditor = true
     api.getPlan.mockResolvedValue(plan('reply survives'))
