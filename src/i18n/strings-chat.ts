@@ -2,6 +2,7 @@ import type { Translations } from './types'
 import { countUnit } from './plural'
 
 export const zhChat = {
+  dropZone: { 'rail-bottom': '放到右栏下方', 'rail-top': '放到右栏上方', 'video-below': '放到视频下方', 'video-left': '放到视频左侧' },
   messageTooLong: '消息超过 4000 字，请分条发送。',
   removed: '该内容已被移除', contentBlocked: '内容含违规信息，无法发送',
   messagePlaceholder: '发消息…', unwatchedVideo: '待看',
@@ -25,6 +26,7 @@ export const zhChat = {
 } as const
 
 export const enChat = {
+  dropZone: { 'rail-bottom': 'Dock at bottom of sidebar', 'rail-top': 'Dock above chat', 'video-below': 'Dock below video', 'video-left': 'Dock left of video' },
   messageTooLong: 'This message exceeds 4000 characters. Split it into shorter messages.',
   removed: 'This content has been removed', contentBlocked: 'This content violates our rules and cannot be sent',
   messagePlaceholder: 'Message…', unwatchedVideo: 'Unwatched',

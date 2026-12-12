@@ -1,3 +1,4 @@
+import { ReplyBoxFrame } from './ReplyBoxFrame'
 import { RemovedContent } from './RemovedContent'
 import MessagesPage, { type MessagesPageProps } from './MessagesPage'
 import { findChatVideo, parseSetRefMessage } from './setRef'
@@ -35,13 +36,15 @@ export function EditorChat({ communicationVisible = true, entries, active, feedb
   })
   return <div className="editor-communication">
     <MessagesPage key={messages.selectedStudentId} {...messages} floating visible={communicationVisible} timeline={timeline}
-      renderComposer={(conversation, disabled) => <CommunicationComposer studentId={messages.selectedStudentId} active={active}
-        drafts={communicationDrafts} setDrafts={setCommunicationDrafts} disabled={disabled || readOnly} conversationId={conversation?.id ?? null}
-        onCancelVideo={onCancelVideo} onFeedbackSent={onFeedbackSent}
-        onConversationOpened={conversation => {
-          messages.onConversationsChanged(previous => [conversation, ...previous.filter(item => item.id !== conversation.id)])
-          messages.onActiveIdChange(conversation.id)
-        }} />}
+      renderComposer={(conversation, disabled) => <ReplyBoxFrame visible={communicationVisible}>
+        <CommunicationComposer studentId={messages.selectedStudentId} active={active}
+          drafts={communicationDrafts} setDrafts={setCommunicationDrafts} disabled={disabled || readOnly} conversationId={conversation?.id ?? null}
+          onCancelVideo={onCancelVideo} onFeedbackSent={onFeedbackSent}
+          onConversationOpened={conversation => {
+            messages.onConversationsChanged(previous => [conversation, ...previous.filter(item => item.id !== conversation.id)])
+            messages.onActiveIdChange(conversation.id)
+          }} />
+      </ReplyBoxFrame>}
       renderVideoCapsule={message => {
         const parsed = parseSetRefMessage(message)
         if (!parsed || !message.video_url) return undefined

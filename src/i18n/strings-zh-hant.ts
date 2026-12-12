@@ -298,6 +298,7 @@ const hantCatalog = {
 } as const satisfies Translations<typeof zhCatalog>
 
 const hantChat = {
+    dropZone: { 'rail-bottom': "\u653E\u5230\u53F3\u6B04\u4E0B\u65B9", 'rail-top': "\u653E\u5230\u53F3\u6B04\u4E0A\u65B9", 'video-below': "\u653E\u5230\u5F71\u7247\u4E0B\u65B9", 'video-left': "\u653E\u5230\u5F71\u7247\u5DE6\u5074" },
     messageTooLong: "\u8A0A\u606F\u8D85\u904E 4000 \u5B57\uFF0C\u8ACB\u5206\u689D\u50B3\u9001\u3002",
     removed: "\u8A72\u5167\u5BB9\u5DF2\u88AB\u79FB\u9664", contentBlocked: "\u5167\u5BB9\u542B\u9055\u898F\u8CC7\u8A0A\uFF0C\u7121\u6CD5\u50B3\u9001",
     messagePlaceholder: "\u767C\u8A0A\u606F\u2026", unwatchedVideo: "\u5F85\u770B",
