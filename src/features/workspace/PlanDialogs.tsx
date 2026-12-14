@@ -1,3 +1,4 @@
+import { beginPlan, type PlanObservation } from '../plan-editor/planObservation'
 import type { GroupBlock } from '../../api/plans'
 import type { PlanResponse } from '../../api/types'
 import { afterPlan, meetStart, overlapWeeks, scheduleBlocks, type BlockRow } from './blockDates'
@@ -57,13 +58,14 @@ const primaryButton: CSSProperties = {
 
 export interface BlockPlanSettings { name: string; weeks: number; startDate: string; weekdays: number[] }
 
-export function NewPlanDialog({ plans = [], competitionDate, onCreateGroup, open, studentName, onClose, onCreate, settings, initialStartDate, traineeId, exerciseIndex, onImported, calendarLocked = false, calendarLockedHint, weeksLocked = false }: {
+export function NewPlanDialog({ creation, plans = [], competitionDate, onCreateGroup, open, studentName, onClose, onCreate, settings, initialStartDate, traineeId, exerciseIndex, onImported, calendarLocked = false, calendarLockedHint, weeksLocked = false }: {
   open: boolean
   studentName: string
   onClose: () => void
   onCreate: (name: string, weeks: number, startDate: string, anchorWeekday: number, weekdays: number[]) => Promise<void>
   plans?: PlanResponse[]
   competitionDate?: string | null
+  creation?: React.MutableRefObject<PlanObservation>
   onCreateGroup?: (name: string, blocks: GroupBlock[], weekdays: number[]) => Promise<void>
   traineeId?: string
   exerciseIndex?: ExerciseIndex | null
@@ -77,6 +79,17 @@ export function NewPlanDialog({ plans = [], competitionDate, onCreateGroup, open
   const { enforced, paidVersion } = useVip()
   const [importStatus, setImportStatus] = useState<ImportStatus | null>(null)
   const [method, setMethod] = useState<'manual' | 'import'>('manual')
+  const localCreation = useRef<PlanObservation>()
+  const active = creation ?? localCreation
+  useEffect(() => {
+    if (!open || settings || !traineeId) return
+    const session = beginPlan(traineeId, method === 'manual' ? 'blank' : 'excel')
+    active.current = session
+    return () => {
+      if (!creation || !session?.planId) session?.close()
+    }
+  }, [open, traineeId, method, !!settings, active])
+  const cancel = () => { if (!settings) active.current?.close(true); onClose() }
   useEffect(() => {
     setMethod('manual'); setImportStatus(null)
   }, [open, traineeId, !!settings])
@@ -123,7 +136,7 @@ export function NewPlanDialog({ plans = [], competitionDate, onCreateGroup, open
   </div>
   if (method === 'import' && importStatus && traineeId && exerciseIndex && onImported) return <ImportPlanDialog
     traineeId={traineeId} studentName={studentName} status={importStatus} exerciseIndex={exerciseIndex}
-    onCreated={onImported} onClose={onClose} tabs={tabs} onRemainingChange={remaining => setImportStatus(prev => prev ? { ...prev, remaining_today: remaining } : prev)} />
+    creation={active} onCreated={onImported} onClose={cancel} tabs={tabs} onRemainingChange={remaining => setImportStatus(prev => prev ? { ...prev, remaining_today: remaining } : prev)} />
   const ordered = orderedWeekdays(days, first)
   const total = rows.reduce((sum,row) => sum + row.weeks, 0)
   const start = backwards ? (meet ? meetStart(meet, first, total) : '') : startDate
@@ -138,9 +151,9 @@ export function NewPlanDialog({ plans = [], competitionDate, onCreateGroup, open
     && (calendarLocked || weekdayIndex(startDate) === first || (settings?.startDate === startDate && settings.weekdays[0] === first))
   const title = settings ? S.block.settings : copy.title
   const chooseFirst = (value: number) => { setFirst(value); if (!calendarLocked) setStartDate(!settings && latest ? afterPlan(latest.end_date, value) : defaultFirstDate(value)) }
-  return <div onMouseDown={() => { if (!creating) onClose() }} style={overlay}>
+  return <div onMouseDown={() => { if (!creating) cancel() }} style={overlay}>
     <form role="dialog" aria-modal="true" aria-label={title} className="block-plan-dialog" onMouseDown={event => event.stopPropagation()}
-      onKeyDown={event => { if (event.key === 'Escape' && !creating) onClose() }}
+      onKeyDown={event => { if (event.key === 'Escape' && !creating) cancel() }}
       onSubmit={event => {
         event.preventDefault()
         if (!valid || creating) return
@@ -191,7 +204,7 @@ export function NewPlanDialog({ plans = [], competitionDate, onCreateGroup, open
       </>}
       {error && <div role="alert" style={{ color: 'var(--brand-red)', fontSize: 12 }}>{error}</div>}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-        <button type="button" disabled={creating} onClick={onClose} style={secondaryButton}>{S.common.cancel}</button>
+        <button type="button" disabled={creating} onClick={cancel} style={secondaryButton}>{S.common.cancel}</button>
         <button type="submit" disabled={!valid || creating} style={{ ...primaryButton, opacity: !valid || creating ? 0.55 : 1 }}>{creating ? S.editor.saving : settings ? S.editor.apply : copy.create(rows.length)}</button>
       </div>
     </form>

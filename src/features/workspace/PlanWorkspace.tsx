@@ -1,3 +1,5 @@
+import type { PlanObservation } from '../plan-editor/planObservation'
+import { beginOperation, type CoachOperation } from './coachOperation'
 import { planTemplates } from '../../api/planTemplates'
 import { TemplateEditor } from '../plan-editor/TemplateEditor'
 import type { PlanTemplate } from '../../api/types'
@@ -741,9 +743,19 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     return () => chatOutbox.setErrorSink(null)
   }, [])
 
+  const loadOperation = useRef<CoachOperation>()
+  useEffect(() => {
+    if (!booting && loadOperation.current) {
+      loadOperation.current.finish('ready', error ? 'failed' : 'success')
+      loadOperation.current = undefined
+    }
+  }, [booting, error])
+
   // boot: catalog + roster + first student + first plan. Roster-wide badge
   // data is intentionally excluded from this critical path.
   useEffect(() => {
+    const operation = beginOperation()
+    loadOperation.current = operation
     let alive = true;
     (async () => {
       try {
@@ -785,6 +797,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     })()
     return () => {
       alive = false
+      operation?.close()
       rosterBackgroundGeneration.current += 1
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -883,6 +896,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       setError({ message: errText(e, fallback), retry: { kind: 'plan', id, fallback } })
     }
   }
+  const creation = useRef<PlanObservation>()
   const newPlan = () => {
     if (vip.enforced && blockPlan(vip.state)) return
     if (!catalog || !studentId || students.find(student => student.id === studentId)?.bond_status === 'ended') return
@@ -893,6 +907,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     if (!catalog || !studentId || students.find(student => student.id === studentId)?.bond_status === 'ended') throw new Error('PLAN_CONTEXT_MISSING')
     const generation = ++loadGeneration.current
     const targetStudentId = studentId
+    const operation = creation.current
     const session = planDialogSession.current
     try {
       const body = {
@@ -909,6 +924,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         const patched = await patchPlan(legacyCreated.id, { anchor_weekday: anchorWeekday })
         created = { ...legacyCreated, ...patched, anchor_weekday: patched.anchor_weekday ?? anchorWeekday }
       }
+      if (generation === loadGeneration.current && session === planDialogSession.current) operation?.created(created.id)
       if (!saveBlockWeekdays(created.id, weekdays)) window.alert(S.block.patternFailed)
       updateStudentPlans(targetStudentId, prev => [created, ...prev.filter(plan => plan.id !== created.id)])
       if (generation === loadGeneration.current && session === planDialogSession.current) setNewPlanOpen(false)
@@ -939,6 +955,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     if (!catalog || !studentId || studentEnded) throw new Error('PLAN_CONTEXT_MISSING')
     const generation = ++loadGeneration.current
     const session = planDialogSession.current
+    const operation = creation.current
     const stillCurrent = () => generation === loadGeneration.current && session === planDialogSession.current
     let result
     try { result = await createPlanGroup({ trainee_id: studentId, name, plans: blocks }) }
@@ -953,7 +970,10 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     }
     const drafts = [...result.plans].sort((a,b) => a.start_date.localeCompare(b.start_date))
     updateStudentPlans(studentId, prev => [...drafts, ...prev.filter(plan => !drafts.some(d => d.id === plan.id))])
-    if (stillCurrent()) setNewPlanOpen(false)
+    if (stillCurrent()) {
+      if (drafts[0]) operation?.created(drafts[0].id)
+      setNewPlanOpen(false)
+    }
     const failed: string[] = []
     for (const draft of drafts) {
       if (!saveBlockWeekdays(draft.id, weekdays)) failed.push(draft.name)
@@ -1354,6 +1374,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       setNewPlanOpen(true)
     } else if (target) {
       setDayIntent({ token: sequence, planDayId: target.plan_day_id,
+        ...(target.type === 'incomplete' ? { incompleteAlert: true } : {}),
         ...(target.type === 'behind' ? { openShift: true } : { planExerciseId: target.plan_exercise_id, setIndex: target.set_index }) })
     }
   }
@@ -1473,6 +1494,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       }}>
       <PlanEditor
         key={planId || `empty-${studentId}`}
+        creation={creation.current}
         initialTemplates={!!planId && returnTemplatePlan === planId}
         onEditTemplate={catalog ? async (template,isNew=false) => {
           if (viewTransitioning.current) return
@@ -1691,7 +1713,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         onConfirm={() => { void backfillHistory() }}
       />
       {blockNotice && <div role="status" className="cycle-toast">{blockNotice}</div>}
-      <NewPlanDialog plans={plans} competitionDate={rosterDataByStudent[studentId]?.profile?.competition_date} onCreateGroup={createGroup} key={studentId + ':' + (newPlanStart ?? '')} initialStartDate={newPlanStart} open={!studentEnded && newPlanOpen} traineeId={studentId} exerciseIndex={index} onImported={acceptImportedPlan} studentName={studentName} onClose={() => setNewPlanOpen(false)} onCreate={createNewPlan} />
+      <NewPlanDialog creation={creation} plans={plans} competitionDate={rosterDataByStudent[studentId]?.profile?.competition_date} onCreateGroup={createGroup} key={studentId + ':' + (newPlanStart ?? '')} initialStartDate={newPlanStart} open={!studentEnded && newPlanOpen} traineeId={studentId} exerciseIndex={index} onImported={acceptImportedPlan} studentName={studentName} onClose={() => setNewPlanOpen(false)} onCreate={createNewPlan} />
       <DeletePlanDialog
         open={!studentEnded && deleteOpen && (actionPlan ?? loaded?.plan)?.status === 'draft'}
         name={(actionPlan ?? loaded?.plan)?.name ?? ''}

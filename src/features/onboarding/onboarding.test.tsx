@@ -61,6 +61,10 @@ it('sets the password using a fragment token, signs in, and removes the token fr
   input('password', 'SyntheticPass093!'); input('confirm', 'SyntheticPass093!')
   await act(async () => { host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
   expect(JSON.parse(fetcher.mock.calls.find(([url]) => url.endsWith('/auth/email/reset'))![1]!.body as string)).toEqual({ email: 'coach@example.test', token: 'a'.repeat(64), newPassword: 'SyntheticPass093!' })
+  expect(navigate).not.toHaveBeenCalled()
+  input('signInPassword', 'SyntheticPass093!')
+  act(() => host.querySelector<HTMLInputElement>('[name=agreed]')!.click())
+  await act(async () => { host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
   expect(navigate).toHaveBeenCalledWith('/coach')
   history.replaceState(null, '', '/')
 })
@@ -70,6 +74,8 @@ it.each(['welcome-401', 'welcome-403', 'welcome-refresh', 'set-password-403', 's
     history.replaceState(null, '', welcome ? '/coach/welcome' : `/coach/set-password#email=coach%40example.test&token=${'a'.repeat(64)}`)
     localStorage.setItem('mpw.accessToken', 'old')
     localStorage.setItem('mpw.refreshToken', 'refresh')
+    localStorage.setItem('mpw.sessionId', 'test')
+    localStorage.setItem('mpw.acceptedTerms', '2.3:test')
     localStorage.setItem('mpw.user', JSON.stringify({ id: 'c', role: 'coach' }))
     let logins = 0
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
@@ -94,6 +100,11 @@ it.each(['welcome-401', 'welcome-403', 'welcome-refresh', 'set-password-403', 's
         const resend = [...host.querySelectorAll('button')].find(button => button.textContent === '重新发送')!
         await act(async () => resend.click())
       }
+      if (host.querySelector('[name=signInPassword]')) {
+        act(() => host.querySelector<HTMLInputElement>('[name=agreed]')!.click())
+        input('signInPassword', 'SyntheticPass093!')
+        await submit()
+      }
       if (scenario.endsWith('retry')) { input('signInPassword', 'SyntheticPass093!'); await submit() }
     }
     expect(location.pathname).toBe('/coach/login')
@@ -111,6 +122,7 @@ it.each(['/coach/login', '/coach/welcome'])('preserves another session on reject
   await act(async () => root.render(<App />))
   input('account', 'coach@example.test')
   input('password', 'SyntheticPass093!')
+  act(() => host.querySelector<HTMLInputElement>('[name=agreed]')!.click())
   // A second tab signs in while this login form is open.
   localStorage.setItem('mpw.accessToken', 'other')
   localStorage.setItem('mpw.refreshToken', 'other-refresh')
@@ -250,6 +262,11 @@ it.each(['coach', 'admin'])('reauthenticates the target email after setup succee
   expect(navigate).not.toHaveBeenCalled()
   expect(host.querySelector('a[href="/coach/welcome"]')).toBeNull()
   expect(host.textContent).toContain('newcoach@example.test')
+  expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/auth/email/login'))).toHaveLength(0)
+  act(() => host.querySelector<HTMLInputElement>('[name=agreed]')!.click())
+  input('signInPassword', 'SyntheticOnly093!')
+  await act(async () => { host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+  expect(navigate).not.toHaveBeenCalled()
   input('signInPassword', 'SyntheticOnly093!')
   await act(async () => { host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
   expect(navigate).toHaveBeenCalledWith('/coach')
@@ -309,6 +326,8 @@ it('notifies an idle workspace of suspension through shared storage', async () =
   const signIn = () => {
     localStorage.setItem('mpw.accessToken', 'authenticated')
     localStorage.setItem('mpw.refreshToken', 'refresh')
+    localStorage.setItem('mpw.sessionId', 'test')
+    localStorage.setItem('mpw.acceptedTerms', '2.3:test')
     localStorage.setItem('mpw.user', JSON.stringify({ id: 'c', role: 'coach' }))
   }
   history.replaceState(null, '', '/coach/welcome')

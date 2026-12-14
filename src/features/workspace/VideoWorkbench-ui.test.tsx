@@ -7,6 +7,8 @@ import { ApiException } from '../../api/client'
 import type { StudentVideo, VideoMarker } from '../../api/types'
 import { installLocalStorageMock } from '../../test/localStorageMock'
 
+const measured = vi.hoisted(() => vi.fn())
+vi.mock('../../analytics/coach', () => ({ captureCoach: () => ({ id: () => 'operation', track: measured }) }))
 const api = vi.hoisted(() => ({
   getStudentVideos: vi.fn(),
   getUploadUrl: vi.fn(),
@@ -167,6 +169,7 @@ describe('Feedback history rail and shared portrait workbench', () => {
   let mounted: boolean
 
   beforeEach(() => {
+    measured.mockClear()
     installLocalStorageMock()
     window.localStorage.removeItem('meetpr:sidebar:videos')
     host = document.createElement('div')
@@ -228,6 +231,46 @@ describe('Feedback history rail and shared portrait workbench', () => {
 
 
 
+
+  it('049 preserves the initial play across CORS recovery and permits retry after blocking', async () => {
+    await renderHarness()
+    const video = host.querySelector('video')!
+    vi.mocked(video.play).mockRejectedValueOnce(new DOMException('blocked','NotAllowedError'))
+    await act(async () => { video.click(); await settle() })
+    await act(async () => { video.click(); await settle() })
+    await act(async () => { video.dispatchEvent(new Event('error')); await settle() })
+    const recovery = host.querySelector('video')!
+    Object.defineProperty(recovery, 'readyState', { configurable:true, value:2 })
+    act(() => recovery.dispatchEvent(new Event('playing')))
+    expect(measured.mock.calls.filter(([action]) => action === 'video').map(([,stage]) => stage))
+      .toEqual(['click','blocked','click','first_frame'])
+  })
+
+  it.each(['first_frame', 'exit', 'failed', 'blocked'])('049 observes explicit play once until %s', async stage => {
+    await renderHarness()
+    const video = host.querySelector('video')!
+    let frame: (() => void) | undefined
+    video.requestVideoFrameCallback = vi.fn((callback: VideoFrameRequestCallback) => {
+      frame = () => callback(0, {} as VideoFrameCallbackMetadata)
+      return 1
+    })
+    act(() => video.dispatchEvent(new Event('loadeddata')))
+    expect(measured).not.toHaveBeenCalledWith('video', expect.anything(), expect.anything())
+    if (stage === 'failed') vi.mocked(video.play).mockRejectedValueOnce(new Error())
+    if (stage === 'blocked') vi.mocked(video.play).mockRejectedValueOnce(new DOMException('blocked', 'NotAllowedError'))
+    await act(async () => { video.click(); await settle() })
+    if (stage === 'first_frame') {
+      expect(measured.mock.calls.map(call => call[1])).toEqual(['click'])
+      act(() => { video.dispatchEvent(new Event('playing')); frame?.() })
+    }
+    click(host.querySelector('[data-feedback-video="video-2"]'))
+    await act(settle)
+    frame?.()
+    expect(measured.mock.calls.filter(([action]) => action === 'video').map(([,stage]) => stage)).toEqual(['click',stage])
+    expect(measured).toHaveBeenCalledWith('video', stage, expect.objectContaining({
+      student_id: 'student-1', attachment_id: 'video-1', operation_id: 'operation', active_ms: expect.any(Number),
+    }))
+  })
 
   it('marks a pending video viewed at halfway and does not resend after success', async () => {
     api.getStudentVideos
@@ -587,6 +630,8 @@ describe('Feedback history rail and shared portrait workbench', () => {
       release()
       await settle()
     })
+    expect(measured).toHaveBeenCalledWith('feedback', 'success', expect.objectContaining({ kind: 'text' }))
+    expect(JSON.stringify(measured.mock.calls)).not.toContain('第一段')
     expect(host.querySelector<HTMLTextAreaElement>('.video-feedback textarea')?.value).toBe('第二段')
     expect(buttonWithText(host, '发送反馈')?.textContent).toContain('发送反馈')
   })
@@ -643,6 +688,8 @@ describe('Feedback history rail and shared portrait workbench', () => {
       feedback.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }))
       await settle()
     })
+    expect(measured).toHaveBeenCalledWith('feedback', 'failed', expect.objectContaining({ kind: 'text' }))
+    expect(JSON.stringify(measured.mock.calls)).not.toContain('不要丢掉这段反馈')
     expect(feedback.value).toBe('不要丢掉这段反馈')
     expect(host.querySelector('.video-feedback footer span')?.textContent).toBe(expected)
   })
@@ -894,6 +941,7 @@ describe('Feedback history rail and shared portrait workbench', () => {
       expect.objectContaining({ clientId: expect.stringMatching(/^web-/) }),
     )
     expect(api.publishConfirmed).toHaveBeenCalledWith(expect.objectContaining({ id: 'image-message' }))
+    expect(measured).toHaveBeenCalledWith('feedback', 'success', expect.objectContaining({ kind: 'annotation', attachment_id: 'video-1' }))
     // A sent annotation drops a marker on the frozen moment so the student
     // can tap straight to it from the player's marker list.
     expect(api.createVideoMarker).toHaveBeenCalledWith('video-1', {
@@ -1135,6 +1183,8 @@ describe('Feedback history rail and shared portrait workbench', () => {
       time_ms: 12000,
       note: '膝盖继续向外推',
     })
+    expect(measured).toHaveBeenCalledWith('feedback', 'success', expect.objectContaining({ kind: 'marker', attachment_id: 'video-1' }))
+    expect(JSON.stringify(measured.mock.calls)).not.toContain('膝盖继续向外推')
     expect(host.querySelector('.video-markers-card h2')?.textContent).toBe('打点 · 2 处')
     expect(host.querySelector('.video-markers-card')?.textContent).toContain('膝盖继续向外推')
   })

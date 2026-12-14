@@ -1,3 +1,6 @@
+const measured = vi.hoisted(() => vi.fn())
+vi.mock('../../analytics/coach', () => ({ captureCoach: () => ({ track: measured, id: () => 'operation' }) }))
+
 import { act, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -88,13 +91,16 @@ it.each(['row', 'day'] as const)('030 copies previous %s into current through ex
     note: '保持节奏', opaqueSets: [{ set_number: 1, target_reps: 3, target_reps_max: null, intensity_mode: 'weight', target_value: '120', set_type: 'working', rest_seconds: 180, coach_note: '组备注' }] })]
   const onSave = vi.fn(async (weeks: import('./types').Week[]) => ({ weeks, changedDays: 1, degradedRows: 0, skippedRows: 0 }))
   vi.spyOn(window, 'confirm').mockReturnValue(true)
-  render({ previousCycle: old, onSave })
+  measured.mockClear()
+  render({ previousCycle: old, onSave, currentPlanId: 'target' })
   click(zone().querySelector(kind === 'row' ? '[data-rowid="source"]' : '[data-block-week="5"][data-dow="0"]')!)
   await blockKey('c', { metaKey: true })
   click(host.querySelector('[data-current-cycle] [data-block-week="1"][data-dow="0"]')!)
   await blockKey('v', { metaKey: true })
   await blockKey('Escape')
   expect(host.querySelector('[data-current-cycle]')?.textContent).toContain('上一周期动作')
+  expect(measured).toHaveBeenCalledWith('plan_start','click', expect.objectContaining({ source: 'copy', plan_id: 'target' }))
+  expect(JSON.stringify(measured.mock.calls)).not.toContain('上一周期动作')
   const leave = new Event('beforeunload', { cancelable: true })
   window.dispatchEvent(leave)
   expect(leave.defaultPrevented).toBe(true)
@@ -423,7 +429,8 @@ it.each(['by-week', 'by-day'] as const)('030-C fills current W1 through the drop
   const onSave = vi.fn(async (weeks: import('./types').Week[]) => ({ weeks, changedDays: 1, degradedRows: 0, skippedRows: 0 }))
   const oldSave = vi.fn()
   vi.spyOn(window, 'confirm').mockReturnValue(true)
-  render({ previousCycle: { ...old, onSave: oldSave }, onSave })
+  measured.mockClear()
+  render({ currentPlanId: 'target', previousCycle: { ...old, onSave: oldSave }, onSave })
   if (layout === 'by-day') click(host.querySelector('[aria-label="按天排"]')!)
   click(zone().querySelector('[data-block-week="4"][data-dow="0"]')!); await blockKey('Escape')
   const current = host.querySelector<HTMLElement>('[data-current-cycle]')!
@@ -435,6 +442,7 @@ it.each(['by-week', 'by-day'] as const)('030-C fills current W1 through the drop
   expect(current.querySelector('.block-fill-ghost')?.textContent).toContain('跨周期处方')
   expect(zone().querySelector('.fill-preview')).toBeNull()
   act(() => window.dispatchEvent(new MouseEvent('mouseup', { clientY: 30 })))
+  expect(measured).toHaveBeenCalledWith('plan_start', 'click', expect.objectContaining({source:'copy'}))
   expect(current.querySelector('[data-block-week="1"][data-dow="0"]')!.textContent).toContain('跨周期处方')
   expect(current.querySelector('[data-block-week="2"][data-dow="0"]')!.textContent).toContain('跨周期处方')
   expect(current.querySelector('[data-block-week="3"][data-dow="0"]')!.textContent).toContain('w3-0-0')

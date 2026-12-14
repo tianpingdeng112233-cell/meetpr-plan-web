@@ -1,3 +1,6 @@
+const measured = vi.hoisted(() => vi.fn())
+vi.mock('../../../analytics/coach', () => ({ captureCoach: () => ({ track: measured, id: () => 'operation' }) }))
+
 import { installLocalStorageMock } from '../../../test/localStorageMock'
 import { act, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -314,6 +317,8 @@ it('creates five weeks from six AI source weeks starting on the first prescribed
     await click(S.sheetImport.recognize(6))
     await click(S.sheetImport.create)
 
+    expect(measured).toHaveBeenCalledWith('import', 'success', expect.objectContaining({source:'excel',plan_id:'dated-created'}))
+    expect(JSON.stringify(measured.mock.calls)).not.toContain(aiExercise.name)
     expect(plans.createPlan).toHaveBeenCalledWith(expect.objectContaining({
       start_date: '2026-10-31', plan_weeks: 5, end_date: '2026-12-04', anchor_weekday: 6,
     }))
@@ -892,6 +897,8 @@ it.each([
   expect(host.textContent).toContain(locale === 'zh' ? '没读懂的写法' : 'Unrecognized expressions')
   expect(host.querySelector('[data-doubt-count=no_date]')).toBeNull()
   expect(groups()).toHaveLength(3)
+  expect(measured).toHaveBeenCalledWith('import', 'shown', expect.objectContaining({ source:'excel', unmatched:1, incomplete:6 }))
+  expect(JSON.stringify(measured.mock.calls)).not.toContain('尽力')
   expect(groups()[0].textContent).toContain(locale === 'zh' ? '尽力6 个动作的次数' : '尽力Reps for 6 exercises')
   expect(host.textContent).toContain(locale === 'zh' ? '还有 3 种写法没处理' : '3 text groups still need a fix')
   expect(button(S.sheetImport.create).disabled).toBe(true)

@@ -60,6 +60,8 @@ describe('LoginScreen account routing', () => {
   }
 
   async function submit() {
+    const terms = host.querySelector<HTMLInputElement>('[name=agreed]')!
+    if (!terms.checked) act(() => terms.click())
     await act(async () => {
       host.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
       await Promise.resolve()

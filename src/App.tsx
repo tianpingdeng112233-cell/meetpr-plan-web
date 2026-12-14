@@ -1,3 +1,5 @@
+import { resumeAnalytics } from './analytics/coach'
+import { confirmLoginTerms, consentSession, receiptKey } from './features/auth/consent'
 import { VipProvider } from './features/vip/VipWorkspace'
 import { CoachApplicationPage } from './features/onboarding/OnboardingPages'
 import { InviteLandingPage } from './features/onboarding/InviteLandingPage'
@@ -67,7 +69,7 @@ function CoachEntry({ path, navigate, suspended }: EntryProps) {
   if (enabled === null) return <p role="status">{S.common.loadingEllipsis}</p>
   if (path === '/coach/register' && !enabled) return <CoachApplicationPage />
   if (enabled) {
-    const enter = (user: AuthUser) => navigate(user.needsPhone ? '/coach/phone' : '/coach')
+    const enter = (user: AuthUser) => { confirmLoginTerms(); navigate(user.needsPhone ? '/coach/phone' : '/coach') }
     if (path === '/coach/register') return <CoachAccessPage purpose="register" onLogin={enter} />
     if (path === '/coach/phone' && !currentUser()) return <Redirect to="/coach/login" navigate={navigate} />
     if (path === '/coach/reset') return <CoachAccessPage purpose="reset" onBack={() => navigate('/coach/login')}
@@ -81,7 +83,8 @@ function WorkspaceApp({ enabled, path, navigate, suspended }: EntryProps & { ena
   const [user, setUser] = useState<AuthUser | null>(() => {
     if (requireCoachLogin || path === '/coach/set-password') return null
     const cached = currentUser()
-    if (!cached || cached.role === 'coach' || cached.role === 'admin') return cached
+    if (!cached) return null
+    if (cached.role === 'coach' || cached.role === 'admin') return consentSession() ? cached : null
     // Clear a stale student session written by an older client version rather
     // than entering the coach workspace with an unusable token.
     logout()
@@ -97,6 +100,16 @@ function WorkspaceApp({ enabled, path, navigate, suspended }: EntryProps & { ena
   }, [user])
 
   useEffect(() => {
+    const session = consentSession()
+    function onReceiptChange(e: StorageEvent) {
+      if (user && (!e.key || [receiptKey, 'mpw.sessionId', 'mpw.accessToken'].includes(e.key)) && session !== consentSession()) {
+        suspendChatOutbox(user.id)
+        setUser(null)
+        setView('login')
+        navigate('/coach/login')
+      }
+    }
+    window.addEventListener('storage', onReceiptChange)
     function onSuspended() {
       suspendChatOutbox(user?.id)
       clearSession()
@@ -107,12 +120,14 @@ function WorkspaceApp({ enabled, path, navigate, suspended }: EntryProps & { ena
     window.addEventListener(ACCOUNT_SUSPENDED_EVENT, onSuspended)
     const stopListening = listenForSuspensionInOtherTabs()
     return () => {
+      window.removeEventListener('storage', onReceiptChange)
       stopListening()
       window.removeEventListener(ACCOUNT_SUSPENDED_EVENT, onSuspended)
     }
   }, [user, navigate])
 
   const onLogin = (next: AuthUser) => {
+    confirmLoginTerms()
     resumeChatOutbox(next.id)
     const destination = next.role === 'admin' ? '/' : '/coach'
     if (window.location.pathname !== destination) window.history.replaceState(null, '', destination)
@@ -170,6 +185,11 @@ function WorkspaceApp({ enabled, path, navigate, suspended }: EntryProps & { ena
 }
 
 function CoachSession({ enabled, me, onLogout }: { enabled: boolean; me: AuthUser; onLogout: () => void }) {
+  useEffect(() => {
+    resumeAnalytics()
+    window.addEventListener('online', resumeAnalytics)
+    return () => window.removeEventListener('online', resumeAnalytics)
+  }, [])
   const [profile, setProfile] = useState<{ phone: string | null; tourPending?: boolean } | null>(null)
   const [needsPhone, setNeedsPhone] = useState(me.needsPhone === true)
   const [failure, setFailure] = useState<'load' | 'expired' | null>(null)

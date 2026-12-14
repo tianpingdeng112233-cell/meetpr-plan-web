@@ -1,3 +1,4 @@
+import { Agreement } from './Agreement'
 import { Wordmark } from '../../components/Wordmark'
 import { useEffect, useState } from 'react'
 import { AuthRoleError, clearLoginNotice, emailLogin, login, peekLoginNotice } from '../../api/auth'
@@ -30,6 +31,7 @@ export function LoginScreen({ onLogin, onSampleMode, selfSignup = false, coachOn
   const [recovering, setRecovering] = useState(false)
   const [account, setAccount] = useState('')
   const [password, setPassword] = useState('')
+  const [agreed, setAgreed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [suspended, setSuspended] = useState(initiallySuspended)
@@ -57,6 +59,7 @@ export function LoginScreen({ onLogin, onSampleMode, selfSignup = false, coachOn
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!agreed || busy) return
     setSuspended(false)
     const emailMode = account.includes('@')
     const email = account.trim()
@@ -138,7 +141,8 @@ export function LoginScreen({ onLogin, onSampleMode, selfSignup = false, coachOn
         </div>}
         {err && <div style={{ color: 'var(--bad)', fontSize: 13, marginTop: 14 }}>{err}</div>}
 
-        <button type="submit" disabled={busy || !account || !password} style={{
+        <Agreement checked={agreed} disabled={busy} onChange={setAgreed} />
+        <button type="submit" disabled={!agreed || busy || !account || !password} style={{
           width: '100%', marginTop: 22, padding: '12px', background: busy ? 'var(--tint)' : 'var(--ink)',
           color: busy ? 'var(--mut)' : 'var(--white)', border: 'none', borderRadius: 'var(--r-md)', fontWeight: 600, fontSize: 13,
           cursor: busy ? 'default' : 'pointer', opacity: (!account || !password) ? 0.5 : 1,

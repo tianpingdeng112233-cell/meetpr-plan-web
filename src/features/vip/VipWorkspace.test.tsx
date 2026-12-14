@@ -6,6 +6,9 @@ import { api } from '../../api/client'
 import { useVip } from './context'
 import { installLocalStorageMock } from '../../test/localStorageMock'
 
+const measurement = vi.hoisted(() => vi.fn())
+vi.mock('../../analytics/coach', () => ({ captureCoach: () => ({ track: measurement, id: () => 'operation' }) }))
+
 it('opens checkout over the preserved workspace on a trial video 402', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   installLocalStorageMock()
@@ -40,6 +43,7 @@ it('opens checkout over the preserved workspace on a trial video 402', async () 
       await api.get('/uploads/v/url').catch(() => {})
     })
     expect(host.querySelector('dialog')?.textContent).toContain('试用期不含视频')
+    expect(measurement.mock.calls).toEqual([['limit', 'blocked']])
     expect(host.querySelector('input')?.value).toBe('教练正在编辑的计划')
   } finally {
     act(() => root.unmount())

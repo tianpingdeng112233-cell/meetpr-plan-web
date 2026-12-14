@@ -1,3 +1,4 @@
+import { Agreement } from './Agreement'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { registerCoach, smsLogin } from '../../api/auth'
 import { ApiException, request } from '../../api/client'
@@ -38,7 +39,7 @@ export function CoachAccessPage(props: Props) {
   const sent = receipt?.sent === true
   const seconds = Math.max(0, Math.ceil((deadline - now) / 1000))
   const validPhone = /^1\d{10}$/.test(phone)
-  const ready = validPhone && code.length === 6 && (!passwordFields || (password && confirmation))
+  const ready = (purpose !== 'login' || agreed) && validPhone && code.length === 6 && (!passwordFields || (password && confirmation))
     && (!registering || (displayName.trim() && agreed && receipt?.trialAvailable !== undefined))
   const fieldError = (field: FormError['field']) => error?.field === field && error.message
 
@@ -185,11 +186,8 @@ export function CoachAccessPage(props: Props) {
         <Field name="displayName" label="称呼" placeholder="学员看到的名字" maxLength={100} autoComplete="nickname"
         disabled={busy} value={displayName} onChange={e => setDisplayName(e.target.value)} />
         {!trialAvailable && <p className="au-note">这个手机号已用过免费试用。注册后需开通 VIP 才能新建和发布计划。</p>}
-        <label className="au-agree">
-          <input name="agreed" className="au-check" type="checkbox" disabled={busy} checked={agreed} onChange={e => setAgreed(e.target.checked)} />
-          <span>已阅读并同意<a href="https://meetpr.cn/terms/" target="_blank" rel="noreferrer">《用户服务协议》</a><a href="https://meetpr.cn/privacy/" target="_blank" rel="noreferrer">《隐私政策》</a></span>
-        </label>
       </>}
+      {(registering || purpose === 'login') && <Agreement checked={agreed} disabled={busy} onChange={setAgreed} />}
       {fieldError('form') && <p className="au-err" role="alert">{fieldError('form')}</p>}
       <button className="au-btn" disabled={!ready || busy}>{screen.submit}</button>
       {purpose === 'reset' && <button className="au-link" type="button" disabled={busy} onClick={() => setEmailRecovery(true)}>用邮箱找回</button>}

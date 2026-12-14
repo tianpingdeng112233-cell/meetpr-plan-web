@@ -1,3 +1,4 @@
+import { captureCoach } from '../../analytics/coach'
 import { w } from '../../i18n/strings-wall'
 import { useEffect, useState } from 'react'
 import { S } from '../../i18n/strings'
@@ -19,8 +20,11 @@ export function OverviewInvite({ preview = false, modal = false, loadInvitation 
   }, [attempt, loadInvitation])
   const link = data?.code ? invitationLink(data.code) : ''
   const copy = async (value: string, linkOnly = false) => {
-    try { await copyText(value); setStatus(linkOnly ? S.workspace.overview.linkCopied : text('邀请消息已复制，可以发给学员了。', 'Invitation copied. Send it to your students.')) }
-    catch { setStatus(text('无法自动复制，请手动选择下方完整消息复制。', 'Could not copy. Select and copy the full message below.')) }
+    const tracker = captureCoach()
+    const fields = { operation_id: tracker.id() }
+    tracker.track('invite_copy', 'click', fields)
+    try { await copyText(value); tracker.track('invite_copy', 'success', fields); setStatus(linkOnly ? S.workspace.overview.linkCopied : text('邀请消息已复制，可以发给学员了。', 'Invitation copied. Send it to your students.')) }
+    catch { tracker.track('invite_copy', 'failed', fields); setStatus(text('无法自动复制，请手动选择下方完整消息复制。', 'Could not copy. Select and copy the full message below.')) }
   }
   return <section className={preview ? "overview-invite preview-invite" : "overview-invite"} tabIndex={-1}>
     <h2>{preview ? S.workspace.overview.noStudents : S.workspace.overview.invite}</h2>

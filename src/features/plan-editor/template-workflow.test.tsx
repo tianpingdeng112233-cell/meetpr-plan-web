@@ -1,3 +1,6 @@
+const measured = vi.hoisted(() => vi.fn())
+vi.mock('../../analytics/coach', () => ({ captureCoach: () => ({ track: measured, id: () => 'operation' }) }))
+
 import { readFileSync } from 'node:fs'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -178,10 +181,13 @@ it('previews a pointer drop, confirms an extension and undoes it as one plan edi
     expect(host.querySelector('.template-placement-bar')?.textContent).toContain('W3–W4')
     await act(async () => pointer('pointerup',80))
     expect(host.querySelector('.template-mask strong')?.textContent).toBe('计划要加长 1 周')
+    measured.mockClear()
     await act(async () => button('加长到 4 周并放入').click())
+    expect(measured).toHaveBeenCalledWith('plan_start', 'click', expect.objectContaining({source:'template'}))
     expect(host.querySelectorAll('[data-week-slot]')).toHaveLength(4)
     expect(host.querySelector('[data-block-week="3"][data-dow="2"] .block-brick')).not.toBeNull()
     await act(async () => button('撤销',host.querySelector('.template-toast')!).click())
+    expect(measured).toHaveBeenCalledWith('undo', 'success', expect.objectContaining({undos:1}))
     expect(host.querySelectorAll('[data-week-slot]')).toHaveLength(3)
     expect(host.querySelector('[data-block-week="3"][data-dow="0"] .block-brick')).not.toBeNull()
   } finally { Reflect.deleteProperty(document,'elementFromPoint') }

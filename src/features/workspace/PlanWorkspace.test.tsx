@@ -16,6 +16,11 @@ import threeFixture from './fixtures/plan-handoff/three-consecutive.json'
 import handoffFixture from './fixtures/plan-handoff/feedback.json'
 import exerciseFixture from '../chat/fixtures/exercise-note.json'
 
+const measurement = vi.hoisted(() => vi.fn())
+vi.mock('../../analytics/coach', () => ({
+  captureCoach: () => ({ id: () => 'operation', track: measurement }),
+}))
+
 const api = vi.hoisted(() => ({
   realEditor: false,
   shiftPlan: vi.fn(), undoPlanShift: vi.fn(),
@@ -1392,6 +1397,25 @@ describe('PlanWorkspace editor remount', () => {
     expect(api.captureEditorProps.mock.lastCall![0]).toMatchObject({currentStudentId:'alumnus',readOnly:true,currentPlanId:'archive'})
   })
 
+  it('049 measures a usable workspace and actual invite copy without sending the code', async () => {
+    measurement.mockClear()
+    api.getPlan.mockResolvedValue(plan('邀请缓存'))
+    api.getInviteCodes.mockResolvedValue([{ code: 'INVITE', type: 'personal_permanent', revoked_at: null }])
+    const clipboard = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: clipboard }, configurable: true })
+    onTestFinished(() => { Reflect.deleteProperty(navigator, 'clipboard') })
+    await act(async () => { root.render(<PlanWorkspace me={me} onLogout={() => {}} />); await settle() })
+    expect(measurement).toHaveBeenCalledWith('ready', 'success', expect.objectContaining({ active_ms: expect.any(Number) }))
+    await act(async () => { clickNav(host, '总览'); await settle() })
+    expect(measurement.mock.calls.some(([k]) => k === 'invite_copy')).toBe(false)
+    await act(async () => { host.querySelector<HTMLButtonElement>('.overview-invitation-actions button')!.click(); await settle() })
+    expect(clipboard).toHaveBeenCalledTimes(1)
+    expect(measurement.mock.calls.filter(([k]) => k === 'invite_copy')).toEqual([
+      ['invite_copy', 'click', {operation_id:'operation'}],
+      ['invite_copy', 'success', {operation_id:'operation'}],
+    ])
+  })
+
   it('019 R1 caches invitation requests across overview visits within one workspace session', async () => {
     api.getPlan.mockResolvedValue(plan('邀请缓存'))
     api.getInviteCodes.mockResolvedValue([{ code: 'INVITE', type: 'personal_permanent', revoked_at: null }])
@@ -1515,6 +1539,8 @@ describe('PlanWorkspace editor remount', () => {
     const token = api.captureEditorProps.mock.lastCall![0].dayIntent.token
     await act(async () => { clickButton(banners, '定位'); await settle() })
     expect(api.captureEditorProps.mock.lastCall![0].dayIntent.token).not.toBe(token)
+    await act(async () => { banners.querySelectorAll('button')[1].click(); await settle() })
+    expect(measurement).toHaveBeenCalledWith('incomplete','shown',expect.objectContaining({ plan_id:target.id, student_id:'student' }))
     await act(async () => { clickNav(host, '总览'); await settle() })
     await act(async () => { clickNav(host, '计划工作台'); await settle() })
     expect(host.querySelector('.training-alert-banners')).toBeNull()
@@ -2655,6 +2681,7 @@ describe('PlanWorkspace editor remount', () => {
 
   it.each(['upcoming', 'current'] as const)('110 publication reports the server handoff outcome: %s', async status => {
     api.realEditor = true
+    measurement.mockClear()
     const draft = { ...plan('publish'), start_date: '2027-01-04', end_date: '2027-01-10' }
     api.getStudentPlans.mockResolvedValue([draft])
     api.getPlan.mockResolvedValue(draft)
@@ -2667,8 +2694,60 @@ describe('PlanWorkspace editor remount', () => {
     expect(message).toBe(status === 'upcoming' ? '已发布，学员练完当前计划后自动接续' : '已发布给 学员')
   })
 
+  it('049 measures visible progress and omitted sets once for an opened training day', async () => {
+    measurement.mockClear()
+    api.realEditor = true
+    const loaded = plan('prescribed', 'published')
+    const row = loaded.days[0].exercises[0]
+    row.has_logs = true
+    row.sets.push({ ...row.sets[0], id: 'missing', set_number: 2 })
+    api.getPlan.mockResolvedValue(loaded)
+    api.getStudentSetLogs.mockResolvedValue([
+      { id: 'set-log', student_id: 'student', plan_exercise_id: row.id, plan_day_id: 'day', exercise_id: 'exercise', set_index: 0, weight_kg: '123', reps: 3, completed: true, failed: false, assumed: false, adhoc: false, logged_at: '2026-01-05', logged_date: '2026-01-05' },
+    ])
+    await act(async () => { root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle() })
+    expect(measurement.mock.calls.filter(([k]) => k === 'progress')).toHaveLength(0)
+    openBlockDay(host)
+    await act(settle)
+    expect(measurement.mock.calls.filter(([k]) => k === 'progress')).toHaveLength(1)
+    expect(measurement).toHaveBeenCalledWith('incomplete', 'shown', expect.objectContaining({ student_id: 'student', plan_id: loaded.id, incomplete: 1 }))
+  })
+
+  it('049 tracks one active publish attempt through failure, retry and asynchronous success', async () => {
+    measurement.mockClear()
+    api.realEditor = true
+    let clock = 100
+    let hidden = false
+    vi.spyOn(performance, 'now').mockImplementation(() => clock)
+    vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden)
+    const draft = { ...plan('SENSITIVE'), start_date: '2027-01-04', end_date: '2027-01-10' }
+    api.getStudentPlans.mockResolvedValue([draft])
+    api.getPlan.mockResolvedValue(draft)
+    let finish!: (value: PlanResponse) => void
+    api.publishPlan.mockRejectedValueOnce(new Error('SENSITIVE')).mockImplementationOnce(() =>
+      new Promise<PlanResponse>(resolve => { finish = resolve }))
+    vi.spyOn(window, 'alert').mockImplementation(() => {})
+    await act(async () => { root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle() })
+    await act(async () => { clickButton(host, '发布给学员'); await settle() })
+    clock += 100
+    hidden = true; await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await settle() })
+    clock += 5000
+    hidden = false; await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await settle() })
+    await act(async () => { clickButton(host, '发布给学员'); await settle() })
+    const stages = () => measurement.mock.calls.filter(([k]) => k === 'publish').map(([,s]) => s)
+    expect(stages()).toEqual(['click','failed','retry'])
+    clock += 50
+    await act(async () => { finish({ ...draft,status:'published' }); await settle() })
+    expect(stages()).toEqual(['click','failed','retry','success'])
+    const observed = measurement.mock.calls.filter(([k]) => k === 'plan_start' || k === 'publish')
+    expect(observed[0][0]).toBe('plan_start')
+    expect(observed.at(-1)?.[2]).toMatchObject({operation_id:'operation',plan_id:draft.id,active_ms:150})
+    expect(JSON.stringify(measurement.mock.calls)).not.toContain('SENSITIVE')
+  })
+
   it('110 keeps the upcoming publication result alongside edits made while publishing', async () => {
     api.realEditor = true
+    measurement.mockClear()
     const draft = { ...plan('publish'), start_date: '2027-01-04', end_date: '2027-01-10' }
     api.getStudentPlans.mockResolvedValue([draft]); api.getPlan.mockResolvedValue(draft)
     let resolvePublish!: (value: PlanResponse) => void
@@ -2680,6 +2759,11 @@ describe('PlanWorkspace editor remount', () => {
     openBlockDay(host)
     const input = host.querySelector<HTMLInputElement>('[data-c="weight"] input')!
     act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '125'); input.dispatchEvent(new Event('input', { bubbles: true })) })
+    expect(measurement).toHaveBeenCalledWith('modify','success',expect.objectContaining({changes:1,plan_id:draft.id,repeated:0,unmatched:0,incomplete:0}))
+    act(() => { input.blur(); input.focus() })
+    act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '120'); input.dispatchEvent(new Event('input', { bubbles: true })) })
+    act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '125'); input.dispatchEvent(new Event('input', { bubbles: true })) })
+    expect(measurement.mock.calls.filter(([k]) => k === 'modify').map(([, ,fields]) => fields.repeated)).toEqual([0, 1])
     await act(async () => { resolvePublish({ ...draft, status: 'published' }); await settle() })
     const message = host.querySelector('[data-testid="plan-save-status"]')?.textContent
     expect(message).toContain('已发布，学员练完当前计划后自动接续')
@@ -2698,6 +2782,7 @@ describe('PlanWorkspace editor remount', () => {
     const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
     await act(async () => { root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle() })
     await act(async () => { clickButton(host, '发布给学员'); await settle() })
+    expect(measurement).toHaveBeenCalledWith('publish', 'blocked', expect.objectContaining({ plan_id: draft.id }))
     expect(alert.mock.calls.at(-1)?.[0]).toContain('旧周期（2026-12-21 — 2027-01-06）')
     expect(alert.mock.calls.at(-1)?.[0]).toContain('下一周期（2027-01-07 — 2027-02-03）')
     expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toContain('日期重叠')
@@ -2746,6 +2831,8 @@ describe('PlanWorkspace editor remount', () => {
     await act(async () => { root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle() })
     await act(async () => { await api.captureEditorProps.mock.calls.at(-1)![0].onNewPlan(); await settle() })
     expect(host.querySelector<HTMLInputElement>('[role="dialog"] input[type="date"]')?.value).toBe('2027-01-04')
+    await act(async () => { host.querySelector('form[role="dialog"]')!.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape', bubbles:true})); await settle() })
+    expect(measurement).toHaveBeenCalledWith('abandon', 'exit', expect.objectContaining({ source:'blank',student_id:'student' }))
   })
 
   it.each(['by-week','by-day'])('046 switches from draft to today’s rest cell in %s layout', async layout => {

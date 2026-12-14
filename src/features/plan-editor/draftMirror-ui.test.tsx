@@ -1,3 +1,6 @@
+const measured = vi.hoisted(() => vi.fn())
+vi.mock('../../analytics/coach', () => ({ captureCoach: () => ({ track: measured, id: () => 'operation' }) }))
+
 import { openBlockDay } from './blockGridTestUtils'
 import { StrictMode, act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -115,7 +118,9 @@ describe('PlanEditor local draft recovery', () => {
         weeksCount={1} studentName="学员" planName="周期" planStartDate="2026-01-01" />))
     }
     await mount('server')
+    measured.mockClear()
     act(() => click(host, '恢复'))
+    expect(measured).toHaveBeenCalledWith('recover', 'success', expect.objectContaining({plan_id:'golden'}))
     expect(openBlockDay(host).querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('shipped')
     await mount('shipped')
     expect(host.querySelector('[data-testid="draft-mirror-banner"]')).toBeNull()
