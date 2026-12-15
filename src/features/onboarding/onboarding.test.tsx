@@ -1,6 +1,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { beforeEach, afterEach, it, expect, vi } from 'vitest'
+import { confirmLoginTerms } from '../auth/consent'
 import { api } from '../../api/client'
 import App from '../../App'
 import { CoachApplicationPage } from './OnboardingPages'
@@ -75,7 +76,7 @@ it.each(['welcome-401', 'welcome-403', 'welcome-refresh', 'set-password-403', 's
     localStorage.setItem('mpw.accessToken', 'old')
     localStorage.setItem('mpw.refreshToken', 'refresh')
     localStorage.setItem('mpw.sessionId', 'test')
-    localStorage.setItem('mpw.acceptedTerms', '2.3:test')
+    confirmLoginTerms()
     localStorage.setItem('mpw.user', JSON.stringify({ id: 'c', role: 'coach' }))
     let logins = 0
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
@@ -327,7 +328,7 @@ it('notifies an idle workspace of suspension through shared storage', async () =
     localStorage.setItem('mpw.accessToken', 'authenticated')
     localStorage.setItem('mpw.refreshToken', 'refresh')
     localStorage.setItem('mpw.sessionId', 'test')
-    localStorage.setItem('mpw.acceptedTerms', '2.3:test')
+    confirmLoginTerms()
     localStorage.setItem('mpw.user', JSON.stringify({ id: 'c', role: 'coach' }))
   }
   history.replaceState(null, '', '/coach/welcome')

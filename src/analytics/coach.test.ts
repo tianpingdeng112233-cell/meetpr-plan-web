@@ -37,15 +37,21 @@ afterEach(() => {
 })
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10))
 
-it('generates no operation or identifier before current consent or after an account switch', async () => {
+it.each([null, '2.3:A'])('does not collect or replay before fresh consent (stored: %s) or across accounts', async previous => {
   login('A', false)
+  if (previous) localStorage.setItem('mpw.acceptedTerms', previous)
   const random = vi.spyOn(crypto, 'getRandomValues')
-  captureCoach().track('ready', 'success')
+  const before = captureCoach()
+  expect(before.id()).toBeUndefined()
+  before.track('ready', 'success')
   trackOnboarding('install_clicked', { device: 'android' })
+  resumeAnalytics()
+  await settle()
   expect(random).not.toHaveBeenCalled()
   expect(http).not.toHaveBeenCalled()
   expect(sessionStorage.getItem('mpw.operations')).toBeNull()
   confirmLoginTerms()
+  before.track('ready', 'success')
   const a = captureCoach()
   login('B')
   a.track('publish', 'success')

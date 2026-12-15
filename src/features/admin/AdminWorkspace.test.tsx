@@ -1,6 +1,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { confirmLoginTerms } from '../auth/consent'
 
 const api = vi.hoisted(() => ({
   reports: vi.fn(), decide: vi.fn(),
@@ -848,7 +849,7 @@ describe('AdminWorkspace', () => {
   it('confirms approval once, updates shared counts, tracks approval and clears failed mail after resend', async () => {
     localStorage.setItem('mpw.accessToken', 'test')
     localStorage.setItem('mpw.sessionId', 'admin-test')
-    localStorage.setItem('mpw.acceptedTerms', '2.3:admin-test')
+    confirmLoginTerms()
     const fetcher = vi.mocked(fetch)
     const getApplications = fetcher.getMockImplementation()!
     fetcher.mockImplementation(async (url, init) => {

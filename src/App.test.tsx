@@ -1,6 +1,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { confirmLoginTerms } from './features/auth/consent'
 import type { AuthUser } from './api/types'
 
 const auth = vi.hoisted(() => ({ logout: vi.fn() }))
@@ -33,7 +34,7 @@ describe('App role routing', () => {
   function cachedUser(value: AuthUser) {
     setTokens({ accessToken: 'access', refreshToken: 'refresh' })
     localStorage.setItem('mpw.user', JSON.stringify(value))
-    localStorage.setItem('mpw.acceptedTerms', '2.3:' + localStorage.getItem('mpw.sessionId'))
+    confirmLoginTerms()
     loginUser = value
   }
   async function submitLogin() {
