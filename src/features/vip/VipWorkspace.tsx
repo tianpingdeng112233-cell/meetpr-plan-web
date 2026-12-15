@@ -1,3 +1,4 @@
+import { captureCoach, type CoachTracker } from '../../analytics/coach'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { expiredVip, getEntitlement, type Entitlement } from '../../api/vip'
 import { vipGateEvent, type VipGate } from '../../api/vipGate'
@@ -12,13 +13,14 @@ export function VipProvider({ children }: { children: ReactNode }) {
   const [intent, setIntent] = useState<Intent | null>(null)
   const [paidVersion, paid] = useState(0)
   const [overviewVersion, overview] = useState(0)
-  const loading = useRef<{ gate?: VipGate } | null>(null)
+  const loading = useRef<{ gate?: VipGate; tracker?: CoachTracker } | null>(null)
   const load = useCallback(async (gate?: VipGate) => {
     if (gate && loading.current) {
       loading.current.gate = gate
+      loading.current.tracker = captureCoach()
       return
     }
-    const current = { gate: gate ?? loading.current?.gate }
+    const current = { gate: gate ?? loading.current?.gate, tracker: gate ? captureCoach() : loading.current?.tracker }
     loading.current = current
     try {
       const e = await getEntitlement()
@@ -36,6 +38,7 @@ export function VipProvider({ children }: { children: ReactNode }) {
             : upgrade
               ? 'upgrade'
               : 'pick'
+        current.tracker?.track('limit', 'blocked')
         setIntent({ initial, gate, entitlement: e })
       }
     } catch {

@@ -1,3 +1,6 @@
+import { captureCoach, type CoachTracker } from '../../analytics/coach'
+import { observeFeedback } from './coachOperation'
+import { useVideoStart } from './useVideoStart'
 import { isContentBlocked } from '../../api/errors'
 import { ForwardControl } from '../video-forward/ForwardControl'
 import type { ForwardDependencies } from '../video-forward/browser'
@@ -348,6 +351,7 @@ export function VideoWorkbench({
     abandonAnnotationSession()
   }, [])
 
+  const videoStart = useVideoStart(studentId, embedded.playerOpen === false ? undefined : active?.id)
   const playbackFailed = () => {
     if (crossOriginEnabled && !crossOriginRetried.current) {
       crossOriginRetried.current = true
@@ -358,6 +362,7 @@ export function VideoWorkbench({
       return
     }
     if (!active || retried.current) {
+      videoStart.finish('failed')
       setVideoSource(null)
       setPlaybackError(S.video.playbackFailed)
       return
@@ -375,6 +380,7 @@ export function VideoWorkbench({
         // Drop the dead URL so the broken <video> unmounts and the error text
         // actually becomes visible instead of hiding behind a black frame.
         setVideoSource(null)
+        videoStart.finish('failed')
         setPlaybackError(S.video.renewFailed)
       })
   }
@@ -397,7 +403,7 @@ export function VideoWorkbench({
     if (viewingAnnotation) setViewingAnnotation(null)
     const video = videoRef.current
     if (!video) return
-    if (video.paused) void video.play()
+    if (video.paused) videoStart.play(video)
     else video.pause()
   }
   const handleTimeUpdate = (video: HTMLVideoElement) => {
@@ -707,6 +713,7 @@ export function VideoWorkbench({
     }
   })
   const dropAnnotationMarker = async (
+    tracker: CoachTracker,
     videoId: string,
     timeMs: number,
     note: string,
@@ -716,13 +723,13 @@ export function VideoWorkbench({
     // matching the rest of the optional-marker contract.
     if (markerAvailability !== 'available') return
     try {
-      const marker = await createVideoMarker(videoId, {
+      const marker = await observeFeedback('annotation', studentId, videoId, () => createVideoMarker(videoId, {
         time_ms: timeMs,
         note: note.trim().slice(0, 500) || S.video.annotationFallback,
         // The same chat_image attachment anchors the drawn frame onto the
         // marker so the student can view it from the player (0055).
         ...(attachmentId ? { attachment_id: attachmentId } : {}),
-      })
+      }), tracker)
       if (activeVideoIdRef.current !== videoId) return
       setMarkers((current) => (current.some((item) => item.id === marker.id)
         ? current
@@ -742,6 +749,7 @@ export function VideoWorkbench({
     const videoId = activeVideoIdRef.current
     if (videoId == null) return
     const generation = annotationGeneration.current
+    const tracker = captureCoach()
     const session = annotationSession.current ?? { clientId: newClientId() }
     annotationSession.current = session
     setAnnotationSending(true)
@@ -755,7 +763,7 @@ export function VideoWorkbench({
       if (embedded.onAnnotationPrepared) {
         if (generation !== annotationGeneration.current) return
         const note = annotationNote
-        embedded.onAnnotationPrepared({ blob: image, session, note, onSent: (attachmentId, edited = note) => dropAnnotationMarker(videoId, frozenTimeMs, edited, attachmentId) })
+        embedded.onAnnotationPrepared({ blob: image, session, note, onSent: (attachmentId, edited = note) => dropAnnotationMarker(tracker, videoId, frozenTimeMs, edited, attachmentId) })
         annotationSession.current = null
         annotationExport.current = null
         setAnnotationOpen(false)
@@ -773,7 +781,7 @@ export function VideoWorkbench({
       // state may already belong to a newer annotation; never touch that.
       outbox.publishConfirmed(message)
       try {
-        await dropAnnotationMarker(videoId, frozenTimeMs, annotationNote, session.attachmentId)
+        await dropAnnotationMarker(tracker, videoId, frozenTimeMs, annotationNote, session.attachmentId)
       } catch (error) {
         if (!isContentBlocked(error)) throw error
         if (generation !== annotationGeneration.current) return
@@ -810,13 +818,13 @@ export function VideoWorkbench({
     setFeedbackState('sending')
     setFeedbackError('')
     try {
-      const result = await postCoachFeedback({
+      const result = await observeFeedback('text', studentId, active.id, () => postCoachFeedback({
         student_id: studentId,
         day_date: videoDay(active),
         plan_exercise_id: active.plan_exercise_id,
         video_id: active.id,
         text,
-      })
+      }))
       embedded.onFeedbackSent?.(result)
       if (request !== feedbackRequest.current) return
       void refreshVideos()
@@ -872,11 +880,11 @@ export function VideoWorkbench({
     setMarkerSaving(true)
     setMarkerError('')
     try {
-      const marker = await createVideoMarker(videoId, {
+      const marker = await observeFeedback(annotationMarker?.attachmentId ? 'annotation' : 'marker', studentId, videoId, () => createVideoMarker(videoId, {
         time_ms: annotationMarker?.timeMs ?? Math.max(0, Math.round(currentTime * 1000)),
         ...(annotationMarker?.attachmentId ? { attachment_id: annotationMarker.attachmentId } : {}),
         note,
-      })
+      }))
       if (activeVideoIdRef.current !== videoId) return
       setMarkers((current) => (current.some((item) => item.id === marker.id)
         ? current
@@ -965,7 +973,8 @@ export function VideoWorkbench({
                       onClick={togglePlayback}
                       onDoubleClick={toggleFullscreen}
                       onPlay={() => { resumeAfterSwitch.current = true; setPlaying(true) }}
-                      onPause={() => { if (activeVideoIdRef.current === active.id) { resumeAfterSwitch.current = false; setPlaying(false) } }}
+                      onPlaying={event => videoStart.playing(event.currentTarget)}
+                      onPause={() => { if (activeVideoIdRef.current === active.id) { videoStart.finish('exit'); resumeAfterSwitch.current = false; setPlaying(false) } }}
                       onTimeUpdate={(event) => handleTimeUpdate(event.currentTarget)}
                       onLoadedMetadata={(event) => { setDuration(event.currentTarget.duration); event.currentTarget.playbackRate = rate }}
                       onDurationChange={(event) => setDuration(event.currentTarget.duration)}

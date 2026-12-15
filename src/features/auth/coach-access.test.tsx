@@ -1,6 +1,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { confirmLoginTerms } from './consent'
 import App from '../../App'
 
 vi.mock('../admin/AdminWorkspace', () => ({ AdminWorkspace: () => <main>管理后台</main> }))
@@ -123,6 +124,8 @@ it.each([
 })
 
 it('opens the existing coach workspace when config is offline', async () => {
+  localStorage.setItem('mpw.sessionId', 'test')
+  confirmLoginTerms()
   localStorage.setItem('mpw.user', JSON.stringify(session.user))
   localStorage.setItem('mpw.accessToken', session.accessToken)
   config.mockRejectedValue(new TypeError('offline'))
@@ -157,6 +160,8 @@ it.each([
 })
 
 it('keeps the cached coach workspace mounted if rechecking config fails', async () => {
+  localStorage.setItem('mpw.sessionId', 'test')
+  confirmLoginTerms()
   localStorage.setItem('mpw.user', JSON.stringify(session.user))
   localStorage.setItem('mpw.accessToken', session.accessToken)
   api.mockImplementation(() => json({ user: session.user }))
@@ -266,6 +271,7 @@ it('explains a spent trial and still submits registration once', async () => {
 async function signIn(account: string) {
   fill('account', account)
   fill('password', 'test-password')
+  if (!field('agreed').checked) act(() => field('agreed').click())
   await click('登录')
 }
 
@@ -294,6 +300,7 @@ it('keeps the SMS login, phone and code when the account is suspended', async ()
   await click('获取验证码')
   fill('code', '123456')
   const displayedPhone = field('phone').value
+  if (!field('agreed').checked) act(() => field('agreed').click())
   await click('登录')
   expect(host.textContent).toContain('账号已停用')
   expect(host.textContent).toContain('support@meetpr.cn')
@@ -370,6 +377,7 @@ it('signs in by SMS and links a missing coach to free registration', async () =>
   fill('phone', '13900138000')
   await click('获取验证码')
   fill('code', '123456')
+  if (!field('agreed').checked) act(() => field('agreed').click())
   await click('登录')
   expect(api).toHaveBeenCalledWith('/auth/coach/sms', { phone: '+8613900138000', purpose: 'login' })
   expect(api).toHaveBeenCalledWith('/auth/coach/sms-login', { phone: '+8613900138000', code: '123456', role: 'coach' })
@@ -409,6 +417,7 @@ it('blocks a phone-less email coach until binding succeeds, including after relo
   await open('/coach/login')
   fill('account', 'coach@example.test')
   fill('password', 'test-password')
+  if (!field('agreed').checked) act(() => field('agreed').click())
   await click('登录')
   expect(location.pathname).toBe('/coach/phone')
   expect(host.textContent).not.toContain('工作台')
@@ -440,6 +449,8 @@ it('blocks a phone-less email coach until binding succeeds, including after relo
 
 it('shows coach login after signing out of a workspace restored from the binding URL', async () => {
   localStorage.setItem('mpw.accessToken', session.accessToken)
+  localStorage.setItem('mpw.sessionId', 'test')
+  confirmLoginTerms()
   localStorage.setItem('mpw.user', JSON.stringify(session.user))
   api.mockImplementation(() => json({ user: session.user }))
   await open('/coach/phone')
@@ -452,6 +463,8 @@ it('shows coach login after signing out of a workspace restored from the binding
 it('requires binding when a rotated session reports needsPhone', async () => {
   localStorage.setItem('mpw.accessToken', 'access')
   localStorage.setItem('mpw.refreshToken', 'refresh')
+  localStorage.setItem('mpw.sessionId', 'test')
+  confirmLoginTerms()
   localStorage.setItem('mpw.user', JSON.stringify(session.user))
   api.mockImplementation(path => path === '/auth/refresh'
     ? json({ accessToken: 'fresh', refreshToken: 'next', needsPhone: true })
@@ -483,6 +496,8 @@ it('keeps the spent-trial decision and cooldown for the same phone after editing
 it('keeps a verified workspace mounted during a normal token rotation', async () => {
   localStorage.setItem('mpw.accessToken', 'access')
   localStorage.setItem('mpw.refreshToken', 'refresh')
+  localStorage.setItem('mpw.sessionId', 'test')
+  confirmLoginTerms()
   localStorage.setItem('mpw.user', JSON.stringify(session.user))
   api.mockImplementationOnce(() => json({ user: session.user }))
     .mockImplementationOnce(() => json({ error: 'AUTH_INVALID_TOKEN' }, 401))
@@ -591,6 +606,41 @@ it('pastes a phone over the selection, preserves the suffix and submits E.164 on
   paste('00 13')
   expect([input.value, input.selectionStart]).toEqual(['138 0013 8000', 8])
   fill('code', '123456')
+  if (!field('agreed').checked) act(() => field('agreed').click())
   await click('登录')
   expect(api).toHaveBeenCalledWith('/auth/coach/sms-login', { phone: '+8613800138000', code: '123456', role: 'coach' })
+})
+
+it.each([false,true])('requires a deliberate agreement for login, including Enter (sms=%s)', async sms=>{
+  await open('/coach')
+  if(sms) {await click('验证码登录');fill('phone','13800138000');fill('code','123456')}
+  else {fill('account','13800138000');fill('password','test-password')}
+  expect(button('登录').disabled).toBe(true)
+  await act(async()=>host.querySelector('form')!.dispatchEvent(new Event('submit',{cancelable:true,bubbles:true})))
+  expect(api).not.toHaveBeenCalled()
+  expect(field('agreed').checked).toBe(false)
+  act(()=>field('agreed').click())
+  expect(button('登录').disabled).toBe(false)
+})
+
+it.each(['2.2', '2.3'])('requires a fresh login after policy %s without losing drafts', async previous => {
+  localStorage.setItem('mpw.user', JSON.stringify(session.user))
+  localStorage.setItem('mpw.accessToken', 'cached')
+  localStorage.setItem('mpw.sessionId', 'old')
+  localStorage.setItem('mpw.acceptedTerms', previous + ':old')
+  localStorage.setItem('existingDraft', 'keep')
+  await open('/coach')
+  expectPasswordPage()
+  expect(field('agreed').checked).toBe(false)
+  expect(localStorage.getItem('mpw.acceptedTerms')).toBe(previous + ':old')
+  expect(localStorage.getItem('existingDraft')).toBe('keep')
+  expect(api).not.toHaveBeenCalled()
+  api.mockImplementation(() => json(session))
+  await signIn('coach@example.test')
+  expect(host.textContent).toBe('工作台')
+  const sessionId = localStorage.getItem('mpw.sessionId')
+  expect(sessionId).toBeTruthy()
+  expect(sessionId).not.toBe('old')
+  expect(localStorage.getItem('mpw.acceptedTerms')).toBe('2.4:' + sessionId)
+  expect(localStorage.getItem('existingDraft')).toBe('keep')
 })

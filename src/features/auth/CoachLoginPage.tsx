@@ -1,3 +1,4 @@
+import { Agreement } from './Agreement'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { AuthRoleError, clearLoginNotice, emailLogin, login, peekLoginNotice } from '../../api/auth'
 import { ApiException } from '../../api/client'
@@ -21,6 +22,7 @@ export function CoachLoginPage({ smsEnabled, onLogin, initiallySuspended = false
   const [account, setAccount] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState(initiallySuspended ? S.auth.suspended + ' ' + S.auth.suspendedContact : '')
+  const [agreed, setAgreed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(peekLoginNotice)
   const pending = useRef(false)
@@ -52,7 +54,7 @@ export function CoachLoginPage({ smsEnabled, onLogin, initiallySuspended = false
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (pending.current || !account || !password) return
+    if (!agreed || pending.current || !account || !password) return
     const email = account.includes('@')
     if (email ? !isValidLoginEmail(account) : !/^1\d{10}$/.test(account)) {
       setError('请输入正确的手机号或邮箱'); return
@@ -77,8 +79,9 @@ export function CoachLoginPage({ smsEnabled, onLogin, initiallySuspended = false
         spellCheck={false} disabled={busy} value={account} onChange={e => { setAccount(e.target.value.replace(/\s/g, '')); setError('') }} />
       <Field name="password" label="密码" placeholder="密码" autoComplete="current-password" type="password"
         disabled={busy} value={password} onChange={e => { setPassword(e.target.value); setError('') }} />
+      <Agreement checked={agreed} disabled={busy} onChange={setAgreed} />
       {error && <p className="au-err" role="alert">{error}</p>}
-      <button className="au-btn" disabled={!account || !password || busy}>登录</button>
+      <button className="au-btn" disabled={!agreed || !account || !password || busy}>登录</button>
       {smsEnabled
         ? <a className="au-link" href="/coach/reset">忘记密码？</a>
         : <button className="au-link" type="button" disabled={busy} onClick={() => setRecovering(true)}>忘记密码？</button>}

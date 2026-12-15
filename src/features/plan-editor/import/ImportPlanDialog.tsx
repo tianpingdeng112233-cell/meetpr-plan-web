@@ -1,3 +1,4 @@
+import type { PlanObservation } from '../planObservation'
 import { useVip } from '../../vip/context'
 import { showVipGate } from '../../../api/vipGate'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -62,6 +63,7 @@ function importError(error: unknown): string {
 }
 export interface ImportedPlan { plan: PlanWithChildren; weeks: Week[]; exercises: ExerciseResponse[]; weekdays: number[] }
 export interface ImportPlanDialogProps {
+  creation?: React.MutableRefObject<PlanObservation>
   traineeId: string; studentName: string; status: ImportStatus; exerciseIndex: ExerciseIndex
   onCreated: (result: ImportedPlan) => void | Promise<void>; onClose: () => void; tabs?: ReactNode; onRemainingChange?: (remaining: number) => void
 }
@@ -94,7 +96,9 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
   }
   const start = async () => {
     if (busy) return
-    if (!remaining && trialQuota) { showVipGate({ action:'import', limit:p.status.daily_limit }); return }
+    const operation = p.creation?.current
+    operation?.import('click')
+    if (!remaining && trialQuota) { operation?.import('blocked'); showVipGate({ action:'import', limit:p.status.daily_limit }); return }
     if (!remaining) return
     setBusy(S.sheetImport.reading); setError('')
     try {
@@ -104,6 +108,7 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
       setRemaining(Math.max(0, remaining - 1)); p.onRemainingChange?.(Math.max(0, remaining - 1))
       setStage(nextBlocks.length > 1 ? 'blocks' : 'weeks')
     } catch (e) {
+      operation?.import(e instanceof ApiException && e.code === 'ENTITLEMENT_REQUIRED' ? 'blocked' : 'failed')
       if (enforced && e instanceof ApiException && e.code === 'ENTITLEMENT_REQUIRED') {
         if (e.details.reason === 'trial_import_limit') { setRemaining(0); p.onRemainingChange?.(0) }
         return
@@ -138,6 +143,7 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
     if (!outline || !block || busy) return
     setError(''); setBusy(S.sheetImport.progress(1, indexes.length))
     if (indexes.length) setInferredConfirmed(false)
+    const operation = p.creation?.current
     const received: AIWeekResult[] = []
     try {
       // Four weeks per request leaves at least five of the backend's eight calls for corrections.
@@ -155,6 +161,7 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
       }
       setResults(prev => [...prev.filter(w => !indexes.includes(w.index)), ...received]); setStage('summary')
     } catch (e) {
+      operation?.import('failed')
       // Retain completed batches. A retry only needs the unresolved weeks.
       setResults(prev => [...prev.filter(w => !received.some(r => r.index === w.index)), ...received])
       setError(importError(e))
@@ -186,6 +193,15 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
   const failures = activeResults.filter(w => 'error' in w)
   const exercises = goodWeeks.flatMap(w => w.days.flatMap(d => d.exercises))
   const newNames = [...new Set(exercises.filter(e => !p.exerciseIndex.resolve(e.name)).map(e => e.name.trim()))]
+  // One snapshot per recognition result. Resolving the same expression in
+  // six exercises affects six prescriptions but must never reveal the text.
+  useEffect(() => {
+    if (stage !== 'summary') return
+    const operation = p.creation?.current
+    if (!operation) return
+    const incomplete = exercises.filter(e => e.unparsed?.some(item => item.field === 'reps') || !e.sets || !e.reps).length
+    operation.import('shown', { unmatched: newNames.length, incomplete })
+  }, [stage, results])
   const counts = {
     new_exercise: newNames.length,
     note_fallback: exercises.filter(e => e.flags.includes('note_fallback')).length,
@@ -202,6 +218,7 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
   const creatingRef = useRef(false)
   const create = async () => {
     if (busy || creatingRef.current || unresolvedGroups || !exercises.length || unresolvedWeeks.length || failures.length || goodWeeks.length !== selected.length || !weekdayCountValid || !dateMatchesFirst || !firstDate) return
+    const operation = p.creation?.current
     creatingRef.current = true; setBusy(S.editor.saving); setError('')
     try {
       const placed = placeAIWeekdays(applyTextFixes(goodWeeks, textFixes), days, first)
@@ -237,8 +254,10 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
       await putPendingRevision(planId, createDraftMirror(planId, saved))
       const plan = await getPlan(planId)
       const weekdays = ordinalWeeks.length ? orderedWeekdays(days, first) : orderedWeekdays(placed.flatMap(w => w.days.filter(d => !d.rest).map(d => d.weekday!)), anchor)
+      operation?.created(planId)
+      operation?.import('success', { unmatched: newNames.length, incomplete: unresolvedGroups })
       await p.onCreated({ plan, weeks: result.weeks, weekdays, exercises: addedRef.current })
-    } catch (e) { setError(`${importError(e)}${createdRef.current ? ` · ${S.sheetImport.createdRetry}` : ''}`) }
+    } catch (e) { operation?.import('failed'); setError(`${importError(e)}${createdRef.current ? ` · ${S.sheetImport.createdRetry}` : ''}`) }
     finally { creatingRef.current = false; setBusy('') }
   }
   const fileRef = useRef<HTMLInputElement>(null)

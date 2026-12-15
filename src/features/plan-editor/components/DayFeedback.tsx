@@ -1,3 +1,4 @@
+import { observeFeedback } from '../../workspace/coachOperation'
 import { isContentBlocked } from '../../../api/errors'
 import { RemovedContent } from '../../chat/RemovedContent'
 import { useEffect, useRef, useState } from 'react'
@@ -40,7 +41,7 @@ export function DayFeedbackDetail({ readOnly = false, day, studentId, onSent, da
     if (readOnly || !day.date || sending.current || !submitted.trim() || submitted.trim().length > 2000) return
     sending.current = true; setBusy(true); setError('')
     try {
-      const result = await postCoachFeedback({ student_id: studentId, day_date: day.date, plan_exercise_id: null, video_id: null, text: submitted.trim() })
+      const result = await observeFeedback('text', studentId, undefined, () => postCoachFeedback({ student_id: studentId, day_date: day.date, plan_exercise_id: null, video_id: null, text: submitted.trim() }))
       onSent(result)
       if (mounted.current && draft.current === submitted) { draft.current = ''; setText('') }
     } catch (cause) { if (mounted.current) setError(isContentBlocked(cause) ? S.chat.contentBlocked : S.video.feedbackFailed) }

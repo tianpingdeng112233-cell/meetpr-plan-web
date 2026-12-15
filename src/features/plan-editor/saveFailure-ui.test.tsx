@@ -9,6 +9,9 @@ import type { Week } from './types'
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
+const measured = vi.hoisted(() => vi.fn())
+vi.mock('../../analytics/coach', () => ({ captureCoach: () => ({ track: measured, id: () => 'operation' }) }))
+
 function weeks(): Week[] {
   return [{
     num: 1, num2: '01', range: '', isCurrent: true, vol: '',
@@ -69,13 +72,14 @@ describe('PlanEditor save failure reasons', () => {
     ['en', 'auto', 'Retry save'],
     ['en', 'manual', 'Retry save'],
   ] as const)('retries a failed %s %s draft save from the top bar', async (locale, mode, label) => {
+    measured.mockClear()
     setLocale(locale)
     const onSave = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch'))
       .mockImplementation(async (savedWeeks: Week[]) => ({
         weeks: savedWeeks, skippedRows: 0, degradedRows: 0, changedDays: 1,
       }))
     await act(async () => root.render(
-      <PlanEditor initialWeeks={weeks()} weeksCount={1} studentName="学员" planName="计划" onSave={onSave} />,
+      <PlanEditor initialWeeks={weeks()} weeksCount={1} studentName="学员" planName="计划" currentPlanId="plan" onSave={onSave} />,
     ))
     const retryButton = () => [...host.querySelectorAll<HTMLButtonElement>('[data-plan-context-bar] button')]
       .find(button => button.textContent === label)
@@ -91,6 +95,8 @@ describe('PlanEditor save failure reasons', () => {
       else window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true, bubbles: true, cancelable: true }))
     })
     expect(onSave).toHaveBeenCalledTimes(1)
+    expect(measured.mock.calls.filter(([k]) => k === 'autosave')).toHaveLength(mode === 'auto' ? 1 : 0)
+    expect(JSON.stringify(measured.mock.calls)).not.toContain('retry this edit')
     const reason = S.editor.saveFailureReasons.network
     expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent)
       .toContain(mode === 'auto' ? S.editor.autosaveFailedReason(reason) : S.editor.saveFailedReason(reason))

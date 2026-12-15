@@ -1,3 +1,4 @@
+import { usePlanObservation, useProgressShown, type PlanObservation } from './planObservation'
 import { editTemplateWeek } from './planTemplates'
 import { useTemplatePlacement } from './components/useTemplatePlacement'
 import type { EditTemplate } from './components/TemplateShelf'
@@ -133,12 +134,14 @@ export interface PlanDayIntent {
   /** Backend set_index matches the zero-based set-log index. */
   setIndex?: number
   openShift?: boolean
+  incompleteAlert?: boolean
 }
 export interface ExerciseNoteHandle {
   hover: (target: ChatExerciseRefV1 | null) => void
   open: (target: ChatExerciseRefV1) => boolean
 }
 export interface PlanEditorProps {
+  creation?: PlanObservation
   templateMode?: boolean
   onTemplateChange?: (weeks: Week[]) => void
   onEditTemplate?: EditTemplate
@@ -442,6 +445,9 @@ export function PlanEditor(props: PlanEditorProps) {
   const { initialWeeks, weeksCount, studentName, planName, initialPublished = false, onPublish } = props
   const studentEnded = props.student?.bond_status === 'ended'
   const readOnly = studentEnded || (props.readOnly ?? (props.planStatus === 'completed' || props.planStatus === 'paused'))
+  const observation = usePlanObservation(props.studentId, props.currentPlanId, !initialPublished,
+    props.creation, !readOnly && !props.templateMode)
+  const { observation: measured, copied, pasted } = observation
   /** Display tier for a row: catalog exercise_type is authoritative (main lift +
    *  variations vs accessories); unbound/unknown rows fall back to is_main_lift. */
   const rowTier = useCallback((row: ExerciseRow): 'main' | 'aux' => {
@@ -538,6 +544,7 @@ export function PlanEditor(props: PlanEditorProps) {
       // mirrors flush together without issuing duplicate keepalive PUTs.
       eventTarget: null,
       onState: (state) => {
+        if (state.status === 'local-only') measured.current?.saveFailed()
         setRemoteMirrorState(state)
         if (state.status === 'saved') pendingRevisionChangeRef.current?.(state.savedAt)
       },
@@ -600,6 +607,7 @@ export function PlanEditor(props: PlanEditorProps) {
           if (localCandidate) clearDraftMirror(mirrorPlanId)
           if (remote && remoteSavedAt > validTreeSavedAt) {
             const { content } = remote
+            measured.current?.recover()
             setWeeks(content.weeks)
             const metadataChanged = content.planStartDate !== persistedPlanStart.current
               || content.weeksCount !== initialServerMirrorContent.weeksCount
@@ -826,6 +834,10 @@ export function PlanEditor(props: PlanEditorProps) {
   const dayProgress = useMemo(() => logsReady
     ? blockDayProgress(prescribedWeeks, actualsForRow, studentAddedByDay, !!props.pastPlan) : undefined,
   [logsReady, prescribedWeeks, actualsForRow, studentAddedByDay, props.pastPlan])
+  const viewedDay = editingDay && displayWeeks.find(week => week.num === editingDay.wnum)
+    ?.days.find(day => day.dow === editingDay.dow)?.serverDayId
+  useProgressShown(props.studentId, props.currentPlanId, viewedDay, viewedDay ? dayProgress?.get(viewedDay) : undefined,
+    props.dayIntent?.incompleteAlert && props.dayIntent.planDayId === viewedDay ? props.dayIntent.token : undefined)
   const e1rmForRow = useCallback((row: ExerciseRow): number | null => {
     const metadata = row.exerciseId ? props.exerciseIndex?.bandMetadataById(row.exerciseId) : null
     const family = metadata && metadata.exercise_type !== 'accessory' ? metadata.main_lift_family : null
@@ -1061,6 +1073,7 @@ export function PlanEditor(props: PlanEditorProps) {
 
   const setWeeksWithHistory = useCallback((update: WeeksUpdate, deleted: TrackedDayDeletion[] = []) => {
     if (readOnly) return
+    if (measured.current) observation.pending.current = true
     mutation.current++
     const startSnapshot = currentPlanStart.current
     setWeeks((prev) => {
@@ -1177,6 +1190,7 @@ export function PlanEditor(props: PlanEditorProps) {
 
   const restoreDraftMirror = useCallback(() => {
     if (!recoveryMirror || readOnly) return
+    measured.current?.recover()
     const { content } = recoveryMirror.mirror
     const restoredDeletions: TrackedDayDeletion[] = (mirrorPlanId ? loadDayDeletionIntent(mirrorPlanId, recoveryMirror.mirror.contentHash) : [])
       .map(deleted => {
@@ -1232,6 +1246,7 @@ export function PlanEditor(props: PlanEditorProps) {
         }
       })
       setWeeksWithHistory(merged, restoredDeletions)
+      observation.pending.current = false
       saveDraftMirror(mirrorPlanId, mirrorContent(
         merged, currentPlanStart.current, merged.length || props.weeksCount,
       ))
@@ -1241,6 +1256,7 @@ export function PlanEditor(props: PlanEditorProps) {
     // History first: setWeeksWithHistory snapshots currentPlanStart at call
     // time, so undo must capture the pre-restore date, not the mirror's.
     setWeeksWithHistory(content.weeks, restoredDeletions)
+    observation.pending.current = false
     const metadataChanged = content.planStartDate !== persistedPlanStart.current
       || content.weeksCount !== initialServerMirrorContent.weeksCount
     currentPlanStart.current = content.planStartDate
@@ -1713,6 +1729,7 @@ export function PlanEditor(props: PlanEditorProps) {
     blurTimersRef.current.set(key, id)
   }
   const editRow = (wnum: number, dow: number, rowId: string, updater: (r: ExerciseRow) => ExerciseRow) => {
+    if (measured.current) observation.row.current = rowId
     setWeeksWithHistory((prev) => prev.map((wk) => wk.num !== wnum ? wk : {
       ...wk,
       days: wk.days.map((d) => d.dow !== dow ? d : {
@@ -1926,9 +1943,10 @@ export function PlanEditor(props: PlanEditorProps) {
         ...cloneDayClipboard(day),
       })),
     })
+    copied(clipboardStore.read())
     try { await navigator.clipboard?.writeText(text) } catch { /* internal clipboard still works */ }
     setStatusText(S.editor.copiedDays(selected.length))
-  }, [selectedDaysValue])
+  }, [copied, selectedDaysValue])
 
   const copySelectedDay = useCallback(async () => {
     const day = selectedDay()
@@ -1936,9 +1954,10 @@ export function PlanEditor(props: PlanEditorProps) {
     if (!day || !week) return
     const text = serializeDayForClipboard(day)
     clipboardStore.write({ kind: 'day', text, ...cloneDayClipboard(day) })
+    copied(clipboardStore.read())
     try { await navigator.clipboard?.writeText(text) } catch { /* internal clipboard still works */ }
     setStatusText(S.editor.copiedDay(dayDisplay(week, day)))
-  }, [sel, selectedDay, weeks])
+  }, [copied, sel, selectedDay, weeks])
 
   const copySelectedRow = useCallback(async () => {
     const rows = selectedRowsValue()
@@ -1948,12 +1967,13 @@ export function PlanEditor(props: PlanEditorProps) {
     }
     const text = serializeRowsForClipboard(rows)
     clipboardStore.write({ kind: 'row', text, rows: cloneRows(rows, 'clip-row') })
+    copied(clipboardStore.read())
     try { await navigator.clipboard?.writeText(text) } catch { /* internal clipboard still works */ }
     setStatusText(rows.length === 1
       ? S.editor.copiedExercise(
         fmt.exerciseName({ name: rows[0].name, name_en: rows[0].nameEn, custom: rows[0].custom }).trim() || S.common.unnamed)
       : S.editor.copiedExercises(rows.length))
-  }, [selectedRowsValue])
+  }, [copied, selectedRowsValue])
 
   const pasteRowsIntoSelection = useCallback((rows: ExerciseRow[]) => {
     if (!sel || rows.length === 0) return
@@ -1992,8 +2012,9 @@ export function PlanEditor(props: PlanEditorProps) {
       setStatusText(S.editor.nothingToPasteExercise)
       return
     }
+    if (!externalRows && rows.length) pasted(clipboard)
     pasteRowsIntoSelection(rows)
-  }, [pasteRowsIntoSelection, props.exerciseIndex, sel])
+  }, [pasted, pasteRowsIntoSelection, props.exerciseIndex, sel])
 
   const pasteDay = useCallback((day: DayCol, source: DayClipboard, prefix = 'paste'): DayCol => {
     if (blockDayDeletionLocked(day) && source.dayType === 'rest') return day
@@ -2002,7 +2023,7 @@ export function PlanEditor(props: PlanEditorProps) {
   }, [props.restDaysEnabled])
 
   const placeDays = useCallback((sources: DayPlacementSource[], anchor: Sel, confirmText: (occupied: number) => string,
-    resultText: (placed: number, skipped: number, requiredWeeks: number) => string) => {
+    resultText: (placed: number, skipped: number, requiredWeeks: number) => string, copiedItem?: object) => {
     if (!props.restDaysEnabled && sources.some(source => source.dayType === 'rest')) {
       setStatusText(S.editor.restUnavailable)
       return false
@@ -2018,6 +2039,7 @@ export function PlanEditor(props: PlanEditorProps) {
       return day && (day.rows.length > 0 || isBlockTrainingDay(day))
     }).length
     if (occupied && !window.confirm(confirmText(occupied))) return false
+    if (copiedItem) pasted(copiedItem)
 
     // Copying an unused slot removes its destination card. The save adapter needs
     // explicit deletion intent for empty server cards, just as it does for Delete day.
@@ -2041,7 +2063,7 @@ export function PlanEditor(props: PlanEditorProps) {
     setCellSelection(null)
     setStatusText(resultText(inRange.length, skipped, requiredWeeks), true)
     return true
-  }, [daySourceToken, pasteDay, props.restDaysEnabled, setStatusText, setWeeksWithHistory, studentAddedByDay, weeks])
+  }, [daySourceToken, pasted, pasteDay, props.restDaysEnabled, setStatusText, setWeeksWithHistory, studentAddedByDay, weeks])
 
   const pasteSelectedDay = useCallback(async () => {
     if (!sel) return
@@ -2062,7 +2084,7 @@ export function PlanEditor(props: PlanEditorProps) {
 
     if (clipboard?.kind === 'days') {
       placeDays(clipboard.days, sel, S.editor.overwriteDaysConfirm, (placed, skipped, requiredWeeks) =>
-        requiredWeeks > weeks.length ? S.editor.pasteExtended(requiredWeeks, skipped) : formatTranslatedDaysPasteStatus(placed, skipped))
+        requiredWeeks > weeks.length ? S.editor.pasteExtended(requiredWeeks, skipped) : formatTranslatedDaysPasteStatus(placed, skipped), clipboard)
       return
     }
 
@@ -2074,6 +2096,7 @@ export function PlanEditor(props: PlanEditorProps) {
 
     if (clip.dayType === 'rest' && !props.restDaysEnabled) { setStatusText(S.editor.restUnavailable); return }
     if (selectedDay()?.rows.length && !window.confirm(S.editor.overwriteDaysConfirm(1))) return
+    pasted(clip)
     setWeeksWithHistory((prev) => prev.map((wk) => wk.num !== sel.wnum ? wk : {
       ...wk,
       days: wk.days.map((day) => day.dow !== sel.dow ? day : pasteDay(day, clip)),
@@ -2090,7 +2113,7 @@ export function PlanEditor(props: PlanEditorProps) {
       days: targetWeek.days.map((day) => day.dow === displayedTarget.dow ? displayedTarget : day),
     } : null
     setStatusText(displayedTarget && displayedWeek ? S.editor.pastedTo(dayDisplay(displayedWeek, displayedTarget)) : S.editor.pasted)
-  }, [pasteDay, placeDays, pasteRowsIntoSelection, props.exerciseIndex, props.restDaysEnabled, sel, selectedDay, setStatusText, setWeeksWithHistory, weeks])
+  }, [pasted, pasteDay, placeDays, pasteRowsIntoSelection, props.exerciseIndex, props.restDaysEnabled, sel, selectedDay, setStatusText, setWeeksWithHistory, weeks])
 
   const restoreHistoryDayDeletions = useCallback((target: Week[], historical: TrackedDayDeletion[]) => {
     const targetDay = (weekNumber: number, dow: number) => target.find(week => week.num === weekNumber)?.days.find(day => day.dow === dow)
@@ -2121,6 +2144,7 @@ export function PlanEditor(props: PlanEditorProps) {
       setStatusText(S.editor.nothingToUndo)
       return
     }
+    measured.current?.undo()
     redoDeletedDaysRef.current = [...redoDeletedDaysRef.current.slice(-49), deletedDaysRef.current]
     restoreHistoryDayDeletions(prev, historyDeletedDaysRef.current.pop() ?? [])
     const prevStart = historyStartRef.current.pop() ?? null
@@ -2683,6 +2707,7 @@ export function PlanEditor(props: PlanEditorProps) {
   persistRef.current = async () => {
     if (!props.onSave || published || readOnly) return true
     const auto = saveMode.current === 'auto' && !publishing.current
+    const autoOperation = auto ? measured.current : undefined
     const importStart = pendingPlanStart.current
     const verb = auto ? S.editor.autosaving : S.editor.saving
     setSaving(true); setStatusText(verb); setDegradedSaveStatus(null)
@@ -2737,6 +2762,7 @@ export function PlanEditor(props: PlanEditorProps) {
       return true
     }
     catch (error) {
+      autoOperation?.saveFailed()
       const scoped = applySaveFailure(error)
       if (scoped) {
         lastSaveFailureAlert.current = S.editor.publishScopedSaveFailure(scoped)
@@ -2870,6 +2896,13 @@ export function PlanEditor(props: PlanEditorProps) {
   const issueCursor = useRef(0)
   const [issuesForWeek] = useState(() => perWeek(exerciseIssues))
   const issues = useMemo(() => findDetailedIssueRows(weeks, issuesForWeek), [weeks, issuesForWeek])
+  useEffect(() => {
+    if (!observation.pending.current) return
+    observation.changed({
+      unmatched: issues.filter(i => i.kind === 'unbound').length,
+      incomplete: issues.filter(i => i.inputIssue?.hasIncomplete).length,
+    })
+  }, [issues])
   const issueHint = (() => {
     const unbound = issues.filter((i) => i.kind === 'unbound').length
     const inputIssues = issues.filter((i) => i.inputIssue != null)
@@ -3084,21 +3117,29 @@ export function PlanEditor(props: PlanEditorProps) {
     // 发布后不可撤回，且当前编辑器不就地覆盖已发布树，避免破坏历史 set log。
     // saving 时也不发布:避免在后台 reconcile 半途翻页发布,发布按钮已 disabled,这里再兜底。
     if (readOnly || published || publishing.current || saving || otherSaving) return
-    if (vip.enforced && blockPlan(vip.state)) return
+    const operation = onPublish ? measured.current : undefined
+    if (!confirmed && !currentConfirmed) operation?.publish('click')
+    if (vip.enforced && blockPlan(vip.state)) { operation?.publish('blocked'); return }
     if (previousDirty && !currentConfirmed) { setCurrentDeliveryOpen(true); return }
     // Pre-flight: rows the publish would lose or that the backend will refuse. Zero-set bound
     // rows make the server reject with PLAN_PUBLISH_INCOMPLETE — block up front with a pointer
     // to the ⚠ chip instead of letting the coach discover it as an opaque failure.
     const noSets = findIssueRows(latestWeeks.current).filter((i) => i.kind === 'noSets').length
     if (noSets > 0) {
+      operation?.publish('blocked', {
+        incomplete: issues.filter(i => i.inputIssue?.hasIncomplete).length,
+        unmatched: countUnbound(latestWeeks.current),
+      })
       window.alert(S.editor.cannotPublishIncomplete(noSets))
       return
     }
-    if (!hasScheduledSession()) return
+    if (!hasScheduledSession()) { operation?.publish('blocked'); return }
     // Publishing flushes the draft via saveNow below, which skips unbound rows just like a manual
     // save — but here the loss lands in the plan the student is about to see. Warn before latching.
     const unbound = countUnbound(latestWeeks.current)
-    if (unbound > 0 && !window.confirm(S.editor.publishUnboundConfirm(unbound))) return
+    if (unbound > 0 && !window.confirm(S.editor.publishUnboundConfirm(unbound))) {
+      operation?.publish('blocked', { unmatched: unbound }); return
+    }
     // Latch publishing so nothing autosaves while the client still thinks this is a draft — client
     // `published` only flips true after the round-trip below, and an autosave in that window would
     // silently overwrite the just-published plan.
@@ -3115,6 +3156,7 @@ export function PlanEditor(props: PlanEditorProps) {
       // saveNow persists the latest draft AND awaits any in-flight autosave reconcile, so no
       // background draft write is still running when the plan flips to published (so-所见即所发).
       if (!(await saver.current.saveNow())) {
+        operation?.publish('failed', { unmatched: unbound })
         if (lastSaveFailureAlert.current) window.alert(lastSaveFailureAlert.current)
         saver.current.scheduleAutosave() // dirty is still set — re-arm so the save retries itself
         return
@@ -3124,6 +3166,7 @@ export function PlanEditor(props: PlanEditorProps) {
         : mirrorContent(latestWeeks.current, currentPlanStart.current)
       setStatusText(S.editor.publishing)
       const publicationMessage = onPublish ? await runWrite(onPublish) : undefined
+      operation?.publish('success', { unmatched: unbound, incomplete: noSets })
       // Draft calendar history stops at publication. Keep prescription undo/redo,
       // but anchor every snapshot to the exact calendar that was just published.
       applyScheduleUpdate((snapshot) => projectWeekSchedule(
@@ -3160,6 +3203,7 @@ export function PlanEditor(props: PlanEditorProps) {
       // The status line gets repainted by later saves — a publish failure must explain itself
       // in a dialog the coach actually reads, in coach language, not a machine code.
       const code = e instanceof ApiException ? e.code : ''
+      if (!becamePublished) operation?.publish(code === 'ENTITLEMENT_REQUIRED' || code === 'PLAN_PUBLISH_INCOMPLETE' || code === 'PLAN_DATES_OVERLAP' ? 'blocked' : 'failed')
       if (vip.enforced && code === 'ENTITLEMENT_REQUIRED') { setStatusText(''); return }
       const detail = e instanceof ApiException ? e.details : {}
       const overlap = planOverlapMessage(e)
@@ -3293,6 +3337,7 @@ export function PlanEditor(props: PlanEditorProps) {
     const grid = buildBlockGrid(weeks, planStartDate, blockWeekdays, extraWeekdays, showRestDays)
     const occupied = targets.filter(address => blockTargetDay(grid, address, planStartDate)?.rows.length).length
     if (occupied && !window.confirm(S.editor.overwriteDaysConfirm(occupied))) return
+    if (measured.current) observation.source.current = 'copy'
     setWeeksWithHistory(prev => fillBlockDaysFromSource(prev, day, targets, planStartDate, blockWeekdays, extraWeekdays, showRestDays))
     setPreviousActive(false)
     closeBlockEditor()
@@ -3337,6 +3382,7 @@ export function PlanEditor(props: PlanEditorProps) {
           id:day.serverDayId ?? null, weekNumber:week.num, dow:day.dow, sourceToken:daySourceToken(day.rows),
         })))
       closeBlockEditor()
+      if (measured.current) observation.source.current = 'template'
       setWeeksWithHistory(next,deleted)
       const applied = mutation.current
       return () => { if (mutation.current === applied) undoWeeks() }

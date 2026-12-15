@@ -19,7 +19,8 @@ function configuredApiBase(): string {
   return base
 }
 
-const BASE = configuredApiBase()
+export const apiBase = configuredApiBase()
+const BASE = apiBase
 const ACCESS_KEY = 'mpw.accessToken'
 const SESSION_KEY = 'mpw.sessionId'
 const REFRESH_KEY = 'mpw.refreshToken'

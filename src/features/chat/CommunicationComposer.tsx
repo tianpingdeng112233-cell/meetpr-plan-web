@@ -1,3 +1,4 @@
+import { observeFeedback } from '../workspace/coachOperation'
 import { isContentBlocked } from '../../api/errors'
 import { useBlockedChatDraft } from './useBlockedChatDraft'
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
@@ -59,7 +60,7 @@ export function CommunicationComposer({ studentId, active, drafts, setDrafts, di
       }
       if (text) {
         if (active) {
-          const item = await postCoachFeedback({ student_id: studentId, video_id: active.video.id, plan_exercise_id: active.video.plan_exercise_id, day_date: videoDate(active), text })
+          const item = await observeFeedback('text', studentId, active.video.id, () => postCoachFeedback({ student_id: studentId, video_id: active.video.id, plan_exercise_id: active.video.plan_exercise_id, day_date: videoDate(active), text }))
           onFeedbackSent(item)
         } else {
           const id = await ensureConversation()

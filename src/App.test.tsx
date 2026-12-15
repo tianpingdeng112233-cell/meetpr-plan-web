@@ -1,6 +1,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { confirmLoginTerms } from './features/auth/consent'
 import type { AuthUser } from './api/types'
 
 const auth = vi.hoisted(() => ({ logout: vi.fn() }))
@@ -33,6 +34,7 @@ describe('App role routing', () => {
   function cachedUser(value: AuthUser) {
     setTokens({ accessToken: 'access', refreshToken: 'refresh' })
     localStorage.setItem('mpw.user', JSON.stringify(value))
+    confirmLoginTerms()
     loginUser = value
   }
   async function submitLogin() {
@@ -41,6 +43,7 @@ describe('App role routing', () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value)
       act(() => el.dispatchEvent(new Event('input', { bubbles: true })))
     }
+    act(() => host.querySelector<HTMLInputElement>('[name=agreed]')!.click())
     await act(async () => host.querySelector<HTMLButtonElement>('button.au-btn')!.click())
   }
 
@@ -175,6 +178,7 @@ describe('App role routing', () => {
     'clears a stale %s session instead of opening either workspace',
     async (role) => {
       cachedUser(user(role))
+      localStorage.removeItem('mpw.acceptedTerms')
       await act(async () => { root.render(<App/>); await Promise.resolve() })
       expect(auth.logout).toHaveBeenCalled()
       expect(host.querySelector('input[name="account"]')).not.toBeNull()

@@ -66,6 +66,7 @@ it('resets with the six-digit code, returns to login, and uses the new password'
   fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
     user: { id: 'fixture-coach', role: 'coach' }, accessToken: 'fixture-access', refreshToken: 'fixture-refresh',
   }), { status: 200 }))
+  act(() => host.querySelector<HTMLInputElement>('[name=agreed]')!.click())
   await click('登录')
   expect(fetchMock).toHaveBeenLastCalledWith('/api/auth/email/login', expect.objectContaining({
     body: JSON.stringify({ email: 'coach@example.com', password: 'new-local-pass' }),
