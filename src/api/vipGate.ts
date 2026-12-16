@@ -1,6 +1,6 @@
 export const vipGateEvent = 'meetpr:vip-required'
 export interface VipGate {
-  action: 'video' | 'import' | 'capacity' | 'plan' | 'accept'
+  action: 'video' | 'capacity' | 'plan' | 'accept'
   status?: string
   requestId?: string
   student?: string
@@ -20,8 +20,8 @@ export function routeVipGate(path: string, details: Record<string, unknown>, stu
         ? 'capacity'
         : details.reason === 'video_requires_vip'
           ? 'video'
-          : details.reason === 'trial_import_limit'
-            ? 'import'
+          : path === '/coach/plan-imports'
+            ? 'plan'
             : null
   if (action)
     showVipGate({

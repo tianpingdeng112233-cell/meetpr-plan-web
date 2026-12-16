@@ -20,7 +20,7 @@ const json = (value: unknown, status = 200) => new Response(JSON.stringify(value
 const entitlement = vi.fn(() => json({
   billingEnforced: true,
   status: 'trial', tier: null, until: '2026-12-19', graceUntil: null, daysLeft: 12,
-  studentLimit: null, boundStudents: 0, trialImports: { used: 0, limit: 10 },
+  studentLimit: null, boundStudents: 0, trialImports: null,
   lastDates: { trialUntil: '2026-12-19', vipUntil: null, legacyFreeUntil: null }, lastTier: null,
 }))
 const phone = '+8613800138000'

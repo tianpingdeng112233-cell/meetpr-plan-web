@@ -59,9 +59,6 @@ function GateReason({ gate, e }: { gate?: VipGate; e: Entitlement }) {
     detail = '升档后可接受' + (gate.student ?? '新学员') + '，申请会保留'
   } else if (gate.action === 'video') {
     detail = verb + '后可继续看视频'
-  } else if (gate.action === 'import') {
-    title = '试用期 ' + (gate.limit ?? 10) + ' 次表格导入已用完'
-    detail = '开通后每位学员每天 5 次'
   } else if (gate.action === 'accept') detail = verb + '后可接受' + (gate.student ?? '新学员') + '，申请会保留'
   return (
     <div className="pm-reason">
