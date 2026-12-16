@@ -9,7 +9,8 @@ import { installLocalStorageMock } from '../../test/localStorageMock'
 const measurement = vi.hoisted(() => vi.fn())
 vi.mock('../../analytics/coach', () => ({ captureCoach: () => ({ track: measurement, id: () => 'operation' }) }))
 
-it('opens checkout over the preserved workspace on a trial video 402', async () => {
+it.each(['expired', 'trial'] as const)('opens checkout with expiry copy over the preserved workspace on a %s video 402', async status => {
+  measurement.mockClear()
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   installLocalStorageMock()
   const host = document.createElement('div')
@@ -20,12 +21,12 @@ it('opens checkout over the preserved workspace on a trial video 402', async () 
     vi.fn(async (url: string) => {
       if (url.endsWith('/url'))
         return new Response(
-          JSON.stringify({ error: 'ENTITLEMENT_REQUIRED', reason: 'video_requires_vip', status: 'trial' }),
+          JSON.stringify({ error: 'ENTITLEMENT_REQUIRED', reason: 'video_requires_vip', status }),
           { status: 402 },
         )
       if (url.endsWith('/tiers'))
         return Response.json({ tiers: [{ tier: 'growth', listCents: 44900, studentLimit: 25 }] })
-      if (url.endsWith('/entitlement')) return Response.json({ billingEnforced: true, status: 'trial', daysLeft: 16, boundStudents: 6 })
+      if (url.endsWith('/entitlement')) return Response.json({ billingEnforced: true, status, daysLeft: status === 'trial' ? 16 : 0, boundStudents: 6 })
       return Response.json({ listCents: 44900, payableCents: 44900 })
     }),
   )
@@ -38,11 +39,14 @@ it('opens checkout over the preserved workspace on a trial video 402', async () 
         </VipProvider>,
       ),
     )
-    expect(host.textContent).toContain('试用 · 剩 16 天')
+    if (status === 'trial') expect(host.textContent).toContain('试用 · 剩 16 天')
     await act(async () => {
       await api.get('/uploads/v/url').catch(() => {})
     })
-    expect(host.querySelector('dialog')?.textContent).toContain('试用期不含视频')
+    const dialog = host.querySelector('dialog')?.textContent
+    expect(dialog).not.toContain('试用期不含视频')
+    expect(dialog).toContain('试用已结束')
+    expect(dialog).toContain('开通后可继续看视频')
     expect(measurement.mock.calls).toEqual([['limit', 'blocked']])
     expect(host.querySelector('input')?.value).toBe('教练正在编辑的计划')
   } finally {
@@ -91,7 +95,7 @@ it.each([true, false])('waits for the initial billing flag (%s) before handling 
   const pending = new Promise<Response>(resolve => { finish = resolve })
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     if (url.endsWith('/entitlement')) return pending
-    if (url.endsWith('/uploads/v/url')) return Response.json({ error: 'ENTITLEMENT_REQUIRED', reason: 'video_requires_vip', status: 'trial' }, { status: 402 })
+    if (url.endsWith('/uploads/v/url')) return Response.json({ error: 'ENTITLEMENT_REQUIRED', reason: 'video_requires_vip', status: 'expired' }, { status: 402 })
     if (url.endsWith('/tiers')) return Response.json({ tiers: [] })
     return Response.json({ listCents: 44900, payableCents: 44900 })
   }))
@@ -99,7 +103,7 @@ it.each([true, false])('waits for the initial billing flag (%s) before handling 
     await act(async () => root.render(<VipProvider><WorkspaceVipEntry /></VipProvider>))
     await act(async () => { await api.get('/uploads/v/url').catch(() => {}) })
     expect(host.textContent).toBe('')
-    await act(async () => finish(Response.json({ billingEnforced, status: 'trial', boundStudents: 0 })))
+    await act(async () => finish(Response.json({ billingEnforced, status: 'expired', boundStudents: 0 })))
     expect(Boolean(host.querySelector('dialog'))).toBe(billingEnforced)
   } finally {
     act(() => root.unmount())

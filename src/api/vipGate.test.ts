@@ -3,7 +3,6 @@ import { api } from './client'
 import { installLocalStorageMock } from '../test/localStorageMock'
 
 it.each([
-  ['video_requires_vip', 'trial', '/uploads/v/url', 'video'],
   ['trial_import_limit', 'trial', '/coach/plan-imports', 'import'],
   ['student_limit', 'vip', '/coach/bind-requests/r/accept', 'capacity'],
   ['expired', 'expired', '/plans', 'plan'],

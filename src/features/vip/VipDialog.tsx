@@ -51,7 +51,6 @@ function Header({ title, back, close }: { title: string; back?: () => void; clos
 function GateReason({ gate, e }: { gate?: VipGate; e: Entitlement }) {
   if (!gate) return null
   const vip = expiredVip(e) || e.status.startsWith('vip')
-  const expired = gate.status === 'expired' || e.status === 'expired'
   let title = vip ? 'VIP 已到期' : endedPeriod(e).label + '已结束'
   const verb = vip ? '续费' : '开通'
   let detail = verb + '后可继续新建和发布计划'
@@ -59,8 +58,7 @@ function GateReason({ gate, e }: { gate?: VipGate; e: Entitlement }) {
     title = (e.tier ? tierName[e.tier] : '当前档位') + '最多带 ' + (gate.limit ?? e.studentLimit) + ' 位学员'
     detail = '升档后可接受' + (gate.student ?? '新学员') + '，申请会保留'
   } else if (gate.action === 'video') {
-    if (!expired) title = '试用期不含视频'
-    detail = expired ? verb + '后可继续看视频' : '开通后可看，试用期收到的视频都保留着'
+    detail = verb + '后可继续看视频'
   } else if (gate.action === 'import') {
     title = '试用期 ' + (gate.limit ?? 10) + ' 次表格导入已用完'
     detail = '开通后每位学员每天 5 次'
