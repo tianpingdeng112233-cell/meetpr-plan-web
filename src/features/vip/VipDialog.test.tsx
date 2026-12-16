@@ -15,7 +15,7 @@ const trial: Entitlement = {
   daysLeft: 16,
   until: '2026-12-19',
   graceUntil: '2026-12-22',
-  trialImports: { used: 4, limit: 10 },
+  trialImports: null,
   lastTier: null,
   lastDates: { trialUntil: '2026-12-19', vipUntil: null, legacyFreeUntil: null },
 }

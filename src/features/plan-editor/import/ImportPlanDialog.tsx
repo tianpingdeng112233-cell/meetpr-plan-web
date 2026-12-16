@@ -1,6 +1,5 @@
 import type { PlanObservation } from '../planObservation'
 import { useVip } from '../../vip/context'
-import { showVipGate } from '../../../api/vipGate'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { outlineImport, recognizeImportWeeks, type AIWeekResult, type AIWeek, type ImportOutline, type ImportBlock, type ImportStatus } from '../../../api/planImports'
 import type { PlanWithChildren, PlanResponse, ExerciseResponse } from '../../../api/types'
@@ -75,7 +74,6 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
   const [stage, setStage] = useState<'source' | 'blocks' | 'weeks' | 'summary'>('source')
   const [busy, setBusy] = useState('')
   const { enforced } = useVip()
-  const trialQuota = enforced && p.status.rule === 'trial_total'
   const [remaining, setRemaining] = useState(p.status.remaining_today)
   useEffect(() => setRemaining(p.status.remaining_today), [p.status.remaining_today, p.status.rule])
   const [outline, setOutline] = useState<ImportOutline | null>(null)
@@ -98,7 +96,6 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
     if (busy) return
     const operation = p.creation?.current
     operation?.import('click')
-    if (!remaining && trialQuota) { operation?.import('blocked'); showVipGate({ action:'import', limit:p.status.daily_limit }); return }
     if (!remaining) return
     setBusy(S.sheetImport.reading); setError('')
     try {
@@ -109,10 +106,7 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
       setStage(nextBlocks.length > 1 ? 'blocks' : 'weeks')
     } catch (e) {
       operation?.import(e instanceof ApiException && e.code === 'ENTITLEMENT_REQUIRED' ? 'blocked' : 'failed')
-      if (enforced && e instanceof ApiException && e.code === 'ENTITLEMENT_REQUIRED') {
-        if (e.details.reason === 'trial_import_limit') { setRemaining(0); p.onRemainingChange?.(0) }
-        return
-      }
+      if (enforced && e instanceof ApiException && e.code === 'ENTITLEMENT_REQUIRED') return
       setError(e instanceof ApiException && e.status === 400 && e.code === 'VALIDATION_ERROR' ? S.sheetImport.invalidFormat : importError(e))
       if (e instanceof ApiException && e.code === 'IMPORT_DAILY_LIMIT') { setRemaining(0); p.onRemainingChange?.(0) }
     }
@@ -292,9 +286,9 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
     <label>{S.sheetImport.paste}<textarea aria-label={S.sheetImport.paste} value={paste} placeholder={S.sheetImport.pasteHint}
       onChange={e => acceptPaste(e.target.value)}
       onPaste={e => { e.preventDefault(); acceptPaste(e.clipboardData.getData('text/plain'), e.clipboardData.getData('text/html')) }} /></label>
-    <div className="import-footnote"><span>ⓘ {S.sheetImport.privacy}</span><span>{trialQuota ? '试用期导入已用 ' + (p.status.daily_limit - remaining) + ' / ' + p.status.daily_limit + ' 次' : S.sheetImport.remaining(p.studentName, remaining)}</span></div>
+    <div className="import-footnote"><span>ⓘ {S.sheetImport.privacy}</span><span>{S.sheetImport.remaining(p.studentName, remaining)}</span></div>
     {error && <p role="alert">{error}</p>}
-    <footer><button onClick={p.onClose}>{S.common.cancel}</button><button className="primary" onClick={() => void start()} disabled={!(trialQuota && !remaining) && (!sheets.some(s => s.cells.length) || remaining === 0)}>{!trialQuota && remaining === 0 ? S.sheetImport.exhausted : S.sheetImport.start}</button></footer>
+    <footer><button onClick={p.onClose}>{S.common.cancel}</button><button className="primary" onClick={() => void start()} disabled={!sheets.some(s => s.cells.length) || remaining === 0}>{remaining === 0 ? S.sheetImport.exhausted : S.sheetImport.start}</button></footer>
     </>}
     {stage === 'blocks' && outline && <>
       <small>{S.sheetImport.blockHint}</small>
