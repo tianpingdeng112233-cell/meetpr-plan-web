@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>计划工作台 · 框选复制粘贴 · 屏幕稿</title>
+<style>
+:root{
+  --txt:#111827;--sec:#4b5563;--mut:#5c6371;--faint:#9ca3af;
+  --page:#f5f6f8;--card:#fff;--card-bd:#e5e7eb;--line2:#e9ebee;
+  --brick:#f4f4f2;--sel:#fef3c7;--green:#15803d;--green-soft:#dcfce7;
+  --sans:"IBM Plex Sans","PingFang SC","Hiragino Sans GB",system-ui,sans-serif;
+  --mono:"IBM Plex Mono","SF Mono",Menlo,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#e7e9ed;font-family:var(--sans);color:var(--txt);padding:40px 48px 80px}
+h1{font-size:22px;margin:0 0 28px;font-weight:600}
+.board{margin:0 0 56px}
+.board>h2{font:600 15px var(--sans);margin:0 0 12px;display:flex;gap:10px;align-items:baseline}
+.board>h2 b{font:600 13px var(--mono);color:var(--mut)}
+.frame{position:relative;width:1080px;background:var(--page);border-radius:12px;overflow:hidden;box-shadow:0 20px 50px -30px rgb(0 0 0/.45);border:1px solid #d9dce1}
+.top{display:flex;align-items:center;gap:14px;height:56px;padding:0 18px;background:#fff;border-bottom:1px solid var(--card-bd)}
+.logo{font:800 17px/1 var(--sans);letter-spacing:-.5px;background:#111827;color:#fff;padding:5px 7px;border-radius:5px}
+.pill{border:1px solid var(--card-bd);border-radius:10px;padding:7px 12px;font-size:14px;display:flex;gap:6px;align-items:baseline}
+.pill small{color:var(--mut);font-size:12px}
+.top .sp{flex:1}
+.top .save{font-size:12px;color:var(--mut)}
+.top .pub{background:#111827;color:#fff;border-radius:9px;padding:9px 14px;font-size:13px;font-weight:600}
+.grid{padding:14px 16px 22px;display:grid;grid-template-columns:48px repeat(3,1fr);gap:10px;position:relative}
+.colhead{height:30px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--sec)}
+.colhead b{font:600 15px var(--mono);color:var(--txt)}
+.wd{font-size:14px;color:var(--sec);padding-top:10px}
+.cell{position:relative;background:var(--card);border:1px solid var(--card-bd);border-radius:14px;padding:9px 11px;min-height:132px;box-shadow:0 10px 22px -20px rgb(40 40 40/.55)}
+.cell.rest{background:transparent;border:1px dashed #d1d5db;box-shadow:none}
+.cell.blank{box-shadow:none}
+.date{display:flex;justify-content:space-between;margin-bottom:6px;font:11px var(--mono);color:var(--mut);min-height:14px}
+.date i{font-style:normal;letter-spacing:2px;color:var(--faint)}
+.restlbl{display:grid;place-items:center;height:92px;color:var(--mut);font-size:13px;line-height:1.6;text-align:center}
+.restlbl span{display:block;color:var(--faint)}
+.plus{display:grid;place-items:center;height:92px;font-size:23px;color:var(--faint)}
+.brick{display:flex;align-items:center;justify-content:space-between;gap:6px;border:1px solid var(--line2);border-radius:9px;padding:0 8px;margin-bottom:3px;min-height:26px;background:var(--brick);font-size:13px;position:relative}
+.brick>span{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brick code{font:12px/24px var(--mono);white-space:nowrap}
+.brick code em{font-style:normal;color:var(--green);margin-left:4px}
+.brick.aux>span{font-weight:400;color:var(--sec)}
+.brick.sec{margin-top:10px}
+.brick.sec::before{content:"";position:absolute;left:0;right:0;top:-7px;height:1px;background:var(--line2)}
+.brick.done{opacity:1}
+/* states */
+.brick.sel,.cell.daysel .brick{background:var(--sel);border-color:#111827}
+.cell.daysel{background:var(--sel);border-color:#111827;box-shadow:inset 0 0 0 1px #111827}
+.cell.daysel.rest{border-style:solid}
+.ants{position:relative}
+.ants::after{content:"";position:absolute;inset:-2px;border-radius:inherit;pointer-events:none;
+  background:
+   repeating-linear-gradient(90deg,#111827 0 6px,transparent 6px 11px) top/200% 1.5px no-repeat,
+   repeating-linear-gradient(90deg,#111827 0 6px,transparent 6px 11px) bottom/200% 1.5px no-repeat,
+   repeating-linear-gradient(0deg,#111827 0 6px,transparent 6px 11px) left/1.5px 200% no-repeat,
+   repeating-linear-gradient(0deg,#111827 0 6px,transparent 6px 11px) right/1.5px 200% no-repeat;
+  animation:ants 1s linear infinite}
+@keyframes ants{to{background-position:11px 0,-11px 100%,0 -11px,100% 11px}}
+.brick.cut>*,.cell.daycut>*{opacity:.42}
+.cell.daycut{border-color:transparent}
+.brick.cut{border-color:transparent;background:#f4f4f2}
+.brick.target{background:#fff;border-color:#111827;box-shadow:inset 0 0 0 1px #111827}
+/* marquee */
+.marquee{position:absolute;border:1px dashed #111827;background:#fef3c733;pointer-events:none;z-index:5}
+.cursor{position:absolute;width:18px;height:18px;z-index:6}
+/* dialog */
+.dim{position:absolute;inset:56px 0 0 0;background:rgb(17 24 39/.28);z-index:10}
+.dialog{position:absolute;z-index:11;left:50%;top:46%;transform:translate(-50%,-50%);width:380px;background:#fff;border-radius:14px;padding:22px 22px 18px;box-shadow:0 30px 60px -20px rgb(0 0 0/.45)}
+.dialog h3{margin:0 0 8px;font-size:17px}
+.dialog p{margin:0 0 20px;font-size:14px;color:var(--sec);line-height:1.6}
+.dialog .btns{display:flex;justify-content:flex-end;gap:10px}
+.dialog .btns span{padding:9px 16px;border-radius:9px;font-size:14px;border:1px solid var(--card-bd)}
+.dialog .btns .go{background:#111827;color:#fff;border-color:#111827;font-weight:600}
+.toast{position:absolute;z-index:9;right:18px;top:68px;transform:translateX(-50%);background:#111827;color:#fff;font-size:13px;border-radius:10px;padding:9px 14px;display:flex;gap:14px;align-items:center}
+.toast u{text-decoration:none;color:#fde68a;font-weight:600}
+.toast kbd{font:11px var(--mono);color:#9ca3af}
+.pair{display:flex;gap:16px;padding:22px 24px;background:var(--page)}
+.pair figure{margin:0;width:212px}
+.pair figcaption{font-size:13px;color:var(--sec);margin:0 0 10px;display:flex;align-items:center;gap:8px}
+.pair figcaption kbd{font:11px var(--mono);border:1px solid #d1d5db;border-radius:4px;padding:1px 5px;background:#fff;color:var(--txt)}
+.arrow{align-self:center;color:var(--faint);font-size:22px}
+</style>
+</head>
+<body>
+<h1>计划工作台 · 框选复制粘贴</h1>
+<div id="root"></div>
+
+<script>
+// ---- data helpers ----
+const B=(name,sum,f='')=>({name,sum,f});
+const W1={
+ mon:{d:'D1 · 12/21',main:[B('相扑硬拉','4×3 @7.5 · 170'),B('暂停深蹲','3×5 @7 · 120')],aux:[B('早安式','3×8 @7 · 60'),B('悬垂举腿','3×12 · 自重','done')]},
+ tue:{rest:true,d:'12/22'},
+ wed:{d:'D2 · 12/23',main:[B('竞技卧推','4×4 @7.5 · 90'),B('暂停卧推','3×5 @7 · 82.5')],aux:[B('杠铃划船','4×8 @8 · 70')]},
+};
+const W2={
+ mon:{d:'D1 · 12/28',main:[B('相扑硬拉','4×3 @8 · 175'),B('暂停深蹲','3×5 @7.5 · 122.5')],aux:[B('早安式','3×8 @7.5 · 62.5'),B('悬垂举腿','3×12 · 自重')]},
+ tue:{rest:true,d:'12/29'},
+ wed:{d:'D2 · 12/30',main:[B('竞技卧推','4×4 @8 · 92.5'),B('暂停卧推','3×5 @7.5 · 85')],aux:[B('杠铃划船','4×8 @8 · 72.5')]},
+};
+const W3={
+ mon:{d:'D1 · 1/4',main:[B('相扑硬拉','4×3 @8.5 · 180'),B('暂停深蹲','3×5 @8 · 125')],aux:[B('哑铃罗马尼亚硬拉','3×10 @8 · 40'),B('悬垂举腿','3×12 · 自重')]},
+ tue:{d:'D2 · 1/5',main:[B('竞技深蹲','4×4 @8 · 140')],aux:[B('腿举','3×12 @8 · 190')]},
+ wed:{d:'D3 · 1/6',main:[B('窄握卧推','4×6 @8 · 77.5')],aux:[B('哑铃飞鸟','3×12 @8 · 14'),B('面拉','3×15 · 20')]},
+};
+const clone=o=>JSON.parse(JSON.stringify(o));
+const WEEKS=[['W1','12/21'],['W2','12/28'],['W3','1/4']];
+const ROWS=[['mon','周一'],['tue','周二'],['wed','周三']];
+
+function brick(b,cls){
+  const st=b.f.split(' ').filter(Boolean);
+  const done=st.includes('done');
+  const extra=st.filter(s=>s!=='done').map(s=>s==='cut'?'cut ants':s).join(' ');
+  return `<div class="brick ${cls} ${extra}"><span>${b.name}</span><code>${b.sum}${done?'<em>✓</em>':''}</code></div>`;
+}
+function cell(day,id){
+  if(!day) return `<div class="cell blank" id="${id}"><div class="date"><span></span><i>···</i></div><div class="plus">+</div></div>`;
+  const c=day.cls||'';
+  const ants=c.includes('daycut')?' ants':'';
+  if(day.rest) return `<div class="cell rest ${c}${ants}" id="${id}"><div class="date"><span>${day.d}</span><i>···</i></div><div class="restlbl"><div><span>—</span>休息日</div></div></div>`;
+  if(day.blank) return `<div class="cell blank ${c}${ants}" id="${id}"><div class="date"><span>${day.d}</span><i>···</i></div><div class="plus">+</div></div>`;
+  const m=day.main.map(b=>brick(b,'')).join('');
+  const a=day.aux.map((b,i)=>brick(b,'aux'+(i===0&&day.main.length?' sec':''))).join('');
+  return `<div class="cell ${c}${ants}" id="${id}"><div class="date"><span>${day.d}</span><i>···</i></div>${m}${a}</div>`;
+}
+function frame(weeks,extra=''){
+  let g=`<div></div>`+WEEKS.map(([w,d])=>`<div class="colhead"><b>${w}</b>${d}</div>`).join('');
+  ROWS.forEach(([k,lbl])=>{
+    g+=`<div class="wd">${lbl}</div>`+weeks.map((w,i)=>cell(w[k],`${WEEKS[i][0]}-${k}`)).join('');
+  });
+  return `<div class="frame">
+   <div class="top"><span class="logo">MEETPR</span><span class="pill"><small>学员</small>许诺</span><span class="pill"><small>周期</small>冬季力量期 · 6 周</span><span class="sp"></span><span class="save">● 草稿 · 已自动保存</span><span class="pub">发布给学员</span></div>
+   <div class="grid">${g}</div>${extra}</div>`;
+}
+function board(n,title,html){return `<section class="board"><h2><b>${n}</b>${title}</h2>${html}</section>`}
+
+// ① 框选中：从空白处拉框，周一只框到辅助项（按动作），周二休息日、周三整天框满（按整天）
+const s1=clone(W1);
+s1.mon.aux.forEach(b=>b.f+=' sel');
+s1.tue.cls='daysel';
+s1.wed.cls='daysel';
+const cursorSvg=`<svg class="cursor" viewBox="0 0 18 18"><path d="M2 1l13 7-6 1.6L6.4 16z" fill="#111827" stroke="#fff" stroke-width="1.2"/></svg>`;
+
+// ② 剪切后：被剪的动作虚线跑马、变淡；学员已打卡的悬垂举腿不参与剪切
+const s2=clone(W1);
+s2.mon.aux[0].f+=' cut';
+s2.tue.cls='daycut';
+s2.wed.cls='daycut';
+
+// ③ 粘贴前：点中 W3 周一的「哑铃罗马尼亚硬拉」后 ⌘V，周二周三要被整天覆盖，先确认
+const s3w1=clone(s2); const s3=clone(W3);
+s3.mon.aux[0].f+=' target';
+
+// ④ 粘贴后：周一替换了选中块；周二变休息日；周三换成 W1 周三；原处清空，已打卡的留下
+const a1=clone(W1);
+a1.mon.aux=[a1.mon.aux[1]];
+a1.wed={blank:true,d:'D2 · 12/23'};
+const a3=clone(W3);
+a3.mon.aux=[B('早安式','3×8 @7 · 60','sel'),a3.mon.aux[1]];
+a3.tue={rest:true,d:'1/5',cls:'daysel'};
+a3.wed=clone(W1.wed); a3.wed.d='D2 · 1/6'; a3.wed.cls='daysel';
+a3.mon.d='D1 · 1/4';
+
+// ⑤ 替换 vs 追加（只看 W3 周一）
+const before=clone(W3.mon); before.aux[0].f='target';
+const rep=clone(W3.mon); rep.aux=[B('早安式','3×8 @7 · 60','sel'),rep.aux[1]];
+const app=clone(W3.mon); app.aux=[...app.aux,B('早安式','3×8 @7 · 60','sel')];
+const dayOnly=clone(W3.mon); dayOnly.cls='daysel-lite';
+
+const html=[
+ board('①','框选中',frame([s1,W2,W3],`<div class="marquee" id="mq"></div>${cursorSvg.replace('class="cursor"','class="cursor" id="cur"')}`)),
+ board('②','剪切后',frame([s2,W2,W3])),
+ board('③','粘贴到 W3：整天覆盖前确认',frame([s3w1,W2,s3],`<div class="dim"></div><div class="dialog"><h3>覆盖 W3 周二、周三？</h3><p>这两天原有的 5 个动作会被换掉。</p><div class="btns"><span>取消</span><span class="go">覆盖</span></div></div>`)),
+ board('④','粘贴后',frame([a1,W2,a3],`<div class="toast">已粘贴 <u>撤销</u><kbd>⌘Z</kbd></div>`)),
+ board('⑤','W3 周一：选中块粘贴＝替换，只点那天＝贴到末尾',`<div class="frame"><div class="pair">
+   <figure><figcaption>选中「哑铃罗马尼亚硬拉」<kbd>⌘V</kbd></figcaption>${cell(before,'p1')}</figure>
+   <div class="arrow">→</div>
+   <figure><figcaption>替换</figcaption>${cell(rep,'p2')}</figure>
+   <div style="width:1px;background:#d9dce1;margin:0 4px"></div>
+   <figure><figcaption>只点周一<kbd>⌘V</kbd></figcaption>${cell(Object.assign(clone(W3.mon),{cls:'dayfocus'}),'p3')}</figure>
+   <div class="arrow">→</div>
+   <figure><figcaption>贴到辅助项末尾</figcaption>${cell(app,'p4')}</figure>
+ </div></div>`),
+].join('');
+document.getElementById('root').innerHTML=html;
+
+// 只点那天：日卡黑框（现网单选天的样子）
+document.querySelectorAll('.dayfocus').forEach(e=>{e.style.borderColor='#111827';e.style.boxShadow='inset 0 0 0 1px #111827'});
+
+// 放跑马框：从 W1 周一左侧空白起，框住周一辅助项到周三整天
+function placeMarquee(){
+  const mq=document.getElementById('mq'),cur=document.getElementById('cur');
+  const fr=mq.parentElement.getBoundingClientRect();
+  const mon=document.querySelector('#W1-mon .brick.aux').getBoundingClientRect();
+  const wed=document.querySelectorAll('#W1-wed')[0].getBoundingClientRect();
+  const x0=mon.left-fr.left-30, y0=mon.top-fr.top-6;
+  const x1=wed.right-fr.left+5, y1=wed.bottom-fr.top+8;
+  Object.assign(mq.style,{left:x0+'px',top:y0+'px',width:(x1-x0)+'px',height:(y1-y0)+'px'});
+  Object.assign(cur.style,{left:(x1-4)+'px',top:(y1-4)+'px'});
+}
+placeMarquee();
+</script>
+</body>
+</html>
