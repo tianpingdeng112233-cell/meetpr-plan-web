@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   absoluteDayIndex,
+  movePlanCell,
   applyPlanDayPlacements,
   planDayFromAbsoluteIndex,
   planDayKey,
@@ -44,6 +45,20 @@ function week31(): Week {
 }
 
 describe('plan cell selection model', () => {
+  it('moves by row within the same day and preserves the original cell at either boundary', () => {
+    const week = week31()
+    week.days[0].rows[1].name = ''
+    const first = { weekNumber: 31, dow: 0, rowId: 'a1', field: 'sets' } as const
+    const blank = { weekNumber: 31, dow: 0, rowId: 'a2', field: 'name' } as const
+    const last = { weekNumber: 31, dow: 2, rowId: 'b1', field: 'weight', setIndex: 0 } as const
+    expect(movePlanCell([week], first, 'nextRow')).toEqual(blank)
+    expect(movePlanCell([week], blank, 'nextRow')).toEqual(blank)
+    expect(movePlanCell([week], last, 'previousRow')).toEqual(last)
+    expect(movePlanCell([week], blank, 'previousRow')).toEqual(first)
+    expect(movePlanCell([week], last, 'nextRow')).toEqual(last)
+    expect(movePlanCell([week], null, 'nextRow')).toBeNull()
+  })
+
   it('keeps cell references positional while labels use continuous training-day ordinals', () => {
     const weeks = [week31()]
     expect(resolvePlanCell(weeks, {

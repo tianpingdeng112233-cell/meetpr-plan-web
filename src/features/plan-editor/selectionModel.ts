@@ -32,7 +32,7 @@ export interface PlanCellInfo {
   row: ExerciseRow
 }
 
-export type PlanCellMove = 'next' | 'previous' | 'up' | 'down'
+export type PlanCellMove = 'next' | 'previous' | 'nextRow' | 'previousRow' | 'up' | 'down'
 
 export type RowDisplayTier = 'main' | 'aux'
 
@@ -127,13 +127,20 @@ export function orderRowsForDisplay<T>(
   return [...main, ...aux]
 }
 
-export function samePlanCell(
+export function samePlanRow(
   left: PlanCellSelection | null,
   right: PlanCellSelection | null,
 ): boolean {
   return left?.weekNumber === right?.weekNumber
     && left?.dow === right?.dow
     && left?.rowId === right?.rowId
+}
+
+export function samePlanCell(
+  left: PlanCellSelection | null,
+  right: PlanCellSelection | null,
+): boolean {
+  return samePlanRow(left, right)
     && left?.field === right?.field
     && left?.setIndex === right?.setIndex
 }
@@ -205,6 +212,18 @@ export function movePlanCell(
   move: PlanCellMove,
   editingWeights?: ReadonlyMap<string, EmptyWeightChoice>,
 ): PlanCellSelection | null {
+  if (move === 'nextRow' || move === 'previousRow') {
+    // The editor supplies display order. Sets is always the first numeric
+    // field, even for an exercise with no prescribed sets yet.
+    if (!current) return null
+    const { weekNumber, dow, rowId } = current
+    const rows = weeks.find(week => week.num === weekNumber)?.days.find(day => day.dow === dow)?.rows
+    if (!rows) return current
+    const index = rows.findIndex(row => row.id === rowId)
+    if (index < 0) return current
+    const next = rows[index + (move === 'nextRow' ? 1 : -1)]
+    return next ? { weekNumber, dow, rowId: next.id, field: next.name.trim() ? 'sets' : 'name' } : current
+  }
   const cells = listPlanCells(weeks, editingWeights)
   if (cells.length === 0) return null
   if (!current) return move === 'previous' || move === 'up' ? cells[cells.length - 1] : cells[0]

@@ -88,8 +88,10 @@ import {
   placePlanDayOffsets,
   planCellKey,
   resolvePlanCell,
+  samePlanRow,
   type PlanDayTarget,
   type PlanCellField,
+  type PlanCellMove,
   type PlanCellSelection,
 } from './selectionModel'
 import { useGlobalKeyboardHandler } from '../workspace/globalKeyboard'
@@ -438,6 +440,37 @@ export function replaceUnlockedRows(day: DayCol, sourceRows: ExerciseRow[], pref
     rows,
     releasedSortOrders: [...released].sort((a, b) => a - b),
   }
+}
+
+function findPlanCell(grid: HTMLElement | null, selection: PlanCellSelection) {
+  const key = planCellKey(selection)
+  return [...(grid?.querySelectorAll<HTMLElement>('[data-plan-cell-key]') ?? [])]
+    .find(cell => cell.dataset.planCellKey === key)
+}
+
+function focusNameEnd(input: HTMLInputElement) {
+  input.focus()
+  input.setSelectionRange(input.value.length, input.value.length)
+}
+
+function moveRowInput(cell: HTMLElement, direction: 1 | -1) {
+  const row = cell.closest('.exrow')
+  if (!row) return
+  // ArrowDown can select a disabled reps cell and leave focus on the document.
+  // A disabled input or mode selector can be the origin, never a destination.
+  const target = cell.matches('input, select, button') ? cell : cell.querySelector('input, select')
+  if (!(target instanceof HTMLElement)) return
+  // Six-set bands interleave intensity and weight in the DOM. Read each field
+  // across all bands before advancing, including both ends of a range.
+  const inputs = ['name', 'sets', 'reps', 'int', 'weight'].flatMap(field =>
+    [...row.querySelectorAll<HTMLElement>(`[data-c="${field}"] :is(input, select, button)`)]
+      .filter(control => control === target || (control instanceof HTMLInputElement && !control.disabled)))
+  const index = inputs.indexOf(target)
+  if (index < 0) return
+  const next = inputs[index + direction]
+  if (!(next instanceof HTMLInputElement)) return
+  if (next.closest('[data-c="name"]')) focusNameEnd(next)
+  else next.focus()
 }
 
 export function PlanEditor(props: PlanEditorProps) {
@@ -1804,7 +1837,18 @@ export function PlanEditor(props: PlanEditorProps) {
     setPop((p) => ({ ...p, visible: false }))
   }
 
+  // Changing tier can remount the row. Consume the pick when the popover
+  // closes, even if the binding didn't change weeks.
+  const pickedName = useRef<PlanCellSelection | null>(null)
+  useLayoutEffect(() => {
+    if (!pickedName.current) return
+    const input = findPlanCell(weeksRef.current, pickedName.current)?.querySelector('input')
+    pickedName.current = null
+    if (input) focusNameEnd(input)
+  }, [pop.visible])
+
   const onPickHit = (hit: ExerciseHit) => {
+    pickedName.current = { weekNumber: pop.wnum, dow: pop.dow, rowId: pop.rowId, field: 'name' }
     props.exerciseIndex?.bump(hit.id)
     bindRowAt({ wnum: pop.wnum, dow: pop.dow, rowId: pop.rowId }, hit.id, hit.name, false, null, hit.name_en)
     setPop((p) => ({ ...p, visible: false }))
@@ -1893,11 +1937,11 @@ export function PlanEditor(props: PlanEditorProps) {
       return
     }
     if (event.key !== 'Enter' && event.key !== 'Tab') return
+    event.preventDefault()
     const selectedIndex = Math.min(activeIndex, selectableCount - 1)
     const hit = hits[selectedIndex]
     if (hit) onPickHit(hit)
     else if (props.onCreateExercise && selectedIndex === hits.length) void onCreateCustom(pop.query.trim())
-    if (event.key === 'Enter') event.preventDefault()
   }
 
   const patchSelDay = (updater: (d: DayCol) => DayCol) => {
@@ -2179,9 +2223,17 @@ export function PlanEditor(props: PlanEditorProps) {
     setStatusText(S.editor.redone)
   }, [restoreHistoryDayDeletions])
 
-  const moveCellSelection = (move: 'next' | 'previous' | 'up' | 'down') => {
-    const next = movePlanCell(latestDisplayWeeks.current, cellSelection, move, editingWeights)
+  const moveCellSelection = (move: PlanCellMove, current = cellSelection) => {
+    const next = movePlanCell(latestDisplayWeeks.current, current, move, editingWeights)
     if (!next) return
+    if ((move === 'next' || move === 'previous') && !samePlanRow(next, current)) return
+    if (move === 'nextRow' || move === 'previousRow') {
+      if (samePlanRow(next, current)) return
+      // Commit drafts only when Tab actually leaves the row.
+      if (document.activeElement instanceof HTMLElement && document.activeElement.closest('[data-plan-cell-key]')) {
+        document.activeElement.blur()
+      }
+    }
     if (visibleWeekRef.current !== next.weekNumber) {
       setVisibleWeek(next.weekNumber)
       window.requestAnimationFrame(() => {
@@ -2197,9 +2249,7 @@ export function PlanEditor(props: PlanEditorProps) {
     setCellSelection(next)
     setPop((current) => ({ ...current, visible: false }))
     window.setTimeout(() => {
-      const key = planCellKey(next)
-      const cell = [...(weeksRef.current?.querySelectorAll<HTMLElement>('[data-plan-cell-key]') ?? [])]
-        .find((candidate) => candidate.dataset.planCellKey === key)
+      const cell = findPlanCell(weeksRef.current, next)
       if (!cell) return
       cell.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
       if (readOnly) return
@@ -2316,11 +2366,11 @@ export function PlanEditor(props: PlanEditorProps) {
       return false
     }
 
+    const horizontal = e.key === 'ArrowLeft' || e.key === 'ArrowRight'
     const navigation = !mod && !e.altKey && (
       e.key === 'Tab'
       || e.key === 'Enter'
-      || e.key === 'ArrowLeft'
-      || e.key === 'ArrowRight'
+      || horizontal
       || e.key === 'ArrowUp'
       || e.key === 'ArrowDown'
     )
@@ -2331,17 +2381,37 @@ export function PlanEditor(props: PlanEditorProps) {
       && (e.key === 'Enter' || e.key === 'ArrowUp' || e.key === 'ArrowDown')
     ) return false
     if ((e.key === 'Tab' || e.key === 'Enter') && target?.closest('.block-week-label.shows-copy')) return false
-    if (navigation && (!editable || gridInput)) {
+    const row = navigation && target?.closest<HTMLElement>('.exrow[data-rowid]')
+    const rowControl = row && (gridInput || target?.closest('[data-c="int"], [data-c="weight"]'))
+    if (navigation && horizontal && (!editable || rowControl)) {
+      if (target instanceof HTMLInputElement && target.closest('[data-c="name"]')
+        && (e.key === 'ArrowLeft' || e.shiftKey || target.selectionStart !== target.value.length
+          || target.selectionEnd !== target.value.length)) return true
       e.preventDefault()
-      // Blurring is the existing commit boundary for set-count drafts and name
-      // auto-binding. It also lets GuardedInput finish through its normal
-      // onChange/composition path before selection moves.
-      if (gridInput && document.activeElement instanceof HTMLElement) document.activeElement.blur()
-      if (e.key === 'Tab') moveCellSelection(e.shiftKey ? 'previous' : 'next')
-      else if (e.key === 'ArrowLeft') moveCellSelection('previous')
-      else if (e.key === 'ArrowRight') moveCellSelection('next')
-      else if (e.key === 'ArrowUp') moveCellSelection('up')
-      else moveCellSelection('down')
+      const cell = rowControl ? target : cellSelection && findPlanCell(weeksRef.current, cellSelection)
+      if (readOnly || cell?.closest('[data-locked="true"]') || (!cell && resolvePlanCell(displayWeeks, cellSelection)?.row.hasLogs)) {
+        // A locked row keeps its inspection outline even for hidden controls.
+        moveCellSelection(e.key === 'ArrowRight' ? 'next' : 'previous')
+      } else if (cell) {
+        moveRowInput(cell, e.key === 'ArrowRight' ? 1 : -1)
+      }
+      setPop(current => current.visible ? { ...current, visible: false } : current)
+      return true
+    }
+    if (navigation && (!editable || gridInput || (e.key === 'Tab' && rowControl))) {
+      e.preventDefault()
+      if (e.key === 'Tab') {
+        // Mode selectors may receive focus without selecting a plan cell.
+        const rowId = row && row.dataset.rowid
+        const focusedRow = rowId && editingDay
+          ? { weekNumber: editingDay.wnum, dow: editingDay.dow, rowId, field: 'name' as const }
+          : cellSelection
+        const origin = samePlanRow(focusedRow, cellSelection) ? cellSelection : focusedRow
+        moveCellSelection(e.shiftKey ? 'previousRow' : 'nextRow', origin)
+      } else {
+        if (gridInput && document.activeElement instanceof HTMLElement) document.activeElement.blur()
+        moveCellSelection(e.key === 'ArrowUp' ? 'up' : 'down')
+      }
       return true
     }
 

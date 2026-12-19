@@ -2,6 +2,7 @@ import { openBlockDay } from './blockGridTestUtils'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ExerciseIndex } from './exerciseIndex'
 import { PlanEditor } from './PlanEditor'
 import type { DayCol, ExerciseRow, Week } from './types'
 
@@ -76,6 +77,19 @@ function keyboardWeek(): Week {
 function setInput(input: HTMLInputElement, value: string): void {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value)
   input.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+async function press(key: string, shiftKey = false) {
+  const event = new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true })
+  act(() => { document.activeElement!.dispatchEvent(event) })
+  await act(async () => { await new Promise(resolve => window.setTimeout(resolve, 0)) })
+  return event
+}
+
+function expectNameEnd(input: HTMLInputElement) {
+  expect(document.activeElement).toBe(input)
+  expect(input.selectionStart).toBe(input.value.length)
+  expect(input.selectionEnd).toBe(input.value.length)
 }
 
 describe('plan editor cell selection UI', () => {
@@ -168,40 +182,226 @@ describe('plan editor cell selection UI', () => {
     expect(host.querySelector('.plan-formula-bar')).toBeNull()
   })
 
-  it('moves through the Tab chain, wraps to the next row, and keeps Enter in the same column', async () => {
-    await act(async () => {
-      root.render(
-        <PlanEditor key="mutable" initialWeeks={[keyboardWeek()]} weeksCount={1} studentName="学员" planName="计划" />,
-      )
-    })
-    openBlockDay(host, 31)
-    const firstName = host.querySelector<HTMLInputElement>('[data-rowid="squat-first"] [data-plan-cell="name"] input')!
-    await act(async () => { firstName.focus() })
+  function open(weeks: Week[], exerciseIndex?: ExerciseIndex) {
+    act(() => root.render(<PlanEditor initialWeeks={weeks} weeksCount={weeks.length}
+      studentName="学员" planName="计划" exerciseIndex={exerciseIndex} />))
+    openBlockDay(host, weeks[0].num)
+  }
 
-    for (const expected of ['sets', 'reps', 'intensity', 'weight', 'weight', 'weight', 'name']) {
-      await act(async () => {
-        document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', {
-          key: 'Tab',
-          bubbles: true,
-          cancelable: true,
-        }))
-        await new Promise((resolve) => window.setTimeout(resolve, 0))
-      })
-      expect(host.querySelector('.plan-cell-selected')?.getAttribute('data-plan-cell')).toBe(expected)
+  function input(rowId: string, field: string, index = 0) {
+    return host.querySelectorAll<HTMLInputElement>(`[data-rowid="${rowId}"] [data-c="${field}"] input`)[index]
+  }
+
+  it('walks sets, reps, intensity and weight, stopping at the last number', async () => {
+    const plan = week()
+    plan.days[0].rows[0].intensity = { mode: 'rpe', value: '7', high: '' }
+    open([plan, week(32)])
+    act(() => input('squat-31', 'sets').focus())
+    for (const field of ['reps', 'int', 'weight', 'weight']) {
+      expect((await press('ArrowRight')).defaultPrevented).toBe(true)
+      expect(document.activeElement).toBe(input('squat-31', field))
     }
-    expect(host.querySelector('.plan-cell-selected')?.closest('[data-rowid]')?.getAttribute('data-rowid')).toBe('squat-second')
+  })
 
-    await act(async () => {
-      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', {
-        key: 'Tab',
-        shiftKey: true,
-        bubbles: true,
-        cancelable: true,
-      }))
-      await new Promise((resolve) => window.setTimeout(resolve, 0))
-    })
-    expect(host.querySelector('.plan-cell-selected')?.closest('[data-rowid]')?.getAttribute('data-rowid')).toBe('squat-first')
-    expect(host.querySelector('.plan-cell-selected')?.getAttribute('data-set-index')).toBe('2')
+  it('stops at intensity when the weight cell only has a dropdown', async () => {
+    const plan = keyboardWeek()
+    const first = plan.days[0].rows[0]
+    first.intensity = { mode: 'rpe', value: '7', high: '' }
+    first.boxes = first.boxes.map(() => ({ val: '', empty: true }))
+    first.weightMode = 'per_set'
+    open([plan])
+    expect(host.querySelector<HTMLSelectElement>('[data-rowid="squat-first"] [data-c="weight"] select')?.value).toBe('none')
+    const intensity = input('squat-first', 'int')
+    act(() => intensity.focus())
+    await press('ArrowRight')
+    expect(document.activeElement).toBe(intensity)
+  })
+
+  it('visits all per-set intensities before weights, including across six-set bands', async () => {
+    const plan = keyboardWeek()
+    const first = plan.days[0].rows[0]
+    first.intensity = { mode: 'rpe', value: '7', high: '' }
+    first.intensityMode = 'per_set'
+    first.boxes = Array.from({ length: 7 }, (_, i) => ({ val: String(120 + i), empty: false }))
+    first.intensityBoxes = first.boxes.map(() => ({ val: '7', empty: false }))
+    open([plan])
+    act(() => input(first.id, 'reps').focus())
+    for (const field of ['int', 'weight']) {
+      for (let i = 0; i < 7; i++) {
+        await press('ArrowRight')
+        expect(document.activeElement).toBe(input(first.id, field, i))
+      }
+    }
+    await press('ArrowRight')
+    expect(document.activeElement).toBe(input(first.id, 'weight', 6))
+    await press('ArrowLeft')
+    expect(document.activeElement).toBe(input(first.id, 'weight', 5))
+  })
+
+  it('skips the intensity dropdown in both directions', async () => {
+    open([keyboardWeek()])
+    const reps = input('squat-first', 'reps')
+    act(() => reps.focus())
+    await press('ArrowRight')
+    expect(document.activeElement).toBe(input('squat-first', 'weight'))
+    await press('ArrowLeft')
+    expect(document.activeElement).toBe(reps)
+  })
+
+  it('skips disabled reps and walks both weight range inputs without visiting the toggle', async () => {
+    const plan = keyboardWeek()
+    const first = plan.days[0].rows[0]
+    first.intensity = { mode: 'weight_range', value: '120', high: '130' }
+    open([plan])
+    act(() => host.querySelector<HTMLButtonElement>('.reps-failure-toggle')!.click())
+    expect(input(first.id, 'reps').disabled).toBe(true)
+    act(() => input(first.id, 'sets').focus())
+    await press('ArrowRight')
+    expect(document.activeElement).toBe(input(first.id, 'weight', 0))
+    await press('ArrowRight')
+    expect(document.activeElement).toBe(input(first.id, 'weight', 1))
+    await press('ArrowLeft')
+    expect(document.activeElement).toBe(input(first.id, 'weight', 0))
+  })
+
+  it('continues from a disabled reps selection after ArrowDown without landing on the intensity dropdown', async () => {
+    open([keyboardWeek()])
+    act(() => host.querySelector<HTMLButtonElement>('[data-rowid="squat-second"] .reps-failure-toggle')!.click())
+    act(() => input('squat-first', 'reps').focus())
+    await press('ArrowDown')
+    expect(input('squat-second', 'reps').closest('.plan-cell-selected')).not.toBeNull()
+    await press('ArrowRight')
+    expect(document.activeElement).toBe(input('squat-second', 'weight'))
+  })
+
+  it('leaves name editing to the browser until Right at a collapsed end, and returns there from sets', async () => {
+    open([keyboardWeek()])
+    const name = input('squat-second', 'name')
+    act(() => name.focus())
+    name.setSelectionRange(1, 1)
+    // jsdom does not perform native caret movement. Check that the browser receives the keys.
+    expect((await press('ArrowLeft')).defaultPrevented).toBe(false)
+    expect((await press('ArrowRight')).defaultPrevented).toBe(false)
+    name.setSelectionRange(1, name.value.length)
+    expect((await press('ArrowRight')).defaultPrevented).toBe(false)
+    expect(document.activeElement).toBe(name)
+    name.setSelectionRange(name.value.length, name.value.length)
+    await press('ArrowRight')
+    expect(document.activeElement).toBe(input('squat-second', 'sets'))
+    name.setSelectionRange(0, 0)
+    await press('ArrowLeft')
+    expectNameEnd(name)
+    expect((await press('ArrowLeft')).defaultPrevented).toBe(false)
+    expect(document.activeElement).toBe(name)
+  })
+
+  it('tabs in display order across sections, landing on names only for blank rows', async () => {
+    const plan = keyboardWeek()
+    const [main, aux] = plan.days[0].rows
+    aux.isMain = false
+    const blank = { ...aux, id: 'blank', name: '', exerciseId: null, ku: false }
+    plan.days[0].rows = [aux, main, blank, { ...aux, id: 'last' }]
+    open([plan])
+    act(() => input(main.id, 'weight', 1).focus())
+    await press('Tab')
+    expect(document.activeElement).toBe(input(aux.id, 'sets'))
+    await press('Tab')
+    expect(document.activeElement).toBe(input('blank', 'name'))
+    await press('Tab')
+    expect(document.activeElement).toBe(input('last', 'sets'))
+    await press('Tab', true)
+    expect(document.activeElement).toBe(input('blank', 'name'))
+    await press('Tab', true)
+    expect(document.activeElement).toBe(input(aux.id, 'sets'))
+    await press('Tab', true)
+    expect(document.activeElement).toBe(input(main.id, 'sets'))
+  })
+
+  it.each([false, true])('keeps the same day card and focused cell at the day boundary (shift=%s)', async shift => {
+    const plan = week()
+    plan.days[2].rest = false
+    plan.days[2].rows = [{ ...row(), id: 'middle' }]
+    open([plan, week(32)])
+    const day = openBlockDay(host, 31, 2)
+    const weight = input('middle', 'weight')
+    act(() => weight.focus())
+    const blur = vi.fn()
+    weight.addEventListener('blur', blur)
+    expect((await press('Tab', shift)).defaultPrevented).toBe(true)
+    expect(host.querySelector('.is-editing')).toBe(day)
+    expect(document.activeElement).toBe(weight)
+    expect(blur).not.toHaveBeenCalled()
+  })
+
+  function pressIndex(tier: 'main_lift_variation' | 'accessory') {
+    return new ExerciseIndex([{
+      id: 'press', name: '测试推举', name_en: null, exercise_type: tier, main_lift_family: null,
+      is_competition_lift: false, muscle_groups: ['core'], equipment: ['bodyweight'],
+      movement_pattern: ['other'], competition_stance: null, created_by_coach_id: null,
+      created_at: '2026-01-01T00:00:00Z',
+    }])
+  }
+
+  it.each([
+    ['mouse', 'main_lift_variation'],
+    ['Enter', 'main_lift_variation'],
+    ['Enter', 'accessory'],
+    ['Tab', 'main_lift_variation'],
+    ['Tab', 'accessory'],
+  ] as const)('keeps the name caret at the end after picking with %s (%s)', async (method, tier) => {
+    open([keyboardWeek()], pressIndex(tier))
+    const name = input('squat-first', 'name')
+    act(() => { name.focus(); setInput(name, '测试推举') })
+    name.setSelectionRange(1, 1)
+    const option = host.querySelector('[data-popover] [role="option"]')!
+    expect(option.textContent).toContain('测试推举')
+    if (method !== 'mouse') expect((await press(method)).defaultPrevented).toBe(true)
+    else act(() => { option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })) })
+    const bound = input('squat-first', 'name')
+    expect(bound.closest('.exrow')!.classList.contains('aux')).toBe(tier === 'accessory')
+    expect(bound.parentElement!.querySelector('.bound')).not.toBeNull()
+    expect(host.querySelector('[data-popover]')).toBeNull()
+    expectNameEnd(bound)
+    if (method === 'Tab' && tier === 'main_lift_variation') {
+      await press('Tab')
+      expect(document.activeElement).toBe(input('squat-second', 'sets'))
+    }
+  })
+
+  it('does not reclaim focus on a later edit after a pick with no plan change', () => {
+    const plan = keyboardWeek()
+    Object.assign(plan.days[0].rows[0], { exerciseId: 'press', name: '测试推举' })
+    const props = { initialWeeks: [plan], weeksCount: 1, studentName: '学员', planName: '计划',
+      exerciseIndex: pressIndex('main_lift_variation') }
+    act(() => root.render(<PlanEditor {...props} />))
+    openBlockDay(host, 31)
+    const name = input('squat-first', 'name')
+    act(() => { name.focus(); setInput(name, '推举') })
+    // Undo restores the original binding while its suggestion is still open.
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true })) })
+    expect(name.value).toBe('测试推举')
+    expect(name.parentElement!.querySelector('.bound')).not.toBeNull()
+    // A read-only transition makes accepting the same hit a true no-op.
+    act(() => root.render(<PlanEditor {...props} readOnly />))
+    const option = host.querySelector('[data-popover] [role="option"]')!
+    expect(option.textContent).toContain('测试推举')
+    act(() => { option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })) })
+    expect(host.querySelector('[data-popover]')).toBeNull()
+    act(() => root.render(<PlanEditor {...props} />))
+    const reps = input('squat-second', 'reps')
+    act(() => reps.focus())
+    act(() => setInput(reps, '6'))
+    expect(reps.value).toBe('6')
+    expect(document.activeElement).toBe(reps)
+  })
+
+  it('tabs from the name to the next row and keeps Enter in the same column', async () => {
+    open([keyboardWeek()])
+    act(() => input('squat-first', 'name').focus())
+    await press('Tab')
+    expect(document.activeElement).toBe(input('squat-second', 'sets'))
+    await press('Tab', true)
+    expect(document.activeElement).toBe(input('squat-first', 'sets'))
 
     const firstStrength = host.querySelector<HTMLInputElement>('[data-rowid="squat-first"] [data-set-index="0"]')!
     await act(async () => { firstStrength.focus() })
@@ -213,22 +413,23 @@ describe('plan editor cell selection UI', () => {
     expect(host.querySelector('.plan-cell-selected')?.getAttribute('data-set-index')).toBe('0')
   })
 
-  it('traverses an empty legacy per-set weight as one visible dropdown', async () => {
-    const weeks = [keyboardWeek()]
-    const first = weeks[0].days[0].rows[0]
+  it('tabs from an intensity dropdown straight to the next row even with empty legacy weights', async () => {
+    const plan = keyboardWeek()
+    const first = plan.days[0].rows[0]
     first.boxes = first.boxes.map(() => ({ val: '', empty: true }))
     first.weightMode = 'per_set'
-    act(() => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="学员" planName="计划" />))
-    const card = openBlockDay(host, 31)
-    const tab = async () => act(async () => {
-      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
-      await new Promise(resolve => window.setTimeout(resolve, 0))
-    })
-    act(() => card.querySelector<HTMLSelectElement>('[data-c="int"] select')!.focus())
-    await tab()
-    expect(document.activeElement).toBe(card.querySelector('[data-c="weight"] select'))
-    await tab()
-    expect(document.activeElement).toBe(card.querySelector('[data-rowid="squat-second"] [data-c="name"] input'))
+    open([plan])
+    act(() => host.querySelector<HTMLSelectElement>('[data-c="int"] select')!.focus())
+    await press('Tab')
+    expect(document.activeElement).toBe(input('squat-second', 'sets'))
+  })
+
+  it('tabs from the focused weight mode even if the last selected cell was on another row', async () => {
+    open([keyboardWeek()])
+    act(() => input('squat-second', 'reps').focus())
+    act(() => host.querySelector<HTMLSelectElement>('[data-rowid="squat-first"] [data-c="weight"] select')!.focus())
+    await press('Tab')
+    expect(document.activeElement).toBe(input('squat-second', 'sets'))
   })
 
   it('commits a set-count draft through blur before Tab moves', async () => {
@@ -247,7 +448,7 @@ describe('plan editor cell selection UI', () => {
       await new Promise((resolve) => window.setTimeout(resolve, 0))
     })
     expect(host.querySelector<HTMLInputElement>('[data-rowid="squat-first"] [data-plan-cell="sets"] input')?.value).toBe('')
-    expect(host.querySelector('.plan-cell-selected')?.getAttribute('data-plan-cell')).toBe('reps')
+    expect(document.activeElement).toBe(input('squat-second', 'sets'))
   })
 
   it('fills per-set weights with ⌘D and refuses mutation in read-only plans', async () => {
