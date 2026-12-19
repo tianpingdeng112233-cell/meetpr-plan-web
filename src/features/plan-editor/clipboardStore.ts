@@ -1,8 +1,10 @@
 import type { DayCol, ExerciseRow } from './types'
 
+export interface ClipboardDay { offset: number; partial?: boolean; rows: ExerciseRow[]; dayType?: DayCol['dayType'] }
+
 export type EditorClipboard = { text: string } & (
   | { kind: 'row' | 'day'; rows: ExerciseRow[]; dayType?: DayCol['dayType'] }
-  | { kind: 'days'; days: { offset: number; rows: ExerciseRow[]; dayType?: DayCol['dayType'] }[] }
+  | { kind: 'days'; days: ClipboardDay[] }
 )
 
 const STORAGE_KEY = 'meetpr.planEditor.clipboard'
@@ -54,6 +56,8 @@ function parseClipboard(raw: string | null): EditorClipboard | null {
     }
     if (content.kind === 'days' && Array.isArray(content.days)
       && content.days.every(day => isRecord(day) && Number.isInteger(day.offset)
+        && (day.partial === undefined || typeof day.partial === 'boolean')
+        && (day.dayType === undefined || day.dayType === 'training' || day.dayType === 'rest')
         && (day.offset as number) >= 0 && isRows(day.rows))) {
       return content as EditorClipboard
     }

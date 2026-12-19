@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   absoluteDayIndex,
+  marqueeSelection, selectBrick,
   movePlanCell,
   applyPlanDayPlacements,
   planDayFromAbsoluteIndex,
@@ -161,4 +162,19 @@ describe('plan day absolute order', () => {
     expect(planDaysInRange([first, second], { wnum: 1, dow: 5 }, { wnum: 2, dow: 1 })
       .map(planDayKey)).toEqual(['1:5', '1:6', '2:0', '2:1'])
   })
+})
+
+it('selects partial bricks, empty days and complete days independently, adding to the original selection', () => {
+  const rect = (top: number, bottom: number) => ({ left: 10, right: 120, top, bottom })
+  const cells = [
+    { wnum: 1, dow: 0, rect: rect(0, 60), bricks: [{ id: 'a', rect: rect(10, 25) }, { id: 'b', rect: rect(30, 50) }] },
+    { wnum: 1, dow: 1, rect: rect(70, 110), bricks: [] },
+    { wnum: 2, dow: 0, rect: rect(120, 180), bricks: [{ id: 'c', rect: rect(130, 145) }] },
+  ]
+  const hit = marqueeSelection(rect(49, 135), cells)
+  expect(hit).toEqual([{ wnum: 1, dow: 0, rowIds: ['b'] }, { wnum: 1, dow: 1 }, { wnum: 2, dow: 0 }])
+  expect(marqueeSelection(rect(5, 20), cells, hit)).toEqual([{ wnum: 1, dow: 0 }, ...hit.slice(1)])
+  const added = selectBrick(hit, { wnum: 3, dow: 0 }, ['d'], 'd', false)
+  expect(selectBrick(added, cells[0], ['a', 'b'], 'b', true)).toEqual([...hit.slice(1), { wnum: 3, dow: 0, rowIds: ['d'] }])
+  expect(selectBrick([{ wnum: 1, dow: 0 }], cells[0], ['a', 'b'], 'a', true)).toEqual([hit[0]])
 })

@@ -54,8 +54,9 @@ import {
 } from './reconcile'
 import { createSaveController } from './autosave'
 import { classifySaveFailure } from './saveFailure'
-import { clipboardStore } from './clipboardStore'
-import { formatTranslatedDaysPasteStatus, parseClipboardRows, serializeDayForClipboard, serializeRowsForClipboard } from './clipboard'
+import { PasteConfirmation, type PastePrompt } from './components/PasteConfirmation'
+import { clipboardStore, type EditorClipboard, type ClipboardDay } from './clipboardStore'
+import { cloneRows, formatTranslatedDaysPasteStatus, encodeGridClipboard, parseClipboardRows, pasteBricks, removeCutRows, removeSelectedRows } from './clipboard'
 import {
   addDays,
   resizeWeeksForCount,
@@ -79,7 +80,7 @@ import { createRemoteMirrorWriter, type RemoteMirrorState, type RemoteMirrorWrit
 import { getPendingRevision, type PendingRevisionResponse } from '../../api/pendingRevision'
 import { DraftMirrorBanner } from './components/DraftMirrorBanner'
 import {
-  absoluteDayIndex,
+  absoluteDayIndex, selectBrick, type GridSelectionItem,
   applyPlanDayPlacements,
   movePlanCell,
   orderRowsForDisplay,
@@ -111,7 +112,7 @@ type Sel = PlanDayTarget
 interface PopState { visible: boolean; x: number; y: number; wnum: number; dow: number; rowId: string; query: string }
 interface RowTarget { wnum: number; dow: number; rowId: string }
 interface RowSelection { anchor: RowTarget | null; rowIds: Set<string> }
-interface DaySelection { anchor: Sel | null; days: Set<string> }
+interface DaySelection { anchor: Sel | null; days: Set<string>; grid?: boolean }
 interface RowSelectionModifiers { toggle: boolean; range: boolean }
 interface CreateExerciseState { open: boolean; initialName: string; bindTarget: RowTarget | null }
 interface DayMoveVisual {
@@ -336,26 +337,6 @@ type WeeksUpdate = Week[] | ((prev: Week[]) => Week[])
 interface DayClipboard { rows: ExerciseRow[]; dayType?: DayCol['dayType'] }
 interface DayPlacementSource extends DayClipboard { offset: number; unused?: boolean }
 
-function cloneRow(row: ExerciseRow, prefix: string, index: number): ExerciseRow {
-  const source = materializeIntensityRow(row)
-  return {
-    ...source,
-    id: `${prefix}-${index}-${Date.now()}-${Math.round(performance.now())}`,
-    serverRowId: null,
-    serverSortOrder: null,
-    hasLogs: false,
-    conflictMessage: null,
-    intensity: source.intensity ? { ...source.intensity } : source.intensity,
-    intensityBoxes: source.intensityBoxes?.map((box) => ({ ...box })),
-    boxes: source.boxes.map((box) => ({ ...box })),
-    opaqueSets: source.opaqueSets?.map(set => ({ ...set })),
-  }
-}
-
-function cloneRows(rows: ExerciseRow[], prefix: string): ExerciseRow[] {
-  return rows.map((row, index) => cloneRow(row, prefix, index))
-}
-
 function cloneDayClipboard(day: DayCol): DayClipboard {
   return { rows: cloneRows(day.rows, 'clip'), dayType: day.dayType }
 }
@@ -387,7 +368,7 @@ function convergeDaySelection(selection: DaySelection, weeks: Week[]): DaySelect
   days.add(planDayKey(anchor))
   const unchanged = days.size === selection.days.size
     && [...days].every((key) => selection.days.has(key))
-  return unchanged ? selection : { anchor, days }
+  return unchanged ? selection : { ...selection, days }
 }
 
 function convergeRowSelection(
@@ -397,19 +378,14 @@ function convergeRowSelection(
 ): RowSelection {
   const { anchor } = selection
   if (!anchor) return selection.rowIds.size === 0 ? selection : singleRowSelection(null)
-  const day = weeks.find((week) => week.num === anchor.wnum)?.days.find((item) => item.dow === anchor.dow)
-  if (!day) return singleRowSelection(null)
-  const orderedIds = orderRowsForDisplay(day.rows, resolveTier)
-    .filter((row) => selection.rowIds.has(row.id))
-    .map((row) => row.id)
-  if (orderedIds.length === 0) return singleRowSelection(null)
-  const anchorId = orderedIds.includes(anchor.rowId) ? anchor.rowId : orderedIds[0]
-  const unchanged = anchorId === anchor.rowId
-    && orderedIds.length === selection.rowIds.size
-    && orderedIds.every((rowId) => selection.rowIds.has(rowId))
-  return unchanged
+  const remaining = weeks.flatMap(week => week.days.flatMap(day =>
+    orderRowsForDisplay(day.rows.filter(row => selection.rowIds.has(row.id)), resolveTier)
+      .map(row => ({ wnum: week.num, dow: day.dow, rowId: row.id }))))
+  if (!remaining.length) return singleRowSelection(null)
+  const next = remaining.find(row => row.rowId === anchor.rowId) ?? remaining[0]
+  return remaining.length === selection.rowIds.size && next.rowId === anchor.rowId
     ? selection
-    : { anchor: { ...anchor, rowId: anchorId }, rowIds: new Set(orderedIds) }
+    : { anchor: next, rowIds: new Set(remaining.map(row => row.rowId)) }
 }
 
 /** Whole-day paste keeps immutable rows in place, replaces only editable slots,
@@ -1317,14 +1293,14 @@ export function PlanEditor(props: PlanEditorProps) {
     // Once the horizontal week anchor changes, selections from another
     // week are cleared so day/row/cell context and the formula bar cannot keep
     // describing a week that the toolbar no longer identifies as visible.
-    setSel((current) => daySelectionRef.current.days.size > 1 || current?.wnum === weekNumber ? current : null)
+    setSel((current) => daySelectionRef.current.grid || daySelectionRef.current.days.size > 1 || current?.wnum === weekNumber ? current : null)
     setDaySelection((current) => {
-      if (current.anchor?.wnum === weekNumber || current.days.size > 1) return current
+      if (current.grid || current.anchor?.wnum === weekNumber || current.days.size > 1) return current
       // Keep a hidden range anchor so scrolling to another week can be followed
       // by Shift-click, while retaining the old single-day visible cleanup.
       return current.anchor ? { anchor: current.anchor, days: new Set() } : current
     })
-    setRowSelection((current) => current.anchor?.wnum === weekNumber ? current : singleRowSelection(null))
+    setRowSelection((current) => daySelectionRef.current.grid || current.anchor?.wnum === weekNumber ? current : singleRowSelection(null))
     setCellSelection((current) => current?.weekNumber === weekNumber ? current : null)
     setPop((current) => (
       current.visible && current.wnum !== weekNumber
@@ -1438,6 +1414,30 @@ export function PlanEditor(props: PlanEditorProps) {
     setCellSelection(null)
     setPop((p) => ({ ...p, visible: false }))
   }
+  const gridItems = useMemo<GridSelectionItem[]>(() => displayWeeks.flatMap(week => week.days.flatMap(day => {
+    const target = { wnum: week.num, dow: day.dow }
+    if (!daySelection.days.has(planDayKey(target))) return []
+    const rowIds = day.rows.filter(row => selectedRowIds.has(row.id)).map(row => row.id)
+    return [rowIds.length ? { ...target, rowIds } : target]
+  })), [displayWeeks, daySelection.days, selectedRowIds])
+
+  const latestGridItems = useRef(gridItems)
+  latestGridItems.current = gridItems
+  const selectGrid = (items: GridSelectionItem[], keepEditor = false) => {
+    latestGridItems.current = items
+    const anchor = items.length ? { wnum: items[0].wnum, dow: items[0].dow } : null
+    const first = items.find(item => item.rowIds?.length)
+    setSel(anchor)
+    setDaySelection({ anchor, days: new Set(items.map(planDayKey)), grid: !!anchor })
+    setRowSelection(first ? {
+      anchor: { wnum: first.wnum, dow: first.dow, rowId: first.rowIds![0] },
+      rowIds: new Set(items.flatMap(item => item.rowIds ?? [])),
+    } : singleRowSelection(null))
+    setCellSelection(null)
+    setPop(current => ({ ...current, visible: false }))
+    if (!keepEditor && (!anchor || items.length !== 1 || !editingDay || planDayKey(editingDay) !== planDayKey(anchor))) setEditingDay(null)
+  }
+
   const handleDayClick = (wnum: number, dow: number, event: React.MouseEvent) => {
     if (suppressDayClickRef.current) return
     const target = { wnum, dow }
@@ -1447,37 +1447,17 @@ export function PlanEditor(props: PlanEditorProps) {
       return
     }
 
-    let next = daySelection
+    const items = new Map(gridItems.map(item => [planDayKey(item), item]))
     if (event.shiftKey && daySelection.anchor) {
-      next = {
-        anchor: daySelection.anchor,
-        days: new Set(planDaysInRange(latestWeeks.current, daySelection.anchor, target).map(planDayKey)),
-      }
-    } else if (
-      toggle
-      && daySelection.anchor
-      && daySelection.days.has(planDayKey(daySelection.anchor))
-    ) {
-      const days = new Set(daySelection.days)
-      const key = planDayKey(target)
-      if (days.has(key)) days.delete(key)
-      else days.add(key)
-      if (days.size === 0) next = singleDaySelection(null)
-      else if (key !== planDayKey(daySelection.anchor) || days.has(key)) next = { anchor: daySelection.anchor, days }
-      else {
-        const anchor = weeks.flatMap((week) => week.days.map((day) => ({ wnum: week.num, dow: day.dow })))
-          .filter((day) => days.has(planDayKey(day)))
-          .sort((left, right) => absoluteDayIndex(left) - absoluteDayIndex(right))[0] ?? null
-        next = anchor ? { anchor, days } : singleDaySelection(null)
-      }
+      for (const day of planDaysInRange(latestWeeks.current, daySelection.anchor, target)) items.set(planDayKey(day), day)
     } else {
-      next = singleDaySelection(target)
+      const key = planDayKey(target)
+      if (toggle && items.has(key) && !items.get(key)?.rowIds) items.delete(key)
+      else items.set(key, target)
     }
-    setDaySelection(next)
-    setSel(next.anchor)
-    if (next.days.size !== 1) setRowSelection(singleRowSelection(null))
-    setCellSelection(null)
-    setPop((current) => ({ ...current, visible: false }))
+    const anchor = daySelection.anchor && items.get(planDayKey(daySelection.anchor))
+    if (anchor) items.delete(planDayKey(anchor))
+    selectGrid(anchor ? [anchor, ...items.values()] : [...items.values()])
   }
   const handleDayMoveStart = (wnum: number, day: DayCol, e: React.MouseEvent) => {
     if (e.button !== 0 || dayMoveDisabledReason(day, dayMoveLocked)) return
@@ -1951,19 +1931,6 @@ export function PlanEditor(props: PlanEditorProps) {
     }))
   }
 
-  const selectedDay = useCallback((): DayCol | null => {
-    if (!sel) return null
-    return weeks.find((week) => week.num === sel.wnum)?.days.find((day) => day.dow === sel.dow) ?? null
-  }, [sel, weeks])
-
-  const selectedRowsValue = useCallback((): ExerciseRow[] => {
-    if (!selectedRow) return []
-    const day = displayWeeks.find((week) => week.num === selectedRow.wnum)?.days.find((d) => d.dow === selectedRow.dow)
-    return day
-      ? orderRowsForDisplay(day.rows, rowTier).filter((row) => selectedRowIds.has(row.id))
-      : []
-  }, [displayWeeks, rowTier, selectedRow, selectedRowIds])
-
   const selectedDaysValue = useCallback(() => weeks.flatMap((week) => (
     week.days
       .filter((day) => daySelection.days.has(planDayKey({ wnum: week.num, dow: day.dow })))
@@ -1973,101 +1940,60 @@ export function PlanEditor(props: PlanEditorProps) {
       - absoluteDayIndex({ wnum: right.wnum, dow: right.day.dow })
   )), [daySelection.days, weeks])
 
-  const copySelectedDays = useCallback(async () => {
-    const selected = selectedDaysValue()
-    if (selected.length < 2) return
-    const firstAbs = absoluteDayIndex({ wnum: selected[0].wnum, dow: selected[0].day.dow })
-    const text = selected.map(({ weekNum2, day }) => (
-      `# W${weekNum2} ${day.dowLabel} ${day.dateLabel}\n${serializeRowsForClipboard(day.rows)}`
-    )).join('\n')
-    clipboardStore.write({
-      kind: 'days', text,
-      days: selected.map(({ wnum, day }) => ({
-        offset: absoluteDayIndex({ wnum, dow: day.dow }) - firstAbs,
-        ...cloneDayClipboard(day),
-      })),
-    })
-    copied(clipboardStore.read())
-    try { await navigator.clipboard?.writeText(text) } catch { /* internal clipboard still works */ }
-    setStatusText(S.editor.copiedDays(selected.length))
-  }, [copied, selectedDaysValue])
+  const [cut, setCut] = useState<{
+    content: EditorClipboard; sources: GridSelectionItem[]; revision: number
+    plan?: string | null; student?: string | null
+  } | null>(null)
+  const [pastePrompt, setPastePrompt] = useState<PastePrompt | null>(null)
+  const [toast, setToast] = useState<number | null>(null)
+  useEffect(() => {
+    if (toast === null) return
+    const timer = window.setTimeout(() => setToast(null), 4000)
+    return () => window.clearTimeout(timer)
+  }, [toast])
+  const pendingCut = cut && cut.revision === mutation.current && cut.content === clipboardStore.read()
+    && cut.plan === props.currentPlanId && cut.student === props.studentId ? cut : null
 
-  const copySelectedDay = useCallback(async () => {
-    const day = selectedDay()
-    const week = sel ? weeks.find((candidate) => candidate.num === sel.wnum) : null
-    if (!day || !week) return
-    const text = serializeDayForClipboard(day)
-    clipboardStore.write({ kind: 'day', text, ...cloneDayClipboard(day) })
-    copied(clipboardStore.read())
-    try { await navigator.clipboard?.writeText(text) } catch { /* internal clipboard still works */ }
-    setStatusText(S.editor.copiedDay(dayDisplay(week, day)))
-  }, [copied, sel, selectedDay, weeks])
+  // Moving between the two concurrently mounted cycles demotes a cut to a copy.
+  useEffect(() => {
+    if (props.embedded ? !props.embedded.active : previousActive) setCut(null)
+  }, [props.embedded?.active, previousActive])
+  const pasteRequest = useRef(0)
+  useLayoutEffect(() => () => { pasteRequest.current++ },
+    [props.currentPlanId, props.studentId, props.embedded?.active, previousActive, readOnly, daySelection, rowSelection])
 
-  const copySelectedRow = useCallback(async () => {
-    const rows = selectedRowsValue()
-    if (rows.length === 0) {
-      setStatusText(S.editor.selectExerciseFirst)
-      return
+  const copyGrid = (moving: boolean, items = gridItems) => {
+    pasteRequest.current++
+    setCut(null)
+    const encoded = encodeGridClipboard(weeks, items, moving, rowTier, showRestDays)
+    if (!encoded) return
+    const { content, sources } = encoded
+    clipboardStore.write(content)
+    copied(content)
+    if (moving) {
+      setCut({ ...encoded, revision: mutation.current, plan: props.currentPlanId, student: props.studentId })
+      selectGrid([])
+    } else if (content.kind === 'days') setStatusText(S.editor.copiedDays(content.days.length))
+    else if (content.kind === 'day') {
+      const week = weeks.find(w => w.num === sources[0].wnum)!
+      setStatusText(S.editor.copiedDay(dayDisplay(week, week.days.find(d => d.dow === sources[0].dow)!)))
+    } else {
+      const row = content.rows[0]
+      setStatusText(content.rows.length === 1
+        ? S.editor.copiedExercise(fmt.exerciseName({ name: row.name, name_en: row.nameEn, custom: row.custom }).trim() || S.common.unnamed)
+        : S.editor.copiedExercises(content.rows.length))
     }
-    const text = serializeRowsForClipboard(rows)
-    clipboardStore.write({ kind: 'row', text, rows: cloneRows(rows, 'clip-row') })
-    copied(clipboardStore.read())
-    try { await navigator.clipboard?.writeText(text) } catch { /* internal clipboard still works */ }
-    setStatusText(rows.length === 1
-      ? S.editor.copiedExercise(
-        fmt.exerciseName({ name: rows[0].name, name_en: rows[0].nameEn, custom: rows[0].custom }).trim() || S.common.unnamed)
-      : S.editor.copiedExercises(rows.length))
-  }, [copied, selectedRowsValue])
-
-  const pasteRowsIntoSelection = useCallback((rows: ExerciseRow[]) => {
-    if (!sel || rows.length === 0) return
-    const inserted = cloneRows(rows, 'paste-row')
-    setWeeksWithHistory((prev) => prev.map((wk) => wk.num !== sel.wnum ? wk : {
-      ...wk,
-      days: wk.days.map((day) => {
-        if (day.dow !== sel.dow) return day
-        return { ...day, rest: false, dayType: 'training' as const, rows: (['main', 'aux'] as const).flatMap(tier => [...day.rows.filter(row => rowTier(row) === tier), ...inserted.filter(row => rowTier(row) === tier)]) }
-      }),
-    }))
-    setDaySelection(singleDaySelection(sel))
-    setRowSelection(singleRowSelection({ wnum: sel.wnum, dow: sel.dow, rowId: inserted[0].id }))
-    const target = weeks.find((week) => week.num === sel.wnum)?.days.find((day) => day.dow === sel.dow)
-    const targetWeek = weeks.find((week) => week.num === sel.wnum)
-    const displayedWeek = target && targetWeek ? {
-      ...targetWeek,
-      days: targetWeek.days.map((day) => day.dow === target.dow
-        ? { ...day, rows: [...day.rows, ...inserted] }
-        : day),
-    } : null
-    setStatusText(target && displayedWeek ? S.editor.pastedExerciseTo(dayDisplay(displayedWeek, target)) : S.editor.pastedExercise)
-  }, [sel, setWeeksWithHistory, weeks])
-
-  const pasteSelectedRows = useCallback(async () => {
-    if (!sel) return
-    const clipboard = clipboardStore.read()
-    let externalRows: ExerciseRow[] | null = null
-    try {
-      const text = await navigator.clipboard?.readText()
-      if (text && text !== (clipboard?.text ?? '')) externalRows = parseClipboardRows(text, props.exerciseIndex)
-    } catch { /* use internal clipboard below */ }
-
-    const rows = externalRows ?? (clipboard?.kind === 'row' ? clipboard.rows : null)
-    if (!rows) {
-      setStatusText(S.editor.nothingToPasteExercise)
-      return
-    }
-    if (!externalRows && rows.length) pasted(clipboard)
-    pasteRowsIntoSelection(rows)
-  }, [pasted, pasteRowsIntoSelection, props.exerciseIndex, sel])
+    try { void navigator.clipboard?.writeText(content.text).catch(() => {}) } catch { /* internal clipboard still works */ }
+  }
 
   const pasteDay = useCallback((day: DayCol, source: DayClipboard, prefix = 'paste'): DayCol => {
-    if (blockDayDeletionLocked(day) && source.dayType === 'rest') return day
+    if (blockDayDeletionLocked(day) && source.dayType === 'rest' && day.dayType !== 'rest') return day
     const replaced = replaceUnlockedRows(day, source.rows, prefix)
     return { ...replaced, dayType: source.dayType ?? (props.restDaysEnabled ? 'training' : undefined), rest: source.dayType === 'rest' }
   }, [props.restDaysEnabled])
 
   const placeDays = useCallback((sources: DayPlacementSource[], anchor: Sel, confirmText: (occupied: number) => string,
-    resultText: (placed: number, skipped: number, requiredWeeks: number) => string, copiedItem?: object) => {
+    resultText: (placed: number, skipped: number, requiredWeeks: number) => string) => {
     if (!props.restDaysEnabled && sources.some(source => source.dayType === 'rest')) {
       setStatusText(S.editor.restUnavailable)
       return false
@@ -2083,7 +2009,6 @@ export function PlanEditor(props: PlanEditorProps) {
       return day && (day.rows.length > 0 || isBlockTrainingDay(day))
     }).length
     if (occupied && !window.confirm(confirmText(occupied))) return false
-    if (copiedItem) pasted(copiedItem)
 
     // Copying an unused slot removes its destination card. The save adapter needs
     // explicit deletion intent for empty server cards, just as it does for Delete day.
@@ -2107,57 +2032,85 @@ export function PlanEditor(props: PlanEditorProps) {
     setCellSelection(null)
     setStatusText(resultText(inRange.length, skipped, requiredWeeks), true)
     return true
-  }, [daySourceToken, pasted, pasteDay, props.restDaysEnabled, setStatusText, setWeeksWithHistory, studentAddedByDay, weeks])
+  }, [daySourceToken, pasteDay, props.restDaysEnabled, setStatusText, setWeeksWithHistory, studentAddedByDay, weeks])
 
-  const pasteSelectedDay = useCallback(async () => {
-    if (!sel) return
+  const pasteGrid = async () => {
+    if (!sel || readOnly || pastePrompt) return
+    const request = ++pasteRequest.current
+    const revision = mutation.current
     const clipboard = clipboardStore.read()
-    let externalRows: ExerciseRow[] | null = null
+    const stale = () => request !== pasteRequest.current || revision !== mutation.current
+      || clipboard !== clipboardStore.read() || suspendedRef.current
+    let external: ExerciseRow[] | null = null
     try {
       const text = await navigator.clipboard?.readText()
-      if (
-        text
-        && text.replace(/\r/g, '') !== (clipboard?.text ?? '').replace(/\r/g, '')
-      ) externalRows = parseClipboardRows(text, props.exerciseIndex)
-    } catch { /* use internal clipboard below */ }
-
-    if (externalRows) {
-      pasteRowsIntoSelection(externalRows)
+      if (text && text.replace(/\r/g, '') !== (clipboard?.text ?? '').replace(/\r/g, '')) {
+        external = parseClipboardRows(text, props.exerciseIndex)
+      }
+    } catch { /* session clipboard is also available without browser permissions */ }
+    if (stale()) return
+    const sources: ClipboardDay[] = external ? [{ offset: 0, partial: true, rows: external }]
+      : !clipboard ? [] : clipboard.kind === 'days' ? clipboard.days
+      : [{ offset: 0, partial: clipboard.kind === 'row', rows: clipboard.rows, dayType: clipboard.dayType }]
+    if (!sources.length) { setStatusText(S.editor.nothingToPaste); return }
+    if (!props.restDaysEnabled && sources.some(source => source.dayType === 'rest')) {
+      setStatusText(S.editor.restUnavailable)
       return
     }
+    const { requiredWeeks, inRange, skipped } = placePlanDayOffsets(sources, sel, weeks)
+    const occupied: PastePrompt['days'] = []
+    const placements = inRange.filter(({ target, source }) => {
+      const day = weeks.find(w => w.num === target.wnum)?.days.find(d => d.dow === target.dow)
+      if (!day) return true
+      // Recorded training cannot be turned into a rest day (or vice versa).
+      if (blockDayDeletionLocked(day) && (day.dayType === 'rest') !== (source.dayType === 'rest')) return false
+      if (!source.partial && (day.rows.length || (source.dayType === 'rest' && isBlockTrainingDay(day)))) {
+        occupied.push({ week: target.wnum, label: day.dowLabel, count: day.rows.filter(row => !row.hasLogs).length })
+      }
+      return true
+    })
+    if (!placements.length) { setStatusText(skipped ? formatTranslatedDaysPasteStatus(0, skipped) : S.editor.dayLockedForDrag, true); return }
 
-    if (clipboard?.kind === 'days') {
-      placeDays(clipboard.days, sel, S.editor.overwriteDaysConfirm, (placed, skipped, requiredWeeks) =>
-        requiredWeeks > weeks.length ? S.editor.pasteExtended(requiredWeeks, skipped) : formatTranslatedDaysPasteStatus(placed, skipped), clipboard)
-      return
+    const confirm = () => {
+      setPastePrompt(null)
+      if (stale()) return
+      const current = latestWeeks.current
+      const extended = requiredWeeks > Math.max(...current.map(week => week.num))
+      const resized = extended ? resizeWeeksForCount(current, requiredWeeks, currentPlanStart.current ?? isoDate(new Date())) : current
+      // Clear only placed sources, before any writes. Overlapping moves read the detached clipboard.
+      const removals = !external && pendingCut ? placements.map(({ source, target }) => {
+        const item = pendingCut.sources[sources.indexOf(source)]
+        // Keep the clicked slot until the replacement pass when moving within a day.
+        const sameDay = planDayKey(item) === planDayKey(target)
+        const preserveSlot = sameDay && source.partial && source.offset === 0 && selectedRow && item.rowIds
+        return { target: item, source: preserveSlot
+          ? { ...item, rowIds: item.rowIds?.filter(id => id !== selectedRow.rowId) }
+          : item }
+      }) : []
+      const cleared = applyPlanDayPlacements(resized, removals, removeCutRows)
+      const selection: GridSelectionItem[] = []
+      const next = applyPlanDayPlacements(cleared, placements, (day, source, target) => {
+        if (!source.partial) {
+          selection.push(target)
+          return pasteDay(day, source, `paste-day-${source.offset}`)
+        }
+        const inserted = cloneRows(source.rows, `paste-row-${source.offset}`)
+        selection.push({ ...target, rowIds: inserted.map(row => row.id) })
+        const targetId = source.offset === 0 ? selectedRow?.rowId : undefined
+        return pasteBricks(day, inserted, targetId, rowTier)
+      })
+      if (!external) pasted(clipboard)
+      setWeeksWithHistory(next)
+      setCut(null)
+      selectGrid(selection, true)
+      setToast(mutation.current)
+      setStatusText(extended ? S.editor.pasteExtended(requiredWeeks, skipped)
+        : sources.length > 1 ? formatTranslatedDaysPasteStatus(placements.length, skipped)
+        : sources[0].partial ? S.editor.pastedExercise : S.editor.pasted, true)
     }
-
-    const clip = clipboard?.kind === 'day' ? clipboard : null
-    if (!clip) {
-      setStatusText(S.editor.nothingToPaste)
-      return
-    }
-
-    if (clip.dayType === 'rest' && !props.restDaysEnabled) { setStatusText(S.editor.restUnavailable); return }
-    if (selectedDay()?.rows.length && !window.confirm(S.editor.overwriteDaysConfirm(1))) return
-    pasted(clip)
-    setWeeksWithHistory((prev) => prev.map((wk) => wk.num !== sel.wnum ? wk : {
-      ...wk,
-      days: wk.days.map((day) => day.dow !== sel.dow ? day : pasteDay(day, clip)),
-    }))
-    setRowSelection(singleRowSelection(null))
-    const target = weeks.find((week) => week.num === sel.wnum)?.days.find((day) => day.dow === sel.dow)
-    const targetWeek = weeks.find((week) => week.num === sel.wnum)
-    const displayedTarget = target ? {
-      ...target,
-      rows: [...target.rows.filter((row) => row.hasLogs), ...clip.rows],
-    } : null
-    const displayedWeek = displayedTarget && targetWeek ? {
-      ...targetWeek,
-      days: targetWeek.days.map((day) => day.dow === displayedTarget.dow ? displayedTarget : day),
-    } : null
-    setStatusText(displayedTarget && displayedWeek ? S.editor.pastedTo(dayDisplay(displayedWeek, displayedTarget)) : S.editor.pasted)
-  }, [pasted, pasteDay, placeDays, pasteRowsIntoSelection, props.exerciseIndex, props.restDaysEnabled, sel, selectedDay, setStatusText, setWeeksWithHistory, weeks])
+    if (occupied.length) setPastePrompt({ days: occupied, confirm })
+    else confirm()
+  }
 
   const restoreHistoryDayDeletions = useCallback((target: Week[], historical: TrackedDayDeletion[]) => {
     const targetDay = (weekNumber: number, dow: number) => target.find(week => week.num === weekNumber)?.days.find(day => day.dow === dow)
@@ -2187,6 +2140,12 @@ export function PlanEditor(props: PlanEditorProps) {
     if (!prev) {
       setStatusText(S.editor.nothingToUndo)
       return
+    }
+    if (daySelectionRef.current.grid) {
+      setSel(null)
+      setDaySelection(singleDaySelection(null))
+      setRowSelection(singleRowSelection(null))
+      setCellSelection(null)
     }
     measured.current?.undo()
     redoDeletedDaysRef.current = [...redoDeletedDaysRef.current.slice(-49), deletedDaysRef.current]
@@ -2322,12 +2281,19 @@ export function PlanEditor(props: PlanEditorProps) {
     // Escape only clears the inspection selection — allowed even on
     // read-only historical plans and while a selected grid input has focus.
     if (e.key === 'Escape') {
+      pasteRequest.current++
+      setCut(null)
       setShiftTarget(null)
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
       setEditingDay(null)
       setBlockMenu(null)
       setPop(current => ({ ...current, visible: false }))
       setCellSelection(null)
+      // Preserve the previous-cycle fill handle and the open card's existing Escape behaviour.
+      if (daySelection.grid || (!editingDay && (!props.embedded || selectedRow))) {
+        selectGrid([])
+        return true
+      }
       setDaySelection((current) => current.anchor && current.days.size > 1
         ? singleDaySelection(current.anchor)
         : current)
@@ -2418,44 +2384,28 @@ export function PlanEditor(props: PlanEditorProps) {
     if (!readOnly && !editable && (key === 'delete' || key === 'backspace')) {
       e.preventDefault()
       if (selectedRowIds.size > 0 && selectedRow) {
-        setWeeksWithHistory(prev => prev.map(week => week.num !== selectedRow.wnum ? week : { ...week,
-          days: week.days.map(day => {
-            if (day.dow !== selectedRow.dow) return day
-            const removed = day.rows.filter(row => selectedRowIds.has(row.id) && !row.hasLogs)
-            return { ...day, rows: day.rows.filter(row => !removed.includes(row)),
-              releasedSortOrders: [...new Set([...(day.releasedSortOrders ?? []), ...removed.flatMap(row => row.serverSortOrder == null ? [] : [row.serverSortOrder])])] }
-          }),
-        }))
-        setRowSelection(singleRowSelection(null))
+        if (gridItems.some(item => !item.rowIds) && !window.confirm(S.editor.clearDaysConfirm(gridItems.length))) return true
+        const removals = gridItems.map(item => ({ target: item, source: item }))
+        setWeeksWithHistory(prev => applyPlanDayPlacements(prev, removals, removeSelectedRows))
+        selectGrid([])
       } else if (daySelection.days.size > 1) handleClearDay()
       else handleDeleteDay()
       return true
     }
-    if (props.embedded && readOnly && mod && key === 'c' && !editable) {
+    if (!mod) return false
+    if (key === 'c' && (!readOnly || props.embedded) && (!editable || (gridInput && selectedRowIds.size > 1))) {
       e.preventDefault()
-      if (selectedRow) void copySelectedRow()
-      else if (daySelection.days.size > 1) void copySelectedDays()
-      else void copySelectedDay()
+      copyGrid(false)
       return true
     }
-    if (readOnly || !mod) return false
-    if (key === 'c' && selectedRowIds.size > 1) {
+    if (readOnly || editable) return false
+    if (key === 'x') {
       e.preventDefault()
-      void copySelectedRow()
-      return true
-    }
-    if (editable) return false
-    if (key === 'c') {
-      e.preventDefault()
-      if (selectedRow) void copySelectedRow()
-      else if (daySelection.days.size > 1) void copySelectedDays()
-      else void copySelectedDay()
+      copyGrid(true)
       return true
     } else if (key === 'v') {
       e.preventDefault()
-      if (clipboardStore.read()?.kind === 'days') void pasteSelectedDay()
-      else if (selectedRow || clipboardStore.read()?.kind === 'row') void pasteSelectedRows()
-      else void pasteSelectedDay()
+      void pasteGrid()
       return true
     } else if (key === 'z' && e.shiftKey) {
       e.preventDefault()
@@ -3504,13 +3454,17 @@ export function PlanEditor(props: PlanEditorProps) {
       overflow: 'hidden', background: 'var(--page-bg)', color: 'var(--txt)',
       fontFamily: 'var(--font-sans)', fontSize: 13, WebkitFontSmoothing: 'antialiased',
     }}>
+      {pastePrompt && <PasteConfirmation {...pastePrompt} cancel={() => setPastePrompt(null)} />}
+      {toast !== null && toast === mutation.current && <div className="paste-toast" role="status">
+        {S.editor.pasted}<button type="button" onClick={() => { if (toast === mutation.current) undoWeeks() }}>{S.editor.pasteUndo}</button><kbd>⌘Z</kbd>
+      </div>}
       {props.embedded?.header({ dirty: publishedDirty, saving: saving || otherSaving, readOnly, shiftNotice: <PlanShiftNotice totalShiftDays={totalShiftDays} latestShift={latestShift} undoingShift={undoingShift}
         undoNeedsRefresh={undoNeedsRefresh} onUndoShift={!readOnly && latestShift ? handleUndoPlanShift : undefined} />, update: () => { void handleSave() } })}
       {!props.embedded && !props.templateMode && <TopBar samplePreview={props.samplePreview} feedbackOpen={!!feedback} pendingVideoCount={studentEnded ? 0 : videoFeedback.entries.filter(entry => entry.video.viewed_at == null).length} onToggleFeedback={() => feedback ? changeFeedback(null) : openFeedbackVideo()}
         studentName={studentName} planName={planName} published={published} publishedDirty={publishedDirty}
         student={props.student}
         onboardingProfile={props.onboardingProfile} exerciseStatsOverview={props.exerciseStatsOverview}
-        readOnly={readOnly} studentEnded={studentEnded} statusText={studentEnded ? S.workspace.studentRail.readOnly : visibleStatusText} onPublish={() => void handlePublish()}
+        readOnly={readOnly} studentEnded={studentEnded} statusText={pendingCut ? S.editor.pendingCut : studentEnded ? S.workspace.studentRail.readOnly : visibleStatusText} onPublish={() => void handlePublish()}
         students={props.students} currentStudentId={props.currentStudentId} onSwitchStudent={guardLeaveId(props.onSwitchStudent)}
         plans={props.plans} currentPlanId={props.currentPlanId} onSwitchPlan={guardLeaveId(props.onSwitchPlan)}
         onPlanAction={!studentEnded && props.onPlanAction ? async (id, action) => {
@@ -3608,18 +3562,21 @@ export function PlanEditor(props: PlanEditorProps) {
               onOpen={(week, day, event) => {
                 setBlockMenu(null)
                 handleDayClick(week.num, day.dow, event)
+                if (pendingCut || (event.target as HTMLElement).closest('.block-date')) { setEditingDay(null); return }
                 if (!props.templateMode && showRestDays && isRestDay(day)) return
                 if (!(props.embedded && readOnly) && !event.shiftKey && !event.metaKey && !event.ctrlKey) setEditingDay({ wnum: week.num, dow: day.dow })
               }}
-              onSelectRow={(week, day, rowId, modifiers) => handleSelectRow(week.num, day.dow, rowId, modifiers)}
-              onSelectRectangle={(days, rows) => {
-                if (!days.length) return
-                setSel(days[0])
-                setDaySelection({ anchor: days[0], days: new Set(days.map(planDayKey)) })
-                setRowSelection(rows.length ? { anchor: { ...days[0], rowId: rows[0] }, rowIds: new Set(rows) } : singleRowSelection(null))
-                setCellSelection(null)
-                if (days.length > 1) setEditingDay(null)
+              onSelectRow={(week, day, rowId, modifiers) => {
+                if ((modifiers.range || modifiers.toggle) && !(editingDay && !daySelection.grid && selectedRow)) {
+                  selectGrid(selectBrick(latestGridItems.current, { wnum: week.num, dow: day.dow }, day.rows.map(row => row.id), rowId, modifiers.toggle))
+                } else {
+                  setEditingDay(null)
+                  latestGridItems.current = [{ wnum: week.num, dow: day.dow, rowIds: [rowId] }]
+                  handleSelectRow(week.num, day.dow, rowId, modifiers)
+                }
               }}
+              cut={pendingCut?.sources} selection={gridItems} highlightDays={daySelection.grid}
+              onSelectRectangle={selectGrid}
               onInsert={(weekNumber, date) => {
                 if (readOnly || !planStartDate) return
                 const next = insertBlockDay(weeks, weekNumber, date, planStartDate)
@@ -3756,8 +3713,8 @@ export function PlanEditor(props: PlanEditorProps) {
             setWeeksWithHistory(prev => switchBlockDayType(prev, sel.wnum, sel.dow, isBlockTrainingDay(selectedBlockDay) ? 'rest' : 'training'))
             closeBlockEditor(); setBlockMenu(null)
           }}>{selectedBlockDay && isBlockTrainingDay(selectedBlockDay) ? S.editor.setRestDay : S.editor.setTrainingDay}</button>
-        <button type="button" role="menuitem" onClick={() => { void copySelectedDay(); setBlockMenu(null) }}>{S.editor.blockCopy}</button>
-        <button type="button" role="menuitem" disabled={readOnly} onClick={() => { if (clipboardStore.read()?.kind === 'row') void pasteSelectedRows(); else void pasteSelectedDay(); setBlockMenu(null) }}>{S.editor.blockPaste}</button>
+        <button type="button" role="menuitem" onClick={() => { if (sel) copyGrid(false, [sel]); setBlockMenu(null) }}>{S.editor.blockCopy}</button>
+        <button type="button" role="menuitem" disabled={readOnly} onClick={() => { void pasteGrid(); setBlockMenu(null) }}>{S.editor.blockPaste}</button>
         <button type="button" role="menuitem" className="block-copy-week-menu" disabled={!selectedBlockWeek || !canCopyWeekToNext(selectedBlockWeek)}
           onClick={() => { if (selectedBlockWeek) copyWeekToNext(selectedBlockWeek.num); setBlockMenu(null) }}>
           <CopyToNextWeekIcon />{S.editor.copyWeekToNextMenu}

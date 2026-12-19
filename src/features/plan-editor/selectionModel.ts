@@ -77,15 +77,16 @@ export function placePlanDayOffsets<T extends { offset: number }>(
 export function applyPlanDayPlacements<T>(
   weeks: Week[],
   placements: readonly { source: T; target: PlanDayTarget }[],
-  replace: (day: Week['days'][number], source: T) => Week['days'][number],
+  replace: (day: Week['days'][number], source: T, target: PlanDayTarget) => Week['days'][number],
 ): Week[] {
   if (placements.length === 0) return weeks
   const byTarget = new Map(placements.map(({ source, target }) => [planDayKey(target), source]))
   return weeks.map((week) => ({
     ...week,
     days: week.days.map((day) => {
-      const source = byTarget.get(planDayKey({ wnum: week.num, dow: day.dow }))
-      return source === undefined ? day : replace(day, source)
+      const target = { wnum: week.num, dow: day.dow }
+      const source = byTarget.get(planDayKey(target))
+      return source === undefined ? day : replace(day, source, target)
     }),
   }))
 }
@@ -349,4 +350,45 @@ export function resolvePlanCell(
     value: cellValue(row, selection.field, selection.setIndex),
     row,
   }
+}
+
+/** No rowIds means the whole day, including a rest day or an empty slot. */
+export interface GridSelectionItem extends PlanDayTarget { rowIds?: string[] }
+type Bounds = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>
+interface GridDayBounds extends PlanDayTarget {
+  rect: Bounds
+  bricks: { id: string; rect: Bounds }[]
+}
+
+/** Always union with the selection at mouse-down, so shrinking a drag removes transient hits. */
+export function marqueeSelection(
+  bounds: Bounds, cells: GridDayBounds[], base: GridSelectionItem[] = [],
+): GridSelectionItem[] {
+  const result = new Map(base.map(item => [planDayKey(item), item]))
+  const intersects = (rect: Bounds) => rect.right > rect.left && rect.bottom > rect.top
+    && rect.left < bounds.right && rect.right > bounds.left && rect.top < bounds.bottom && rect.bottom > bounds.top
+  for (const { wnum, dow, rect, bricks } of cells) {
+    if (!intersects(rect)) continue
+    const key = planDayKey({ wnum, dow })
+    const previous = result.get(key)
+    if (previous && !previous.rowIds) continue
+    const rowIds = bricks.filter(brick => intersects(brick.rect) || previous?.rowIds?.includes(brick.id)).map(brick => brick.id)
+    if (rowIds.length === bricks.length) result.set(key, { wnum, dow })
+    else if (rowIds.length) result.set(key, { wnum, dow, rowIds })
+  }
+  return [...result.values()]
+}
+
+/** A deliberate brick click remains a row selection even on a one-row day. */
+export function selectBrick(
+  base: GridSelectionItem[], { wnum, dow }: PlanDayTarget, dayIds: string[], id: string, toggle: boolean,
+): GridSelectionItem[] {
+  const previous = base.find(item => item.wnum === wnum && item.dow === dow)
+  if (previous && !previous.rowIds && !toggle) return base
+  const selected = new Set(previous ? previous.rowIds ?? dayIds : [])
+  if (toggle && selected.has(id)) selected.delete(id)
+  else selected.add(id)
+  const rest = base.filter(item => item !== previous)
+  if (selected.size) rest.push({ wnum, dow, rowIds: dayIds.filter(rowId => selected.has(rowId)) })
+  return rest
 }
