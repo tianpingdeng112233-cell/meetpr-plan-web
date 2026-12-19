@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>训练提醒 · Mac 式横幅与铃铛 · 屏幕稿</title>
+<style>
+:root{
+  --ink:#111827;--txt:#111827;--sec:#4b5563;--mut:#5c6371;--faint:#9ca3af;--bd:#e5e7eb;
+  --page:#f5f6f8;--card:#fff;--brick:#f4f4f2;--line2:#e9ebee;
+  --bad:#b42318;--warn:#b45309;--red:#d9534f;--amber:#d98a1f;--badge:#b91c1c;
+  --sans:"IBM Plex Sans","PingFang SC","Hiragino Sans GB",system-ui,sans-serif;
+  --mono:"IBM Plex Mono","SF Mono",Menlo,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#e7e9ed;font-family:var(--sans);color:var(--txt);padding:40px 48px 80px}
+h1{font-size:22px;margin:0 0 28px;font-weight:600}
+.row{display:flex;gap:28px;flex-wrap:wrap}
+.board{margin:0 0 48px}
+.board>h2{font:600 15px var(--sans);margin:0 0 12px;display:flex;gap:10px;align-items:baseline}
+.board>h2 b{font:600 13px var(--mono);color:var(--mut)}
+.frame{position:relative;width:1080px;height:560px;background:var(--page);border-radius:12px;overflow:hidden;box-shadow:0 20px 50px -30px rgb(0 0 0/.45);border:1px solid #d9dce1}
+/* top bar like the coach header */
+.top{position:relative;z-index:20;display:flex;align-items:center;gap:14px;height:42px;padding:0 14px;background:#fff;border-bottom:1px solid var(--bd)}
+.logo{font:800 15px/1 var(--sans);background:#111827;color:#fff;padding:4px 6px;border-radius:4px}
+.crumb{font-size:12px;color:var(--sec)}
+.search{width:300px;height:28px;border:1px solid var(--bd);border-radius:8px;display:flex;align-items:center;padding:0 10px;font-size:12px;color:var(--faint);gap:6px}
+.search kbd{margin-left:auto;font:10px var(--mono);border:1px solid var(--bd);border-radius:4px;padding:0 4px}
+.sp{flex:1}
+.bell{position:relative;width:30px;height:30px;display:grid;place-items:center;border-radius:8px;color:var(--sec)}
+.bell svg{width:18px;height:18px}
+.bell.open{background:#eef0f3;color:var(--ink)}
+.bell .n{position:absolute;top:0;right:-2px;box-sizing:border-box;min-width:19px;height:19px;padding:0 5px;border-radius:10px;background:var(--badge);color:#fff;font:600 10px/1 var(--sans);font-variant-numeric:tabular-nums;display:flex;align-items:center;justify-content:center;border:1.5px solid #fff}
+.avatar{width:28px;height:28px;border-radius:50%;background:#eef0f3;display:grid;place-items:center;font-size:12px;font-weight:600}
+/* faint workspace behind */
+.ws{display:grid;grid-template-columns:150px 1fr;height:calc(100% - 42px)}
+.nav{background:#fff;border-right:1px solid var(--bd);padding:14px 10px;font-size:13px;color:var(--sec);display:flex;flex-direction:column;gap:12px}
+.nav .on{color:var(--ink);font-weight:600;background:#f3f4f6;border-radius:8px;padding:6px 8px;margin:-6px -2px}
+.main{padding:14px 16px;display:grid;grid-template-columns:repeat(4,1fr);gap:10px;align-content:start}
+.ctx{grid-column:1/-1;display:flex;gap:10px;align-items:center;margin-bottom:4px}
+.ctx span{border:1px solid var(--bd);background:#fff;border-radius:9px;padding:6px 10px;font-size:13px}
+.ctx .pub{margin-left:auto;background:#111827;color:#fff;border-color:#111827;font-weight:600}
+.day{background:#fff;border:1px solid var(--bd);border-radius:14px;padding:9px 11px;min-height:140px}
+.day .d{font:11px var(--mono);color:var(--mut);margin-bottom:6px}
+.br{display:flex;justify-content:space-between;background:var(--brick);border:1px solid var(--line2);border-radius:9px;padding:0 8px;height:26px;align-items:center;font-size:13px;margin-bottom:3px}
+.br b{font-weight:500}.br code{font:12px var(--mono)}
+.br.aux b{font-weight:400;color:var(--sec)}
+/* alert card, same as live */
+.stack{position:absolute;z-index:30;top:52px;right:14px;width:340px;display:flex;flex-direction:column;gap:8px}
+.card{position:relative;overflow:hidden;display:flex;gap:10px;padding:12px 12px 12px 14px;border:1px solid var(--bd);border-radius:10px;background:#fff;box-shadow:0 10px 28px rgb(17 24 39/14%),0 2px 6px rgb(17 24 39/6%);font-size:12px;line-height:1.5;--stripe:var(--red);--c:var(--bad)}
+.card.end{--stripe:var(--amber);--c:var(--warn)}
+.card::before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:var(--stripe)}
+.av{flex:0 0 32px;height:32px;border-radius:7px;background:#e4e3e0;color:#4b5563;display:grid;place-items:center;font-size:14px;font-weight:600}
+.body{flex:1;min-width:0}
+.hd{display:flex;align-items:baseline;gap:6px}
+.hd strong{font-size:14px;font-weight:600;white-space:nowrap}
+.hd span{font-weight:500;color:var(--c)}
+.hd time{margin-left:auto;font-size:11px;color:var(--mut)}
+.hd i{font-style:normal;color:var(--mut);padding:0 2px}
+.det{color:var(--mut);margin-top:3px}
+.det div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.act{display:block;width:fit-content;margin:8px 0 0 auto;padding:3px 10px;border-radius:6px;background:var(--ink);color:#fff;font-size:12px}
+/* slide-in feel */
+.slide{}
+@keyframes in{from{transform:translateX(24px);opacity:0}}
+/* stacked */
+.pile{position:relative;padding-bottom:12px}
+.pile .ghost{position:absolute;left:8px;right:8px;bottom:6px;height:20px;background:#fff;border:1px solid var(--bd);border-radius:10px;box-shadow:0 6px 16px rgb(17 24 39/10%)}
+.pile .ghost.g2{left:16px;right:16px;bottom:0;background:#fafafa}
+.pile .card{z-index:2}
+/* bell panel */
+.panel{position:absolute;z-index:30;top:46px;right:52px;width:380px;max-height:470px;background:#fff;border:1px solid var(--bd);border-radius:12px;box-shadow:0 20px 44px -12px rgb(17 24 39/.28);display:flex;flex-direction:column;overflow:hidden}
+.panel header{display:flex;align-items:center;padding:12px 14px 8px;font-size:14px;font-weight:600}
+.panel header span{margin-left:auto;font-size:12px;font-weight:400;color:var(--mut)}
+.panel h4{margin:6px 14px 4px;font:500 11px var(--sans);color:var(--faint)}
+.panel .item{position:relative;display:flex;gap:10px;padding:10px 14px 10px 16px;font-size:12px;line-height:1.5;border-top:1px solid #f1f2f4;--stripe:var(--red);--c:var(--bad)}
+.panel .item.end{--stripe:var(--amber);--c:var(--warn)}
+.panel .item::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:0 2px 2px 0;background:var(--stripe)}
+.panel .item.seen::before{background:#d1d5db}
+.panel .item.seen .hd span{color:var(--mut)}
+.panel .item .act{margin-top:6px}
+.panel .item .act.ghostbtn{background:#fff;color:var(--ink);border:1px solid var(--bd)}
+.dimclick{position:absolute;inset:42px 0 0 0;z-index:25}
+</style>
+</head>
+<body>
+<h1>训练提醒 · 横幅 + 铃铛</h1>
+<div id="root"></div>
+<script>
+const bellSvg=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg>`;
+function topbar(n,open){return `<div class="top"><span class="logo">MEETPR</span><span class="crumb">COACH / 计划工作台</span><span class="search">跳转学员、屏幕、动作…<kbd>⌘K</kbd></span><span class="sp"></span><span class="bell${open?' open':''}">${bellSvg}${n?`<span class="n">${n}</span>`:''}</span><span class="avatar">教</span></div>`}
+const BR=(n,s,a)=>`<div class="br${a?' aux':''}"><b>${n}</b><code>${s}</code></div>`;
+const days=[
+ ['D1 · 12/21',BR('相扑硬拉','4×3 @7.5 · 170')+BR('暂停深蹲','3×5 @7 · 120')+BR('早安式','3×8 @7 · 60',1)],
+ ['D2 · 12/22',BR('竞技卧推','4×4 @7.5 · 90')+BR('暂停卧推','3×5 @7 · 82.5')+BR('杠铃划船','4×8 @8 · 70',1)],
+ ['D3 · 12/24',BR('竞技深蹲','4×4 @7.5 · 135')+BR('腿举','3×12 @8 · 190',1)],
+ ['D4 · 12/26',BR('传统硬拉','3×3 @8 · 180')+BR('窄握卧推','4×6 @8 · 77.5')+BR('面拉','3×15 · 20',1)],
+ ['D1 · 12/28',BR('相扑硬拉','4×3 @8 · 175')+BR('暂停深蹲','3×5 @7.5 · 122.5')],
+ ['D2 · 12/29',BR('竞技卧推','4×4 @8 · 92.5')+BR('暂停卧推','3×5 @7.5 · 85')],
+ ['D3 · 12/31',BR('竞技深蹲','4×4 @8 · 140')+BR('腿举','3×12 @8 · 195',1)],
+ ['D4 · 1/2',BR('传统硬拉','3×3 @8.5 · 185')+BR('窄握卧推','4×6 @8 · 80')],
+];
+const ws=`<div class="ws"><div class="nav"><span>总览</span><span class="on">计划工作台</span><span>动作库</span><span>追踪</span></div><div class="main"><div class="ctx"><span>学员 许诺</span><span>周期 冬季力量期 · 6 周</span><span class="pub">发布给学员</span></div>${days.map(([d,b])=>`<div class="day"><div class="d">${d}</div>${b}</div>`).join('')}</div></div>`;
+
+const rpe=(extra='')=>`<article class="card ${extra}"><span class="av">吕</span><div class="body"><div class="hd"><strong>吕子豪</strong><span>RPE 超了 3 组</span><time>11:02</time><i>×</i></div><div class="det"><div>周六 坐姿哑铃推举 第 2 组 RPE 8.0（计划 6.5）</div><div>周六 坐姿哑铃推举 第 3 组 RPE 8.0（计…  等 3 组</div></div><span class="act">查看</span></div></article>`;
+const end=(name,av,t,extra='')=>`<article class="card end ${extra}"><span class="av">${av}</span><div class="body"><div class="hd"><strong>${name}</strong><span>计划还剩 1 天</span><time>${t}</time><i>×</i></div><div class="det"><div>12/20 结束，后面还没有新计划</div></div><span class="act">去排下周</span></div></article>`;
+
+const item=(o)=>`<div class="item ${o.k==='end'?'end':''} ${o.seen?'seen':''}"><span class="av">${o.av}</span><div class="body"><div class="hd"><strong>${o.name}</strong><span>${o.title}</span><time>${o.t}</time><i>×</i></div><div class="det">${o.det.map(x=>`<div>${x}</div>`).join('')}</div><span class="act">${o.btn}</span></div></div>`;
+const list=[
+ {h:'今天'},
+ {av:'吕',name:'吕子豪',title:'RPE 超了 3 组',t:'11:02',det:['周六 坐姿哑铃推举 第 2 组 RPE 8.0（计划 6.5）'],btn:'查看'},
+ {av:'林',name:'林可',title:'RPE 超了 1 组',t:'09:40',det:['周六 竞技深蹲 第 4 组 RPE 9.5（计划 8）'],btn:'查看'},
+ {h:'更早'},
+ {k:'end',av:'倪',name:'倪嘉骏',title:'计划还剩 1 天',t:'12/17',det:['12/20 结束，后面还没有新计划'],btn:'去排下周'},
+ {k:'end',av:'章',name:'章娱',title:'计划还剩 1 天',t:'12/17',det:['12/20 结束，后面还没有新计划'],btn:'去排下周'},
+];
+const panel=`<div class="panel"><header>训练提醒<span>全部清除</span></header>${list.map(o=>o.h?`<h4>${o.h}</h4>`:item(o)).join('')}</div>`;
+
+const F=(n,open,overlay)=>`<div class="frame">${topbar(n,open)}${ws}${overlay||''}</div>`;
+const board=(n,t,h)=>`<section class="board"><h2><b>${n}</b>${t}</h2>${h}</section>`;
+
+document.getElementById('root').innerHTML=[
+ board('①','新提醒到达：横幅滑出，几秒后收起',F(1,false,`<div class="stack">${rpe('slide')}</div>`)),
+ board('②','几条同时到：叠成一摞',F(4,false,`<div class="stack"><div class="pile"><div class="ghost g2"></div><div class="ghost"></div>${rpe('slide')}</div></div>`)),
+ board('③','摞点开：逐条展开',F(4,false,`<div class="stack">${rpe()}${end('倪嘉骏','倪','12/17')}${end('章娱','章','12/17')}<article class="card end"><span class="av">林</span><div class="body"><div class="hd"><strong>林可</strong><span style="color:var(--bad)">RPE 超了 1 组</span><time>09:40</time><i>×</i></div><div class="det"><div>周六 竞技深蹲 第 4 组 RPE 9.5（计划 8）</div></div><span class="act">查看</span></div></article></div>`.replace('card end"><span class="av">林','card"><span class="av">林'))),
+ board('④','收起后：只剩铃铛',F(4,false,'')),
+ board('⑤','点铃铛：提醒列表',F(4,true,panel)),
+].join('');
+</script>
+</body>
+</html>
