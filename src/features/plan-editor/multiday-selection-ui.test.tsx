@@ -24,10 +24,10 @@ it('adds and removes whole days with Command-click and retains selections while 
 })
 
 it('copies multiple days with calendar offsets in one paste and one undo', async () => {
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   act(() => root.render(<PlanEditor initialWeeks={blockWeeks([[0,2],[0,2]])} weeksCount={2} studentName="学员" planName="计划" />))
   select(1,0); select(1,1,{metaKey:true}); await blockKey('c',{metaKey:true})
   select(2,0); await blockKey('v',{metaKey:true})
+  act(() => host.querySelector<HTMLButtonElement>('.paste-confirm button.go')!.click())
   expect(blockCell(host,2,1).textContent).toContain('w1-2-0')
   expect(blockCell(host,2,0).querySelector<HTMLInputElement>('[data-c="name"] input')?.value).toBe('w1-0-0')
   await blockKey('z',{metaKey:true})
@@ -36,7 +36,6 @@ it('copies multiple days with calendar offsets in one paste and one undo', async
 
 it('auto-extends a draft with empty weeks and undoes the paste and extension together at onSave', async () => {
   vi.useFakeTimers()
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   const onSave = vi.fn(async (weeks: Week[]) => ({ weeks: structuredClone(weeks), changedDays: 3, degradedRows: 0, skippedRows: 0,
     planWeeks: weeks.length, planStartDate: '2026-10-19', planEndDate: weeks.length === 5 ? '2026-11-22' : '2026-11-15' }))
   act(() => root.render(<PlanEditor initialWeeks={blockWeeks([[0],[0],[0],[0]])} weeksCount={4}
@@ -45,6 +44,7 @@ it('auto-extends a draft with empty weeks and undoes the paste and extension tog
   expect(onSave).not.toHaveBeenCalled()
   select(1,0); select(2,0,{metaKey:true}); select(3,0,{metaKey:true}); await blockKey('c',{metaKey:true})
   select(3,0); await blockKey('v',{metaKey:true})
+  act(() => host.querySelector<HTMLButtonElement>('.paste-confirm button.go')!.click())
   expect(host.querySelectorAll('[data-week-slot]')).toHaveLength(5)
   expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toContain('计划已延长到 5 周')
   await act(async () => vi.advanceTimersByTimeAsync(2000))
@@ -81,7 +81,6 @@ it('batch-clears selected days in one undo record and preserves all logged rows'
 
 it('shows extension on a published plan with history, preserving locked days and writing only on Update plan', async () => {
   vi.useFakeTimers()
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   const weeks = blockWeeks([[0],[0],[0],[0]])
   weeks[0].days[0].rows[0].hasLogs = true
   weeks[0].days[0].serverDayId = 'logged-day'
@@ -94,6 +93,7 @@ it('shows extension on a published plan with history, preserving locked days and
   expect(onSave).not.toHaveBeenCalled()
   select(1,0); select(2,0,{metaKey:true}); select(3,0,{metaKey:true}); await blockKey('c',{metaKey:true})
   select(3,0); await blockKey('v',{metaKey:true})
+  act(() => host.querySelector<HTMLButtonElement>('.paste-confirm button.go')!.click())
   expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toContain('计划已延长到 5 周')
   await act(async () => vi.advanceTimersByTimeAsync(2000))
   expect(onSave).not.toHaveBeenCalled()
@@ -129,13 +129,13 @@ it('shows extension on a published plan with history, preserving locked days and
 })
 
 it('fully undoes a published extension when the update was rejected before persistence', async () => {
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   vi.spyOn(window, 'alert').mockImplementation(() => {})
   const onSave = vi.fn(async (saved: Week[]) => { throw new ReconcileConflict('PLAN_HISTORY_IMMUTABLE', structuredClone(saved)) })
   act(() => root.render(<PlanEditor initialWeeks={blockWeeks([[0],[0]])} weeksCount={2} initialPublished planStatus="published"
     planStartDate="2026-10-19" studentName="学员" planName="计划" onSave={onSave} />))
   select(1,0); select(2,0,{metaKey:true}); await blockKey('c',{metaKey:true})
   select(2,0); await blockKey('v',{metaKey:true})
+  act(() => host.querySelector<HTMLButtonElement>('.paste-confirm button.go')!.click())
   const update = [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.includes('更新计划'))!
   await act(async () => update.click())
   expect(onSave).toHaveBeenCalledOnce()
@@ -144,24 +144,25 @@ it('fully undoes a published extension when the update was rejected before persi
 })
 
 it('shows extension and clipping together at 52 weeks on published plans, including subsequent pastes at the cap', async () => {
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   act(() => root.render(<PlanEditor initialWeeks={blockWeeks(Array.from({ length: 51 }, () => [0]))}
     weeksCount={51} initialPublished planStartDate="2026-10-19" studentName="学员" planName="计划" />))
   select(1,0); select(2,0,{metaKey:true}); select(3,0,{metaKey:true}); await blockKey('c',{metaKey:true})
   select(51,0); await blockKey('v',{metaKey:true})
+  act(() => host.querySelector<HTMLButtonElement>('.paste-confirm button.go')!.click())
   expect(host.querySelectorAll('[data-week-slot]')).toHaveLength(52)
   expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent)
     .toContain('计划已延长到 52 周，1 天超出上限已跳过')
   select(52,0); await blockKey('v',{metaKey:true})
+  act(() => host.querySelector<HTMLButtonElement>('.paste-confirm button.go')!.click())
   expect(host.querySelectorAll('[data-week-slot]')).toHaveLength(52)
   expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toContain('2 天超出计划范围已跳过')
 })
 
 it('does not add weeks when overwrite is cancelled', async () => {
-  vi.spyOn(window, 'confirm').mockReturnValue(false)
   act(() => root.render(<PlanEditor initialWeeks={blockWeeks([[0],[0]])} weeksCount={2} studentName="学员" planName="计划" />))
   select(1,0); select(2,0,{metaKey:true}); await blockKey('c',{metaKey:true})
   select(2,0); await blockKey('v',{metaKey:true})
+  act(() => host.querySelector<HTMLButtonElement>('.paste-confirm button:first-child')!.click())
   expect(host.querySelectorAll('[data-week-slot]')).toHaveLength(2)
   expect(blockCell(host,2,0).querySelector<HTMLInputElement>('[data-c="name"] input')?.value).toBe('w2-0-0')
 })
