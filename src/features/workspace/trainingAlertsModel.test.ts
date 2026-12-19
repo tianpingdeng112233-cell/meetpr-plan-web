@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { OverviewAlerts, TrainingAlert } from '../../api/overviewAlerts'
-import { deriveTrainingAlerts, visibleTrainingAlerts } from './trainingAlertsModel'
+import { deriveTrainingAlerts, pendingAlertKeys } from './trainingAlertsModel'
 
 const row = { date: '2026-12-08', plan_day_id: 'day', plan_exercise_id: 'row', exercise_id: 'squat', set_index: 2 }
 const rpe = { ...row, type: 'rpe_over', target_rpe: '8', actual_rpe: '9.5' } as const
@@ -14,15 +14,30 @@ const data: OverviewAlerts = { generated_at: '', training: [
 ], plan_ending: [ending(3)] }
 const active = new Set(['a', 'b'])
 
-it('groups active students by type, puts newer alerts first and folds the fourth card', () => {
+it('groups active students by type, puts newer alerts first', () => {
   const cards = deriveTrainingAlerts(data, active, today)
   expect(cards.map(c => c.title)).toEqual(['计划还剩 3 天', '有 1 组没完成', 'RPE 超了 2 组', '有 1 组没完成'])
   const card = cards.find(c => c.kind === 'rpe_over')
   expect(card?.kind !== 'plan_ending' && card?.items[0].date).toBe('2026-12-08')
-  const collapsed = visibleTrainingAlerts(cards, new Set(), false)
-  expect(collapsed.cards).toEqual(cards.slice(0, 3))
-  expect(collapsed.remaining).toBe(1)
-  expect(visibleTrainingAlerts(cards, new Set(), true).cards).toEqual(cards)
+  expect(cards.map(c => c.alertKey)).toEqual([
+    'ending:p:3', 'set:a:incomplete:2026-12-08:row:2', 'set:a:rpe_over:2026-12-08:row:2', 'set:b:incomplete:2026-12-08:row:2',
+  ])
+})
+
+it('changes identity for another set on the same day and for a newer day', () => {
+  const key = (items: TrainingAlert[]) => deriveTrainingAlerts({ ...data, plan_ending: [], training: [group('a', items)] }, active, today)[0].alertKey
+  expect(key([rpe])).toBe('set:a:rpe_over:2026-12-08:row:2')
+  expect(key([rpe, { ...rpe, set_index: 3 }])).toBe('set:a:rpe_over:2026-12-08:row:3')
+  expect(key([{ ...rpe, date: today, plan_exercise_id: 'next' }, rpe])).toBe('set:a:rpe_over:2026-12-10:next:2')
+})
+
+it('offers only unshown, undismissed cards for banners, in display order', () => {
+  const cards = deriveTrainingAlerts(data, active, today)
+  expect(pendingAlertKeys(cards, [
+    { key: 'ending:p:3', shown_at: null, dismissed_at: today },
+    { key: 'set:a:rpe_over:2026-12-08:row:2', shown_at: today, dismissed_at: null },
+    { key: 'set:b:incomplete:2026-12-08:row:2', shown_at: null, dismissed_at: null },
+  ])).toEqual(['set:a:incomplete:2026-12-08:row:2', 'set:b:incomplete:2026-12-08:row:2'])
 })
 
 it.each([
@@ -30,9 +45,7 @@ it.each([
   [0, '计划今天结束', 'p:0'], [-2, '计划已结束 2 天', 'p:0'],
 ] as const)('uses the countdown node and title at %i days', (left, title, key) => {
   const cards = deriveTrainingAlerts({ ...data, training: [], plan_ending: [ending(left)] }, active, today)
-  expect(cards[0]).toMatchObject({ title, dismissKey: key })
-  expect(visibleTrainingAlerts(cards, new Set([key]), false).cards).toEqual([])
-  expect(visibleTrainingAlerts(cards, new Set([key === 'p:3' ? 'p:0' : 'p:3']), false).cards).toEqual(cards)
+  expect(cards[0]).toMatchObject({ title, dismissKey: key, alertKey: 'ending:' + key })
 })
 
 it('orders a backdated log by the latest event time supplied for that student', () => {

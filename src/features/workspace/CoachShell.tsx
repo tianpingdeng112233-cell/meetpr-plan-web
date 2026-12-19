@@ -41,6 +41,7 @@ export interface CoachShellProps {
   reminderNavigation?: number
   children: React.ReactNode
   studentRail?: React.ReactNode
+  alertBell?: React.ReactNode
   view: CoachView
   onChange: (view: CoachView) => void
   me: AuthUser
@@ -97,6 +98,7 @@ export function CoachShell({
   reminderNavigation,
   children,
   studentRail,
+  alertBell,
   view,
   onChange,
   me,
@@ -162,6 +164,7 @@ export function CoachShell({
   return (
     <div className="coach-shell">
       <CoachTopBar
+        alertBell={alertBell}
         view={view}
         me={me}
         onLogout={onLogout}
@@ -200,6 +203,7 @@ export function CoachShell({
 }
 
 function CoachTopBar({
+  alertBell,
   view,
   me,
   onLogout,
@@ -211,6 +215,7 @@ function CoachTopBar({
   me: AuthUser
   onLogout: () => void | Promise<void>
   onConfirmLeave?: () => Promise<boolean>
+  alertBell?: React.ReactNode
   onOpenCommand: () => void
   commandTriggerRef: React.RefObject<HTMLButtonElement>
 }) {
@@ -279,6 +284,7 @@ function CoachTopBar({
         <kbd>⌘K</kbd>
       </button>
       <WorkspaceVipEntry/>
+      {alertBell}
       <div className="coach-account" ref={accountRef}>
         <button
           ref={avatarRef}

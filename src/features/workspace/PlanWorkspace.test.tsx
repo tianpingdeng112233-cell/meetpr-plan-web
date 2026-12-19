@@ -31,6 +31,8 @@ const api = vi.hoisted(() => ({
   meRequest: vi.fn(),
   rejectBindRequest: vi.fn(),
   getOverviewAlerts: vi.fn(),
+  getAlertStates: vi.fn(),
+  postAlertStates: vi.fn(),
   markPlanViewed: vi.fn(),
   getStudentSetLogs: vi.fn(),
   markVideoViewed: vi.fn(),
@@ -77,7 +79,7 @@ vi.mock('../../api/pendingRevision', () => ({ getPendingRevision: api.getPending
 
 vi.mock('../../api/client', async importOriginal => ({ ...await importOriginal<typeof import('../../api/client')>(), request: api.meRequest }))
 vi.mock('../../api/onboarding', () => ({ getPublicInvite: api.publicInvite }))
-vi.mock('../../api/overviewAlerts', () => ({ getOverviewAlerts: api.getOverviewAlerts, markPlanViewed: api.markPlanViewed }))
+vi.mock('../../api/overviewAlerts', () => ({ getAlertStates: api.getAlertStates, postAlertStates: api.postAlertStates, getOverviewAlerts: api.getOverviewAlerts, markPlanViewed: api.markPlanViewed }))
 vi.mock('../../api/invite', async importOriginal => ({ ...await importOriginal<typeof import('../../api/invite')>(), getInviteCodes: api.getInviteCodes }))
 vi.mock('../../api/plans', () => ({
   shiftPlan: api.shiftPlan, undoPlanShift: api.undoPlanShift,
@@ -803,6 +805,8 @@ describe('PlanWorkspace editor remount', () => {
     api.publicInvite.mockResolvedValue({ valid: true, coach_display_name: '教练' })
     api.rejectBindRequest.mockResolvedValue(undefined)
     api.getOverviewAlerts.mockResolvedValue({ generated_at: '2026-10-22T09:00:00Z', plan_ending: [], training: [] })
+    api.getAlertStates.mockResolvedValue({ states: [] })
+    api.postAlertStates.mockResolvedValue(undefined)
     api.markPlanViewed.mockResolvedValue(undefined)
     api.listExercises.mockResolvedValue([exercise])
     api.getExerciseUsageStats.mockResolvedValue([])
@@ -1497,6 +1501,207 @@ describe('PlanWorkspace editor remount', () => {
     expect(host.querySelector('.coach-queue-heading')).toBeNull()
   })
 
+  const storageKey = 'meetpr:plan-ending-dismissed:' + me.id
+  const endingAlert = { student_id: 'student', plan_id: 'p', plan_name: '计划', end_date: '2026-12-12', days_left: 1 }
+  const bell = () => host.querySelector<HTMLButtonElement>('.coach-topbar .training-alert-bell')!
+  const panel = () => document.querySelector<HTMLElement>('.training-alert-panel')!
+  const openAlerts = async () => {
+    api.getPlan.mockResolvedValue(plan('训练计划'))
+    await act(async () => { root.render(<PlanWorkspace me={me} onLogout={() => {}} />); await settle() })
+  }
+
+  it('051 does not mark a banner shown while the workspace is still loading', async () => {
+    let ready!: (value: ReturnType<typeof plan>) => void
+    api.getPlan.mockReturnValue(new Promise(resolve => { ready = resolve }))
+    api.getOverviewAlerts.mockResolvedValue({ generated_at: '', training: [], plan_ending: [endingAlert] })
+    await act(async () => { root.render(<PlanWorkspace me={me} onLogout={() => {}} />); await settle() })
+    expect(api.getPlan).toHaveBeenCalled()
+    expect(api.postAlertStates).not.toHaveBeenCalled()
+    await act(async () => { ready(plan('训练计划')); await settle() })
+    expect(document.querySelector('.training-alert-stack')).not.toBeNull()
+    expect(api.postAlertStates).toHaveBeenCalledWith('shown', ['ending:p:3'])
+  })
+
+  it('051 keeps a failed dismissal for migration on the next load', async () => {
+    api.getOverviewAlerts.mockResolvedValue({ generated_at: '', training: [], plan_ending: [endingAlert] })
+    await openAlerts()
+    api.postAlertStates.mockRejectedValueOnce(new Error('offline'))
+    act(() => bell().click())
+    await act(async () => { clickButton(panel(), '×'); await settle() })
+    expect(api.postAlertStates).toHaveBeenLastCalledWith('dismissed', ['ending:p:3'])
+    expect(localStorage.getItem(storageKey)).toBe('["p:3"]')
+    expect(bell().textContent).toBe('')
+  })
+
+  it('051 records a batch once, groups the bell list, and clears each student and ending node', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 19, 12))
+    const item = { date: '2026-12-19', plan_day_id: 'day', plan_exercise_id: 'row', exercise_id: 'exercise', set_index: 0 }
+    api.getOverviewAlerts.mockResolvedValue({ generated_at: '', plan_ending: [endingAlert], training: [{
+      student_id: 'student', latest_at: '2026-12-19T10:00:00Z', items: [
+        { ...item, type: 'rpe_over', actual_rpe: '9', target_rpe: '8' },
+        { ...item, type: 'incomplete', reason: 'failed' },
+      ],
+    }] })
+    await openAlerts()
+    expect(api.postAlertStates).toHaveBeenCalledWith('shown', [
+      'set:student:rpe_over:2026-12-19:row:0', 'set:student:incomplete:2026-12-19:row:0', 'ending:p:3',
+    ])
+    expect(document.querySelectorAll('.training-alert-stack article')).toHaveLength(1)
+    act(() => { vi.advanceTimersByTime(5000) })
+    expect(document.querySelector('.training-alert-stack')).toBeNull()
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await settle() })
+    expect(api.postAlertStates).toHaveBeenCalledOnce()
+    expect(bell().textContent).toBe('3')
+    for (const close of ['toggle', 'outside', 'Escape']) {
+      act(() => bell().click())
+      expect(panel().querySelectorAll('article')).toHaveLength(3)
+      expect([...panel().querySelectorAll('h4')].map(h => h.textContent)).toEqual(['今天', '更早'])
+      act(() => {
+        if (close === 'toggle') bell().click()
+        else if (close === 'outside') document.body.click()
+        else window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      })
+      expect(panel()).toBeNull()
+      expect(bell().textContent).toBe('3')
+    }
+    act(() => bell().click())
+    await act(async () => { clickButton(panel(), '全部清除'); await settle() })
+    expect(api.markPlanViewed).toHaveBeenCalledOnce()
+    expect(api.markPlanViewed).toHaveBeenCalledWith('student')
+    expect(api.postAlertStates).toHaveBeenCalledWith('dismissed', ['ending:p:3'])
+    expect(bell().textContent).toBe('')
+  })
+
+  it('051 detects a newly logged earlier set in prescription order exactly once', async () => {
+    const set = (set_index: number) => ({ type: 'rpe_over', date: '2026-12-19', plan_day_id: 'day',
+      plan_exercise_id: 'row', exercise_id: 'exercise', set_index, actual_rpe: '9', target_rpe: '8' })
+    const load = (...indices: number[]) => api.getOverviewAlerts.mockResolvedValue({ generated_at: '', plan_ending: [],
+      training: [{ student_id: 'student', latest_at: '2026-12-19T10:00:00Z', items: indices.map(set) }] })
+    const poll = () => act(async () => { document.dispatchEvent(new Event('visibilitychange')); await settle() })
+    load(0, 2)
+    await openAlerts()
+    expect(api.postAlertStates).toHaveBeenCalledWith('shown', ['set:student:rpe_over:2026-12-19:row:2'])
+    act(() => bell().click())
+    act(() => bell().click())
+    load(0, 1, 2)
+    await poll()
+    expect(api.postAlertStates).toHaveBeenLastCalledWith('shown', ['set:student:rpe_over:2026-12-19:row:1'])
+    expect(document.querySelector('.training-alert-stack')?.textContent).toContain('RPE 超了 3 组')
+    expect(bell().textContent).toBe('1')
+    await poll()
+    expect(api.postAlertStates).toHaveBeenCalledTimes(2)
+    expect(document.querySelector('.training-alert-stack')).not.toBeNull()
+  })
+
+  it('051 keeps polling when the state request stalls', async () => {
+    api.realEditor = true
+    vi.useFakeTimers()
+    api.getOverviewAlerts.mockResolvedValue({ generated_at: '', training: [], plan_ending: [endingAlert] })
+    api.getAlertStates.mockReturnValueOnce(new Promise(() => {}))
+    await openAlerts()
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+    expect(bell().textContent).toBe('1')
+    expect(document.querySelector('.training-alert-stack')).toBeNull()
+    expect(host.querySelector('.training-alert-banners')?.textContent).toContain('计划还剩 1 天')
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await settle() })
+    expect(api.postAlertStates).toHaveBeenCalledWith('shown', ['ending:p:3'])
+  })
+
+  it('051 retries a failed shown write without flashing the same banner again', async () => {
+    api.getOverviewAlerts.mockResolvedValue({ generated_at: '', training: [], plan_ending: [endingAlert] })
+    api.getAlertStates.mockImplementation(async () => ({ states: [] }))
+    api.postAlertStates.mockRejectedValueOnce(new Error('offline'))
+    await openAlerts()
+    expect(document.querySelector('.training-alert-stack')).toBeNull()
+    api.postAlertStates.mockReturnValueOnce(new Promise(() => {}))
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await settle() })
+    expect(api.postAlertStates).toHaveBeenCalledTimes(2)
+    expect(document.querySelector('.training-alert-stack')).toBeNull()
+    expect(bell().textContent).toBe('1')
+  })
+
+  it('051 waits for a visible page before recording an in-flight batch', async () => {
+    let ready!: () => void
+    api.getAlertStates.mockReturnValueOnce(new Promise(resolve => { ready = () => resolve({ states: [] }) }))
+    api.getOverviewAlerts.mockResolvedValue({ generated_at: '', training: [], plan_ending: [endingAlert] })
+    await openAlerts()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); ready(); await settle() })
+    expect(api.postAlertStates).not.toHaveBeenCalled()
+    expect(document.querySelector('.training-alert-stack')).toBeNull()
+    visibility.mockRestore()
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await settle() })
+    expect(api.postAlertStates).toHaveBeenCalledWith('shown', ['ending:p:3'])
+    expect(document.querySelector('.training-alert-stack')).not.toBeNull()
+  })
+
+  it.each([[1, '1'], [9, '9'], [12, '12'], [120, '99+']] as const)('051 displays the bell count for %i cards', async (count, label) => {
+    const students = Array.from({ length: count }, (_, i) => ({ id: i ? 'student-' + i : 'student', display_name: '学员' + i, status: 'active' }))
+    api.refreshCoachStudents.mockResolvedValue(students)
+    api.getOverviewAlerts.mockResolvedValue({ generated_at: '', training: [], plan_ending: students.map(s => ({
+      ...endingAlert, student_id: s.id, plan_id: 'plan-' + s.id,
+    })) })
+    await openAlerts()
+    expect(bell().textContent).toBe(label)
+    expect(bell().getAttribute('aria-label')).toBe('训练提醒 (' + count + ')')
+    act(() => bell().click())
+    expect(panel().querySelectorAll('article')).toHaveLength(count)
+  })
+
+  it('051 accepts a newly polled alert while the new plan dialog is open', async () => {
+    await openAlerts()
+    await act(async () => { api.captureEditorProps.mock.lastCall![0].onNewPlan(); await settle() })
+    const dialog = host.querySelector('form[role="dialog"]')
+    expect(dialog).not.toBeNull()
+    api.getOverviewAlerts.mockResolvedValue({ generated_at: '', training: [], plan_ending: [endingAlert] })
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await settle() })
+    const stack = document.querySelector<HTMLElement>('.training-alert-stack')!
+    expect(stack.textContent).toContain('计划还剩 1 天')
+    await act(async () => { clickButton(stack, '×'); await settle() })
+    expect(dialog?.isConnected).toBe(true)
+    expect(stack.isConnected).toBe(false)
+    expect(bell().textContent).toBe('')
+  })
+
+  it('051 keeps shown alerts only in the bell and dismisses them there', async () => {
+    api.getOverviewAlerts.mockResolvedValue({ generated_at: '', training: [], plan_ending: [endingAlert] })
+    api.getAlertStates.mockResolvedValue({ states: [{ key: 'ending:p:3', shown_at: '2026-12-09', dismissed_at: null }] })
+    await openAlerts()
+    expect(document.querySelector('.training-alert-stack')).toBeNull()
+    expect(bell().textContent).toBe('1')
+    act(() => bell().click())
+    await act(async () => { clickButton(panel(), '×'); await settle() })
+    expect(api.postAlertStates).toHaveBeenCalledWith('dismissed', ['ending:p:3'])
+    expect(bell().textContent).toBe('')
+  })
+
+  it.each(['404', 'write failure'])('051 falls back to local dismissal on %s', async failure => {
+    api.getOverviewAlerts.mockResolvedValue({ generated_at: '', training: [], plan_ending: [endingAlert] })
+    if (failure === '404') api.getAlertStates.mockRejectedValue(new ApiException(404, 'NOT_FOUND'))
+    else api.postAlertStates.mockRejectedValue(new Error('offline'))
+    await openAlerts()
+    expect(document.querySelector('.training-alert-stack')).toBeNull()
+    expect(bell().textContent).toBe('1')
+    act(() => bell().click())
+    await act(async () => { clickButton(panel(), '×'); await settle() })
+    expect(bell().textContent).toBe('')
+    expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual(['p:3'])
+    if (failure === '404') expect(api.postAlertStates).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])('051 migrates legacy dismissals and deletes only after success (%s)', async succeeds => {
+    localStorage.setItem(storageKey, JSON.stringify(['p:3', 'q:0']))
+    api.getOverviewAlerts.mockResolvedValue({ generated_at: '', training: [], plan_ending: [endingAlert] })
+    if (!succeeds) api.postAlertStates.mockRejectedValue(new Error('offline'))
+    await openAlerts()
+    expect(api.postAlertStates).toHaveBeenCalledOnce()
+    expect(api.postAlertStates).toHaveBeenCalledWith('dismissed', ['ending:p:3', 'ending:q:0'])
+    expect(localStorage.getItem(storageKey)).toBe(succeeds ? null : '["p:3","q:0"]')
+    expect(document.querySelector('.training-alert-stack')).toBeNull()
+    expect(bell().textContent).toBe('')
+  })
+
   it('043 opens the alert day in another plan for the already selected student and keeps red banners for the visit', async () => {
     api.realEditor = true
     const other = { ...plan('草稿'), id: 'draft', days: [] }
@@ -1526,7 +1731,10 @@ describe('PlanWorkspace editor remount', () => {
     await act(async () => { root.render(<PlanWorkspace me={me} onLogout={() => {}} />); await settle() })
     const stack = document.querySelector<HTMLElement>('.training-alert-stack')
     expect(stack).not.toBeNull()
-    await act(async () => { clickButton(stack!, '查看'); await settle() })
+    act(() => bell().click())
+    await act(async () => { clickButton(panel(), '查看'); await settle() })
+    expect(bell().textContent).toBe('')
+    expect(panel()).toBeNull()
     expect(api.captureEditorProps.mock.lastCall![0]).toMatchObject({ currentPlanId: target.id,
       dayIntent: { planDayId: 'second-week', planExerciseId: 'alert-row', setIndex: 2 } })
     expect(host.querySelector('.block-edit-head')).not.toBeNull()
@@ -1583,7 +1791,7 @@ describe('PlanWorkspace editor remount', () => {
     api.markPlanViewed.mockImplementation(async () => { seen = true })
     api.getOverviewAlerts.mockImplementation(async () => ({ plan_ending: [], generated_at: '', training: fresh || !seen ? [{
       student_id: 'student', latest_at: item.date, items: fresh
-        ? [{ ...item, type: 'rpe_over', actual_rpe: '10', target_rpe: '7' }]
+        ? [{ ...item, set_index: 1, type: 'rpe_over', actual_rpe: '10', target_rpe: '7' }]
         : [{ ...item, type: 'rpe_over', actual_rpe: '9', target_rpe: '8' }, { ...item, type: 'incomplete', reason: 'failed' }],
     }] : [] }))
     await act(async () => { root.render(<PlanWorkspace me={me} onLogout={() => {}} />); await settle() })
@@ -1673,7 +1881,9 @@ describe('PlanWorkspace editor remount', () => {
     expect(stack!.isConnected).toBe(true)
     await act(async () => { clickButton(stack!, '×'); await settle() })
     expect(document.querySelector('.training-alert-stack')).toBeNull()
-    expect(JSON.parse(localStorage.getItem('meetpr:plan-ending-dismissed:' + me.id)!)).toEqual(['second:3'])
+    expect(api.postAlertStates).toHaveBeenCalledWith('dismissed', ['ending:second:3'])
+    expect(localStorage.getItem(storageKey)).toBeNull()
+    api.getAlertStates.mockResolvedValue({ states: [{ key: 'ending:second:3', shown_at: null, dismissed_at: '2026-12-28' }] })
     expect(host.querySelector('.training-alert-banners')?.textContent).toContain('计划还剩 2 天')
     expect(host.querySelector('[role="dialog"]')).not.toBeNull()
     await act(async () => { root.unmount(); root = createRoot(host); root.render(<PlanWorkspace me={me} onLogout={() => {}} />); await settle() })

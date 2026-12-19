@@ -12,9 +12,9 @@ import type { ChatExerciseRefV1 } from '../../api/types'
 import type { ExerciseNoteHandle, PlanEditorProps } from '../plan-editor/PlanEditor'
 import type { ImportedPlan } from '../plan-editor/import/ImportPlanDialog'
 import type { PlanAction } from '../plan-editor/components/TopBar'
-import { getOverviewAlerts, markPlanViewed, type OverviewAlerts,type TrainingAlert } from '../../api/overviewAlerts'
-import { TrainingAlertBanners, TrainingAlertToasts } from './TrainingAlertToasts'
-import { deriveTrainingAlerts, type SetAlertCard, type TrainingAlertCard } from './trainingAlertsModel'
+import { getAlertStates, getOverviewAlerts, markPlanViewed, postAlertStates, type AlertState, type OverviewAlerts, type TrainingAlert } from '../../api/overviewAlerts'
+import { TrainingAlertBanners, TrainingAlertBell, TrainingAlertToasts } from './TrainingAlertToasts'
+import { deriveTrainingAlerts, pendingAlertKeys, type SetAlertCard, type TrainingAlertCard } from './trainingAlertsModel'
 import { overviewItemKeys, type AlertsState } from './overviewBoard'
 import { loadCoachInvitation } from '../onboarding/invitation'
 import { CoachTour } from './CoachTour'
@@ -88,6 +88,85 @@ function readEndingDismissals(key: string): Set<string> {
   return new Set()
 }
 
+function useTrainingAlertDelivery(coachId: string, cards: TrainingAlertCard[], states?: AlertState[]) {
+  const storageKey = `meetpr:plan-ending-dismissed:${coachId}`
+  const [dismissed, setDismissed] = useState(() => new Set([...readEndingDismissals(storageKey)].map(key => 'ending:' + key)))
+  const [batch, setBatch] = useState<string[]>([])
+  const collapse = useCallback(() => setBatch([]), [])
+  const shown = useRef(new Set<string>())
+  const retryShown = useRef(new Set<string>())
+  const [failedFor, setFailedFor] = useState<AlertState[]>()
+  const online = states && states !== failedFor
+
+  // Dismissals are permanent for a node. A stale poll or a storage event from
+  // a tab that just migrated its keys must never bring those cards back.
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key !== storageKey) return
+      const keys = [...readEndingDismissals(storageKey)].map(key => 'ending:' + key)
+      setDismissed(previous => new Set([...previous, ...keys]))
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [storageKey])
+
+  const migrated = useRef(false)
+  useEffect(() => {
+    if (!states) return
+    const remote = states.filter(state => state.dismissed_at).map(state => state.key)
+    if (remote.length) setDismissed(previous => new Set([...previous, ...remote]))
+    if (migrated.current) return
+    migrated.current = true
+    const legacy = readEndingDismissals(storageKey)
+    if (!legacy.size) return
+    void postAlertStates('dismissed', [...legacy].map(key => 'ending:' + key)).then(() => {
+      // A concurrent offline dismissal may have landed during upload.
+      const remaining = [...readEndingDismissals(storageKey)].filter(key => !legacy.has(key))
+      try {
+        if (remaining.length) localStorage.setItem(storageKey, JSON.stringify(remaining))
+        else localStorage.removeItem(storageKey)
+      } catch { /* Retrying this idempotent upload on next load is safe. */ }
+    }).catch(() => setFailedFor(states))
+  }, [states, storageKey])
+
+  const visible = useMemo(() => {
+    const hidden = new Set(dismissed)
+    for (const state of states ?? []) if (state.dismissed_at) hidden.add(state.key)
+    return cards.filter(card => !hidden.has(card.alertKey))
+  }, [cards, dismissed, states])
+
+  useEffect(() => {
+    if (!online || document.visibilityState !== 'visible') { collapse(); return }
+    const pending = pendingAlertKeys(visible, states)
+    const fresh = pending.filter(key => !shown.current.has(key))
+    const current = new Set(visible.map(card => card.alertKey))
+    setBatch(previous => [...previous.filter(key => current.has(key)), ...fresh])
+    const writes = [...fresh, ...pending.filter(key => retryShown.current.has(key))]
+    if (!writes.length) return
+    writes.forEach(key => retryShown.current.delete(key))
+    fresh.forEach(key => shown.current.add(key))
+    void postAlertStates('shown', writes).catch(() => {
+      writes.forEach(key => retryShown.current.add(key))
+      setFailedFor(states)
+    })
+  }, [visible, states, online, collapse])
+
+  const dismissEndings = (endings: Extract<TrainingAlertCard, { kind: 'plan_ending' }>[]) => {
+    if (!endings.length) return
+    const keys = endings.map(card => card.alertKey)
+    setDismissed(previous => new Set([...previous, ...keys]))
+    const saveLocally = () => {
+      const saved = readEndingDismissals(storageKey)
+      endings.forEach(card => saved.add(card.dismissKey))
+      try { localStorage.setItem(storageKey, JSON.stringify([...saved])) } catch { /* Still dismissed in this session. */ }
+    }
+    if (!online) return saveLocally()
+    void postAlertStates('dismissed', keys).catch(() => { setFailedFor(states); saveLocally() })
+  }
+
+  return { visible, banners: visible.filter(card => batch.includes(card.alertKey)), collapse, dismissEndings }
+}
+
 function rejectsCreateAnchorWeekday(error: unknown): error is ApiException {
   if (!(error instanceof ApiException) || error.status !== 400) return false
   const issues = error.details.issues
@@ -150,18 +229,12 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   }, [returnTemplatePlan, view])
   const [alerts, setAlerts] = useState<AlertsState & { data?: OverviewAlerts }>({ status: 'loading' })
   const today = todayISO()
+  const previousCards = useRef<TrainingAlertCard[]>([])
   const cards = useMemo(() => alerts.data
-    ? deriveTrainingAlerts(alerts.data, new Set(activeStudents.map(s => s.id)), today)
+    ? deriveTrainingAlerts(alerts.data, new Set(activeStudents.map(s => s.id)), today, previousCards.current)
     : [], [alerts.data, activeStudents, today])
-  const endingStorageKey = `meetpr:plan-ending-dismissed:${me.id}`
-  const [dismissed, setDismissed] = useState(() => readEndingDismissals(endingStorageKey))
-  useEffect(() => {
-    const sync = () => setDismissed(readEndingDismissals(endingStorageKey))
-    sync()
-    const onStorage = (event: StorageEvent) => { if (event.key === endingStorageKey || event.key === null) sync() }
-    window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
-  }, [endingStorageKey])
+  useEffect(() => { previousCards.current = cards }, [cards])
+  const [alertStates, setAlertStates] = useState<AlertState[]>()
 
   // Freeze the red reminders for this editor visit before a successful
   // plan-viewed response removes them from the shared polling result.
@@ -226,6 +299,8 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [error, setError] = useState<WorkspaceError | null>(null)
   const [booting, setBooting] = useState(true)
+  const shellVisible = !booting && !error && view !== 'template'
+  const delivery = useTrainingAlertDelivery(me.id, cards, shellVisible ? alertStates : undefined)
   const [bootAttempt, setBootAttempt] = useState(0)
   const [studentSwitching, setStudentSwitching] = useState(false)
   const [errorRetrying, setErrorRetrying] = useState(false)
@@ -328,11 +403,22 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const errText = (e: unknown, fb: string) => (e instanceof ApiException ? `${fb}（${e.code}）` : fb)
   const refreshAlerts = useCallback(async () => {
     const version = ++alertsVersion.current
+    // A stalled optional endpoint must not stop the existing overview poll.
+    let timeout: number | undefined
     try {
-      const data = await getOverviewAlerts()
-      if (version === alertsVersion.current) setAlerts({ status: 'ready', data })
+      const unavailable = new Promise<undefined>(resolve => { timeout = window.setTimeout(resolve, 5000) })
+      const [data, states] = await Promise.all([
+        getOverviewAlerts(),
+        Promise.race([getAlertStates().then(result => result.states), unavailable]).catch(() => undefined),
+      ])
+      if (version !== alertsVersion.current) return
+      setAlerts({ status: 'ready', data })
+      // useVisiblePolling rechecks server state when the tab becomes visible.
+      setAlertStates(document.visibilityState === 'visible' ? states : undefined)
     } catch (error) {
       if (version === alertsVersion.current) setAlerts(current => error instanceof ApiException && error.status === 404 ? { status: 'unavailable' } : { ...current, status: 'failed' })
+    } finally {
+      window.clearTimeout(timeout)
     }
   }, [])
   useVisiblePolling(refreshAlerts, REQUEST_POLL_INTERVAL_MS, { enabled: !sessionDead, immediate: true })
@@ -1386,14 +1472,15 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     onView: (card: SetAlertCard) => { void openReminder(card.studentId, { kind: card.kind, target: card.items[0] }) },
     onPlanNext: (card: Extract<TrainingAlertCard, { kind: 'plan_ending' }>) => { void openReminder(card.studentId, card) },
   }
-  const dismissAlert = (card: TrainingAlertCard) => {
-    if (card.kind !== 'plan_ending') {
-      acknowledgePlanView(card.studentId, view === 'editor' && studentId === card.studentId)
-      return
-    }
-    const next = new Set([...readEndingDismissals(endingStorageKey), ...dismissed, card.dismissKey])
-    setDismissed(next)
-    try { localStorage.setItem(endingStorageKey, JSON.stringify([...next])) } catch { /* Keep this session's dismissal. */ }
+  const dismissAlerts = (selected: TrainingAlertCard[]) => {
+    const students = new Set(selected.filter(card => card.kind !== 'plan_ending').map(card => card.studentId))
+    for (const id of students) acknowledgePlanView(id, view === 'editor' && studentId === id)
+    delivery.dismissEndings(selected.filter(card => card.kind === 'plan_ending'))
+  }
+  const alertProps = {
+    ...alertActions,
+    studentName: (id: string) => studentOpts.find(s => s.id === id)?.label ?? '',
+    onDismiss: (card: TrainingAlertCard) => dismissAlerts([card]),
   }
   const openExerciseFromCommand = async (id: string) => {
     setCommandExerciseId(null)
@@ -1438,6 +1525,8 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   return (
     <CoachShell
       reminderNavigation={reminderNavigation}
+      alertBell={<TrainingAlertBell {...alertProps} cards={delivery.visible}
+        onOpen={delivery.collapse} onClear={() => dismissAlerts(delivery.visible)} />}
       view={view}
       onChange={(next) => { void changeView(next) }}
       me={me}
@@ -1460,8 +1549,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         currentStudentId={studentId} conversations={conversations} videosByStudent={videosByStudent} coachId={me.id}
         onSelect={async (id, unread) => { if (unread) await openFromOverview(id, 'chat'); else await openStudentEditor(id) }} /> : undefined}
     >
-      <TrainingAlertToasts cards={cards} dismissed={dismissed} studentName={id => studentOpts.find(s => s.id === id)?.label ?? ''}
-        onDismiss={dismissAlert} {...alertActions} />
+      {delivery.banners.length > 0 && <TrainingAlertToasts {...alertProps} cards={delivery.banners} onCollapse={delivery.collapse} />}
       {sessionDead && <div className="chat-session-banner">{S.workspace.plan.sessionExpired}</div>}
       {view === 'editor' && showEditorPreview && (
         <div className="workspace-preview">
