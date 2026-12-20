@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>计划工作台 · 提示一览</title>
+<style>
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --ink: #111827; --white: #fff; --txt: #111827; --mut: #5C6371; --bd: #dddcd9; --line: #e8e7e4;
+    --page-bg: #f6f6f5; --card-bg: #fff; --tint: #f2f2f0; --green: #10715A;
+    --shadow-toast: 0 18px 44px color-mix(in srgb, var(--txt) 24%, transparent);
+    --elev-modal: 0 8px 24px color-mix(in srgb, var(--txt) 8%, transparent), 0 1px 3px color-mix(in srgb, var(--txt) 4%, transparent);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.5 var(--font-sans); color: var(--txt); background: var(--page-bg); -webkit-font-smoothing: antialiased; }
+  button { font: inherit; cursor: pointer; background: none; border: 0; color: inherit; }
+
+  /* 仿工作台外框 */
+  .topbar { position: fixed; inset: 0 0 auto 0; height: 42px; display: flex; align-items: center; gap: 12px; padding: 0 14px; background: #fff; border-bottom: 1px solid var(--line); z-index: 50; }
+  .logo { font-weight: 800; letter-spacing: .5px; background: var(--ink); color: #fff; padding: 1px 6px; border-radius: 4px; font-size: 12px; }
+  .crumb { color: var(--mut); font-size: 12px; }
+  .status { margin-left: 24px; display: inline-flex; align-items: center; gap: 6px; color: var(--mut); font-size: 12px; transition: color .2s; }
+  .status i { width: 6px; height: 6px; border-radius: 50%; background: #9ca3af; }
+  .status.flash { color: var(--ink); }
+  .spacer { flex: 1; }
+  .account { width: 26px; height: 26px; border-radius: 50%; background: #e4e3e0; display: grid; place-items: center; font-size: 12px; font-weight: 600; color: #4b5563; }
+
+  .stage { position: fixed; inset: 42px 0 0 300px; padding: 18px; overflow: hidden; }
+  .grid { display: grid; grid-template-columns: repeat(4, 200px); gap: 10px; opacity: .55; }
+  .day { background: #fff; border: 1px solid #e6e4e0; border-radius: 12px; padding: 10px; }
+  .day h5 { margin: 0 0 6px; font-size: 11px; color: var(--mut); font-weight: 500; }
+  .brick { display: flex; justify-content: space-between; padding: 3px 8px; margin-bottom: 4px; border-radius: 6px; background: var(--tint); font-size: 12px; white-space: nowrap; }
+
+  /* 左侧目录 */
+  .menu { position: fixed; inset: 42px auto 0 0; width: 300px; padding: 18px 16px 24px; background: #fff; border-right: 1px solid var(--line); overflow-y: auto; z-index: 40; }
+  .menu h1 { margin: 0 0 4px; font-size: 16px; }
+  .menu > p { margin: 0 0 16px; color: var(--mut); font-size: 12px; }
+  .kind { padding: 12px 0; border-top: 1px solid var(--line); }
+  .kind h2 { margin: 0; font-size: 13px; font-weight: 600; display: flex; gap: 8px; align-items: baseline; }
+  .kind h2 b { font-family: ui-monospace, monospace; font-size: 11px; color: #fff; background: var(--ink); border-radius: 4px; padding: 0 5px; }
+  .kind small { display: block; color: var(--mut); font-size: 11.5px; margin: 2px 0 8px; }
+  .kind .btns { display: flex; flex-wrap: wrap; gap: 6px; }
+  .kind .btns button { border: 1px solid var(--bd); border-radius: 7px; padding: 4px 10px; font-size: 12px; background: #fff; }
+  .kind .btns button:hover { border-color: #9ca3af; }
+  .new { font-size: 10.5px; color: #b45309; font-weight: 600; }
+
+  /* ① 训练提醒：横幅 + 铃铛（照抄 index.css） */
+  .training-alert-entry, .training-alert-stack { --bd: #e5e7eb; --mut: #5c6371; --bad: #b42318; --warn: #b45309; --ink: #111827; font-family: "IBM Plex Sans", "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif; }
+  .training-alert-entry { position: relative; }
+  .training-alert-bell { position: relative; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; color: #4b5563; }
+  .training-alert-bell:hover, .training-alert-bell[aria-expanded="true"] { background: #eef0f3; color: var(--ink); }
+  .training-alert-count { position: absolute; top: 0; right: -2px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px; background: #b91c1c; color: #fff; border: 1.5px solid #fff; font-size: 10px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+  .training-alert-count[hidden] { display: none; }
+  .training-alert-panel { position: fixed; z-index: 1090; top: 46px; right: 52px; width: 380px; max-height: 470px; background: #fff; color: var(--ink); border: 1px solid var(--bd); border-radius: 12px; box-shadow: 0 20px 44px -12px rgb(17 24 39 / 28%); display: flex; flex-direction: column; overflow: hidden; line-height: 1.5; }
+  .training-alert-panel[hidden] { display: none; }
+  .training-alert-panel header { display: flex; align-items: center; padding: 12px 14px 8px; font-size: 14px; font-weight: 600; }
+  .training-alert-panel header button { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--mut); }
+  .training-alert-list h4 { margin: 6px 14px 4px; font-size: 11px; font-weight: 500; color: #9ca3af; }
+  .training-alert-list .training-alert-card { padding: 10px 14px 10px 16px; border: 0; border-top: 1px solid #f1f2f4; border-radius: 0; box-shadow: none; }
+  .training-alert-list .training-alert-card::before { top: 10px; bottom: 10px; border-radius: 0 2px 2px 0; }
+  .training-alert-stack { position: fixed; z-index: 1100; inset: 42px 0 auto auto; padding: 10px 14px 24px; width: 368px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; line-height: 1.5; transition: opacity .16s, transform .16s; }
+  .training-alert-stack[hidden] { display: none; }
+  .training-alert-stack { max-height: calc(100vh - 42px); overflow-y: auto; }
+  .training-alert-stack.in { animation: training-alert-in 200ms ease-out; }
+  .training-alert-stack.out { opacity: 0; transform: translateX(24px); }
+  @keyframes training-alert-in { from { transform: translateX(24px); opacity: 0; } }
+  .training-alert-card { --alert-color: var(--bad); --alert-stripe: #d9534f; font-size: 12px; position: relative; overflow: hidden; display: flex; gap: 10px; padding: 12px 12px 12px 14px; border: 1px solid var(--bd); border-radius: 10px; background: #fff; color: var(--ink); box-shadow: 0 10px 28px rgb(17 24 39 / 14%), 0 2px 6px rgb(17 24 39 / 6%); pointer-events: auto; }
+  .training-alert-card[data-kind="plan_ending"] { --alert-color: var(--warn); --alert-stripe: #d98a1f; }
+  .training-alert-card::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--alert-stripe); }
+  .training-alert-avatar { display: grid; place-items: center; flex: 0 0 32px; height: 32px; border-radius: 7px; color: #4b5563; background: #e4e3e0; font-size: 14px; font-weight: 600; }
+  .training-alert-body { flex: 1; min-width: 0; }
+  .training-alert-heading { display: flex; align-items: baseline; gap: 6px; }
+  .training-alert-heading strong { font-size: 14px; font-weight: 600; }
+  .training-alert-heading > span { font-size: 12px; font-weight: 500; color: var(--alert-color); }
+  .training-alert-heading time { margin-left: auto; font-size: 11px; color: var(--mut); }
+  .training-alert-close { flex: none; width: 28px; height: 28px; margin: -5px -6px 0 2px; display: grid; place-items: center; border-radius: 7px; color: var(--mut); font-size: 18px; line-height: 1; }
+  .training-alert-close:hover { background: #eef0f3; color: var(--ink); }
+  .training-alert-tools { display: flex; justify-content: flex-end; pointer-events: auto; }
+  .training-alert-tools button { font-size: 12px; color: var(--mut); padding: 2px 4px; border-radius: 6px; background: rgb(255 255 255 / .9); }
+  .training-alert-tools button:hover { color: var(--ink); }
+  .training-alert-empty { pointer-events: auto; padding: 14px; border: 1px solid var(--bd); border-radius: 10px; background: #fff; color: var(--mut); font-size: 12px; box-shadow: 0 10px 28px rgb(17 24 39 / 14%); }
+  .training-alert-details { color: var(--mut); font-size: 12px; margin-top: 3px; }
+  .training-alert-action { margin-top: 6px; display: flex; justify-content: flex-end; }
+  .training-alert-action button { background: var(--ink); color: #fff; border-radius: 6px; padding: 2px 10px; font-size: 12px; }
+  .training-alert-pile { position: relative; padding-bottom: 12px; pointer-events: auto; cursor: pointer; }
+  .training-alert-pile::before, .training-alert-pile::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: 6px; height: 20px; background: #fff; border: 1px solid var(--bd); border-radius: 10px; box-shadow: 0 6px 16px rgb(17 24 39 / 10%); }
+  .training-alert-pile::before { left: 16px; right: 16px; bottom: 0; background: #fafafa; }
+  .training-alert-pile .training-alert-card { z-index: 2; }
+
+  /* ② 深色胶囊（.coach-toast，复制、粘贴、全局提示共用） */
+  .coach-toast { position: fixed; left: calc(50% + 150px); bottom: 44px; z-index: 300; padding: 11px 20px; border-radius: 999px; color: #fff; background: var(--ink); box-shadow: var(--shadow-toast); font-size: 13px; transform: translateX(-50%); display: flex; gap: 14px; align-items: center; }
+  .coach-toast button { color: #fde68a; font-weight: 600; }
+  .coach-toast kbd { font: 11px ui-monospace, monospace; color: #9ca3af; }
+
+  /* ③ 浅色绿勾卡（动作库 .catalog-toast） */
+  .catalog-toast { position: fixed; left: calc(50% + 150px); bottom: 22px; z-index: 160; padding: 10px 16px; border: 1px solid var(--bd); border-radius: 9px; display: flex; align-items: center; gap: 8px; color: var(--txt); background: var(--tint); box-shadow: var(--elev-modal); transform: translateX(-50%); }
+  .catalog-toast span { color: var(--green); }
+
+  /* ⑤ 自建确认框（.paste-confirm） */
+  .paste-confirm::backdrop { background: linear-gradient(transparent 42px, rgb(17 24 39 / .28) 42px); }
+  .paste-confirm { position: fixed; inset: 46% auto auto 50%; transform: translate(-50%, -50%); width: 380px; margin: 0; color: #111827; background: #fff; border: 0; border-radius: 14px; padding: 22px 22px 18px; box-shadow: 0 30px 60px -20px rgb(0 0 0 / .45); }
+  .paste-confirm h3 { margin: 0 0 8px; font-size: 17px; font-weight: 700; }
+  .paste-confirm p { margin: 0 0 20px; font-size: 14px; color: #4b5563; line-height: 1.6; }
+  .paste-confirm > div { display: flex; justify-content: flex-end; gap: 10px; }
+  .paste-confirm > div > button { padding: 9px 16px; border-radius: 9px; font-size: 14px; border: 1px solid #e5e7eb; }
+  .paste-confirm > div > button.go { background: #111827; color: #fff; border-color: #111827; font-weight: 600; }
+  .seg { display: flex; align-items: center; gap: 4px; margin-top: 10px; font-size: 11.5px; color: var(--mut); }
+  .seg span { margin-right: 4px; }
+  .seg button { border: 1px solid var(--bd); border-radius: 7px; padding: 3px 9px; font-size: 12px; background: #fff; }
+  .seg button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .paste-confirm > div > button.go.danger { background: #b42318; border-color: #b42318; }
+  .paste-confirm > div > button[hidden] { display: none; }
+
+  /* 卡片样式 A：浅色，边框加深、阴影加重 */
+  body[data-skin="a"] .training-alert-card { border-color: #c9ccd1; box-shadow: 0 18px 40px -8px rgb(17 24 39 / 30%), 0 4px 10px rgb(17 24 39 / 10%); }
+  body[data-skin="a"] .training-alert-list .training-alert-card { box-shadow: none; }
+  /* 卡片样式 B：深色，和底部深色胶囊同一套 */
+  body[data-skin="b"] .training-alert-card { background: #111827; border-color: #111827; color: #fff; box-shadow: 0 18px 40px -10px rgb(17 24 39 / 45%); }
+  body[data-skin="b"] .training-alert-card { --alert-color: #fca5a5; --alert-stripe: #ef4444; }
+  body[data-skin="b"] .training-alert-card[data-kind="plan_ending"] { --alert-color: #fcd34d; --alert-stripe: #f59e0b; }
+  body[data-skin="b"] .training-alert-details, body[data-skin="b"] .training-alert-heading time { color: #9ca3af; }
+  body[data-skin="b"] .training-alert-avatar { background: #374151; color: #e5e7eb; }
+  body[data-skin="b"] .training-alert-action button { background: #fff; color: #111827; }
+  body[data-skin="b"] .training-alert-close { color: #9ca3af; }
+  body[data-skin="b"] .training-alert-close:hover { background: #374151; color: #fff; }
+  /* 卡片样式 C：按提醒类型铺超淡底色，红=组没练好，黄=计划快结束 */
+  body[data-skin="c"] .training-alert-card { background: #fef4f3; border-color: #f6cfcb; box-shadow: 0 14px 32px -10px rgb(17 24 39 / 22%), 0 2px 6px rgb(17 24 39 / 6%); }
+  body[data-skin="c"] .training-alert-card[data-kind="plan_ending"] { background: #fff9eb; border-color: #f3dfaa; }
+  body[data-skin="c"] .training-alert-avatar { background: #fff; }
+  body[data-skin="c"] .training-alert-card::before { display: none; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <span class="logo">MEETPR</span><span class="crumb">COACH / 计划工作台</span>
+  <span class="status" id="status"><i></i><span id="statusText">草稿 · 已自动保存</span></span>
+  <span class="spacer"></span>
+  <span class="training-alert-entry">
+    <button class="training-alert-bell" id="bell" aria-expanded="false" aria-label="训练提醒">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+      <span class="training-alert-count" id="count">3</span>
+    </button>
+  </span>
+  <span class="account">周</span>
+</header>
+
+<aside class="menu">
+  <h1>计划工作台 · 提示一览</h1>
+  <p>样式照现网代码抄的。点按钮看效果，时长和位置都按真实的来。</p>
+
+  <section class="kind">
+    <h2><b>1</b>训练提醒卡片 <span class="new">改版</span></h2>
+    <small>右上角 · 新提醒弹出 5 秒自己收起，鼠标放上去不收 · 点铃铛显示全部、再点收起 · × 关掉那一条</small>
+    <div class="btns">
+      <button data-go="banner1">来一条新提醒</button>
+      <button data-go="banner3">同时来三条</button>
+    </div>
+    <div class="seg" id="seg">
+      <span>卡片样式</span>
+      <button data-skin="a" class="on">A 浅色加深阴影</button>
+      <button data-skin="b">B 深色</button>
+      <button data-skin="c">C 淡红淡黄</button>
+    </div>
+  </section>
+
+  <section class="kind">
+    <h2><b>2</b>深色胶囊 <span class="new">合并</span></h2>
+    <small>底部中间 · 2–4 秒自己消失 · 做完一件事的回执都用它（原来的绿勾卡、顶栏状态字并进来）</small>
+    <div class="btns">
+      <button data-go="copied">已复制</button>
+      <button data-go="pasted">已粘贴 撤销</button>
+      <button data-go="undo">已撤回</button>
+      <button data-go="catalog">已创建动作</button>
+      <button data-go="nounread">没有未读消息了</button>
+      <button data-go="block">已建 3 个草稿周期</button>
+    </div>
+    <small style="margin-top:8px">顶栏左侧只留保存状态（草稿 · 已自动保存 / 已发布），不再显示操作回执。</small>
+  </section>
+
+  <section class="kind">
+    <h2><b>3</b>自建确认框 <span class="new">合并</span></h2>
+    <small>屏幕中间 · 要点按钮才关 · 浏览器自带的灰窗全部换成它（30 多处）</small>
+    <div class="btns">
+      <button data-go="dialog">覆盖 W2 周二？</button>
+      <button data-go="confirm">清空 3 天？</button>
+      <button data-go="alert">发布失败</button>
+    </div>
+  </section>
+</aside>
+
+<main class="stage" aria-hidden="true">
+  <div class="grid" id="grid"></div>
+</main>
+
+<div class="training-alert-stack" id="stack" hidden></div>
+
+
+<dialog class="paste-confirm" id="dialog">
+  <h3 id="dlgTitle"></h3>
+  <p id="dlgBody"></p>
+  <div><button id="dlgCancel">取消</button><button class="go" id="dlgGo"></button></div>
+</dialog>
+
+<script>
+  // 背景假网格
+  const names = ['箱式深蹲','高箱深蹲','低箱深蹲','宽站距泽奇','弹力带前蹲','前蹲']
+  const grid = document.getElementById('grid')
+  for (let w = 1; w <= 2; w++) for (let d = 1; d <= 4; d++) {
+    const el = document.createElement('div'); el.className = 'day'
+    el.innerHTML = `<h5>W${w} D${d}</h5>` + names.map(n => `<div class="brick"><span>${n}</span><span>5×3 · 110</span></div>`).join('')
+    grid.append(el)
+  }
+
+  const alerts = [
+    { kind: 'set', avatar: '林', name: '林可', tag: 'RPE 超了 2 组', detail: '竞技深蹲 第 3 组 · RPE 9.5（计划 8）', time: '10:42', action: '查看', group: '今天' },
+    { kind: 'set', avatar: '沈', name: '沈一舟', tag: '有 1 组没完成', detail: '竞技卧推 第 4 组 · 未完成', time: '09:18', action: '查看', group: '今天' },
+    { kind: 'plan_ending', avatar: '唐', name: '唐蔚', tag: '计划今天结束', detail: '12/20 结束，后面还没有新计划', time: '12/20', action: '去排下周', group: '更早' },
+  ]
+  const pool = [
+    { kind: 'set', avatar: '顾', name: '顾晨', tag: 'RPE 超了 1 组', detail: '传统硬拉 第 2 组 · RPE 9（计划 7.5）', time: '刚刚', action: '查看' },
+    { kind: 'set', avatar: '刘', name: '刘星', tag: '有 2 组没完成', detail: '暂停卧推 第 3 组 · 未完成', time: '刚刚', action: '查看' },
+  ]
+  let uid = 0
+  const tag = a => ({ ...a, id: ++uid })
+  const card = a => `<div class="training-alert-card" data-kind="${a.kind}" data-id="${a.id}"><span class="training-alert-avatar">${a.avatar}</span><div class="training-alert-body"><div class="training-alert-heading"><strong>${a.name}</strong><span>${a.tag}</span><time>${a.time}</time><button class="training-alert-close" aria-label="关掉这条">×</button></div><div class="training-alert-details">${a.detail}</div><div class="training-alert-action"><button>${a.action}</button></div></div></div>`
+
+  // ① 训练提醒：只有卡片一种。新提醒弹出 5 秒自己收；铃铛显示全部 / 收起；× 关掉那一条
+  const stack = document.getElementById('stack'), bell = document.getElementById('bell'), count = document.getElementById('count')
+  let remaining = alerts.map(tag)      // 还没关掉的提醒（铃铛里的全部）
+  let showing = []                     // 现在右上角显示的那些 id
+  let pinned = false                   // true = 点铃铛打开的，不自动收
+  let hideTimer = 0, hovering = false
+  const updateCount = () => { count.textContent = remaining.length; count.hidden = !remaining.length }
+  const render = () => {
+    const items = remaining.filter(a => showing.includes(a.id))
+    if (!items.length && !pinned) { close(); return }
+    stack.innerHTML = (pinned && items.length > 1 ? '<div class="training-alert-tools"><button id="clearAll">全部清除</button></div>' : '')
+      + (items.length ? items.map(card).join('') : '<div class="training-alert-empty">暂无训练提醒</div>')
+    stack.querySelectorAll('.training-alert-close').forEach(b => b.onclick = e => {
+      e.stopPropagation()
+      const id = Number(b.closest('.training-alert-card').dataset.id)
+      remaining = remaining.filter(a => a.id !== id); showing = showing.filter(x => x !== id)
+      updateCount(); render()
+    })
+    stack.querySelectorAll('.training-alert-action button').forEach(b => b.onclick = e => { e.stopPropagation(); close() })
+    const clear = document.getElementById('clearAll')
+    if (clear) clear.onclick = e => { e.stopPropagation(); remaining = []; showing = []; updateCount(); render() }
+  }
+  const open = (ids, pin) => {
+    const wasHidden = stack.hidden
+    showing = ids; pinned = pin; render()
+    stack.hidden = false
+    if (wasHidden) { stack.classList.remove('in'); void stack.offsetWidth; stack.classList.add('in') }
+    bell.setAttribute('aria-expanded', String(pin))
+    clearTimeout(hideTimer); if (!pin) armHide()
+  }
+  const close = () => {
+    clearTimeout(hideTimer); pinned = false; bell.setAttribute('aria-expanded', 'false')
+    if (stack.hidden) return
+    stack.classList.add('out'); setTimeout(() => { stack.hidden = true; stack.classList.remove('out'); showing = [] }, 160)
+  }
+  const armHide = () => { clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (!hovering && !pinned) close() }, 5000) }
+  stack.addEventListener('mouseenter', () => { hovering = true; clearTimeout(hideTimer) })
+  stack.addEventListener('mouseleave', () => { hovering = false; if (!pinned) armHide() })
+  // 新提醒到达：铃铛开着时直接并进列表，不另外弹
+  const arrive = fresh => {
+    remaining = [...fresh, ...remaining]; updateCount()
+    if (pinned) open(remaining.map(a => a.id), true)
+    else open([...fresh.map(a => a.id), ...showing.filter(id => remaining.some(a => a.id === id))], false)
+  }
+  bell.onclick = e => { e.stopPropagation(); if (pinned) close(); else open(remaining.map(a => a.id), true) }
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !stack.hidden) close() })
+  updateCount()
+
+  // ②③ 底部提示：后一条替换前一条
+  let toastEl = null, toastTimer = 0
+  const toast = (html, cls, ms) => {
+    clearTimeout(toastTimer); toastEl?.remove()
+    toastEl = document.createElement('div'); toastEl.className = cls; toastEl.setAttribute('role', 'status'); toastEl.innerHTML = html
+    document.body.append(toastEl)
+    toastTimer = setTimeout(() => { toastEl?.remove(); toastEl = null }, ms)
+  }
+
+  // ③ 自建确认框：确认（两个按钮）和报错（一个按钮）共用
+  const dlg = document.getElementById('dialog'), dlgGo = document.getElementById('dlgGo'), dlgCancel = document.getElementById('dlgCancel')
+  let onGo = null
+  const ask = ({ title, body, go, cancel = '取消', danger = false, then = null }) => {
+    document.getElementById('dlgTitle').textContent = title
+    document.getElementById('dlgBody').textContent = body
+    dlgGo.textContent = go; dlgGo.classList.toggle('danger', danger)
+    dlgCancel.hidden = !cancel; dlgCancel.textContent = cancel || ''
+    onGo = then; dlg.showModal()
+  }
+  dlgCancel.onclick = () => dlg.close()
+  dlgGo.onclick = () => { dlg.close(); onGo?.() }
+
+  const pastedHtml = '已粘贴<button>撤销</button><kbd>⌘Z</kbd>'
+  const actions = {
+    banner1: () => arrive([tag(pool[uid % pool.length])]),
+    banner3: () => { remaining = []; arrive(alerts.map(tag)) },
+    copied: () => toast('已复制', 'coach-toast', 2000),
+    pasted: () => toast(pastedHtml, 'coach-toast', 4000),
+    undo: () => toast('已撤回', 'coach-toast', 2000),
+    catalog: () => toast('已创建「暂停箱式深蹲」，现在就能写进计划', 'coach-toast', 2600),
+    nounread: () => toast('没有未读消息了', 'coach-toast', 2200),
+    block: () => toast('已建 3 个草稿周期', 'coach-toast', 3500),
+    dialog: () => ask({ title: '覆盖 W2 周二？', body: '这天原有的 8 个动作会被换掉。', go: '覆盖', then: () => toast(pastedHtml, 'coach-toast', 4000) }),
+    confirm: () => ask({ title: '清空已选的 3 天？', body: '这 3 天的训练内容会被删掉。', go: '清空', danger: true, then: () => toast('已清空 3 天', 'coach-toast', 2000) }),
+    alert: () => ask({ title: '发布失败', body: '请稍后重试。', go: '知道了', cancel: null }),
+  }
+  // 卡片样式切换
+  document.querySelectorAll('[data-skin]').forEach(b => b.onclick = e => {
+    e.stopPropagation()
+    document.body.dataset.skin = b.dataset.skin
+    document.querySelectorAll('[data-skin]').forEach(x => x.classList.toggle('on', x === b))
+    if (stack.hidden) actions.banner3()
+  })
+  document.body.dataset.skin = 'a'
+  document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); actions[b.dataset.go]() }))
+</script>
+</body>
+</html>
