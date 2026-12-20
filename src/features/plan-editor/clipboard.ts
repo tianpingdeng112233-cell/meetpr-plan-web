@@ -1,3 +1,7 @@
+import type { ClipboardDay, EditorClipboard } from './clipboardStore'
+import { absoluteDayIndex, orderRowsForDisplay, type GridSelectionItem, type RowDisplayTier } from './selectionModel'
+import { isRestDay, type Week } from './types'
+import { materializeIntensityRow } from './intensityModel'
 import type { ExerciseIndex } from './exerciseIndex'
 import type { DayCol, ExerciseRow, IntensityMode, LoadMode, RowIntensity } from './types'
 import {
@@ -172,4 +176,96 @@ export function parseClipboardRows(text: string, exerciseIndex?: ExerciseResolve
     })
   }
   return rows.length > 0 ? rows : null
+}
+
+let cloneSerial = 0
+function cloneRow(row: ExerciseRow, prefix: string, index: number): ExerciseRow {
+  const source = materializeIntensityRow(row)
+  return {
+    ...source,
+    id: `${prefix}-${index}-${Date.now()}-${++cloneSerial}`,
+    serverRowId: null,
+    serverSortOrder: null,
+    hasLogs: false,
+    conflictMessage: null,
+    intensity: source.intensity ? { ...source.intensity } : source.intensity,
+    intensityBoxes: source.intensityBoxes?.map((box) => ({ ...box })),
+    boxes: source.boxes.map((box) => ({ ...box })),
+    opaqueSets: source.opaqueSets?.map(set => ({ ...set })),
+  }
+}
+
+export function cloneRows(rows: ExerciseRow[], prefix: string): ExerciseRow[] {
+  return rows.map((row, index) => cloneRow(row, prefix, index))
+}
+
+/** Source identities stay in the mounted editor. Only the detached copy can cross plans. */
+export function encodeGridClipboard(
+  weeks: Week[], items: GridSelectionItem[], cut: boolean, tier?: (row: ExerciseRow) => RowDisplayTier, showRestDays = false,
+): { content: EditorClipboard; sources: GridSelectionItem[] } | null {
+  const sources: GridSelectionItem[] = []
+  const lines: string[] = []
+  const days: ClipboardDay[] = [...items].sort((a, b) => absoluteDayIndex(a) - absoluteDayIndex(b)).flatMap(item => {
+    const { wnum, dow, rowIds } = item
+    const week = weeks.find(w => w.num === wnum)
+    const day = week?.days.find(d => d.dow === dow)
+    if (!week || !day) return []
+    const candidates = rowIds ? orderRowsForDisplay(day.rows, tier).filter(row => rowIds.includes(row.id)) : day.rows
+    const rows = cut ? candidates.filter(row => !row.hasLogs) : candidates
+    if (!rows.length && (rowIds || candidates.length)) return []
+    sources.push(rowIds || rows.length !== candidates.length ? { wnum, dow, rowIds: rows.map(row => row.id) } : { wnum, dow })
+    lines.push(`# W${week.num2} ${day.dowLabel} ${day.dateLabel}\n${serializeRowsForClipboard(rows)}`)
+    const offset = absoluteDayIndex(item) - absoluteDayIndex(sources[0])
+    const dayType = showRestDays && isRestDay(day) ? 'rest' : day.dayType
+    return [{ offset, rows: cloneRows(rows, `clip-${offset}`), ...(rowIds ? { partial: true } : { dayType }) }]
+  })
+  if (!days.length) return null
+  if (days.length > 1) return { sources, content: { kind: 'days', days, text: lines.join('\n') } }
+  const { rows, dayType, partial } = days[0]
+  return { sources, content: { kind: partial ? 'row' : 'day', rows, dayType, text: serializeRowsForClipboard(rows) } }
+}
+
+export function removeSelectedRows(day: DayCol, source: GridSelectionItem): DayCol {
+  const released = new Set(day.releasedSortOrders)
+  const rows = day.rows.filter(row => {
+    if (row.hasLogs || (source.rowIds && !source.rowIds.includes(row.id))) return true
+    if (row.serverSortOrder != null) released.add(row.serverSortOrder)
+    return false
+  })
+  if (rows.length === day.rows.length) return day
+  return { ...day, rows, releasedSortOrders: [...released].sort((a, b) => a - b) }
+}
+
+export function removeCutRows(day: DayCol, source: GridSelectionItem): DayCol {
+  const cleared = removeSelectedRows(day, source)
+  if (cleared === day || day.dayType === 'rest' || cleared.rows.length) return cleared
+  return { ...cleared, rest: false, dayType: 'training' }
+}
+
+export function pasteBricks(
+  day: DayCol, inserted: ExerciseRow[], targetId: string | undefined, tierOf: (row: ExerciseRow) => RowDisplayTier,
+): DayCol {
+  const rows = (['main', 'aux'] as const).flatMap(tier => {
+    const section = day.rows.filter(row => tierOf(row) === tier)
+    const additions = inserted.filter(row => tierOf(row) === tier)
+    if (!additions.length) return section
+    const index = section.findIndex(row => row.id === targetId)
+    if (index < 0) return [...section, ...additions]
+    const target = section[index]
+    // Mixed days keep logged and existing server slots. Request free integer slots
+    // between neighbours where possible, leaving overflow to the save adapter.
+    if (target.serverSortOrder != null) {
+      let slot = target.serverSortOrder + Number(target.hasLogs)
+      const next = day.rows.reduce((limit, row) => row.serverSortOrder != null && row.serverSortOrder > target.serverSortOrder!
+        ? Math.min(limit, row.serverSortOrder) : limit, Infinity)
+      for (const row of additions) {
+        if (slot >= next) break
+        row.serverSortOrder = slot++
+      }
+    }
+    section.splice(index + Number(target.hasLogs), target.hasLogs ? 0 : 1, ...additions)
+    return section
+  })
+  return { ...day, rows, rest: false, dayType: 'training',
+    releasedSortOrders: day.releasedSortOrders?.filter(slot => !inserted.some(row => row.serverSortOrder === slot)) }
 }

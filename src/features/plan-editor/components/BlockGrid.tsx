@@ -7,7 +7,7 @@ import { blockFillTargets, projectBlockGrid, DAY_CARD_INSET, DAY_CARD_MAX_HEIGHT
 import { isRestDay, type DayCol, type ExerciseRow, type Week } from '../types'
 import { addDays, isoDate, recommendedDateForDay, DOW_LABELS, mdLabel } from '../mapping'
 import { fmt, S } from '../../../i18n/strings'
-import { orderRowsForDisplay, planDayKey, type PlanDayTarget } from '../selectionModel'
+import { marqueeSelection, type GridSelectionItem, orderRowsForDisplay, planDayKey, type PlanDayTarget } from '../selectionModel'
 import './block-grid.css'
 import { createPortal } from 'react-dom'
 import { VideoBadge } from './VideoMarker'
@@ -71,7 +71,10 @@ interface Props {
   onSelectRow: (week: Week, day: DayCol, rowId: string, modifiers: { toggle: boolean; range: boolean }) => void
   onRowDragState: (state: 'allowed' | 'blocked' | 'cross-section' | null) => void
   onReorderRow: (weekNumber: number, dow: number, rowId: string, targetId: string, position: 'before' | 'after') => void
-  onSelectRectangle: (days: PlanDayTarget[], rows: string[]) => void
+  cut?: GridSelectionItem[]
+  selection: GridSelectionItem[]
+  highlightDays?: boolean
+  onSelectRectangle: (items: GridSelectionItem[]) => void
   onInsert: (weekNumber: number, date: string) => void
   onFill: (source: BlockAddress, endWeek: number) => void
   onWeekday: (dx: number, weekday: number) => void
@@ -126,6 +129,8 @@ interface BrickProps {
   actuals: ActualSet[] | null
   readOnly: boolean
   dragLocked: boolean
+  cut: boolean
+  target: boolean
   selected: boolean
   aux: boolean
   sectionStart: boolean
@@ -143,7 +148,7 @@ interface BrickProps {
 }
 
 const BlockBrick = memo(function BlockBrick({ row, weekNumber, day, actuals, readOnly, dragLocked,
-  selected, aux, sectionStart, highlighted, flashing, videoHighlighted, dragging, drop, video, videoCount,
+  cut, target, selected, aux, sectionStart, highlighted, flashing, videoHighlighted, dragging, drop, video, videoCount,
   pending, onOpenVideo, onSelectRow, onDrag }: BrickProps) {
   const name = fmt.exerciseName({ name: row.name, name_en: row.nameEn, custom: row.custom }) || S.common.unnamed
   const prescription = useMemo(() => shorthand(row), [row])
@@ -172,7 +177,7 @@ const BlockBrick = memo(function BlockBrick({ row, weekNumber, day, actuals, rea
       </span>
     </div>
   </>, [name, actual, recorded, actuals, row, summary, video, videoCount, pending, onOpenVideo])
-  return <div className={`block-brick${highlighted ? ' exercise-note-highlight' : ''}${flashing ? ' exercise-note-flash' : ''}${dragging ? ' brick-dragging' : ''}${drop ? ` brick-drop-${drop}` : ''}${actual ? ' actual-display' : ''}${videoHighlighted ? ' video-highlight' : ''}${selected ? ' row-sel' : ''}${aux ? ' aux' : ''}${sectionStart ? ' section-start' : ''}`}
+  return <div className={`block-brick${highlighted ? ' exercise-note-highlight' : ''}${flashing ? ' exercise-note-flash' : ''}${dragging ? ' brick-dragging' : ''}${drop ? ` brick-drop-${drop}` : ''}${actual ? ' actual-display' : ''}${videoHighlighted ? ' video-highlight' : ''}${cut ? ' cut ants' : target ? ' paste-target' : selected ? ' row-sel' : ''}${aux ? ' aux' : ''}${sectionStart ? ' section-start' : ''}`}
     data-drag-disabled={readOnly || dragLocked} onMouseDown={event => onDrag(event, weekNumber, day, row)}
     data-rowid={row.id} data-import-doubt={activeImportDoubts(row.importDoubts).length ? 'true' : undefined}
     data-locked={row.hasLogs} role="button" tabIndex={0} title={hint || `${name} ${summary}${row.hasLogs ? ' ✓' : ''}`} data-hint={hint || undefined}
@@ -189,13 +194,15 @@ type DayBrickProps = Pick<Props, 'readOnly' | 'actualsForRow' | 'rowTier' | 'vid
   draggedId?: string
   drop?: { rowId: string; position: 'before' | 'after' } | null
   highlightedVideoRow?: string
+  cutRows?: string[]
+  targeting: boolean
   selectedRows?: ReadonlySet<string>
   selectBrick: BrickProps['onSelectRow']
   dragBrick: BrickProps['onDrag']
 }
 
 const DayBricks = memo(function DayBricks({ weekNumber, day, actualsForRow, rowTier, videoGroups, readOnly,
-  highlightedExerciseId, flashingExerciseId, draggedId, drop, highlightedVideoRow, selectedRows, onOpenVideo,
+  highlightedExerciseId, flashingExerciseId, draggedId, drop, highlightedVideoRow, selectedRows, cutRows, targeting, onOpenVideo,
   selectBrick, dragBrick }: DayBrickProps) {
   const rows = useMemo(() => orderRowsForDisplay(day.rows, rowTier), [day.rows, rowTier])
   const dragLocked = useMemo(() => rows.some(row => row.hasLogs), [rows])
@@ -206,6 +213,7 @@ const DayBricks = memo(function DayBricks({ weekNumber, day, actualsForRow, rowT
       highlighted={!!row.serverRowId && row.serverRowId === highlightedExerciseId}
       flashing={!!row.serverRowId && row.serverRowId === flashingExerciseId}
       dragging={draggedId === row.id} drop={drop?.rowId === row.id ? drop.position : undefined}
+      cut={!!cutRows?.includes(row.id)} target={targeting && !!selectedRows?.has(row.id)}
       videoHighlighted={highlightedVideoRow === row.id} selected={!!selectedRows?.has(row.id)}
       aux={rowTier(row) === 'aux'} sectionStart={i > 0 && rowTier(rows[i - 1]) !== rowTier(row)}
       video={group && firstGroupVideo(group)} videoCount={group?.total ?? 0} pending={group?.pending ?? 0}
@@ -535,36 +543,77 @@ export function BlockGrid(props: Props) {
     const scroller = ref.current?.closest<HTMLElement>('.scroller')
     const canPan = !!props.playback && !!scroller && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey
       && !target.closest('.is-editing')
-    if (!origin && !canPan) return
-    const x = event.clientX, y = event.clientY, scrollLeft = scroller?.scrollLeft ?? 0
-    let moved = false, panning = false
+    const base = event.shiftKey || event.metaKey || event.ctrlKey ? props.selection : []
+    const x = event.clientX, y = event.clientY
+    const left = scroller?.scrollLeft ?? 0, top = scroller?.scrollTop ?? 0
+    let moved = false, panning = false, frame = 0
+    let clientX = x, clientY = y
+    const draw = () => {
+      const x0 = x + left - (scroller?.scrollLeft ?? 0), y0 = y + top - (scroller?.scrollTop ?? 0)
+      const bounds = { left: Math.min(x0, clientX), top: Math.min(y0, clientY), right: Math.max(x0, clientX), bottom: Math.max(y0, clientY) }
+      setRectangle({ left: bounds.left, top: bounds.top, width: bounds.right - bounds.left, height: bounds.bottom - bounds.top })
+      const cells = origin?.classList.contains('is-editing') ? [origin] : [...(ref.current?.querySelectorAll<HTMLElement>('[data-block-week][data-dow]') ?? [])]
+      props.onSelectRectangle(marqueeSelection(bounds, cells.flatMap(cell => {
+        if (cell.style.visibility === 'hidden') return []
+        const rect = cell.getBoundingClientRect()
+        if (rect.right <= bounds.left || rect.left >= bounds.right || rect.bottom <= bounds.top || rect.top >= bounds.bottom) return []
+        return [{ wnum: Number(cell.dataset.blockWeek), dow: Number(cell.dataset.dow), rect,
+          bricks: [...cell.querySelectorAll<HTMLElement>('[data-rowid]')].map(el => ({ id: el.dataset.rowid!, rect: el.getBoundingClientRect() })) }]
+      }), base))
+    }
+    const speed = (distance: number) => Math.ceil(Math.min(40, Math.max(0, 40 - distance)) / 2)
+    const autoScroll = () => {
+      frame = 0
+      if (!scroller) return
+      const edge = scroller.getBoundingClientRect()
+      const beforeX = scroller.scrollLeft, beforeY = scroller.scrollTop
+      scroller.scrollLeft += speed(edge.right - clientX) - speed(clientX - edge.left)
+      scroller.scrollTop += speed(edge.bottom - clientY) - speed(clientY - edge.top)
+      if (beforeX === scroller.scrollLeft && beforeY === scroller.scrollTop) return
+      draw()
+      frame = requestAnimationFrame(autoScroll)
+    }
     const move = (e: MouseEvent) => {
-      if (Math.hypot(e.clientX - x, e.clientY - y) < 5 && !moved) return
+      if (!moved && Math.hypot(e.clientX - x, e.clientY - y) < 5) return
       if (!moved) panning = canPan && Math.abs(e.clientX - x) > Math.abs(e.clientY - y)
       e.preventDefault(); moved = true; suppressClick.current = true
+      clientX = e.clientX; clientY = e.clientY
       if (panning && scroller) {
         scroller.classList.add('panning')
-        scroller.scrollLeft = scrollLeft - (e.clientX - x)
+        scroller.scrollLeft = left - (clientX - x)
         return
       }
-      if (!origin) return
-      const bounds = { left: Math.min(x, e.clientX), top: Math.min(y, e.clientY), right: Math.max(x, e.clientX), bottom: Math.max(y, e.clientY) }
-      setRectangle({ left: bounds.left, top: bounds.top, width: bounds.right - bounds.left, height: bounds.bottom - bounds.top })
-      const intersects = (el: Element) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.left < bounds.right && r.right > bounds.left && r.top < bounds.bottom && r.bottom > bounds.top }
-      const candidates = origin.classList.contains('is-editing') ? [origin] : [...(ref.current?.querySelectorAll<HTMLElement>('[data-block-week]') ?? [])]
-      const cells = candidates.filter(el => el.style.visibility !== 'hidden' && intersects(el))
-      const days = cells.flatMap(el => el.dataset.dow == null ? [] : [{ wnum: Number(el.dataset.blockWeek), dow: Number(el.dataset.dow) }])
-      const rows = cells.length === 1 ? [...cells[0].querySelectorAll<HTMLElement>('[data-rowid]')].filter(intersects).map(el => el.dataset.rowid!) : []
-      props.onSelectRectangle(days, rows)
+      draw()
+      if (!frame && scroller?.clientWidth) frame = requestAnimationFrame(autoScroll)
     }
-    const finish = () => { cleanup.current?.(); if (moved) window.setTimeout(() => { suppressClick.current = false }, 0) }
-    const cancel = () => { scroller?.classList.remove('panning'); setRectangle(null); window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', finish); window.removeEventListener('blur', finish); cleanup.current = null }
+    const finish = () => {
+      if (moved && !panning) draw()
+      cancel()
+    }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') cancel() }
+    const cancel = () => {
+      if (frame) cancelAnimationFrame(frame)
+      scroller?.classList.remove('panning')
+      setRectangle(null)
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', finish)
+      window.removeEventListener('blur', cancel)
+      window.removeEventListener('keydown', onKey, true)
+      cleanup.current = null
+      if (moved) window.setTimeout(() => { suppressClick.current = false }, 0)
+    }
     cleanup.current?.(); cleanup.current = cancel
-    window.addEventListener('mousemove', move); window.addEventListener('mouseup', finish); window.addEventListener('blur', finish)
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', finish)
+    window.addEventListener('blur', cancel)
+    window.addEventListener('keydown', onKey, true)
   }
 
   const startWeekday = props.startDate ? (addDays(props.startDate, 0).getDay() + 6) % 7 : 0
   return <div className="block-grid" data-multi-day={props.selectedDays.size > 1 || undefined} data-layout={props.layout} ref={ref} style={{ '--block-columns': totalColumns, ...(byDay ? { '--block-column-width': `${columnWidth}px`, width: `${84 + totalColumns * (columnWidth + 10)}px` } : {}) } as React.CSSProperties}
+    onClick={event => {
+      if (!(event.target as HTMLElement).closest('[data-block-week][data-dow],button,input,textarea,select,a,[role="button"]')) props.onSelectRectangle([])
+    }}
     onMouseDown={startRectangle} onClickCapture={event => { if (suppressClick.current) { event.stopPropagation(); event.preventDefault() } }}>
     <div className="block-column-row"><div className="block-layout-switch">
       {byDay && hiddenWeeks > 0 && <span className="block-hidden-weeks">‹ W{props.weeks[hiddenWeeks - 1]?.num}</span>}
@@ -608,16 +657,19 @@ export function BlockGrid(props: Props) {
           const position = positions.get(`${week.num}:${cell.dx}`)!
           const covered = !!editingPosition && !!editColumns && position.row === editingPosition.row
             && position.column >= editColumns.start && position.column < editColumns.end && !editing
-          const selected = !!day && props.selectedDays.has(planDayKey({ wnum: week.num, dow: day.dow }))
+          const focused = !!day && props.selectedDays.has(planDayKey({ wnum: week.num, dow: day.dow }))
           const incoming = props.incomingFill?.targets.some(target => target.weekNumber === week.num && target.dx === cell.dx) ? props.incomingFill : null
           const preview = incoming || (fill && fillTargets.some(target => target.weekNumber === week.num && target.dx === cell.dx))
           const resting = !!props.showRestDays && !!day && isRestDay(day)
           const rows = day && !resting ? day.rows : []
           const progress = day?.serverDayId && props.dayProgress?.get(day.serverDayId)
           const selectedCount = rows.filter(row => props.selectedRows.has(row.id)).length
+          const cut = day && props.cut?.find(item => item.wnum === week.num && item.dow === day.dow)
+          const selected = focused && (!selectedCount || (!props.highlightDays && !props.cut))
+          const whole = selected && (props.highlightDays || props.selectedDays.size > 1)
           const fillRows = incoming ? incoming.day.rows : fill && preview ? grid.rows.find(row => row.week.num === fill.source.weekNumber)?.cells[cell.dx]?.day?.rows ?? [] : []
           const playing = props.playback?.entry.inPlan && !!day && ((!!props.playback.entry.dayId && props.playback.entry.dayId === day.serverDayId) || day.rows.some(row => row.id === props.playback?.entry.rowId))
-          return <div key={cell.dx} className={`block-cell${playing ? ' video-day-selected' : ''}${day?.serverDayId && props.highlightedDayId === day.serverDayId ? ' day-feedback-highlight' : ''}${!day ? ' is-blank' : ''}${resting ? ' is-rest' : ''}${selected ? ' is-selected' : ''}${editing ? ' is-editing' : ''}${preview ? ' fill-preview' : ''}`}
+          return <div key={cell.dx} className={`block-cell${playing ? ' video-day-selected' : ''}${day?.serverDayId && props.highlightedDayId === day.serverDayId ? ' day-feedback-highlight' : ''}${!day ? ' is-blank' : ''}${resting ? ' is-rest' : ''}${selected ? ' is-selected' : ''}${whole ? ' daysel' : ''}${cut && !cut.rowIds ? ' daycut ants' : ''}${editing ? ' is-editing' : ''}${preview ? ' fill-preview' : ''}`}
             onMouseEnter={() => props.onHoverDay?.(day?.serverDayId ?? null)} onMouseLeave={() => props.onHoverDay?.(null)}
             data-template-selected={rows.length > 0 && !!props.templateRange && week.num >= props.templateRange[0] && week.num <= props.templateRange[1] || undefined}
             data-calendar-date={calendarDate}
@@ -643,6 +695,7 @@ export function BlockGrid(props: Props) {
                 actualsForRow={props.actualsForRow} rowTier={props.rowTier} videoGroups={videoGroups}
                 highlightedExerciseId={props.highlightedExerciseId} flashingExerciseId={props.flashingExerciseId}
                 draggedId={brickDrag?.row.id} drop={brickDrag?.drop} highlightedVideoRow={props.highlightedVideo?.rowId}
+                cutRows={cut?.rowIds} targeting={!!props.cut}
                 selectedRows={selectedCount ? props.selectedRows : undefined}
                 onOpenVideo={props.onOpenVideo} selectBrick={selectBrick} dragBrick={dragBrick} />}
               {day?.serverDayId && props.studentAddedByDay?.get(day.serverDayId)?.map(added => <div key={added.exerciseId}
@@ -651,9 +704,9 @@ export function BlockGrid(props: Props) {
                 <span>{props.exerciseName?.(added.exerciseId) ?? added.exerciseId} <small>{S.block.added}</small></span><div className="block-brick-summary"><code>{actualShorthand(null, added.sets)}</code><span className="block-brick-status"><span>✓</span>{props.addedVideoMarker?.(day.serverDayId, added.exerciseId)}</span></div>
               </div>)}
             </>}
-            {selected && !props.templateMode && (!props.readOnly || props.crossCycleFill) && <button type="button" className="block-fill-handle" aria-label={S.editor.blockFillHint} title={S.editor.blockFillHint}
+            {selected && !whole && !props.templateMode && (!props.readOnly || props.crossCycleFill) && <button type="button" className="block-fill-handle" aria-label={S.editor.blockFillHint} title={S.editor.blockFillHint}
               onMouseDown={event => startFill(event, cell)} onClick={event => event.stopPropagation()} />}
-            {selectedCount > 1 && <div className="block-selection-hint">{S.editor.blockRowsSelected(selectedCount)}</div>}
+            {selectedCount > 1 && !props.highlightDays && <div className="block-selection-hint">{S.editor.blockRowsSelected(selectedCount)}</div>}
             {preview && <div className="block-fill-ghost" aria-hidden="true">{fillRows.map(row => <div key={row.id} className="block-brick">{fmt.exerciseName({ name: row.name, name_en: row.nameEn, custom: row.custom })} <code>{shorthand(row)}</code></div>)}<small>{S.editor.blockFillPreview(incoming ? 1 : fill!.source.weekNumber + 1, incoming?.endWeek ?? fill!.endWeek, cell.dx + 1, fillRows.length)}</small></div>}
           </div>
         })}

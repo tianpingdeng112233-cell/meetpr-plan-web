@@ -1,9 +1,11 @@
+import { blockWeeks } from './blockGridTestUtils'
 import { describe, expect, it } from 'vitest'
 import type { ExerciseResponse } from '../../api/types'
 import type { ExerciseRow } from './types'
 import { ExerciseIndex } from './exerciseIndex'
 import {
   formatTranslatedDaysPasteStatus,
+  encodeGridClipboard,
   parseClipboardRows,
   serializeRowsForClipboard,
 } from './clipboard'
@@ -235,4 +237,22 @@ it('preserves custom dimensions for both exact and fallback paste bindings', () 
   const rows = parseClipboardRows('動作\t組數\t下數\t教練指示\n合成自建練習（2cm)\t3\t6\t原文\n合成自建練習（4cm)\t3\t6\t原文', index)
   expect(rows?.[0]).toMatchObject({ exerciseId: 'custom', name: '合成自建練習', note: '原文 · （2cm)' })
   expect(rows?.[1]).toMatchObject({ exerciseId: 'exact', name: '合成自建練習（4cm)', note: '原文' })
+})
+
+it('encodes partial and whole days with calendar gaps and omits logged rows only on cut', () => {
+  const weeks = blockWeeks([[0, 2], [0]], 2)
+  const logged = weeks[0].days[0].rows[1]
+  logged.hasLogs = true
+  const selection = [{ wnum: 2, dow: 0 }, { wnum: 1, dow: 0, rowIds: [logged.id, 'w1-0-0'] }]
+  const copy = encodeGridClipboard(weeks, selection, false)!
+  const cut = encodeGridClipboard(weeks, selection, true)!
+  expect(copy.content.text).toContain(logged.name)
+  expect(cut.content.text).not.toContain(logged.name)
+  expect(cut.content.text).toContain('# W01 周一 10/19\n动作')
+  expect(cut.content).toMatchObject({ kind: 'days', days: [
+    { offset: 0, partial: true, rows: [{ name: 'w1-0-0', hasLogs: false }] },
+    { offset: 7, rows: [{ name: 'w2-0-0' }, { name: 'w2-0-1' }] },
+  ] })
+  expect(cut.sources).toEqual([{ wnum: 1, dow: 0, rowIds: ['w1-0-0'] }, { wnum: 2, dow: 0 }])
+  expect(encodeGridClipboard(weeks, [{ wnum: 1, dow: 0, rowIds: [logged.id] }], true)).toBeNull()
 })
