@@ -46,7 +46,7 @@ it('auto-extends a draft with empty weeks and undoes the paste and extension tog
   select(3,0); await blockKey('v',{metaKey:true})
   act(() => host.querySelector<HTMLButtonElement>('.paste-confirm button.go')!.click())
   expect(host.querySelectorAll('[data-week-slot]')).toHaveLength(5)
-  expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toContain('计划已延长到 5 周')
+  expect(host.querySelector('.paste-toast')?.textContent).toContain('计划已延长到 5 周')
   await act(async () => vi.advanceTimersByTimeAsync(2000))
   expect(onSave).toHaveBeenCalledOnce()
   const saved = onSave.mock.calls[0][0]
@@ -94,7 +94,7 @@ it('shows extension on a published plan with history, preserving locked days and
   select(1,0); select(2,0,{metaKey:true}); select(3,0,{metaKey:true}); await blockKey('c',{metaKey:true})
   select(3,0); await blockKey('v',{metaKey:true})
   act(() => host.querySelector<HTMLButtonElement>('.paste-confirm button.go')!.click())
-  expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toContain('计划已延长到 5 周')
+  expect(host.querySelector('.paste-toast')?.textContent).toContain('计划已延长到 5 周')
   await act(async () => vi.advanceTimersByTimeAsync(2000))
   expect(onSave).not.toHaveBeenCalled()
   await blockKey('z',{metaKey:true})
@@ -150,12 +150,12 @@ it('shows extension and clipping together at 52 weeks on published plans, includ
   select(51,0); await blockKey('v',{metaKey:true})
   act(() => host.querySelector<HTMLButtonElement>('.paste-confirm button.go')!.click())
   expect(host.querySelectorAll('[data-week-slot]')).toHaveLength(52)
-  expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent)
+  expect(host.querySelector('.paste-toast')?.textContent)
     .toContain('计划已延长到 52 周，1 天超出上限已跳过')
   select(52,0); await blockKey('v',{metaKey:true})
   act(() => host.querySelector<HTMLButtonElement>('.paste-confirm button.go')!.click())
   expect(host.querySelectorAll('[data-week-slot]')).toHaveLength(52)
-  expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toContain('2 天超出计划范围已跳过')
+  expect(host.querySelector('.paste-toast')?.textContent).toContain('2 天超出计划范围已跳过')
 })
 
 it('does not add weeks when overwrite is cancelled', async () => {

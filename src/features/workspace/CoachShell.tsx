@@ -135,9 +135,9 @@ export function CoachShell({
     let timer = 0
     const onToast = (event: Event) => {
       const message = (event as CustomEvent<string>).detail
-      if (!message) return
       window.clearTimeout(timer)
-      setToast(message)
+      setToast(message || '')
+      if (!message) return
       timer = window.setTimeout(() => setToast(''), 2200)
     }
     window.addEventListener('meetpr:toast', onToast)

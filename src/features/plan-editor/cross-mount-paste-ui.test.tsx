@@ -79,7 +79,7 @@ it.each(['row', 'day', 'days'])('copies %s across editor mounts without the syst
   select(1, 0)
   await blockKey('v', { metaKey: true })
   if (kind !== 'row') act(() => host.querySelector<HTMLButtonElement>('.paste-confirm .go')!.click())
-  if (kind === 'days') expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toContain('计划已延长到 2 周')
+  if (kind === 'days') expect(host.querySelector('.paste-toast')?.textContent).toContain('计划已延长到 2 周')
   expect(onSave).not.toHaveBeenCalled()
   await blockKey('z', { metaKey: true })
   expect(host.textContent).not.toContain('竞技深蹲')

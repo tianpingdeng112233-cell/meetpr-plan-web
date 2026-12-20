@@ -328,6 +328,8 @@ it('applies a first-date change and weekday change together without retaining ol
   await click(host.querySelector('[data-training-weekday="3"]')!)
   await act(async () => host.querySelector('form')!.dispatchEvent(new Event('submit', {bubbles:true,cancelable:true})))
   expect(onChangeStartDate).toHaveBeenCalledWith('2026-10-26')
+  expect(host.querySelector('.coach-toast')?.textContent).toContain('起始日期已更新为 2026-10-26')
+  expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toBe('草稿 · 已存')
   expect(host.querySelector('[data-dx="0"] .block-date')?.textContent).toBe('D1 · 10/26')
   expect(host.querySelector('[data-dx="1"] .block-date')?.textContent).toBe('D2 · 10/29')
 })

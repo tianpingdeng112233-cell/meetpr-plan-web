@@ -197,7 +197,8 @@ describe('plan editor multi-row selection UI', () => {
 
     const copied = String(writeText.mock.calls[0]?.[0] ?? '')
     expect(copied.split('\n').slice(1).map((line) => line.split('\t')[0])).toEqual(['动作 A', '动作 B', '动作 C'])
-    expect(host.querySelector('.plan-autosave-status')?.textContent).toContain('已复制 3 个动作')
+    expect(host.querySelector('.coach-toast')?.textContent).toBe('已复制')
+    expect(host.querySelector('.plan-autosave-status')?.textContent).not.toContain('已复制')
   })
 
   it('copies all selected rows when Command-C originates from a focused grid input', async () => {

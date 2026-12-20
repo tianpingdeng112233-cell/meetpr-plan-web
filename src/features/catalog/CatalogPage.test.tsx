@@ -356,6 +356,6 @@ describe('CatalogPage', () => {
     })
     expect(onDeleteExercise).toHaveBeenCalledWith('custom')
     expect(host.querySelector('.catalog-drawer')).toBeNull()
-    expect(host.querySelector('.catalog-toast')?.textContent).toContain('已删除「史密斯箭步蹲」')
+    expect(host.querySelector('.coach-toast[role=status]')?.textContent).toBe('已删除「史密斯箭步蹲」')
   })
 })

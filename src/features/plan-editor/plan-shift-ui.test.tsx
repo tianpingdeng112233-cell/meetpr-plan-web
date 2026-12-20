@@ -268,8 +268,12 @@ describe('coach plan shift UI', () => {
     expect(host.querySelector('.day[data-dow="0"] [data-shift-badge]')?.getAttribute('title'))
       .toBe('原定 7/20 · 已后移 2 天')
     expect(host.querySelector('[data-plan-shift-notice]')?.textContent).toContain('已后移 2 天 · 7/20 起')
-    expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent)
-      .toContain('已后移 2 天 · 学员端将自动更新')
+    expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toBe('已发布给 学员')
+    expect(host.querySelector('.coach-toast')?.textContent).toBe('已后移 2 天 · 学员端将自动更新')
+    await act(async () => { await vi.advanceTimersByTimeAsync(3499) })
+    expect(host.querySelector('.coach-toast')).not.toBeNull()
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(host.querySelector('.coach-toast')).toBeNull()
     expect(host.querySelector('[data-testid="plan-save-status"]')?.classList.contains('published-dirty')).toBe(false)
     await act(async () => { await vi.advanceTimersByTimeAsync(3_001) })
     expect(pendingApi.putPendingRevision).not.toHaveBeenCalled()
@@ -515,7 +519,7 @@ describe('coach plan shift UI', () => {
 
     await act(async () => { click(button(host, '撤销')); await Promise.resolve() })
     expect(host.querySelector('[data-plan-shift-notice]')).not.toBeNull()
-    expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toContain('后移已撤销 · 日期刷新失败')
+    expect(host.querySelector('.coach-toast')?.textContent).toContain('后移已撤销 · 日期刷新失败')
     await act(async () => { click(button(host, '重试刷新')); await Promise.resolve() })
     expect(planApi.undoPlanShift).toHaveBeenCalledTimes(1)
     expect(host.querySelector('[data-plan-shift-notice]')).toBeNull()
@@ -581,6 +585,7 @@ describe('coach plan shift UI', () => {
 
     await act(async () => { click(button(panel, '后移 1 天')); await Promise.resolve() })
     expect(panel.querySelector('[role="alert"]')?.textContent).toBe('该日期之后没有可后移的训练日')
+    expect(host.querySelector('.coach-toast')?.textContent).toBe('该日期之后没有可后移的训练日')
     expect(planApi.getPlan).toHaveBeenCalledWith('plan')
 
     planApi.undoPlanShift.mockRejectedValue(new ApiException(409, 'NO_ACTIVE_SHIFT'))

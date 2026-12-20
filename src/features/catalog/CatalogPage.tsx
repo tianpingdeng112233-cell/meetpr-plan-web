@@ -1,3 +1,4 @@
+import { useCoachToast } from '../workspace/useCoachToast'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CreateCustomExerciseInput } from '../../api/exercises'
 import type { Equipment, ExerciseResponse, ExerciseType, LiftFamily, MovementPattern, MuscleGroup } from '../../api/types'
@@ -63,7 +64,7 @@ export function CatalogPage({
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [drawer, setDrawer] = useState<DrawerMode>(null)
   const [createPrefill, setCreatePrefill] = useState('')
-  const [toast, setToast] = useState('')
+  const [toast, setToast] = useCoachToast(2600)
   const [creating, setCreating] = useState(false)
   const mutationBlockedRef = useRef(false)
   mutationBlockedRef.current = creating
@@ -99,11 +100,6 @@ export function CatalogPage({
   const muscleRegions = useMemo(() => availableMuscleRegions(exerciseList), [exerciseList])
   const selected = selectedId ? exerciseList.find((exercise) => exercise.id === selectedId) ?? null : null
 
-  useEffect(() => {
-    if (!toast) return
-    const id = window.setTimeout(() => setToast(''), 2600)
-    return () => window.clearTimeout(id)
-  }, [toast])
 
   useGlobalKeyboardHandler(({ event }) => {
     if (!drawer || creating || event.key !== 'Escape') return false
@@ -370,7 +366,7 @@ export function CatalogPage({
         }
       }}
     />}
-    {toast && <div className="catalog-toast"><span>✓</span>{toast}</div>}
+    {toast && <div className="coach-toast" role="status">{toast}</div>}
   </main>
 }
 

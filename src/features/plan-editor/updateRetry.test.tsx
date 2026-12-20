@@ -101,7 +101,8 @@ describe('published plan update: automatic retry + modal error', () => {
     expect(window.confirm).not.toHaveBeenCalled()
     expect(onSave).toHaveBeenCalledTimes(2)
     expect(alert).not.toHaveBeenCalled()
-    expect(statusText(host)).toContain('已更新 学员 的计划')
+    expect(statusText(host)).toBe('已发布给 学员')
+    expect(host.querySelector('.coach-toast')?.textContent).toBe('已更新 学员 的计划')
   })
 
   it('shows a modal with the reason when the retry also fails, keeping the edits on the page', async () => {
@@ -175,6 +176,8 @@ describe('published plan update: automatic retry + modal error', () => {
 
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(statusText(host)).toContain('仅部分更新')
+    expect(statusText(host)).not.toContain('1 行')
+    expect(host.querySelector('.coach-toast')?.textContent).toBe('1 行未绑定被跳过')
     expect(statusText(host)).not.toContain('已更新 学员 的计划')
     expect(alert).toHaveBeenCalledTimes(1)
     expect(String(alert.mock.calls[0][0])).toContain('计划没有完整更新')

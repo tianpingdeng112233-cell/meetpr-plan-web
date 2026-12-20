@@ -46,7 +46,7 @@ function menuItem(label = '整周复制到下一周') {
 function selected() {
   return [...host.querySelectorAll<HTMLElement>('.block-cell.is-selected')].map(cell => [Number(cell.dataset.blockWeek), Number(cell.dataset.dow)])
 }
-function status() { return host.querySelector('[data-testid="plan-save-status"]')?.textContent }
+function receipt() { return host.querySelector('.coach-toast')?.textContent ?? '' }
 
 it.each(['by-week', 'by-day'])('reveals only the hovered week and shows its tooltip only over the icon in %s', layout => {
   render(blockWeeks([[0], [0, 2]]))
@@ -119,7 +119,7 @@ it('copies every calendar day, independent prescriptions and per-set notes, then
   expect(confirm).not.toHaveBeenCalled()
   expect(selected()).toEqual([[2,0],[2,1],[2,2],[2,3],[2,4],[2,5],[2,6]])
   expect(host.querySelector('.is-editing')).toBeNull()
-  expect(status()).toContain('✓ 已复制 W1 到 W2')
+  expect(receipt()).toContain('✓ 已复制 W1 到 W2')
   await act(async () => vi.advanceTimersByTimeAsync(2000))
   expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ block: 'nearest', inline: 'nearest' }))
   expect(onSave).not.toHaveBeenCalled()
@@ -158,7 +158,7 @@ it.each([false, true])('confirms the occupied day count and retains locked rows 
     await blockKey('z', { metaKey: true })
   } else {
     expect(selected()).toEqual([])
-    expect(status()).not.toContain('✓ 已复制')
+    expect(receipt()).not.toContain('✓ 已复制')
   }
   expect(blockCell(host, 2, 0).textContent).toContain('w2-0-0')
   expect(host.querySelector('[data-rowid="w2-3-0"]')).not.toBeNull()
@@ -191,10 +191,15 @@ it('extends the last week, autosaves the new week, and undoes the copy and exten
   const onSave = vi.fn(async (saved: Week[]) => ({ weeks: saved, changedDays: 1, degradedRows: 0, skippedRows: 0 }))
   render(blockWeeks([[0], [2]]), { restDaysEnabled: true, onSave })
   copy(2)
-  expect(status()).toContain('✓ 已复制 W2 到 W3 · 计划已延长到 3 周')
+  expect(receipt()).toContain('✓ 已复制 W2 到 W3 · 计划已延长到 3 周')
   expect(selected()).toEqual([[3,0],[3,1],[3,2],[3,3],[3,4],[3,5],[3,6]])
   await act(async () => vi.advanceTimersByTimeAsync(2000))
   expect(onSave.mock.calls[0][0][2].days[2].rows[0].name).toBe('w2-2-0')
+  expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toBe('草稿 · 已自动保存')
+  await act(async () => vi.advanceTimersByTimeAsync(1499))
+  expect(receipt()).toContain('计划已延长到 3 周')
+  await act(async () => vi.advanceTimersByTimeAsync(1))
+  expect(receipt()).toBe('')
   await blockKey('z', { metaKey: true })
   expect(host.querySelectorAll('[data-week-slot]')).toHaveLength(2)
   expect(blockCell(host, 2, 2).textContent).toContain('w2-2-0')
@@ -226,7 +231,7 @@ it.each(['contextmenu', '···'])('copies the clicked day’s week from the ite
   act(() => item!.click())
   expect(blockCell(host, 3, 2).textContent).toContain('w2-2-0')
   expect(selected()).toHaveLength(7)
-  expect(status()).toContain('✓ 已复制 W2 到 W3')
+  expect(receipt()).toContain('✓ 已复制 W2 到 W3')
 })
 
 it.each([
@@ -239,5 +244,5 @@ it.each([
   expect(menuItem(menu)).toBeDefined()
   mouse(document.body, 'mousedown')
   copy(1, name)
-  expect(status()).toContain(result)
+  expect(receipt()).toContain(result)
 })

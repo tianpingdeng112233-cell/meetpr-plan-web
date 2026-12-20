@@ -1,3 +1,4 @@
+import { useCoachToast } from './useCoachToast'
 import type { PlanObservation } from '../plan-editor/planObservation'
 import { beginOperation, type CoachOperation } from './coachOperation'
 import { planTemplates } from '../../api/planTemplates'
@@ -257,12 +258,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const [reminderNavigation, setReminderNavigation] = useState(0)
   const [newPlanStart, setNewPlanStart] = useState<string | undefined>()
   const [todayIntent, setTodayIntent] = useState<{ date: string; token: number } | null>(null)
-  const [blockNotice, setBlockNotice] = useState('')
-  useEffect(() => {
-    if (!blockNotice) return
-    const timer = window.setTimeout(() => setBlockNotice(''), 3500)
-    return () => window.clearTimeout(timer)
-  }, [blockNotice])
+  const [blockNotice, setBlockNotice] = useCoachToast(3500)
   const [dayIntent, setDayIntent] = useState<import('../plan-editor/PlanEditor').PlanDayIntent | null>(null)
   const [accepted, setAccepted] = useState<CoachBindRequest | null>(null)
   useEffect(() => { if (view !== 'board') setAccepted(null) }, [view])
@@ -1808,7 +1804,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         onClose={() => { if (!backfilling) setBackfillOpen(false) }}
         onConfirm={() => { void backfillHistory() }}
       />
-      {blockNotice && <div role="status" className="cycle-toast">{blockNotice}</div>}
+      {blockNotice && <div role="status" className="coach-toast">{blockNotice}</div>}
       <NewPlanDialog creation={creation} plans={plans} competitionDate={rosterDataByStudent[studentId]?.profile?.competition_date} onCreateGroup={createGroup} key={studentId + ':' + (newPlanStart ?? '')} initialStartDate={newPlanStart} open={!studentEnded && newPlanOpen} traineeId={studentId} exerciseIndex={index} onImported={acceptImportedPlan} studentName={studentName} onClose={() => setNewPlanOpen(false)} onCreate={createNewPlan} />
       <DeletePlanDialog
         open={!studentEnded && deleteOpen && (actionPlan ?? loaded?.plan)?.status === 'draft'}

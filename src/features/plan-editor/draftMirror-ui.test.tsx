@@ -817,7 +817,8 @@ describe('PlanEditor local draft recovery', () => {
     })
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(pendingApi.deletePendingRevision).toHaveBeenCalledWith('plan')
-    expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toContain('已更新 学员 的计划')
+    expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toBe('已发布给 学员')
+    expect(host.querySelector('.coach-toast')?.textContent).toBe('已更新 学员 的计划')
     expect(host.querySelector('[data-testid="plan-save-status"]')?.classList.contains('published-dirty')).toBe(false)
   })
 
@@ -872,7 +873,8 @@ describe('PlanEditor local draft recovery', () => {
     expect(onSave.mock.calls[0][0][0].days[0].rows[0].note).toBe('server')
     expect(pendingApi.deletePendingRevision).toHaveBeenCalledWith('plan')
     expect(host.querySelector('[data-testid="draft-mirror-banner"]')).toBeNull()
-    expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toContain('已更新 学员 的计划')
+    expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toBe('已发布给 学员')
+    expect(host.querySelector('.coach-toast')?.textContent).toBe('已更新 学员 的计划')
   })
 
   it('keeps the recovery candidate when updating the current page fails', async () => {
