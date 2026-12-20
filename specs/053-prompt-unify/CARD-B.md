@@ -36,3 +36,13 @@ SPEC「测试 seam」第 3 条：在通用组件上写单测；原来 mock `wind
 - 在当前分支上原子 commit。
 - JOURNAL 写 `docs/journal/2026-12-20-053-B.md`。
 - 不 push。
+
+## 顺带修（053-A 收货发现）
+
+`TrainingAlertToasts.tsx` 的 `AlertStack` 只要显示在屏幕上，就在捕获阶段吞掉 Esc（`preventDefault` + `stopPropagation`）。卡片自动弹出的那 5 秒里也是这样，编辑器靠 Esc 做的事会失灵，比如取消剪切、退出选区、关对话框。
+
+改成：只有用铃铛打开（`pinned`）时才处理 Esc，并且只收起提醒；自动弹出时不拦 Esc。
+
+测试：加一条先红后绿的用例，自动弹出期间按 Esc，编辑器照常收到这个按键。
+
+这条修复单独一个 commit，放在本卡其他提交之前。
