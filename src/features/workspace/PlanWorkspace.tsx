@@ -13,7 +13,7 @@ import type { ExerciseNoteHandle, PlanEditorProps } from '../plan-editor/PlanEdi
 import type { ImportedPlan } from '../plan-editor/import/ImportPlanDialog'
 import type { PlanAction } from '../plan-editor/components/TopBar'
 import { getAlertStates, getOverviewAlerts, markPlanViewed, postAlertStates, type AlertState, type OverviewAlerts, type TrainingAlert } from '../../api/overviewAlerts'
-import { TrainingAlertBanners, TrainingAlertBell, TrainingAlertToasts } from './TrainingAlertToasts'
+import { TrainingAlertBanners, TrainingAlertToasts } from './TrainingAlertToasts'
 import { deriveTrainingAlerts, pendingAlertKeys, type SetAlertCard, type TrainingAlertCard } from './trainingAlertsModel'
 import { overviewItemKeys, type AlertsState } from './overviewBoard'
 import { loadCoachInvitation } from '../onboarding/invitation'
@@ -140,7 +140,7 @@ function useTrainingAlertDelivery(coachId: string, cards: TrainingAlertCard[], s
     const pending = pendingAlertKeys(visible, states)
     const fresh = pending.filter(key => !shown.current.has(key))
     const current = new Set(visible.map(card => card.alertKey))
-    setBatch(previous => [...previous.filter(key => current.has(key)), ...fresh])
+    setBatch(previous => [...fresh, ...previous.filter(key => current.has(key))])
     const writes = [...fresh, ...pending.filter(key => retryShown.current.has(key))]
     if (!writes.length) return
     writes.forEach(key => retryShown.current.delete(key))
@@ -151,11 +151,13 @@ function useTrainingAlertDelivery(coachId: string, cards: TrainingAlertCard[], s
     })
   }, [visible, states, online, collapse])
 
-  const dismissEndings = (endings: Extract<TrainingAlertCard, { kind: 'plan_ending' }>[]) => {
-    if (!endings.length) return
-    const keys = endings.map(card => card.alertKey)
+  const dismissByKey = (selected: TrainingAlertCard[]) => {
+    if (!selected.length) return
+    const keys = selected.map(card => card.alertKey)
     setDismissed(previous => new Set([...previous, ...keys]))
     const saveLocally = () => {
+      const endings = selected.filter(card => card.kind === 'plan_ending')
+      if (!endings.length) return
       const saved = readEndingDismissals(storageKey)
       endings.forEach(card => saved.add(card.dismissKey))
       try { localStorage.setItem(storageKey, JSON.stringify([...saved])) } catch { /* Still dismissed in this session. */ }
@@ -164,7 +166,7 @@ function useTrainingAlertDelivery(coachId: string, cards: TrainingAlertCard[], s
     void postAlertStates('dismissed', keys).catch(() => { setFailedFor(states); saveLocally() })
   }
 
-  return { visible, banners: visible.filter(card => batch.includes(card.alertKey)), collapse, dismissEndings }
+  return { visible, batch, collapse, dismissByKey }
 }
 
 function rejectsCreateAnchorWeekday(error: unknown): error is ApiException {
@@ -1475,12 +1477,19 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const dismissAlerts = (selected: TrainingAlertCard[]) => {
     const students = new Set(selected.filter(card => card.kind !== 'plan_ending').map(card => card.studentId))
     for (const id of students) acknowledgePlanView(id, view === 'editor' && studentId === id)
-    delivery.dismissEndings(selected.filter(card => card.kind === 'plan_ending'))
+    delivery.dismissByKey(selected.filter(card => card.kind === 'plan_ending'))
   }
   const alertProps = {
     ...alertActions,
     studentName: (id: string) => studentOpts.find(s => s.id === id)?.label ?? '',
-    onDismiss: (card: TrainingAlertCard) => dismissAlerts([card]),
+    onDismiss: (card: TrainingAlertCard) => {
+      // plan-viewed clears both set types. While a sibling is still visible,
+      // acknowledge only the selected key, keeping the other card actionable.
+      if (card.kind !== 'plan_ending' && delivery.visible.some(other =>
+        other.studentId === card.studentId && other.kind !== 'plan_ending' && other.kind !== card.kind)) {
+        delivery.dismissByKey([card])
+      } else dismissAlerts([card])
+    },
   }
   const openExerciseFromCommand = async (id: string) => {
     setCommandExerciseId(null)
@@ -1525,8 +1534,8 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   return (
     <CoachShell
       reminderNavigation={reminderNavigation}
-      alertBell={<TrainingAlertBell {...alertProps} cards={delivery.visible}
-        onOpen={delivery.collapse} onClear={() => dismissAlerts(delivery.visible)} />}
+      alertBell={<TrainingAlertToasts {...alertProps} cards={delivery.visible} batch={delivery.batch}
+        onCollapse={delivery.collapse} onClear={() => dismissAlerts(delivery.visible)} />}
       view={view}
       onChange={(next) => { void changeView(next) }}
       me={me}
@@ -1549,7 +1558,6 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         currentStudentId={studentId} conversations={conversations} videosByStudent={videosByStudent} coachId={me.id}
         onSelect={async (id, unread) => { if (unread) await openFromOverview(id, 'chat'); else await openStudentEditor(id) }} /> : undefined}
     >
-      {delivery.banners.length > 0 && <TrainingAlertToasts {...alertProps} cards={delivery.banners} onCollapse={delivery.collapse} />}
       {sessionDead && <div className="chat-session-banner">{S.workspace.plan.sessionExpired}</div>}
       {view === 'editor' && showEditorPreview && (
         <div className="workspace-preview">

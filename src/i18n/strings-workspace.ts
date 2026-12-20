@@ -45,7 +45,7 @@ export const zhWorkspace = {
     endingDetail: (date: string) => `${date} 结束，后面还没有新计划`,
     rpeDetail: (actual: string, target: string) => `RPE ${actual}（计划 ${target}）`, failedDetail: '未完成',
     moreSets: (n: number) => `等 ${n} 组`,
-    clear: '全部清除', today: '今天', earlier: '更早', expand: '展开训练提醒', empty: '暂无训练提醒',
+    clear: '全部清除', empty: '暂无训练提醒',
   },
   overview: {
     setNumber: (n: number) => `第 ${n} 组`, invite: '邀请学员', attention: '需要注意', normal: '正常', reminders: '提醒',
@@ -198,7 +198,7 @@ export const enWorkspace = {
     endingDetail: date => `Ends ${date}. No follow-up plan scheduled.`,
     rpeDetail: (actual, target) => `RPE ${actual} (planned ${target})`, failedDetail: 'Incomplete',
     moreSets: n => `${countUnit(n, 'set', 'sets')} total`,
-    clear: 'Clear all', today: 'Today', earlier: 'Earlier', expand: 'Expand training alerts', empty: 'No training alerts',
+    clear: 'Clear all', empty: 'No training alerts',
   },
   overview: {
     setNumber: (n: number) => `Set ${n}`, invite: 'Invite students', attention: 'Needs attention', normal: 'Normal', reminders: 'Reminders',

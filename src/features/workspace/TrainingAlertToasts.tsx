@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { fmt, S } from '../../i18n/strings'
 import { dowLabel, isoDate, mdLabel } from '../plan-editor/mapping'
@@ -45,10 +45,9 @@ export function TrainingAlertBanners({ cards, exerciseName, ...actions }: AlertP
 
 // A native modal makes everything outside its subtree inert, even at a higher
 // z-index. Fullscreen players similarly own their own presentation surface.
-function useAlertSurface(enabled: boolean) {
+function useAlertSurface() {
   const [surface, setSurface] = useState<Element>(document.body)
   useLayoutEffect(() => {
-    if (!enabled) return
     let current: Element
     const update = () => {
       current = document.activeElement?.closest('dialog[open]') ?? [...document.querySelectorAll('dialog[open]')].at(-1)
@@ -62,7 +61,7 @@ function useAlertSurface(enabled: boolean) {
     observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] })
     document.addEventListener('fullscreenchange', update)
     return () => { observer.disconnect(); document.removeEventListener('fullscreenchange', update) }
-  }, [enabled])
+  }, [])
   return surface
 }
 
@@ -92,41 +91,23 @@ function AlertCard({ card, studentName, exerciseName, onDismiss, ...actions }: O
   </article>
 }
 
-function useCloseOutside(open: boolean, ref: React.RefObject<HTMLElement>, close: () => void) {
-  useEffect(() => {
-    if (!open) return
-    const click = (event: MouseEvent) => {
-      if (!ref.current?.contains(event.target as Node)) close()
-    }
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing) return
-      // Consume Esc before the dialog or editor beneath the alerts.
-      event.preventDefault()
-      event.stopPropagation()
-      close()
-    }
-    document.addEventListener('click', click, true)
-    window.addEventListener('keydown', escape, true)
-    return () => {
-      document.removeEventListener('click', click, true)
-      window.removeEventListener('keydown', escape, true)
-    }
-  }, [open, ref, close])
+interface StackProps extends CardProps {
+  pinned: boolean
+  onCollapse: () => void
+  onClear: () => void
 }
 
-export function TrainingAlertToasts({ cards, onCollapse, ...props }: CardProps & { onCollapse: () => void }) {
-  const [expanded, setExpanded] = useState(false)
+function AlertStack({ cards, pinned, onCollapse, onClear, ...props }: StackProps) {
   const [hovered, setHovered] = useState(false)
-  const surface = useAlertSurface(cards.length > 0)
+  const surface = useAlertSurface()
   const stack = useRef<HTMLElement>(null)
-  const inTopLayer = surface !== document.body && cards.length > 0
+  const inTopLayer = surface !== document.body
   useLayoutEffect(() => {
     if (inTopLayer && stack.current?.isConnected) stack.current.showPopover?.()
   }, [surface, inTopLayer])
-  useCloseOutside(expanded, stack, onCollapse)
   const batch = cards.map(card => card.alertKey).join('|')
   useEffect(() => {
-    if (!batch || expanded || hovered) return
+    if (!batch || pinned || hovered) return
     let animation: Animation | undefined
     const timer = window.setTimeout(() => {
       const el = stack.current
@@ -135,56 +116,60 @@ export function TrainingAlertToasts({ cards, onCollapse, ...props }: CardProps &
       animation.onfinish = onCollapse
     }, 5000)
     return () => { window.clearTimeout(timer); animation?.cancel() }
-  }, [batch, expanded, hovered, onCollapse])
+  }, [batch, pinned, hovered, onCollapse])
 
-  if (!cards.length) return null
-  const pile = !expanded && cards.length > 1
+  useLayoutEffect(() => {
+    if (stack.current) stack.current.scrollTop = 0
+  }, [cards[0]?.alertKey, pinned])
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing) return
+      event.preventDefault()
+      event.stopPropagation()
+      onCollapse()
+    }
+    window.addEventListener('keydown', escape, true)
+    return () => window.removeEventListener('keydown', escape, true)
+  }, [onCollapse])
+
   const copy = S.workspace.trainingAlerts
   return createPortal(<aside ref={stack} {...(inTopLayer ? { popover: 'manual' } : {})}
     className="training-alert-stack" aria-label={copy.label}
     onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
-    {pile ? <div className="training-alert-pile" onClick={event => {
-      if (!(event.target as Element).closest('button')) setExpanded(true)
-    }}>
-      <button type="button" className="training-alert-expand" aria-label={copy.expand} onClick={() => setExpanded(true)} />
-      <AlertCard card={cards[0]} {...props} />
-    </div> : cards.map(card => <AlertCard key={card.alertKey} card={card} {...props} />)}
+    {pinned && cards.length > 1 && <div className="training-alert-tools">
+      <button type="button" onClick={onClear}>{copy.clear}</button>
+    </div>}
+    {!cards.length && <div className="training-alert-empty">{copy.empty}</div>}
+    {cards.map(card => <AlertCard key={card.alertKey} card={card} {...props} />)}
   </aside>, surface)
 }
 
-export function TrainingAlertBell({ cards, onClear, onOpen, onView, onPlanNext, ...props }: CardProps & {
-  onClear: () => void
-  onOpen: () => void
-}) {
-  const [open, setOpen] = useState(false)
-  const container = useRef<HTMLDivElement>(null)
-  useCloseOutside(open, container, () => setOpen(false))
+export function TrainingAlertToasts({ cards, batch, onCollapse, onView, onPlanNext, ...props }: Omit<StackProps, 'pinned'> & { batch: string[] }) {
+  const [pinned, setPinned] = useState(false)
+  const close = useCallback(() => { setPinned(false); onCollapse() }, [onCollapse])
   const copy = S.workspace.trainingAlerts
   const count = cards.length
-  const today = isoDate(new Date())
-  const groups = [{ title: copy.today, items: [] as TrainingAlertCard[] }, { title: copy.earlier, items: [] as TrainingAlertCard[] }]
-  if (open) {
-    for (const card of cards) groups[isoDate(fmt.parseDate(card.at)) === today ? 0 : 1].items.push(card)
+  // Arrival order can differ from training dates. Keep older, already shown
+  // cards below the active batch while the bell is open.
+  const remaining = new Map(cards.map(card => [card.alertKey, card]))
+  const listed: TrainingAlertCard[] = []
+  for (const key of batch) {
+    const card = remaining.get(key)
+    if (card) listed.push(card)
+    remaining.delete(key)
   }
-  return <div className="training-alert-entry" ref={container}>
-    <button type="button" className="training-alert-bell" aria-label={`${copy.label} (${count})`} aria-expanded={open}
-      onClick={() => { if (!open) onOpen(); setOpen(!open) }}>
+  if (pinned) listed.push(...remaining.values())
+
+  return <div className="training-alert-entry">
+    <button type="button" className="training-alert-bell" aria-label={`${copy.label} (${count})`} aria-expanded={pinned}
+      onClick={() => pinned ? close() : setPinned(true)}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" /><path d="M10 20.5a2.2 2.2 0 0 0 4 0" />
       </svg>
       {count > 0 && <span className="training-alert-count" data-single={count < 10}>{count > 99 ? '99+' : count}</span>}
     </button>
-    {open && <section className="training-alert-panel" aria-label={copy.label}>
-      <header>{copy.label}<button type="button" disabled={!count} onClick={onClear}>{copy.clear}</button></header>
-      <div className="training-alert-list">
-        {!count && <p>{copy.empty}</p>}
-        {groups.map(group => group.items.length > 0 && <div key={group.title}>
-          <h4>{group.title}</h4>
-          {group.items.map(card => <AlertCard key={card.alertKey} card={card} {...props}
-            onView={item => { setOpen(false); onView(item) }}
-            onPlanNext={item => { setOpen(false); onPlanNext(item) }} />)}
-        </div>)}
-      </div>
-    </section>}
+    {(pinned || listed.length > 0) && <AlertStack {...props} cards={listed} pinned={pinned} onCollapse={close}
+      onView={card => { if (pinned) close(); onView(card) }}
+      onPlanNext={card => { if (pinned) close(); onPlanNext(card) }} />}
   </div>
 }
