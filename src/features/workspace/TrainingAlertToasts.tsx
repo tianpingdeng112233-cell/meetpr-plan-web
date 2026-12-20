@@ -122,6 +122,7 @@ function AlertStack({ cards, pinned, onCollapse, onClear, ...props }: StackProps
     if (stack.current) stack.current.scrollTop = 0
   }, [cards[0]?.alertKey, pinned])
   useEffect(() => {
+    if (!pinned) return
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing) return
       event.preventDefault()
@@ -130,7 +131,7 @@ function AlertStack({ cards, pinned, onCollapse, onClear, ...props }: StackProps
     }
     window.addEventListener('keydown', escape, true)
     return () => window.removeEventListener('keydown', escape, true)
-  }, [onCollapse])
+  }, [pinned, onCollapse])
 
   const copy = S.workspace.trainingAlerts
   return createPortal(<aside ref={stack} {...(inTopLayer ? { popover: 'manual' } : {})}

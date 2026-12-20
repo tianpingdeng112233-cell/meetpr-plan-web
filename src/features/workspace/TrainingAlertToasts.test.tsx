@@ -37,6 +37,25 @@ it('waits five seconds, restarting on new arrivals but not ordinary renders', ()
   expect(onCollapse).toHaveBeenCalledOnce()
 })
 
+it('lets the editor handle Escape during automatic alerts and only collapses a pinned list', () => {
+  const { bell, onCollapse } = show([red])
+  const editor = vi.fn()
+  document.addEventListener('keydown', editor)
+  onTestFinished(() => document.removeEventListener('keydown', editor))
+  const escape = () => {
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    act(() => document.body.dispatchEvent(event))
+    return event.defaultPrevented
+  }
+  expect(escape()).toBe(false)
+  expect(editor).toHaveBeenCalledOnce()
+  expect(onCollapse).not.toHaveBeenCalled()
+  act(() => bell.click())
+  expect(escape()).toBe(true)
+  expect(editor).toHaveBeenCalledOnce()
+  expect(onCollapse).toHaveBeenCalledOnce()
+})
+
 it('pauses while hovered, then gives a full five seconds', () => {
   const { stack, onCollapse } = show([red])
   advance(4500)
