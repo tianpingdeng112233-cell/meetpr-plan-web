@@ -36,12 +36,6 @@ spec 052 上线后，David 12/20 反馈：按 ⌘C 复制后看不出有没有�
 
 在本分支 `feat/052b-copy-toast` 原子 commit，JOURNAL 写 `docs/journal/2026-12-20-052-B.md`。不 push、不开 PR（由 Claude 收货后处理）。
 
-## 追加（12/20）· 铃铛面板开着时不弹新横幅
+## 追加（12/20）· 已作废
 
-David 看效果图时发现横幅和铃铛面板同时出现、叠在一起，要求「全都一种」。现状：点铃铛会调用 `delivery.collapse` 收起已有横幅（`PlanWorkspace.tsx` 约 1529 行），但面板开着期间如果轮询拿到新提醒，`TrainingAlertToasts` 仍会在右上角弹横幅，盖在面板上。
-
-要做：铃铛面板打开期间，新到的提醒不弹横幅，直接出现在面板列表里，并照常记为「已弹」（之后关掉面板也不补弹）。面板关上后，再来的新提醒照常弹横幅。其余 051 行为不变。
-
-测试 seam：`src/features/workspace/TrainingAlertToasts.test.tsx`（或 PlanWorkspace 层已有的提醒投递测试），先红后绿：面板开着时新提醒不渲染横幅、出现在列表里；关上后新提醒照常弹。
-
-交付：同分支追加一个 commit，JOURNAL 追加到 `docs/journal/2026-12-20-052-B.md`。
+原先在这里的「铃铛面板开着时不弹新横幅」被 spec 053 取代（铃铛下拉面板整体取消），见 `specs/053-prompt-unify/`。
