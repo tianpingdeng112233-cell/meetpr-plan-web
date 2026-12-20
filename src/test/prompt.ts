@@ -24,4 +24,5 @@ export async function acknowledge() {
   expect(buttons).toHaveLength(1)
   expect(buttons[0].textContent).toBe(S.common.gotIt)
   await act(async () => buttons[0].click())
+  expect(promptDialog()).toBeNull()
 }

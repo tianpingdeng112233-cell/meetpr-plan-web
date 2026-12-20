@@ -1982,6 +1982,17 @@ export function PlanEditor(props: PlanEditorProps) {
     return { ...replaced, dayType: source.dayType ?? (props.restDaysEnabled ? 'training' : undefined), rest: source.dayType === 'rest' }
   }, [props.restDaysEnabled])
 
+  // A save may assign an ID while the question is open. Follow the same
+  // source through that response, never a replacement at the same address.
+  const resolveDeletion = useEditorEvent((weekNumber: number, source: DayCol): TrackedDayDeletion | 'locked' | null => {
+    const day = latestWeeks.current.find(week => week.num === weekNumber)?.days.find(day => day.dow === source.dow)
+    if (!day || !isBlockOccupiedDay(day)) return null
+    const sourceToken = daySourceToken(source.rows)
+    if (sourceToken !== daySourceToken(day.rows) && !(source.serverDayId && source.serverDayId === day.serverDayId)) return null
+    if (blockDayDeletionLocked(day) || (day.serverDayId && studentAddedByDay.get(day.serverDayId)?.length)) return 'locked'
+    return { weekNumber, dow: day.dow, id: day.serverDayId ?? null, sourceToken: daySourceToken(day.rows) }
+  })
+
   const placeDays = useCallback(async (sources: DayPlacementSource[], anchor: Sel, confirmText: (occupied: number) => string,
     resultText: (placed: number, skipped: number, requiredWeeks: number) => string, onPlaced: () => void) => {
     if (!props.restDaysEnabled && sources.some(source => source.dayType === 'rest')) {
@@ -2007,8 +2018,9 @@ export function PlanEditor(props: PlanEditorProps) {
       if (!source.unused) return true
       const day = targetDay(target)
       if (!day || !isBlockOccupiedDay(day)) return false
-      if (blockDayDeletionLocked(day) || (day.serverDayId && studentAddedByDay.get(day.serverDayId)?.length)) return true
-      deleted.push({ id: day.serverDayId ?? null, weekNumber: target.wnum, dow: target.dow, sourceToken: daySourceToken(day.rows) })
+      const deletion = resolveDeletion(target.wnum, day)
+      if (deletion === 'locked') return true
+      if (deletion) deleted.push(deletion)
       return false
     })
     setWeeksWithHistory(prev => {
@@ -2022,7 +2034,7 @@ export function PlanEditor(props: PlanEditorProps) {
     setCellSelection(null)
     notify(resultText(inRange.length, skipped, requiredWeeks))
     onPlaced()
-  }, [ask, daySourceToken, pasteDay, props.restDaysEnabled, notify, setWeeksWithHistory, studentAddedByDay, weeks])
+  }, [ask, pasteDay, props.restDaysEnabled, notify, resolveDeletion, setWeeksWithHistory, weeks])
 
   const pasteGrid = async () => {
     if (!sel || readOnly || pastePrompt) return
@@ -2452,13 +2464,19 @@ export function PlanEditor(props: PlanEditorProps) {
     const targets = daySelection.days.size > 1 ? daySelection.days : new Set([planDayKey(sel)])
     const cells = grid.rows.flatMap(row => row.cells).filter(cell => cell.day && targets.has(planDayKey({ wnum: cell.weekNumber, dow: cell.day.dow })))
     if (!cells.length) return
-    if (cells.some(cell => blockDayDeletionLocked(cell.day!) || (cell.day!.serverDayId && studentAddedByDay.get(cell.day!.serverDayId!)?.length))) {
+    if (cells.some(cell => resolveDeletion(cell.weekNumber, cell.day!) === 'locked')) {
       notify(S.editor.blockDeleteLocked); return
     }
     const message = cells.map(cell => S.editor.blockDeleteConfirm(cell.weekNumber, cell.dayNumber!, `${cell.day!.dowLabel} ${cell.day!.dateLabel}`, cell.day!.rows.length)).join('\n')
     if (!await ask(message, S.common.delete, { danger: true })) return
-    setWeeksWithHistory(prev => cells.reduce((result, cell) => deleteBlockDay(result, cell.weekNumber, cell.day!.dow), prev),
-      cells.map(cell => ({ id: cell.day!.serverDayId ?? null, weekNumber: cell.weekNumber, dow: cell.day!.dow, sourceToken: daySourceToken(cell.day!.rows) })))
+    const deleted: TrackedDayDeletion[] = []
+    for (const cell of cells) {
+      const deletion = resolveDeletion(cell.weekNumber, cell.day!)
+      if (!deletion) return
+      if (deletion === 'locked') { notify(S.editor.blockDeleteLocked); return }
+      deleted.push(deletion)
+    }
+    setWeeksWithHistory(prev => deleted.reduce((result, day) => deleteBlockDay(result, day.weekNumber, day.dow), prev), deleted)
     setEditingDay(null); setSel(null)
     setDaySelection(singleDaySelection(null)); setRowSelection(singleRowSelection(null)); setCellSelection(null)
   }

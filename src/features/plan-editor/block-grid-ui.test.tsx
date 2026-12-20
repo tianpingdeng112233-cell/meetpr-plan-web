@@ -120,7 +120,7 @@ it.each(['12-week import', 'published with logs', 'student-added', 'shifted', 'u
   30_000, // The legacy 12-week fixture mounts every edit card; allow slower CI hosts.
 )
 
-it('fills W1D1 through W4 with confirmation and one-step undo', async () => {
+it.each([false, true])('fills W1D1 through W4 with confirmation and one-step undo (accept=%s)', async accept => {
   act(() => root.render(<PlanEditor initialWeeks={fixture()} weeksCount={4} studentName="学员" planName="计划" />))
   click(cell(1,0))
   Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => cell(4,0) })
@@ -130,8 +130,9 @@ it('fills W1D1 through W4 with confirmation and one-step undo', async () => {
   })
   expect(host.querySelectorAll('.fill-preview')).toHaveLength(3)
   act(() => window.dispatchEvent(new MouseEvent('mouseup', { clientY: 600 })))
-  await answerPrompt(true)
-  expect([...cell(4,0).querySelectorAll<HTMLElement>('[data-rowid]')].every(row => !row.dataset.rowid!.startsWith('w4'))).toBe(true)
+  await answerPrompt(accept)
+  const rows = cell(4,0).querySelectorAll('[data-rowid^="w4-"]')
+  expect(rows).toHaveLength(accept ? 0 : 4)
   await key('z',true)
   expect(cell(4,0).querySelector('[data-rowid="w4-0-0"]')).not.toBeNull()
   Reflect.deleteProperty(document, 'elementFromPoint')
@@ -904,7 +905,7 @@ it('keeps explicit deletion intent through save, undo/save with a new server ID,
   } finally { vi.useRealTimers() }
 })
 
-it.each(['Delete', 'undo'])('binds a new server ID to an explicit %s made while the empty-day autosave is in flight', async gesture => {
+it.each(['Delete', 'undo', 'delayed Delete', 'delayed week copy'])('binds a new server ID to an explicit %s made while the empty-day autosave is in flight', async gesture => {
   vi.useFakeTimers()
   try {
     let finish!: (value: { changedDays: number; skippedRows: number; degradedRows: number; weeks: Week[] }) => void
@@ -917,11 +918,22 @@ it.each(['Delete', 'undo'])('binds a new server ID to an explicit %s made while 
     click(host.querySelector('[data-insert-date="2026-10-29"]')!)
     await act(async () => { await vi.advanceTimersByTimeAsync(1600) })
     expect(onSave).toHaveBeenCalledTimes(1)
-    if (gesture === 'Delete') { await key('Delete'); await answerPrompt(true) }
-    else { await key('Escape'); await key('z', true) }
+    if (gesture === 'undo') { await key('Escape'); await key('z', true) }
+    else if (gesture === 'delayed week copy') {
+      const header = host.querySelector<HTMLElement>('[data-wnum="1"] .block-week-label')!
+      act(() => header.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
+      click(header.querySelector('[aria-label="复制到下一周"]')!)
+    } else {
+      await key('Delete')
+      if (gesture === 'Delete') await answerPrompt(true)
+    }
     const saved = structuredClone(onSave.mock.calls[0][0])
     saved[1].days[3].serverDayId = 'new-empty-id'
     await act(async () => { finish({ changedDays: 1, skippedRows: 0, degradedRows: 0, weeks: saved }); await vi.advanceTimersByTimeAsync(4000) })
+    if (gesture.startsWith('delayed')) {
+      await answerPrompt(true)
+      await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
+    }
     expect(onSave.mock.calls[1][4]).toEqual(['new-empty-id'])
     expect(host.querySelector('[data-block-week="2"][data-dow="3"]')).toBeNull()
   } finally { vi.useRealTimers() }
