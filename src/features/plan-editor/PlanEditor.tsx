@@ -431,24 +431,29 @@ function focusNameEnd(input: HTMLInputElement) {
   input.setSelectionRange(input.value.length, input.value.length)
 }
 
-function moveRowInput(cell: HTMLElement, direction: 1 | -1) {
+function rowTabStops(row: Element, origin?: HTMLElement) {
+  // Six-set bands interleave intensity and weight in the DOM. Read each field
+  // across all bands before advancing, including both ends of a range.
+  return ['name', 'sets', 'reps', 'int', 'weight'].flatMap(field =>
+    [...row.querySelectorAll<HTMLElement>(`[data-c="${field}"] :is(input, select, button)`)]
+      .filter(control => control === origin
+        || (field !== 'name' && control instanceof HTMLInputElement && !control.disabled)))
+}
+
+function adjacentRowInput(cell: HTMLElement, direction: 1 | -1) {
   const row = cell.closest('.exrow')
   if (!row) return
   // ArrowDown can select a disabled reps cell and leave focus on the document.
   // A disabled input or mode selector can be the origin, never a destination.
   const target = cell.matches('input, select, button') ? cell : cell.querySelector('input, select')
   if (!(target instanceof HTMLElement)) return
-  // Six-set bands interleave intensity and weight in the DOM. Read each field
-  // across all bands before advancing, including both ends of a range.
-  const inputs = ['name', 'sets', 'reps', 'int', 'weight'].flatMap(field =>
-    [...row.querySelectorAll<HTMLElement>(`[data-c="${field}"] :is(input, select, button)`)]
-      .filter(control => control === target || (control instanceof HTMLInputElement && !control.disabled)))
+  // An empty sets draft commits on blur, removing the intensity and weight inputs.
+  if (direction === 1 && target instanceof HTMLInputElement && target.value === '' && target.closest('[data-c="sets"]')) {
+    return row.querySelector<HTMLInputElement>('[data-c="reps"] input:enabled')
+  }
+  const inputs = rowTabStops(row, target)
   const index = inputs.indexOf(target)
-  if (index < 0) return
-  const next = inputs[index + direction]
-  if (!(next instanceof HTMLInputElement)) return
-  if (next.closest('[data-c="name"]')) focusNameEnd(next)
-  else next.focus()
+  return index < 0 ? undefined : inputs[index + direction]
 }
 
 export function PlanEditor(props: PlanEditorProps) {
@@ -1919,7 +1924,7 @@ export function PlanEditor(props: PlanEditorProps) {
       setActiveIndex((current) => (current + direction + selectableCount) % selectableCount)
       return
     }
-    if (event.key !== 'Enter' && event.key !== 'Tab') return
+    if (event.key !== 'Enter' && (event.key !== 'Tab' || event.shiftKey)) return
     event.preventDefault()
     const selectedIndex = Math.min(activeIndex, selectableCount - 1)
     const hit = hits[selectedIndex]
@@ -2189,7 +2194,7 @@ export function PlanEditor(props: PlanEditorProps) {
     if ((move === 'next' || move === 'previous') && !samePlanRow(next, current)) return
     if (move === 'nextRow' || move === 'previousRow') {
       if (samePlanRow(next, current)) return
-      // Commit drafts only when Tab actually leaves the row.
+      // Keep focus and the local draft intact at the day boundary.
       if (document.activeElement instanceof HTMLElement && document.activeElement.closest('[data-plan-cell-key]')) {
         document.activeElement.blur()
       }
@@ -2211,6 +2216,16 @@ export function PlanEditor(props: PlanEditorProps) {
     window.setTimeout(() => {
       const cell = findPlanCell(weeksRef.current, next)
       if (!cell) return
+      // The model identifies the row. Only the rendered inputs distinguish
+      // missing values, disabled reps and the two ends of a range.
+      if (move === 'previousRow' && next.field !== 'name' && !readOnly) {
+        const row = cell.closest('.exrow')
+        const last = row && rowTabStops(row).at(-1)
+        if (last) {
+          last.focus()
+          return
+        }
+      }
       cell.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
       if (readOnly) return
       const focusTarget = cell instanceof HTMLInputElement || cell instanceof HTMLSelectElement
@@ -2333,11 +2348,16 @@ export function PlanEditor(props: PlanEditorProps) {
       return false
     }
 
-    const horizontal = e.key === 'ArrowLeft' || e.key === 'ArrowRight'
+    // Only locked inspection selections use the arrows. Inputs own their caret.
+    if (!editable && !mod && !e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+      && (readOnly || resolvePlanCell(displayWeeks, cellSelection)?.row.hasLogs)) {
+      e.preventDefault()
+      moveCellSelection(e.key === 'ArrowRight' ? 'next' : 'previous')
+      return true
+    }
     const navigation = !mod && !e.altKey && (
       e.key === 'Tab'
       || e.key === 'Enter'
-      || horizontal
       || e.key === 'ArrowUp'
       || e.key === 'ArrowDown'
     )
@@ -2350,24 +2370,16 @@ export function PlanEditor(props: PlanEditorProps) {
     if ((e.key === 'Tab' || e.key === 'Enter') && target?.closest('.block-week-label.shows-copy')) return false
     const row = navigation && target?.closest<HTMLElement>('.exrow[data-rowid]')
     const rowControl = row && (gridInput || target?.closest('[data-c="int"], [data-c="weight"]'))
-    if (navigation && horizontal && (!editable || rowControl)) {
-      if (target instanceof HTMLInputElement && target.closest('[data-c="name"]')
-        && (e.key === 'ArrowLeft' || e.shiftKey || target.selectionStart !== target.value.length
-          || target.selectionEnd !== target.value.length)) return true
-      e.preventDefault()
-      const cell = rowControl ? target : cellSelection && findPlanCell(weeksRef.current, cellSelection)
-      if (readOnly || cell?.closest('[data-locked="true"]') || (!cell && resolvePlanCell(displayWeeks, cellSelection)?.row.hasLogs)) {
-        // A locked row keeps its inspection outline even for hidden controls.
-        moveCellSelection(e.key === 'ArrowRight' ? 'next' : 'previous')
-      } else if (cell) {
-        moveRowInput(cell, e.key === 'ArrowRight' ? 1 : -1)
-      }
-      setPop(current => current.visible ? { ...current, visible: false } : current)
-      return true
-    }
     if (navigation && (!editable || gridInput || (e.key === 'Tab' && rowControl))) {
       e.preventDefault()
       if (e.key === 'Tab') {
+        const cell = rowControl ? target : cellSelection && findPlanCell(weeksRef.current, cellSelection)
+        const adjacent = cell && adjacentRowInput(cell, e.shiftKey ? -1 : 1)
+        if (adjacent) {
+          adjacent.focus()
+          setPop(current => current.visible ? { ...current, visible: false } : current)
+          return true
+        }
         // Mode selectors may receive focus without selecting a plan cell.
         const rowId = row && row.dataset.rowid
         const focusedRow = rowId && editingDay
