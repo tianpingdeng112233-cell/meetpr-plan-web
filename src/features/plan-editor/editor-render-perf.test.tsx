@@ -74,7 +74,7 @@ async function sample(size: number) {
     })
     act(() => $('[data-plan-cell="sets"] input').focus())
     const cell = await measure(() => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', {
-      key: 'ArrowRight', bubbles: true, cancelable: true,
+      key: 'Tab', bubbles: true, cancelable: true,
     })))
     expect($('.plan-cell-selected').dataset.planCell).toBe('reps')
     await act(async () => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))

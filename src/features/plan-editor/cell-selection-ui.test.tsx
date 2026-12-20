@@ -192,18 +192,42 @@ describe('plan editor cell selection UI', () => {
     return host.querySelectorAll<HTMLInputElement>(`[data-rowid="${rowId}"] [data-c="${field}"] input`)[index]
   }
 
-  it('walks sets, reps, intensity and weight, stopping at the last number', async () => {
-    const plan = week()
+  it.each(['name', 'sets', 'reps', 'int', 'weight'])('leaves left and right to the browser in %s, even at text boundaries', async field => {
+    const plan = keyboardWeek()
     plan.days[0].rows[0].intensity = { mode: 'rpe', value: '7', high: '' }
-    open([plan, week(32)])
-    act(() => input('squat-31', 'sets').focus())
-    for (const field of ['reps', 'int', 'weight', 'weight']) {
-      expect((await press('ArrowRight')).defaultPrevented).toBe(true)
-      expect(document.activeElement).toBe(input('squat-31', field))
+    open([plan])
+    // jsdom has no native caret motion. Verify the browser can handle every key.
+    const current = input('squat-first', field)
+    act(() => current.focus())
+    for (const position of new Set([0, 1, current.value.length])) {
+      current.setSelectionRange(position, position)
+      for (const key of ['ArrowLeft', 'ArrowRight']) {
+        expect((await press(key)).defaultPrevented).toBe(false)
+        expect(document.activeElement).toBe(current)
+      }
     }
   })
 
-  it('stops at intensity when the weight cell only has a dropdown', async () => {
+  it('tabs through sets, reps, intensity and weight before changing rows, in both directions', async () => {
+    const plan = keyboardWeek()
+    const [first, second] = plan.days[0].rows
+    first.intensity = { mode: 'rpe', value: '7', high: '' }
+    first.boxes = [{ val: '100', empty: false }]
+    open([plan])
+    const path = ['sets', 'reps', 'int', 'weight'].map(field => input(first.id, field))
+    path.push(input(second.id, 'sets'))
+    act(() => path[0].focus())
+    for (const next of path.slice(1)) {
+      expect((await press('Tab')).defaultPrevented).toBe(true)
+      expect(document.activeElement).toBe(next)
+    }
+    for (const previous of path.reverse().slice(1)) {
+      expect((await press('Tab', true)).defaultPrevented).toBe(true)
+      expect(document.activeElement).toBe(previous)
+    }
+  })
+
+  it('tabs across rows from intensity when weight has only a dropdown', async () => {
     const plan = keyboardWeek()
     const first = plan.days[0].rows[0]
     first.intensity = { mode: 'rpe', value: '7', high: '' }
@@ -213,7 +237,9 @@ describe('plan editor cell selection UI', () => {
     expect(host.querySelector<HTMLSelectElement>('[data-rowid="squat-first"] [data-c="weight"] select')?.value).toBe('none')
     const intensity = input('squat-first', 'int')
     act(() => intensity.focus())
-    await press('ArrowRight')
+    await press('Tab')
+    expect(document.activeElement).toBe(input('squat-second', 'sets'))
+    await press('Tab', true)
     expect(document.activeElement).toBe(intensity)
   })
 
@@ -228,13 +254,15 @@ describe('plan editor cell selection UI', () => {
     act(() => input(first.id, 'reps').focus())
     for (const field of ['int', 'weight']) {
       for (let i = 0; i < 7; i++) {
-        await press('ArrowRight')
+        await press('Tab')
         expect(document.activeElement).toBe(input(first.id, field, i))
       }
     }
-    await press('ArrowRight')
+    await press('Tab')
+    expect(document.activeElement).toBe(input('squat-second', 'sets'))
+    await press('Tab', true)
     expect(document.activeElement).toBe(input(first.id, 'weight', 6))
-    await press('ArrowLeft')
+    await press('Tab', true)
     expect(document.activeElement).toBe(input(first.id, 'weight', 5))
   })
 
@@ -242,9 +270,9 @@ describe('plan editor cell selection UI', () => {
     open([keyboardWeek()])
     const reps = input('squat-first', 'reps')
     act(() => reps.focus())
-    await press('ArrowRight')
+    await press('Tab')
     expect(document.activeElement).toBe(input('squat-first', 'weight'))
-    await press('ArrowLeft')
+    await press('Tab', true)
     expect(document.activeElement).toBe(reps)
   })
 
@@ -256,11 +284,11 @@ describe('plan editor cell selection UI', () => {
     act(() => host.querySelector<HTMLButtonElement>('.reps-failure-toggle')!.click())
     expect(input(first.id, 'reps').disabled).toBe(true)
     act(() => input(first.id, 'sets').focus())
-    await press('ArrowRight')
+    await press('Tab')
     expect(document.activeElement).toBe(input(first.id, 'weight', 0))
-    await press('ArrowRight')
+    await press('Tab')
     expect(document.activeElement).toBe(input(first.id, 'weight', 1))
-    await press('ArrowLeft')
+    await press('Tab', true)
     expect(document.activeElement).toBe(input(first.id, 'weight', 0))
   })
 
@@ -270,28 +298,16 @@ describe('plan editor cell selection UI', () => {
     act(() => input('squat-first', 'reps').focus())
     await press('ArrowDown')
     expect(input('squat-second', 'reps').closest('.plan-cell-selected')).not.toBeNull()
-    await press('ArrowRight')
+    await press('Tab')
     expect(document.activeElement).toBe(input('squat-second', 'weight'))
   })
 
-  it('leaves name editing to the browser until Right at a collapsed end, and returns there from sets', async () => {
+  it('keeps a name selection in the input when pressing Right', async () => {
     open([keyboardWeek()])
     const name = input('squat-second', 'name')
     act(() => name.focus())
-    name.setSelectionRange(1, 1)
-    // jsdom does not perform native caret movement. Check that the browser receives the keys.
-    expect((await press('ArrowLeft')).defaultPrevented).toBe(false)
-    expect((await press('ArrowRight')).defaultPrevented).toBe(false)
     name.setSelectionRange(1, name.value.length)
     expect((await press('ArrowRight')).defaultPrevented).toBe(false)
-    expect(document.activeElement).toBe(name)
-    name.setSelectionRange(name.value.length, name.value.length)
-    await press('ArrowRight')
-    expect(document.activeElement).toBe(input('squat-second', 'sets'))
-    name.setSelectionRange(0, 0)
-    await press('ArrowLeft')
-    expectNameEnd(name)
-    expect((await press('ArrowLeft')).defaultPrevented).toBe(false)
     expect(document.activeElement).toBe(name)
   })
 
@@ -302,19 +318,23 @@ describe('plan editor cell selection UI', () => {
     const blank = { ...aux, id: 'blank', name: '', exerciseId: null, ku: false }
     plan.days[0].rows = [aux, main, blank, { ...aux, id: 'last' }]
     open([plan])
-    act(() => input(main.id, 'weight', 1).focus())
+    act(() => input(main.id, 'weight', 2).focus())
     await press('Tab')
     expect(document.activeElement).toBe(input(aux.id, 'sets'))
+    await press('Tab', true)
+    expect(document.activeElement).toBe(input(main.id, 'weight', 2))
+
+    act(() => input(aux.id, 'weight', 2).focus())
     await press('Tab')
     expect(document.activeElement).toBe(input('blank', 'name'))
     await press('Tab')
-    expect(document.activeElement).toBe(input('last', 'sets'))
+    expect(document.activeElement).toBe(input('blank', 'sets'))
+
+    act(() => input('last', 'sets').focus())
     await press('Tab', true)
     expect(document.activeElement).toBe(input('blank', 'name'))
     await press('Tab', true)
-    expect(document.activeElement).toBe(input(aux.id, 'sets'))
-    await press('Tab', true)
-    expect(document.activeElement).toBe(input(main.id, 'sets'))
+    expect(document.activeElement).toBe(input(aux.id, 'weight', 2))
   })
 
   it.each([false, true])('keeps the same day card and focused cell at the day boundary (shift=%s)', async shift => {
@@ -323,13 +343,13 @@ describe('plan editor cell selection UI', () => {
     plan.days[2].rows = [{ ...row(), id: 'middle' }]
     open([plan, week(32)])
     const day = openBlockDay(host, 31, 2)
-    const weight = input('middle', 'weight')
-    act(() => weight.focus())
+    const edge = input('middle', shift ? 'sets' : 'weight')
+    act(() => edge.focus())
     const blur = vi.fn()
-    weight.addEventListener('blur', blur)
+    edge.addEventListener('blur', blur)
     expect((await press('Tab', shift)).defaultPrevented).toBe(true)
     expect(host.querySelector('.is-editing')).toBe(day)
-    expect(document.activeElement).toBe(weight)
+    expect(document.activeElement).toBe(edge)
     expect(blur).not.toHaveBeenCalled()
   })
 
@@ -341,6 +361,17 @@ describe('plan editor cell selection UI', () => {
       created_at: '2026-01-01T00:00:00Z',
     }])
   }
+
+  it('moves back from the name with Shift+Tab without accepting a suggestion', async () => {
+    open([keyboardWeek()], pressIndex('main_lift_variation'))
+    const name = input('squat-second', 'name')
+    act(() => { name.focus(); setInput(name, '推举') })
+    expect(host.querySelector('[data-popover] [role="option"]')).not.toBeNull()
+    await press('Tab', true)
+    expect(document.activeElement).toBe(input('squat-first', 'weight', 2))
+    expect(name.value).toBe('推举')
+    expect(host.querySelector('[data-popover]')).toBeNull()
+  })
 
   it.each([
     ['mouse', 'main_lift_variation'],
@@ -364,7 +395,7 @@ describe('plan editor cell selection UI', () => {
     expectNameEnd(bound)
     if (method === 'Tab' && tier === 'main_lift_variation') {
       await press('Tab')
-      expect(document.activeElement).toBe(input('squat-second', 'sets'))
+      expect(document.activeElement).toBe(input('squat-first', 'sets'))
     }
   })
 
@@ -395,13 +426,14 @@ describe('plan editor cell selection UI', () => {
     expect(document.activeElement).toBe(reps)
   })
 
-  it('tabs from the name to the next row and keeps Enter in the same column', async () => {
+  it('tabs from the name to the same row’s sets and keeps Enter in the same column', async () => {
     open([keyboardWeek()])
     act(() => input('squat-first', 'name').focus())
     await press('Tab')
-    expect(document.activeElement).toBe(input('squat-second', 'sets'))
-    await press('Tab', true)
     expect(document.activeElement).toBe(input('squat-first', 'sets'))
+    act(() => input('squat-second', 'name').focus())
+    await press('Tab', true)
+    expect(document.activeElement).toBe(input('squat-first', 'weight', 2))
 
     const firstStrength = host.querySelector<HTMLInputElement>('[data-rowid="squat-first"] [data-set-index="0"]')!
     await act(async () => { firstStrength.focus() })
@@ -429,7 +461,7 @@ describe('plan editor cell selection UI', () => {
     act(() => input('squat-second', 'reps').focus())
     act(() => host.querySelector<HTMLSelectElement>('[data-rowid="squat-first"] [data-c="weight"] select')!.focus())
     await press('Tab')
-    expect(document.activeElement).toBe(input('squat-second', 'sets'))
+    expect(document.activeElement).toBe(input('squat-first', 'weight'))
   })
 
   it('commits a set-count draft through blur before Tab moves', async () => {
@@ -448,7 +480,18 @@ describe('plan editor cell selection UI', () => {
       await new Promise((resolve) => window.setTimeout(resolve, 0))
     })
     expect(host.querySelector<HTMLInputElement>('[data-rowid="squat-first"] [data-plan-cell="sets"] input')?.value).toBe('')
+    expect(document.activeElement).toBe(input('squat-first', 'reps'))
+  })
+
+  it.each(['squat-first', 'squat-second'])('avoids vanishing inputs after clearing sets with reps disabled on %s', async id => {
+    open([keyboardWeek()])
+    act(() => host.querySelector<HTMLButtonElement>(`[data-rowid="${id}"] .reps-failure-toggle`)!.click())
+    const sets = input(id, 'sets')
+    act(() => sets.focus())
+    act(() => setInput(sets, ''))
+    await press('Tab')
     expect(document.activeElement).toBe(input('squat-second', 'sets'))
+    if (id === 'squat-first') expect(input(id, 'weight')).toBeUndefined()
   })
 
   it('fills per-set weights with ⌘D and refuses mutation in read-only plans', async () => {
