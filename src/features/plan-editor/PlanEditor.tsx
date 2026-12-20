@@ -1945,10 +1945,10 @@ export function PlanEditor(props: PlanEditorProps) {
     plan?: string | null; student?: string | null
   } | null>(null)
   const [pastePrompt, setPastePrompt] = useState<PastePrompt | null>(null)
-  const [toast, setToast] = useState<number | null>(null)
+  const [toast, setToast] = useState<{ kind: 'copy' } | { kind: 'paste'; revision: number } | null>(null)
   useEffect(() => {
     if (toast === null) return
-    const timer = window.setTimeout(() => setToast(null), 4000)
+    const timer = window.setTimeout(() => setToast(null), toast.kind === 'copy' ? 2000 : 4000)
     return () => window.clearTimeout(timer)
   }, [toast])
   const pendingCut = cut && cut.revision === mutation.current && cut.content === clipboardStore.read()
@@ -1970,6 +1970,10 @@ export function PlanEditor(props: PlanEditorProps) {
     const { content, sources } = encoded
     clipboardStore.write(content)
     copied(content)
+    setToast(previous => {
+      if (!moving) return { kind: 'copy' }
+      return previous?.kind === 'copy' ? null : previous
+    })
     if (moving) {
       setCut({ ...encoded, revision: mutation.current, plan: props.currentPlanId, student: props.studentId })
       selectGrid([])
@@ -2103,7 +2107,7 @@ export function PlanEditor(props: PlanEditorProps) {
       setWeeksWithHistory(next)
       setCut(null)
       selectGrid(selection, true)
-      setToast(mutation.current)
+      setToast({ kind: 'paste', revision: mutation.current })
       setStatusText(extended ? S.editor.pasteExtended(requiredWeeks, skipped)
         : sources.length > 1 ? formatTranslatedDaysPasteStatus(placements.length, skipped)
         : sources[0].partial ? S.editor.pastedExercise : S.editor.pasted, true)
@@ -3455,8 +3459,9 @@ export function PlanEditor(props: PlanEditorProps) {
       fontFamily: 'var(--font-sans)', fontSize: 13, WebkitFontSmoothing: 'antialiased',
     }}>
       {pastePrompt && <PasteConfirmation {...pastePrompt} cancel={() => setPastePrompt(null)} />}
-      {toast !== null && toast === mutation.current && <div className="paste-toast" role="status">
-        {S.editor.pasted}<button type="button" onClick={() => { if (toast === mutation.current) undoWeeks() }}>{S.editor.pasteUndo}</button><kbd>⌘Z</kbd>
+      {toast?.kind === 'copy' && <div className="coach-toast" role="status">{S.editor.copied}</div>}
+      {toast?.kind === 'paste' && toast.revision === mutation.current && <div className="coach-toast paste-toast" role="status">
+        {S.editor.pasted}<button type="button" onClick={() => { if (toast.revision === mutation.current) undoWeeks() }}>{S.editor.pasteUndo}</button><kbd>⌘Z</kbd>
       </div>}
       {props.embedded?.header({ dirty: publishedDirty, saving: saving || otherSaving, readOnly, shiftNotice: <PlanShiftNotice totalShiftDays={totalShiftDays} latestShift={latestShift} undoingShift={undoingShift}
         undoNeedsRefresh={undoNeedsRefresh} onUndoShift={!readOnly && latestShift ? handleUndoPlanShift : undefined} />, update: () => { void handleSave() } })}

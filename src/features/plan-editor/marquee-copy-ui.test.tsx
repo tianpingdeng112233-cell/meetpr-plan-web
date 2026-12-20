@@ -8,6 +8,7 @@ import type { Week } from './types'
 let host: HTMLDivElement, root: Root
 beforeEach(() => { host = document.createElement('div'); document.body.append(host); root = createRoot(host) })
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.restoreAllMocks() })
+const toastSelector = '[role="status"]:not([data-testid="plan-save-status"])'
 const key = (key: string) => blockKey(key, { metaKey: true })
 const cell = (week: number, dow: number) => host.querySelector<HTMLElement>(`[data-block-week="${week}"][data-dow="${dow}"]`)!
 const brick = (id: string) => host.querySelector<HTMLElement>(`[data-rowid="${id}"]`)!
@@ -61,10 +62,44 @@ it('starts in a gutter, adds a partial day to a rest and full day, toggles brick
   expect(host.querySelector('.is-selected,.row-sel')).toBeNull()
 })
 
+it('replaces the copy status with the paste action and restarts the timeout on repeated copies', async () => {
+  render()
+  click(brick('good morning'))
+  const statuses = () => [...host.querySelectorAll(toastSelector)].map(el => el.textContent)
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  vi.useFakeTimers()
+  try {
+    await key('c')
+    expect(statuses()).toEqual(['已复制'])
+    expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toBe('已复制动作「good morning」')
+    expect(host.querySelector(toastSelector)?.querySelector('button')).toBeNull()
+    await advance(1000)
+    await key('c')
+    await advance(1999)
+    expect(statuses()).toEqual(['已复制'])
+    await advance(1)
+    expect(statuses()).toEqual([])
+
+    await key('c')
+    click(brick('replace'))
+    await key('v')
+    expect(statuses()).toEqual(['已粘贴撤销⌘Z'])
+    await advance(3999)
+    expect(statuses()).toEqual(['已粘贴撤销⌘Z'])
+    await advance(1)
+    expect(statuses()).toEqual([])
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('cuts only editable sources, cancels the overwrite without losing the cut, then moves and undoes in one step', async () => {
   const save = render()
   drag()
+  await key('c')
+  expect(host.querySelector(toastSelector)?.textContent).toBe('已复制')
   await key('x')
+  expect(host.querySelector(toastSelector)).toBeNull()
   expect(host.querySelectorAll('.ants')).toHaveLength(3)
   expect(brick('logged').closest('.ants')).toBeNull()
   expect(brick('good morning').classList.contains('ants')).toBe(true)

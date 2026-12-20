@@ -683,6 +683,7 @@ const hantEditor = {
     nothingToPasteExercise: "\u6C92\u6709\u53EF\u8CBC\u4E0A\u7684\u52D5\u4F5C",
     nothingToPaste: "\u6C92\u6709\u53EF\u8CBC\u4E0A\u7684\u5167\u5BB9",
     pastedTo: (day: string) => `\u5DF2\u8CBC\u4E0A\u5230 ${day}`,
+    copied: "\u5DF2\u8907\u88FD",
     pasted: "\u5DF2\u8CBC\u4E0A",
     nothingToUndo: "\u6C92\u6709\u53EF\u64A4\u56DE\u7684\u64CD\u4F5C",
     undone: "\u5DF2\u64A4\u56DE",
