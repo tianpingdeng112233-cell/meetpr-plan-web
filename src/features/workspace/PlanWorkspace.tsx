@@ -81,7 +81,7 @@ const sortedPlans = (list: PlanResponse[]) => [...list].sort((a, b) => (
   new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
 ))
 
-function readEndingDismissals(key: string): Set<string> {
+function readDismissals(key: string): Set<string> {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
     if (Array.isArray(value)) return new Set(value.filter((v): v is string => typeof v === 'string'))
@@ -90,8 +90,14 @@ function readEndingDismissals(key: string): Set<string> {
 }
 
 function useTrainingAlertDelivery(coachId: string, cards: TrainingAlertCard[], states?: AlertState[]) {
-  const storageKey = `meetpr:plan-ending-dismissed:${coachId}`
-  const [dismissed, setDismissed] = useState(() => new Set([...readEndingDismissals(storageKey)].map(key => 'ending:' + key)))
+  // Keep the legacy ending storage format readable by older clients.
+  const stores = useMemo(() => [
+    { key: `meetpr:plan-ending-dismissed:${coachId}`, prefix: 'ending:' },
+    { key: `meetpr:training-set-dismissed:${coachId}`, prefix: 'set:' },
+  ], [coachId])
+  const localKeys = useCallback(() => stores.flatMap(({ key, prefix }) =>
+    [...readDismissals(key)].map(id => prefix + id)), [stores])
+  const [dismissed, setDismissed] = useState(() => new Set(localKeys()))
   const [batch, setBatch] = useState<string[]>([])
   const collapse = useCallback(() => setBatch([]), [])
   const shown = useRef(new Set<string>())
@@ -103,13 +109,13 @@ function useTrainingAlertDelivery(coachId: string, cards: TrainingAlertCard[], s
   // a tab that just migrated its keys must never bring those cards back.
   useEffect(() => {
     const sync = (event: StorageEvent) => {
-      if (event.key !== storageKey) return
-      const keys = [...readEndingDismissals(storageKey)].map(key => 'ending:' + key)
+      if (!stores.some(store => event.key === store.key)) return
+      const keys = localKeys()
       setDismissed(previous => new Set([...previous, ...keys]))
     }
     window.addEventListener('storage', sync)
     return () => window.removeEventListener('storage', sync)
-  }, [storageKey])
+  }, [localKeys, stores])
 
   const migrated = useRef(false)
   useEffect(() => {
@@ -118,17 +124,21 @@ function useTrainingAlertDelivery(coachId: string, cards: TrainingAlertCard[], s
     if (remote.length) setDismissed(previous => new Set([...previous, ...remote]))
     if (migrated.current) return
     migrated.current = true
-    const legacy = readEndingDismissals(storageKey)
-    if (!legacy.size) return
-    void postAlertStates('dismissed', [...legacy].map(key => 'ending:' + key)).then(() => {
+    const pending = new Set(localKeys())
+    if (!pending.size) return
+    void postAlertStates('dismissed', [...pending]).then(() => {
       // A concurrent offline dismissal may have landed during upload.
-      const remaining = [...readEndingDismissals(storageKey)].filter(key => !legacy.has(key))
-      try {
-        if (remaining.length) localStorage.setItem(storageKey, JSON.stringify(remaining))
-        else localStorage.removeItem(storageKey)
-      } catch { /* Retrying this idempotent upload on next load is safe. */ }
+      for (const { key, prefix } of stores) {
+        const saved = readDismissals(key)
+        const remaining = [...saved].filter(id => !pending.has(prefix + id))
+        if (remaining.length === saved.size) continue
+        try {
+          if (remaining.length) localStorage.setItem(key, JSON.stringify(remaining))
+          else localStorage.removeItem(key)
+        } catch { /* Retrying this idempotent upload on next load is safe. */ }
+      }
     }).catch(() => setFailedFor(states))
-  }, [states, storageKey])
+  }, [states, localKeys, stores])
 
   const visible = useMemo(() => {
     const hidden = new Set(dismissed)
@@ -157,11 +167,13 @@ function useTrainingAlertDelivery(coachId: string, cards: TrainingAlertCard[], s
     const keys = selected.map(card => card.alertKey)
     setDismissed(previous => new Set([...previous, ...keys]))
     const saveLocally = () => {
-      const endings = selected.filter(card => card.kind === 'plan_ending')
-      if (!endings.length) return
-      const saved = readEndingDismissals(storageKey)
-      endings.forEach(card => saved.add(card.dismissKey))
-      try { localStorage.setItem(storageKey, JSON.stringify([...saved])) } catch { /* Still dismissed in this session. */ }
+      for (const { key, prefix } of stores) {
+        const matching = keys.filter(id => id.startsWith(prefix))
+        if (!matching.length) continue
+        const saved = readDismissals(key)
+        matching.forEach(id => saved.add(id.slice(prefix.length)))
+        try { localStorage.setItem(key, JSON.stringify([...saved])) } catch { /* Still dismissed in this session. */ }
+      }
     }
     if (!online) return saveLocally()
     void postAlertStates('dismissed', keys).catch(() => { setFailedFor(states); saveLocally() })

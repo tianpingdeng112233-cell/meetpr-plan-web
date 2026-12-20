@@ -141,6 +141,23 @@ it('retires the editor receipt when a newer workspace toast arrives', async () =
   expect(host.querySelector(toastSelector)).toBeNull()
 })
 
+it('ignores a late save receipt from an unmounted editor after switching students', async () => {
+  const weeks = board()
+  let finish!: () => void
+  const saved = new Promise<void>(resolve => { finish = resolve })
+  act(() => root.render(<PlanEditor key="A" initialWeeks={weeks} weeksCount={weeks.length}
+    planStartDate="2026-10-19" studentName="A" planName="计划" onSave={async () => {
+      await saved
+      return { weeks, changedDays: 1, degradedRows: 0, skippedRows: 1 }
+    }} />))
+  await key('s')
+  render(board(), 'B')
+  click(brick('good morning'))
+  await key('c')
+  await act(async () => finish())
+  expect(host.querySelector(toastSelector)?.textContent).toBe('已复制')
+})
+
 it('cuts only editable sources, cancels the overwrite without losing the cut, then moves and undoes in one step', async () => {
   const save = render()
   drag()

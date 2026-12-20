@@ -155,7 +155,7 @@ it('shows extension and clipping together at 52 weeks on published plans, includ
   select(52,0); await blockKey('v',{metaKey:true})
   act(() => host.querySelector<HTMLButtonElement>('.paste-confirm button.go')!.click())
   expect(host.querySelectorAll('[data-week-slot]')).toHaveLength(52)
-  expect(host.querySelector('.paste-toast')?.textContent).toContain('2 天超出计划范围已跳过')
+  expect(host.querySelector('.paste-toast')?.textContent).toBe('已粘贴 1 天,2 天超出计划范围已跳过撤销⌘Z')
 })
 
 it('does not add weeks when overwrite is cancelled', async () => {

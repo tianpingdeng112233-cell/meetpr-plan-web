@@ -1799,6 +1799,28 @@ describe('PlanWorkspace editor remount', () => {
     expect(api.markPlanViewed).not.toHaveBeenCalled()
   })
 
+  it.each(['offline', 'write failed'])('053 restores a single set dismissal after reload and retries it when online (%s)', async failure => {
+    const item = { date: '2026-12-08', plan_day_id: 'day', plan_exercise_id: 'row', exercise_id: 'exercise', set_index: 0 }
+    api.getOverviewAlerts.mockResolvedValue({ generated_at: '', plan_ending: [], training: [{
+      student_id: 'student', latest_at: item.date, items: [
+        { ...item, type: 'rpe_over', actual_rpe: '9', target_rpe: '8' },
+        { ...item, type: 'incomplete', reason: 'failed' },
+      ],
+    }] })
+    if (failure === 'offline') api.getAlertStates.mockRejectedValueOnce(new Error('offline'))
+    await openAlerts()
+    if (failure === 'write failed') api.postAlertStates.mockRejectedValueOnce(new Error('offline'))
+    act(() => bell().click())
+    await act(async () => { clickButton(alertList(), '×'); await settle() })
+    expect(bell().textContent).toBe('1')
+    api.postAlertStates.mockClear()
+    act(() => { root.unmount(); root = createRoot(host) })
+    await openAlerts()
+    expect(bell().textContent).toBe('1')
+    expect(alertList().querySelector('article')?.dataset.kind).toBe('incomplete')
+    expect(api.postAlertStates).toHaveBeenCalledWith('dismissed', ['set:student:rpe_over:2026-12-08:row:0'])
+  })
+
   it('053 dismisses one red type without navigating and keeps the opening batch when new sets arrive', async () => {
     api.realEditor = true
     api.getPlan.mockResolvedValue(plan('训练计划'))

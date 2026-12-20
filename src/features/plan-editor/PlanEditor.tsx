@@ -902,16 +902,12 @@ export function PlanEditor(props: PlanEditorProps) {
   // rows with server-authoritative history are locked individually.
   const [published, setPublished] = useState(initialPublished)
   const [rowDragState, setRowDragState] = useState<'allowed' | 'blocked' | 'cross-section' | null>(null)
-  const [statusText, setStatusTextValue] = useState(readOnly
+  const [statusText, setStatusText] = useState(readOnly
     ? (studentEnded ? S.workspace.studentRail.readOnly : S.editor.readOnlyStatus(props.planStatus === 'completed' ? S.common.completed : S.common.paused))
     : initialPublished ? S.editor.publishedTo(studentName) : S.editor.draftSavedInitial)
-  const [publicationNotice, setPublicationNotice] = useState<string | null>(null)
-  const setStatusText = useCallback((text: string) => {
-    setStatusTextValue(text)
-    setPublicationNotice(null)
-  }, [])
+  const [deliveryNotice, setDeliveryNotice] = useState<string | null>(null)
   const [toast, showToast, clearToast] = useCoachToast<
-    { kind: 'copy' } | { kind: 'message'; text: string } | { kind: 'paste'; revision: number; detail?: string }
+    { kind: 'copy' } | { kind: 'message'; text: string } | { kind: 'paste'; revision: number; text: string }
   >(2000)
   const notify = useCallback((text: string) => {
     showToast({ kind: 'message', text }, Array.from(text).length > 12 ? 3500 : 2000)
@@ -2096,9 +2092,9 @@ export function PlanEditor(props: PlanEditorProps) {
       setWeeksWithHistory(next)
       setCut(null)
       selectGrid(selection, true)
-      const detail = extended ? S.editor.pasteExtended(requiredWeeks, skipped)
-        : skipped ? formatTranslatedDaysPasteStatus(placements.length, skipped) : undefined
-      showToast({ kind: 'paste', revision: mutation.current, detail }, 4000)
+      const text = extended ? `${S.editor.pasted} · ${S.editor.pasteExtended(requiredWeeks, skipped)}`
+        : skipped ? formatTranslatedDaysPasteStatus(placements.length, skipped) : S.editor.pasted
+      showToast({ kind: 'paste', revision: mutation.current, text }, 4000)
     }
     if (occupied.length) setPastePrompt({ days: occupied, confirm })
     else confirm()
@@ -3018,7 +3014,7 @@ export function PlanEditor(props: PlanEditorProps) {
       }
       const unbound = countUnbound(latestWeeks.current)
       if (unbound && !window.confirm(S.editor.updatePublishedConfirm(planName, studentName, S.editor.updateUnboundNote(unbound)))) return
-      setSaving(true); setStatusText(S.editor.updating)
+      setSaving(true); setDeliveryNotice(S.editor.updating)
       // Transient failures (network, 5xx, exhausted 429 back-off) get ONE automatic
       // retry; reconcile re-baselines against the server first, so replaying it is
       // safe. Anything still failing is surfaced in a modal, not just the status
@@ -3026,7 +3022,7 @@ export function PlanEditor(props: PlanEditorProps) {
       const savedWeeks = latestWeeks.current
       const savedDeletedIds = requestedDeletedDayIds(savedWeeks)
       const onProgress = (done: number, total: number) => {
-        if (total > 3) setStatusText(S.editor.progressDays(S.editor.updating, done, total))
+        if (total > 3) setDeliveryNotice(S.editor.progressDays(S.editor.updating, done, total))
       }
       try {
         for (let attempt = 1; ; attempt++) {
@@ -3053,12 +3049,13 @@ export function PlanEditor(props: PlanEditorProps) {
             }
             if (res.skippedRows > 0) notify(S.editor.skippedUnboundRows(res.skippedRows))
             if (res.degradedRows > 0) {
-              setStatusText(S.editor.restIncompleteStashed)
+              setDeliveryNotice(S.editor.restIncompleteStashed)
               window.alert(S.editor.restIncompleteStashed)
             } else if (res.skippedRows > 0) {
-              setStatusText(S.editor.updatedStudentPlanSkipped(studentName))
+              setDeliveryNotice(S.editor.updatedStudentPlanSkipped(studentName))
               window.alert(S.editor.updatePartialAlert(studentName, res.skippedRows))
             } else {
+              setDeliveryNotice(null)
               setStatusText(S.editor.publishedTo(studentName))
               notify(S.editor.updatedStudentPlan(studentName))
             }
@@ -3066,13 +3063,13 @@ export function PlanEditor(props: PlanEditorProps) {
           }
           catch (error) {
             if (error instanceof ApiException && error.code === 'ENTITLEMENT_REQUIRED') {
-              setStatusText(vip.enforced ? '' : S.editor.updateFailedRetry)
+              setDeliveryNotice(vip.enforced ? '' : S.editor.updateFailedRetry)
               if (!vip.enforced) window.alert(S.editor.updateFailedAlert(studentName, S.editor.saveFailureReasons.rejected, remoteMirrorStateRef.current.status === 'saved'))
               break
             }
             const scoped = applySaveFailure(error)
             if (scoped) {
-              setStatusText(scoped)
+              setDeliveryNotice(scoped)
               // A history/lock conflict must surface the same delivery failure as a transport error.
               const stashed = remoteMirrorStateRef.current.status === 'saved'
               window.alert(S.editor.updateFailedAlert(studentName, scoped, stashed))
@@ -3085,18 +3082,18 @@ export function PlanEditor(props: PlanEditorProps) {
                 PLAN_SET_SPEC_INCOMPLETE: [S.editor.incompleteSaveTitle, S.editor.incompleteUpdateDetail],
               }
               const [status, detail] = explain[error.code]
-              setStatusText(status)
+              setDeliveryNotice(status)
               const stashed = remoteMirrorStateRef.current.status === 'saved'
               window.alert(S.editor.updateFailedAlert(studentName, `${status} — ${detail}`, stashed))
               break
             }
             if (attempt < 2) {
-              setStatusText(S.editor.updateRetrying)
+              setDeliveryNotice(S.editor.updateRetrying)
               await new Promise((resolve) => setTimeout(resolve, UPDATE_RETRY_DELAY))
               if (!aliveRef.current) break // editor unmounted meanwhile: never replay a stale closure
               continue
             }
-            setStatusText(S.editor.updateFailedRetry)
+            setDeliveryNotice(S.editor.updateFailedRetry)
             const reason = error instanceof ApiException
               ? `${error.status} ${error.code}`
               : error instanceof Error ? error.message : String(error)
@@ -3214,7 +3211,7 @@ export function PlanEditor(props: PlanEditorProps) {
         ? S.editor.publishedDirty(studentName)
         : publicationMessage ?? S.editor.publishedTo(studentName))
       // Mirror progress must not hide the publication outcome when edits arrived in flight.
-      setPublicationNotice(publicationMessage || null)
+      setDeliveryNotice(publicationMessage || null)
     } catch (e) {
       // The status line gets repainted by later saves — a publish failure must explain itself
       // in a dialog the coach actually reads, in coach language, not a machine code.
@@ -3262,8 +3259,8 @@ export function PlanEditor(props: PlanEditorProps) {
           ? S.editor.degradedSavedLocal(degradedSaveStatus.base, degradedSaveStatus.count)
           : S.editor.degradedSavedStashing(degradedSaveStatus.base, degradedSaveStatus.count)
       : statusText
-  const visibleStatusText = published && publishedDirty && publicationNotice
-    ? `${publicationNotice} · ${saveStatusText}`
+  const visibleStatusText = published && deliveryNotice
+    ? publishedDirty ? `${deliveryNotice} · ${saveStatusText}` : deliveryNotice
     : saveStatusText
   const moveStateForDay = (wnum: number, dow: number): 'source' | 'target' | 'invalid' | undefined => {
     if (!dayMoveVisual) return undefined
@@ -3454,7 +3451,7 @@ export function PlanEditor(props: PlanEditorProps) {
       {toast?.kind === 'message' && <div className="coach-toast" role="status">{toast.text}</div>}
       {toast?.kind === 'copy' && <div className="coach-toast" role="status">{S.editor.copied}</div>}
       {toast?.kind === 'paste' && toast.revision === mutation.current && <div className="coach-toast paste-toast" role="status">
-        {S.editor.pasted}{toast.detail && ` · ${toast.detail}`}<button type="button" onClick={() => { if (toast.revision === mutation.current) undoWeeks() }}>{S.editor.pasteUndo}</button><kbd>⌘Z</kbd>
+        {toast.text}<button type="button" onClick={() => { if (toast.revision === mutation.current) undoWeeks() }}>{S.editor.pasteUndo}</button><kbd>⌘Z</kbd>
       </div>}
       {props.embedded?.header({ dirty: publishedDirty, saving: saving || otherSaving, readOnly, shiftNotice: <PlanShiftNotice totalShiftDays={totalShiftDays} latestShift={latestShift} undoingShift={undoingShift}
         undoNeedsRefresh={undoNeedsRefresh} onUndoShift={!readOnly && latestShift ? handleUndoPlanShift : undefined} />, update: () => { void handleSave() } })}

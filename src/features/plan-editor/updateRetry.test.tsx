@@ -109,8 +109,15 @@ describe('published plan update: automatic retry + modal error', () => {
     const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
     const onSave = vi.fn().mockRejectedValue(new Error('fetch failed'))
     await mount(onSave)
+    const note = host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(note, 'edited')
+      note.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(statusText(host)).toContain('未推送修改')
 
     await act(async () => { click(host, '更新计划'); await Promise.resolve(); await Promise.resolve() })
+    expect(statusText(host)).toContain('正在自动重试')
     await act(async () => { await vi.advanceTimersByTimeAsync(UPDATE_RETRY_DELAY) })
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
 
@@ -119,7 +126,7 @@ describe('published plan update: automatic retry + modal error', () => {
     expect(String(alert.mock.calls[0][0])).toContain('更新计划没有完整成功')
     expect(String(alert.mock.calls[0][0])).toContain('fetch failed')
     expect(statusText(host)).toContain('更新失败')
-    expect(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('server')
+    expect(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('edited')
   })
   it('drops the pending retry when the editor unmounts (plan switch) instead of replaying a stale closure', async () => {
     vi.spyOn(window, 'alert').mockImplementation(() => {})
