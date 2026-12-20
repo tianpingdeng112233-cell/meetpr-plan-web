@@ -1,3 +1,4 @@
+import { acknowledge, promptDialog, promptText } from '../../test/prompt'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -35,7 +36,6 @@ describe('PlanEditor save failure reasons', () => {
     host = document.createElement('div')
     document.body.appendChild(host)
     root = createRoot(host)
-    vi.spyOn(window, 'alert').mockImplementation(() => {})
     Object.defineProperty(Element.prototype, 'scrollIntoView', { value: vi.fn(), configurable: true })
   })
 
@@ -113,15 +113,15 @@ describe('PlanEditor save failure reasons', () => {
     await publish(new ApiException(422, 'VALIDATION_ERROR', {
       issues: [{ path: ['upsert_days', 0, 'exercises', 0, 'sets', 0, 'target_weight'], message: 'x' }],
     }))
-    expect(window.alert).toHaveBeenCalledTimes(1)
-    expect(window.alert).toHaveBeenCalledWith('发布中断：服务器没有接受这份计划，直接重试不会成功（改动已保留在本页）。请把这个弹窗截图发给 David。\n技术信息：422 VALIDATION_ERROR · upsert_days.0.exercises.0.sets.0.target_weight')
+    expect(promptDialog()?.querySelectorAll('button')).toHaveLength(1)
+    expect(promptText()).toBe('发布中断：服务器没有接受这份计划，直接重试不会成功（改动已保留在本页）。请把这个弹窗截图发给 David。\n技术信息：422 VALIDATION_ERROR · upsert_days.0.exercises.0.sets.0.target_weight')
     expect(host.textContent).toContain('保存失败（服务器未接受 422）· 重试')
   })
 
   it('shows network reason when publishing cannot reach the server', async () => {
     await publish(new TypeError('Failed to fetch'))
-    expect(window.alert).toHaveBeenCalledTimes(1)
-    expect(window.alert).toHaveBeenCalledWith('发布中断：没连上服务器，计划没有存上（改动已保留在本页）。请检查网络后重新点发布。')
+    expect(promptDialog()?.querySelectorAll('button')).toHaveLength(1)
+    expect(promptText()).toBe('发布中断：没连上服务器，计划没有存上（改动已保留在本页）。请检查网络后重新点发布。')
     expect(host.textContent).toContain('保存失败（没连上服务器）· 重试')
   })
 
@@ -132,8 +132,8 @@ describe('PlanEditor save failure reasons', () => {
     [new Error('Unexpected state'), '页面出错', '发布中断：页面内部出错，计划没有存上（改动已保留在本页）。请把这个弹窗截图发给 David。\n技术信息：Error: Unexpected state'],
   ])('shows the publish guidance for %s', async (error, reason, alert) => {
     await publish(error)
-    expect(window.alert).toHaveBeenCalledTimes(1)
-    expect(window.alert).toHaveBeenCalledWith(alert)
+    expect(promptDialog()?.querySelectorAll('button')).toHaveLength(1)
+    expect(promptText()).toBe(alert)
     expect(host.textContent).toContain(`保存失败（${reason}）· 重试`)
   })
 
@@ -145,40 +145,39 @@ describe('PlanEditor save failure reasons', () => {
   ])('keeps the scoped status and explains the publish interruption for %s', async (error, status) => {
     await publish(error)
     expect(host.textContent).toContain(status)
-    expect(window.alert).toHaveBeenCalledTimes(1)
-    expect(window.alert).toHaveBeenCalledWith(`发布中断：计划没有存上——${status}（改动已保留在本页）。`)
+    expect(promptDialog()?.querySelectorAll('button')).toHaveLength(1)
+    expect(promptText()).toBe(`发布中断：计划没有存上——${status}（改动已保留在本页）。`)
   })
 
   it('shows only the existing incomplete explanation during publish and manual save', async () => {
     await publish(new ReconciliationError('PLAN_SET_SPEC_INCOMPLETE'))
     expect(host.textContent).toContain(S.editor.incompleteSaveTitle)
-    expect(window.alert).toHaveBeenCalledTimes(1)
-    expect(window.alert).toHaveBeenCalledWith(S.editor.incompleteSaveDetail)
-    vi.mocked(window.alert).mockClear()
+    expect(promptDialog()?.querySelectorAll('button')).toHaveLength(1)
+    expect(promptText()).toBe(S.editor.incompleteSaveDetail)
+    await acknowledge()
     await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', {key:'s', metaKey:true, bubbles:true, cancelable:true})); await Promise.resolve() })
-    expect(window.alert).toHaveBeenCalledTimes(1)
-    expect(window.alert).toHaveBeenCalledWith(S.editor.incompleteSaveDetail)
+    expect(promptDialog()?.querySelectorAll('button')).toHaveLength(1)
+    expect(promptText()).toBe(S.editor.incompleteSaveDetail)
   })
 
   it('re-arms autosave and uses the latest failure on the next publish', async () => {
     const onSave = await publish(new ApiException(422, 'VALIDATION_ERROR'))
+    await acknowledge()
     onSave.mockRejectedValue(new TypeError('Failed to fetch'))
     await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
     expect(onSave).toHaveBeenCalledTimes(2)
     expect(host.textContent).toContain('自动保存失败（没连上服务器）· 改动已保留')
-    expect(window.alert).toHaveBeenCalledTimes(1)
-    vi.mocked(window.alert).mockClear()
     await click('发布给学员')
-    expect(window.alert).toHaveBeenCalledTimes(1)
-    expect(window.alert).toHaveBeenCalledWith('发布中断：没连上服务器，计划没有存上（改动已保留在本页）。请检查网络后重新点发布。')
+    expect(promptDialog()?.querySelectorAll('button')).toHaveLength(1)
+    expect(promptText()).toBe('发布中断：没连上服务器，计划没有存上（改动已保留在本页）。请检查网络后重新点发布。')
   })
 
   it('publishes after a successful retry without resurfacing the old failure', async () => {
     const onSave = await publish(new ApiException(422, 'VALIDATION_ERROR'))
     onSave.mockImplementation(async (saved: Week[]) => ({ weeks: saved, skippedRows: 0, degradedRows: 0, changedDays: 1 }))
-    vi.mocked(window.alert).mockClear()
+    await acknowledge()
     await click('发布给学员')
-    expect(window.alert).not.toHaveBeenCalled()
+    expect(promptDialog()).toBeNull()
     expect(host.textContent).toContain('已发布给')
   })
 

@@ -1,3 +1,4 @@
+import { answerPrompt } from '../../test/prompt'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -14,7 +15,6 @@ beforeEach(() => {
   root = createRoot(host)
   originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
 })
 afterEach(() => {
   act(() => root.unmount())
@@ -111,10 +111,8 @@ it.each([false, true])('copies a day from the context menu into an empty/locked 
   const onSave = vi.fn(async (weeks: Week[]) => ({ changedDays: 1, degradedRows: 0, skippedRows: 0, weeks }))
   render('plan-B', target, onSave, false)
   select(1, 0)
-  vi.mocked(window.confirm).mockClear()
   await blockKey('v', { metaKey: true })
   expect(host.querySelectorAll('.paste-confirm')).toHaveLength(locked ? 1 : 0)
-  expect(window.confirm).not.toHaveBeenCalled()
   if (locked) act(() => host.querySelector<HTMLButtonElement>('.paste-confirm .go')!.click())
   await blockKey('s', { metaKey: true })
   expectCopiedRow(onSave.mock.calls[0][0])
@@ -142,6 +140,7 @@ it.each([false, true])('preserves external text precedence after remount (differ
   if (!different) act(() => host.querySelector<HTMLButtonElement>('.paste-confirm .go')!.click())
   await blockKey('s', { metaKey: true })
   if (different) {
+    await answerPrompt(true)
     expect(onSave.mock.calls[0][0][0].days[0].rows.map(row => row.name)).toEqual(['w1-0-0', '外部动作'])
   } else expectCopiedRow(onSave.mock.calls[0][0])
 })

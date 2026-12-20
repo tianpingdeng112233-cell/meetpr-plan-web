@@ -1,3 +1,4 @@
+import { answerPrompt } from '../../test/prompt'
 import { readFileSync } from 'node:fs'
 import { act, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -72,7 +73,6 @@ it.each([1,2,3,4])('places W%s editing to the right, keeps the previous week, an
 })
 
 it('inserts between vertical neighbours, adds a single-week row, and deletes it with undo', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
   render()
   toggle()
   const gap = host.querySelector<HTMLElement>('[data-insert-week="2"][data-insert-before="2"]')!
@@ -90,7 +90,7 @@ it('inserts between vertical neighbours, adds a single-week row, and deletes it 
     expect(blockCell(host, week, 2).querySelector('.block-empty')).toBeNull()
   }
   await blockKey('Delete')
-  expect(confirm).toHaveBeenCalled()
+  await answerPrompt(true)
   expect(host.querySelectorAll('.block-column')).toHaveLength(4)
   await blockKey('z', { metaKey: true })
   expect(blockCell(host, 2, 2).textContent).toContain('D3 · 10/29')
@@ -99,7 +99,6 @@ it('inserts between vertical neighbours, adds a single-week row, and deletes it 
 it('drags right to fill W2–W3 with preview, confirmation, locked rows and one-step undo', async () => {
   const weeks = blockWeeks(Array.from({ length: 4 }, () => [0,2,4,5]))
   weeks[2].days[0].rows[0].hasLogs = true
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
   render({ initialWeeks: weeks })
   toggle()
   click(blockCell(host, 1, 0))
@@ -110,7 +109,7 @@ it('drags right to fill W2–W3 with preview, confirmation, locked rows and one-
   expect(host.querySelectorAll('.fill-preview')).toHaveLength(2)
   expect(blockCell(host, 2, 0).querySelector('.block-fill-ghost')?.textContent).toContain('w1-0-0')
   act(() => window.dispatchEvent(new MouseEvent('mouseup', { clientX: 700, clientY: 100 })))
-  expect(confirm).toHaveBeenCalledTimes(1)
+  await answerPrompt(true)
   expect(blockCell(host, 2, 0).textContent).toContain('w1-0-0')
   expect(blockCell(host, 3, 0).textContent).toContain('w3-0-0')
   expect(blockCell(host, 3, 0).textContent).toContain('w1-0-0')

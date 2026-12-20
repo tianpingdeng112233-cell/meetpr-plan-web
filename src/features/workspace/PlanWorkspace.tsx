@@ -1,3 +1,4 @@
+import { usePromptDialog } from '../../components/PromptDialog'
 import { useCoachToast } from './useCoachToast'
 import type { PlanObservation } from '../plan-editor/planObservation'
 import { beginOperation, type CoachOperation } from './coachOperation'
@@ -214,6 +215,7 @@ async function readPreparedPlan(id: string, newDraftWeekdays?: number[]) {
 }
 
 export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
+  const { alert, dialog } = usePromptDialog()
   const vip = useVip()
   const [catalog, setCatalog] = useState<Catalog | null>(null)
   const [exerciseList, setExerciseList] = useState<ExerciseResponse[]>([])
@@ -667,7 +669,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       const full = await readPreparedPlan(id, newDraftWeekdays)
       if (newDraftWeekdays && full.rest_days_enabled && !full.days.length && generation === loadGeneration.current && dialogStillCurrent()) {
         setSettingsTarget(id)
-        window.alert(S.block.settingsFailed)
+        await alert(S.block.settingsFailed)
       }
       if (generation !== loadGeneration.current || !dialogStillCurrent()) return false
       // Set loaded + planId together (after the fetch) so the keyed PlanEditor
@@ -680,7 +682,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       if (generation !== loadGeneration.current || !dialogStillCurrent()) return false
       throw e
     }
-  }, [showLoadedPlan])
+  }, [alert, showLoadedPlan])
 
   const planDialogSession = useRef(0)
   const closePlanDialogs = useCallback(() => {
@@ -1021,7 +1023,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         created = { ...legacyCreated, ...patched, anchor_weekday: patched.anchor_weekday ?? anchorWeekday }
       }
       if (generation === loadGeneration.current && session === planDialogSession.current) operation?.created(created.id)
-      if (!saveBlockWeekdays(created.id, weekdays)) window.alert(S.block.patternFailed)
+      if (!saveBlockWeekdays(created.id, weekdays)) await alert(S.block.patternFailed)
       updateStudentPlans(targetStudentId, prev => [created, ...prev.filter(plan => plan.id !== created.id)])
       if (generation === loadGeneration.current && session === planDialogSession.current) setNewPlanOpen(false)
       try { await loadPlan(created.id, catalog, generation, weekdays, () => session === planDialogSession.current) }
@@ -1059,7 +1061,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       if (reason instanceof ApiException && reason.status >= 400 && reason.status < 500) throw reason
       if (stillCurrent()) {
         setNewPlanOpen(false)
-        window.alert(S.workspace.blocks.uncertain)
+        await alert(S.workspace.blocks.uncertain)
       }
       await recoverPlanMenu(studentId)
       return
@@ -1080,7 +1082,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       } catch { failed.push(draft.name) }
     }
     if (stillCurrent()) {
-      if (failed.length) window.alert(S.workspace.blocks.partial([...new Set(failed)].join('、')))
+      if (failed.length) await alert(S.workspace.blocks.partial([...new Set(failed)].join('、')))
       else setBlockNotice(S.workspace.blocks.created(drafts.length))
     }
   }
@@ -1119,7 +1121,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     try {
       const result = await markImportedHistory(loaded.plan.id)
       setBackfillOpen(false)
-      window.alert(result.created_set_logs > 0
+      await alert(result.created_set_logs > 0
         ? S.workspace.plan.backfillSuccess(result.created_set_logs)
         : S.workspace.plan.noPastToBackfill)
     } catch (e) {
@@ -1168,7 +1170,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         if (action === 'settings') setSettingsTarget(id)
         else { setBackfillError(''); setBackfillOpen(true) }
       }
-    } catch (e) { window.alert(errText(e, S.sheetImport.failedRetry)) }
+    } catch (e) { await alert(errText(e, S.sheetImport.failedRetry)) }
   }
 
   const recordCreatedExercise = (exercise: ExerciseResponse) => {
@@ -1184,7 +1186,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     const nextCatalog = new Map(catalog)
     for (const exercise of result.exercises) nextCatalog.set(exercise.id, recordCreatedExercise(exercise))
     updateStudentPlans(result.plan.trainee_id, prev => [result.plan, ...prev.filter(p => p.id !== result.plan.id)])
-    if (!saveBlockWeekdays(result.plan.id, result.weekdays)) window.alert(S.block.patternFailed)
+    if (!saveBlockWeekdays(result.plan.id, result.weekdays)) await alert(S.block.patternFailed)
     if (dialogGeneration !== loadGeneration.current || dialogSession !== planDialogSession.current
       || result.plan.trainee_id !== selectedStudentRef.current) return
     ++loadGeneration.current
@@ -1266,7 +1268,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         commitView: setView,
       })
     } catch (e) {
-      window.alert(errText(e, S.workspace.plan.reloadFailed))
+      await alert(errText(e, S.workspace.plan.reloadFailed))
       return false
     } finally {
       viewTransitioning.current = false
@@ -1346,6 +1348,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   if (error) {
     return (
       <Centered>
+        {dialog}
         <div style={{ color: 'var(--brand-red)', marginBottom: 14 }}>{error.message}</div>
         <div style={{ display: 'flex', gap: 8 }}>
           <button type="button" onClick={() => { void retryWorkspace() }} disabled={errorRetrying} style={{ ...btn, background: 'var(--ink)', color: 'var(--white)' }}>
@@ -1356,7 +1359,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       </Centered>
     )
   }
-  if (booting) return <Centered><span style={{ color: 'var(--fg-tertiary)' }}>{S.common.loadingEllipsis}</span></Centered>
+  if (booting) return <Centered>{dialog}<span style={{ color: 'var(--fg-tertiary)' }}>{S.common.loadingEllipsis}</span></Centered>
 
   const hasActiveStudents = activeStudents.length > 0
   const showEditorPreview = !hasActiveStudents && !(studentId && (openedEndedId === studentId || legacyStudentFromLocation() === studentId))
@@ -1389,7 +1392,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
           if (plan.days.some(day => day.id === targetDayId)) { resolvedTarget = { plan, token: sequence }; break }
         }
         if (sequence !== intentSequence.current) return false
-        if (!resolvedTarget) { window.alert(S.workspace.overview.targetMissing); return false }
+        if (!resolvedTarget) { await alert(S.workspace.overview.targetMissing); return false }
       }
       if (view === 'editor' && leaveGuardRef.current && !(await leaveGuardRef.current())) return false
       if (sequence !== intentSequence.current) return false
@@ -1403,7 +1406,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       return true
     } catch (e) {
       if (sequence !== intentSequence.current) return false
-      if (targetDayId) { window.alert(S.workspace.overview.targetMissing); return false }
+      if (targetDayId) { await alert(S.workspace.overview.targetMissing); return false }
       const fallback = S.workspace.plan.openStudentPlanFailed
       setError({ message: errText(e, fallback), retry: { kind: 'student', id, fallback, openEditor: true } })
       return false
@@ -1530,14 +1533,14 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     ? rosterDataByStudent[studentId]?.planCursor
     : null
 
-  if (view === 'template' && templateSession && catalog) return <TemplateEditor template={templateSession.template}
+  if (view === 'template' && templateSession && catalog) return <>{dialog}<TemplateEditor template={templateSession.template}
     isNew={templateSession.isNew} student={studentName} catalog={catalog} index={index} onDone={async () => {
       setReturnTemplatePlan(planId)
       if (await changeView('editor')) {
         setTemplateSession(null)
         try {sessionStorage.removeItem(templateSessionKey)} catch { /* Storage is optional. */ }
       }
-    }} />
+    }} /></>
 
   return (
     <CoachShell
@@ -1566,6 +1569,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         currentStudentId={studentId} conversations={conversations} videosByStudent={videosByStudent} coachId={me.id}
         onSelect={async (id, unread) => { if (unread) await openFromOverview(id, 'chat'); else await openStudentEditor(id) }} /> : undefined}
     >
+      {dialog}
       {sessionDead && <div className="chat-session-banner">{S.workspace.plan.sessionExpired}</div>}
       {view === 'editor' && showEditorPreview && (
         <div className="workspace-preview">

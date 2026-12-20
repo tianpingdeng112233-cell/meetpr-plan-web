@@ -1,3 +1,4 @@
+import { acknowledge, answerPrompt, promptDialog } from '../../test/prompt'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -69,11 +70,16 @@ it('auto-extends a draft with empty weeks and undoes the paste and extension tog
 })
 
 it('batch-clears selected days in one undo record and preserves all logged rows', async () => {
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   const weeks = blockWeeks([[0,2]])
   weeks[0].days[0].rows.push(blockRow('locked', { hasLogs: true }))
   act(() => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="学员" planName="计划" />))
   select(1,0); select(1,1,{metaKey:true}); await blockKey('Delete')
+  expect(promptDialog()?.querySelector('.danger')?.textContent).toBe('清空')
+  await blockKey('Escape')
+  expect(promptDialog()).toBeNull()
+  expect(host.querySelectorAll('[data-rowid]')).toHaveLength(3)
+  await blockKey('Delete')
+  await answerPrompt(true)
   expect([...host.querySelectorAll<HTMLElement>('[data-rowid]')].map(row => row.dataset.rowid)).toEqual(['locked'])
   await blockKey('z',{metaKey:true})
   expect(host.querySelectorAll('[data-rowid]')).toHaveLength(3)
@@ -129,7 +135,6 @@ it('shows extension on a published plan with history, preserving locked days and
 })
 
 it('fully undoes a published extension when the update was rejected before persistence', async () => {
-  vi.spyOn(window, 'alert').mockImplementation(() => {})
   const onSave = vi.fn(async (saved: Week[]) => { throw new ReconcileConflict('PLAN_HISTORY_IMMUTABLE', structuredClone(saved)) })
   act(() => root.render(<PlanEditor initialWeeks={blockWeeks([[0],[0]])} weeksCount={2} initialPublished planStatus="published"
     planStartDate="2026-10-19" studentName="学员" planName="计划" onSave={onSave} />))
@@ -139,6 +144,7 @@ it('fully undoes a published extension when the update was rejected before persi
   const update = [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.includes('更新计划'))!
   await act(async () => update.click())
   expect(onSave).toHaveBeenCalledOnce()
+  await acknowledge()
   await blockKey('z',{metaKey:true})
   expect(host.querySelectorAll('[data-week-slot]')).toHaveLength(2)
 })

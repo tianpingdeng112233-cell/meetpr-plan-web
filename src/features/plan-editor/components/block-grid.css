@@ -440,19 +440,6 @@
 .block-cell.daycut { border-color: transparent; }
 .block-brick.cut { border-color: transparent; background: #f4f4f2; }
 .block-brick.paste-target { background: #fff; border-color: #111827; box-shadow: inset 0 0 0 1px #111827; }
-.paste-confirm::backdrop { background: linear-gradient(transparent 56px, rgb(17 24 39 / .28) 56px); }
-.paste-confirm {
-  position: fixed; inset: 46% auto auto 50%; transform: translate(-50%, -50%);
-  width: 380px; box-sizing: border-box; max-height: 80vh; margin: 0; color: #111827;
-  background: white; border: 0; border-radius: 14px; padding: 22px 22px 18px;
-  box-shadow: 0 30px 60px -20px rgb(0 0 0 / .45);
-}
-.paste-confirm h3 { margin: 0 0 8px; font-size: 17px; font-weight: 700; }
-.paste-confirm p { margin: 0 0 20px; font-size: 14px; color: #4b5563; line-height: 1.6; }
-.paste-confirm > div { display: flex; justify-content: flex-end; gap: 10px; }
-.paste-confirm > div > button { padding: 9px 16px; border-radius: 9px; font-size: 14px; border: 1px solid #e5e7eb; }
-.paste-confirm > div > button.go { background: #111827; color: white; border-color: #111827; font-weight: 600; }
-.paste-confirm > div > button:hover { box-shadow: inset 0 0 0 1px #9ca3af; }
 .paste-toast { display: flex; gap: 14px; align-items: center; }
 .paste-toast button { color: #fde68a; font-weight: 600; }
 .paste-toast button:hover { text-decoration: underline; }

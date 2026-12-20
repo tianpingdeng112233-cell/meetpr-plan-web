@@ -1,3 +1,4 @@
+import { answerPrompt, promptDialog, promptText } from '../../test/prompt'
 import { act, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -101,7 +102,6 @@ it('respects the rest-day write capability when a source plan already contains a
 
 it('copies every calendar day, independent prescriptions and per-set notes, then selects and reveals the next week', async () => {
   vi.useFakeTimers()
-  const confirm = vi.spyOn(window, 'confirm')
   const weeks = blockWeeks([[0, 4], []])
   const source = blockRow('squat', { note: '控制离心', opaqueSets: [{ set_number: 1, target_reps: 3, target_reps_max: null,
     intensity_mode: 'weight', target_value: '120', set_type: 'working', rest_seconds: 180, coach_note: '组备注' }] })
@@ -116,7 +116,7 @@ it('copies every calendar day, independent prescriptions and per-set notes, then
   const scroll = vi.fn()
   Object.defineProperty(target, 'scrollIntoView', { value: scroll })
   copy()
-  expect(confirm).not.toHaveBeenCalled()
+  expect(promptDialog()).toBeNull()
   expect(selected()).toEqual([[2,0],[2,1],[2,2],[2,3],[2,4],[2,5],[2,6]])
   expect(host.querySelector('.is-editing')).toBeNull()
   expect(receipt()).toContain('✓ 已复制 W1 到 W2')
@@ -144,13 +144,12 @@ it('copies every calendar day, independent prescriptions and per-set notes, then
 })
 
 it.each([false, true])('confirms the occupied day count and retains locked rows (accept=%s)', async accept => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(accept)
   const weeks = blockWeeks([[0], [0, 3]])
   weeks[1].days[0].rows.unshift(blockRow('logged', { hasLogs: true }))
   render(weeks)
   copy()
-  expect(confirm).toHaveBeenCalledOnce()
-  expect(confirm).toHaveBeenCalledWith('W2 已有 2 天训练内容，复制会覆盖这些天的可编辑内容。是否继续？')
+  expect(promptText()).toBe('W2 已有 2 天训练内容，复制会覆盖这些天的可编辑内容。是否继续？')
+  await answerPrompt(accept)
   expect(blockCell(host, 2, 0).querySelector('[data-rowid="logged"]')?.getAttribute('data-locked')).toBe('true')
   if (accept) {
     expect(blockCell(host, 2, 0).textContent).toContain('w1-0-0')
@@ -165,7 +164,6 @@ it.each([false, true])('confirms the occupied day count and retains locked rows 
 })
 
 it('removes saved empty day cards under unused source slots while preserving the completed day', async () => {
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   const weeks = blockWeeks([[0], []])
   const targetDays = weeks[1].days
   Object.assign(targetDays[1], { serverDayId: 'empty-training', dayType: 'training', rest: false })
@@ -175,6 +173,7 @@ it('removes saved empty day cards under unused source slots while preserving the
     ({ weeks: saved, changedDays: 3, degradedRows: 0, skippedRows: 0 }))
   render(weeks, { restDaysEnabled: true, onSave, initialPublished: true })
   copy()
+  await answerPrompt(true)
   await blockKey('z', { metaKey: true })
   expect(blockCell(host, 2, 1).dataset.blockDayId).toBe('empty-training')
   await blockKey('z', { metaKey: true, shiftKey: true })

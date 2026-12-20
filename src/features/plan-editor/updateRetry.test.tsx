@@ -1,3 +1,4 @@
+import { promptDialog, promptText } from '../../test/prompt'
 import { openBlockDay } from './blockGridTestUtils'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -61,7 +62,6 @@ describe('published plan update: automatic retry + modal error', () => {
     document.body.appendChild(host)
     root = createRoot(host)
     vi.useFakeTimers()
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
   })
 
   afterEach(() => {
@@ -86,7 +86,6 @@ describe('published plan update: automatic retry + modal error', () => {
   }
 
   it('retries once automatically after a transient failure and then reports success', async () => {
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
     const onSave = vi.fn()
       .mockRejectedValueOnce(new Error('offline'))
       .mockImplementation(async (saved: Week[]) => ({ changedDays: 1, degradedRows: 0, skippedRows: 0, weeks: saved }))
@@ -98,15 +97,13 @@ describe('published plan update: automatic retry + modal error', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(UPDATE_RETRY_DELAY) })
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
 
-    expect(window.confirm).not.toHaveBeenCalled()
     expect(onSave).toHaveBeenCalledTimes(2)
-    expect(alert).not.toHaveBeenCalled()
+    expect(promptDialog()).toBeNull()
     expect(statusText(host)).toBe('已发布给 学员')
     expect(host.querySelector('.coach-toast')?.textContent).toBe('已更新 学员 的计划')
   })
 
   it('shows a modal with the reason when the retry also fails, keeping the edits on the page', async () => {
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
     const onSave = vi.fn().mockRejectedValue(new Error('fetch failed'))
     await mount(onSave)
     const note = host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!
@@ -122,14 +119,13 @@ describe('published plan update: automatic retry + modal error', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
 
     expect(onSave).toHaveBeenCalledTimes(2)
-    expect(alert).toHaveBeenCalledTimes(1)
-    expect(String(alert.mock.calls[0][0])).toContain('更新计划没有完整成功')
-    expect(String(alert.mock.calls[0][0])).toContain('fetch failed')
+    expect(promptDialog()?.querySelectorAll('button')).toHaveLength(1)
+    expect(promptText()).toContain('更新计划没有完整成功')
+    expect(promptText()).toContain('fetch failed')
     expect(statusText(host)).toContain('更新失败')
     expect(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('edited')
   })
   it('drops the pending retry when the editor unmounts (plan switch) instead of replaying a stale closure', async () => {
-    vi.spyOn(window, 'alert').mockImplementation(() => {})
     const onSave = vi.fn().mockRejectedValue(new Error('offline'))
     await mount(onSave)
 
@@ -142,38 +138,35 @@ describe('published plan update: automatic retry + modal error', () => {
   })
 
   it('does not retry a structural refusal and wraps its detail in the incomplete-delivery alert', async () => {
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
     const onSave = vi.fn().mockRejectedValue(new ReconciliationError('PLAN_SET_SPEC_INCOMPLETE'))
     await mount(onSave)
 
     await act(async () => { click(host, '更新计划'); await Promise.resolve(); await Promise.resolve() })
     await act(async () => { await vi.advanceTimersByTimeAsync(UPDATE_RETRY_DELAY + 10) })
     expect(onSave).toHaveBeenCalledTimes(1)
-    expect(alert).toHaveBeenCalledTimes(1)
-    expect(String(alert.mock.calls[0][0])).toContain('更新计划没有完整成功')
-    expect(String(alert.mock.calls[0][0])).toContain('学员可能只收到部分修改')
-    expect(String(alert.mock.calls[0][0])).toContain('组次/强度没填全')
+    expect(promptDialog()?.querySelectorAll('button')).toHaveLength(1)
+    expect(promptText()).toContain('更新计划没有完整成功')
+    expect(promptText()).toContain('学员可能只收到部分修改')
+    expect(promptText()).toContain('组次/强度没填全')
   })
 
   it.each([
     ['history conflict', () => new ReconcileConflict('DAY_HISTORY_IMMUTABLE', weeks('local'))],
     ['locked row mutation', () => new LockedRowMutationError(['server-row'], weeks('local'))],
   ])('shows a delivery-failure modal for a %s instead of only changing the status line', async (_label, error) => {
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
     const onSave = vi.fn().mockRejectedValue(error())
     await mount(onSave)
 
     await act(async () => { click(host, '更新计划'); await Promise.resolve(); await Promise.resolve() })
 
     expect(onSave).toHaveBeenCalledTimes(1)
-    expect(alert).toHaveBeenCalledTimes(1)
-    expect(String(alert.mock.calls[0][0])).toContain('更新计划没有完整成功')
-    expect(String(alert.mock.calls[0][0])).toContain('学员可能只收到部分修改')
+    expect(promptDialog()?.querySelectorAll('button')).toHaveLength(1)
+    expect(promptText()).toContain('更新计划没有完整成功')
+    expect(promptText()).toContain('学员可能只收到部分修改')
     expect(statusText(host)).not.toContain('已更新 学员 的计划')
   })
 
   it('reports skipped unbound rows as a partial update in a blocking modal', async () => {
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
     const onSave = vi.fn().mockImplementation(async (saved: Week[]) => ({
       changedDays: 0, degradedRows: 0, skippedRows: 1, weeks: saved,
     }))
@@ -186,8 +179,8 @@ describe('published plan update: automatic retry + modal error', () => {
     expect(statusText(host)).not.toContain('1 行')
     expect(host.querySelector('.coach-toast')?.textContent).toBe('1 行未绑定被跳过')
     expect(statusText(host)).not.toContain('已更新 学员 的计划')
-    expect(alert).toHaveBeenCalledTimes(1)
-    expect(String(alert.mock.calls[0][0])).toContain('计划没有完整更新')
-    expect(String(alert.mock.calls[0][0])).toContain('学员没有收到其中 1 行')
+    expect(promptDialog()?.querySelectorAll('button')).toHaveLength(1)
+    expect(promptText()).toContain('计划没有完整更新')
+    expect(promptText()).toContain('学员没有收到其中 1 行')
   })
 })

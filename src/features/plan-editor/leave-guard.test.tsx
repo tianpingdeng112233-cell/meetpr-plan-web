@@ -1,3 +1,4 @@
+import { answerPrompt, promptText } from '../../test/prompt'
 import { openBlockDay } from './blockGridTestUtils'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -72,9 +73,8 @@ describe('PlanEditor external leave guard', () => {
     expect(onSave.mock.calls[0][0][0].days[0].rows[0].note).toBe('写到一半')
   })
 
-  it('refuses rail navigation when the unbound-row warning is cancelled', async () => {
+  it.each([false, true])('uses one unbound-row decision for rail navigation (leave=%s)', async leave => {
     let leaveGuard: (() => Promise<boolean>) | null = null
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     const onSave = vi.fn(async (weeks: Week[]) => ({ changedDays: 0, degradedRows: 0, skippedRows: 1, weeks }))
     act(() => root.render(
       <PlanEditor
@@ -88,15 +88,17 @@ describe('PlanEditor external leave guard', () => {
     ))
     openBlockDay(host)
 
-
+    let decision!: Promise<boolean>
+    act(() => { decision = leaveGuard!() })
     await expect(leaveGuard!()).resolves.toBe(false)
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('无法保存，离开这个计划后会丢失'))
+    expect(promptText()).toContain('无法保存，离开这个计划后会丢失')
+    await answerPrompt(leave)
+    await expect(decision).resolves.toBe(leave)
     expect(onSave).not.toHaveBeenCalled()
   })
 
-  it('refuses rail navigation when published edits have not been explicitly updated', async () => {
+  it.each([false, true])('uses one decision for unpublished changes without updating the student (leave=%s)', async leave => {
     let leaveGuard: (() => Promise<boolean>) | null = null
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     const onSave = vi.fn(async (weeks: Week[]) => ({ changedDays: 1, degradedRows: 0, skippedRows: 0, weeks }))
     act(() => root.render(
       <PlanEditor
@@ -113,8 +115,12 @@ describe('PlanEditor external leave guard', () => {
 
     act(() => setInput(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!, '尚未更新'))
 
+    let decision!: Promise<boolean>
+    act(() => { decision = leaveGuard!() })
     await expect(leaveGuard!()).resolves.toBe(false)
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('已发布计划还有未更新的修改'))
+    expect(promptText()).toContain('已发布计划还有未更新的修改')
+    await answerPrompt(leave)
+    await expect(decision).resolves.toBe(leave)
     expect(onSave).not.toHaveBeenCalled()
   })
 })

@@ -1,3 +1,4 @@
+import { promptDialog } from '../../../test/prompt'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -83,11 +84,10 @@ it('does not offer past-training backfill for future or fully logged days', asyn
   await click('发布给学员'); expect(host.querySelector('[data-publish-confirm] input')).toBeNull(); expect(publish).toHaveBeenCalledOnce()
 })
 it('keeps import doubts visible while updating a published plan directly', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
   const save = vi.fn(async (weeks: Week[]) => ({ weeks, changedDays: 1, degradedRows: 0, skippedRows: 0 }))
   await render(makeWeeks(), { initialPublished: true, onSave: save })
   await click('更新计划')
-  expect(confirm).not.toHaveBeenCalled()
+  expect(promptDialog()).toBeNull()
   expect(save).toHaveBeenCalledOnce()
   expect(host.textContent).toContain('1 处待核对')
 })

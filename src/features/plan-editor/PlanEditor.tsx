@@ -1,3 +1,4 @@
+import { usePromptDialog } from '../../components/PromptDialog'
 import { useCoachToast } from '../workspace/useCoachToast'
 import { usePlanObservation, useProgressShown, type PlanObservation } from './planObservation'
 import { editTemplateWeek } from './planTemplates'
@@ -451,6 +452,7 @@ function moveRowInput(cell: HTMLElement, direction: 1 | -1) {
 }
 
 export function PlanEditor(props: PlanEditorProps) {
+  const { confirm: ask, alert, dialog } = usePromptDialog()
   const vip = useVip()
   const { initialWeeks, weeksCount, studentName, planName, initialPublished = false, onPublish } = props
   const studentEnded = props.student?.bond_status === 'ended'
@@ -1051,10 +1053,10 @@ export function PlanEditor(props: PlanEditorProps) {
     const id = props.currentPlanId
     const batch = latestShift
     if (!id || !batch || readOnly || props.planStatus !== 'published' || undoShiftInFlight.current) return
-    if (!undoNeedsRefresh && !window.confirm(S.editor.undoShiftConfirm(
+    if (!undoNeedsRefresh && !await ask(S.editor.undoShiftConfirm(
       mdLabel(addDays(batch.anchor_date, 0)),
       batch.offset_days,
-    ))) return
+    ), S.editor.undoShift)) return
     undoShiftInFlight.current = true
     setUndoingShift(true)
     let undone = undoNeedsRefresh
@@ -1074,13 +1076,13 @@ export function PlanEditor(props: PlanEditorProps) {
       notify(S.editor.undoShiftSucceeded)
     } catch (error) {
       const overlap = planOverlapMessage(error)
-      if (overlap) window.alert(overlap)
+      if (overlap) await alert(overlap)
       notify(overlap ?? (undone ? S.editor.undoShiftRefreshFailed : S.editor.undoShiftFailed))
     } finally {
       undoShiftInFlight.current = false
       setUndoingShift(false)
     }
-  }, [latestShift, notify, props.currentPlanId, props.planStatus, readOnly, refreshShiftPlan, undoNeedsRefresh])
+  }, [alert, ask, latestShift, notify, props.currentPlanId, props.planStatus, readOnly, refreshShiftPlan, undoNeedsRefresh])
 
   const setWeeksWithHistory = useCallback((update: WeeksUpdate, deleted: TrackedDayDeletion[] = []) => {
     if (readOnly) return
@@ -1533,41 +1535,40 @@ export function PlanEditor(props: PlanEditorProps) {
       syncTarget(event.clientX, event.clientY)
     }
 
-    const onUp = (event: MouseEvent) => {
+    const onUp = async (event: MouseEvent) => {
       if (active) {
         event.preventDefault()
         syncTarget(event.clientX, event.clientY)
-        if (currentTarget?.valid) {
-          const sourceWeek = latestWeeks.current.find((week) => week.num === wnum)
-          const sourceDay = sourceWeek?.days.find((candidate) => candidate.dow === day.dow)
-          const targetDay = sourceWeek?.days.find((candidate) => candidate.dow === currentTarget!.dow)
-          if (sourceWeek && sourceDay && targetDay && !dayMoveDisabledReason(sourceDay, false)) {
-            const confirmed = (!sourceDay.shiftBadge && !targetDay.shiftBadge) || window.confirm(
-              S.editor.shiftedDayMoveConfirm,
-            )
-            if (confirmed) {
-              const swapped = !isRestDay(targetDay)
-              const displayedMovedWeek = moveDayInWeek(sourceWeek, day.dow, currentTarget.dow)
-              setWeeksWithHistory((previous) => {
-                const index = previous.findIndex((week) => week.num === wnum)
-                if (index < 0) return previous
-                const movedWeek = moveDayInWeek(previous[index], day.dow, currentTarget!.dow)
-                if (movedWeek === previous[index]) return previous
-                const next = [...previous]
-                next[index] = movedWeek
-                return next
-              })
-              handleSelect(wnum, currentTarget.dow)
-              const movedTarget = displayedMovedWeek.days.find((candidate) => candidate.dow === currentTarget!.dow)!
-              notify(swapped
-                ? S.editor.swappedDays(dayDisplay(sourceWeek, sourceDay), dayDisplay(sourceWeek, targetDay))
-                : S.editor.movedDay(dayDisplay(sourceWeek, sourceDay), dayDisplay(displayedMovedWeek, movedTarget)))
-            }
-          }
-        }
       }
       cleanup()
       if (active) window.setTimeout(() => { suppressDayClickRef.current = false }, 0)
+      if (active && currentTarget?.valid) {
+        const sourceWeek = latestWeeks.current.find((week) => week.num === wnum)
+        const sourceDay = sourceWeek?.days.find((candidate) => candidate.dow === day.dow)
+        const targetDay = sourceWeek?.days.find((candidate) => candidate.dow === currentTarget!.dow)
+        if (sourceWeek && sourceDay && targetDay && !dayMoveDisabledReason(sourceDay, false)) {
+          const confirmed = (!sourceDay.shiftBadge && !targetDay.shiftBadge)
+            || await ask(S.editor.shiftedDayMoveConfirm, S.common.move, { danger: true })
+          if (confirmed) {
+            const swapped = !isRestDay(targetDay)
+            const displayedMovedWeek = moveDayInWeek(sourceWeek, day.dow, currentTarget.dow)
+            setWeeksWithHistory((previous) => {
+              const index = previous.findIndex((week) => week.num === wnum)
+              if (index < 0) return previous
+              const movedWeek = moveDayInWeek(previous[index], day.dow, currentTarget!.dow)
+              if (movedWeek === previous[index]) return previous
+              const next = [...previous]
+              next[index] = movedWeek
+              return next
+            })
+            handleSelect(wnum, currentTarget.dow)
+            const movedTarget = displayedMovedWeek.days.find((candidate) => candidate.dow === currentTarget!.dow)!
+            notify(swapped
+              ? S.editor.swappedDays(dayDisplay(sourceWeek, sourceDay), dayDisplay(sourceWeek, targetDay))
+              : S.editor.movedDay(dayDisplay(sourceWeek, sourceDay), dayDisplay(displayedMovedWeek, movedTarget)))
+          }
+        }
+      }
     }
 
     const onBlur = () => {
@@ -1981,23 +1982,23 @@ export function PlanEditor(props: PlanEditorProps) {
     return { ...replaced, dayType: source.dayType ?? (props.restDaysEnabled ? 'training' : undefined), rest: source.dayType === 'rest' }
   }, [props.restDaysEnabled])
 
-  const placeDays = useCallback((sources: DayPlacementSource[], anchor: Sel, confirmText: (occupied: number) => string,
-    resultText: (placed: number, skipped: number, requiredWeeks: number) => string) => {
+  const placeDays = useCallback(async (sources: DayPlacementSource[], anchor: Sel, confirmText: (occupied: number) => string,
+    resultText: (placed: number, skipped: number, requiredWeeks: number) => string, onPlaced: () => void) => {
     if (!props.restDaysEnabled && sources.some(source => source.dayType === 'rest')) {
       notify(S.editor.restUnavailable)
-      return false
+      return
     }
     const { requiredWeeks, inRange, skipped } = placePlanDayOffsets(sources, anchor, weeks)
     if (!inRange.length) {
       notify(formatTranslatedDaysPasteStatus(0, skipped))
-      return false
+      return
     }
     const targetDay = ({ wnum, dow }: Sel) => weeks.find(week => week.num === wnum)?.days.find(day => day.dow === dow)
     const occupied = inRange.filter(({ target }) => {
       const day = targetDay(target)
       return day && (day.rows.length > 0 || isBlockTrainingDay(day))
     }).length
-    if (occupied && !window.confirm(confirmText(occupied))) return false
+    if (occupied && !await ask(confirmText(occupied), S.editor.pasteOverwrite, { danger: true })) return
 
     // Copying an unused slot removes its destination card. The save adapter needs
     // explicit deletion intent for empty server cards, just as it does for Delete day.
@@ -2020,8 +2021,8 @@ export function PlanEditor(props: PlanEditorProps) {
     setRowSelection(singleRowSelection(null))
     setCellSelection(null)
     notify(resultText(inRange.length, skipped, requiredWeeks))
-    return true
-  }, [daySourceToken, pasteDay, props.restDaysEnabled, notify, setWeeksWithHistory, studentAddedByDay, weeks])
+    onPlaced()
+  }, [ask, daySourceToken, pasteDay, props.restDaysEnabled, notify, setWeeksWithHistory, studentAddedByDay, weeks])
 
   const pasteGrid = async () => {
     if (!sel || readOnly || pastePrompt) return
@@ -2372,10 +2373,7 @@ export function PlanEditor(props: PlanEditorProps) {
     if (!readOnly && !editable && (key === 'delete' || key === 'backspace')) {
       e.preventDefault()
       if (selectedRowIds.size > 0 && selectedRow) {
-        if (gridItems.some(item => !item.rowIds) && !window.confirm(S.editor.clearDaysConfirm(gridItems.length))) return true
-        const removals = gridItems.map(item => ({ target: item, source: item }))
-        setWeeksWithHistory(prev => applyPlanDayPlacements(prev, removals, removeSelectedRows))
-        selectGrid([])
+        void removeGridItems()
       } else if (daySelection.days.size > 1) handleClearDay()
       else handleDeleteDay()
       return true
@@ -2441,7 +2439,14 @@ export function PlanEditor(props: PlanEditorProps) {
     setCellSelection({ weekNumber: wnum, dow, rowId: row.id, field: 'name' })
   }
 
-  const handleDeleteDay = () => {
+  const removeGridItems = async () => {
+    if (gridItems.some(item => !item.rowIds) && !await ask(S.editor.clearDaysConfirm(gridItems.length), S.common.clear, { danger: true })) return
+    const removals = gridItems.map(item => ({ target: item, source: item }))
+    setWeeksWithHistory(prev => applyPlanDayPlacements(prev, removals, removeSelectedRows))
+    selectGrid([])
+  }
+
+  const handleDeleteDay = async () => {
     if (readOnly || !sel) return
     const grid = buildBlockGrid(weeks, planStartDate, blockWeekdays, extraWeekdays, showRestDays)
     const targets = daySelection.days.size > 1 ? daySelection.days : new Set([planDayKey(sel)])
@@ -2451,7 +2456,7 @@ export function PlanEditor(props: PlanEditorProps) {
       notify(S.editor.blockDeleteLocked); return
     }
     const message = cells.map(cell => S.editor.blockDeleteConfirm(cell.weekNumber, cell.dayNumber!, `${cell.day!.dowLabel} ${cell.day!.dateLabel}`, cell.day!.rows.length)).join('\n')
-    if (!window.confirm(message)) return
+    if (!await ask(message, S.common.delete, { danger: true })) return
     setWeeksWithHistory(prev => cells.reduce((result, cell) => deleteBlockDay(result, cell.weekNumber, cell.day!.dow), prev),
       cells.map(cell => ({ id: cell.day!.serverDayId ?? null, weekNumber: cell.weekNumber, dow: cell.day!.dow, sourceToken: daySourceToken(cell.day!.rows) })))
     setEditingDay(null); setSel(null)
@@ -2462,10 +2467,10 @@ export function PlanEditor(props: PlanEditorProps) {
   const deleteBlockLocked = !!selectedBlockDay && (blockDayDeletionLocked(selectedBlockDay)
     || !!(selectedBlockDay.serverDayId && studentAddedByDay.get(selectedBlockDay.serverDayId)?.length))
 
-  const handleClearDay = () => {
+  const handleClearDay = async () => {
     if (daySelection.days.size > 1) {
       const targets = new Set(daySelection.days)
-      if (!window.confirm(S.editor.clearDaysConfirm(targets.size))) return
+      if (!await ask(S.editor.clearDaysConfirm(targets.size), S.common.clear, { danger: true })) return
       const selected = selectedDaysValue()
       const changed = selected.filter(({ day }) => day.rows.some((row) => !row.hasLogs)).length
       const retainedLogs = selected.filter(({ day }) => day.rows.some((row) => row.hasLogs)).length
@@ -2576,7 +2581,9 @@ export function PlanEditor(props: PlanEditorProps) {
     if (readOnly || saving || publishing.current) throw new Error('SETTINGS_BUSY')
     if (count < latestWeeks.current.length) {
       const removed = latestWeeks.current.filter(week => week.num > count).flatMap(week => week.days.filter(day => day.rows.length || day.serverDayId))
-      if (!window.confirm(S.editor.removalWarning(count, latestWeeks.current.length, removed.length, removed.reduce((sum, day) => sum + day.rows.length, 0)))) return
+      const warning = S.editor.removalWarning(count, latestWeeks.current.length, removed.length,
+        removed.reduce((sum, day) => sum + day.rows.length, 0))
+      if (!await ask(warning, S.common.delete, { danger: true })) return
     }
     // Validate against the final calendar before issuing any metadata requests.
     const startDelta = currentPlanStart.current ? ((addDays(start, 0).getDay() - addDays(currentPlanStart.current, 0).getDay()) + 7) % 7 : 0
@@ -2788,7 +2795,7 @@ export function PlanEditor(props: PlanEditorProps) {
         const [status, detail] = explain[error.code]
         setStatusText(status)
         lastSaveFailureAlert.current = auto ? S.editor.publishScopedSaveFailure(status) : null
-        if (!auto) window.alert(detail)
+        if (!auto) await alert(detail)
       } else {
         const failure = classifySaveFailure(error)
         const reason = S.editor.saveFailureReasons[failure.kind]
@@ -2863,16 +2870,24 @@ export function PlanEditor(props: PlanEditorProps) {
     return () => window.removeEventListener('beforeunload', onBeforeUnload)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  const confirmLeaveUnbound = () => {
+  // Native confirms used to stop the debounce clock. Resume only a pending
+  // draft timer. An immediate flush/saveNow consumes it on approval.
+  const confirmDraftAction = async (message: string, action: string) => {
+    const paused = saver.current.cancelAutosave()
+    const approved = await ask(message, action)
+    if (paused && aliveRef.current) saver.current.scheduleAutosave()
+    return approved
+  }
+  const confirmLeaveUnbound = async () => {
     if (!canPersist.current) return true
     const unbound = countUnbound(latestWeeks.current)
-    if (unbound > 0 && !window.confirm(S.editor.leaveUnboundConfirm(unbound))) return false
+    if (unbound > 0 && !await confirmDraftAction(S.editor.leaveUnboundConfirm(unbound), S.common.leave)) return false
     // Published changes require an explicit update and are never flushed on leave.
     if (publishedRef.current && publishedDirtyRef.current) {
       const message = remoteMirrorStateRef.current.status === 'saved'
         ? S.editor.leavePublishedDirtyStashedConfirm
         : S.editor.leavePublishedDirtyConfirm
-      if (!window.confirm(message)) return false
+      if (!await ask(message, S.common.leave)) return false
     }
     return true
   }
@@ -2880,12 +2895,12 @@ export function PlanEditor(props: PlanEditorProps) {
     if (previousLeaveGuard.current && !await previousLeaveGuard.current()) return false
     mirrorWriter.current.flush()
     remoteWriter.current?.flush()
-    if (!confirmLeaveUnbound()) return false
+    if (!await confirmLeaveUnbound()) return false
     if (!canPersist.current || publishedRef.current) return true
     if (!unsavedRef.current && !savingRef.current) return true
     setStatusText(S.editor.savingBeforeLeave)
     if (await saver.current.flush()) return true
-    window.alert(S.editor.saveBeforeLeaveFailed)
+    await alert(S.editor.saveBeforeLeaveFailed)
     return false
   }
   const guardLeave = (fn?: () => void | Promise<void>) => fn ? async () => {
@@ -2975,16 +2990,16 @@ export function PlanEditor(props: PlanEditorProps) {
     const first = absoluteDayIndex({ wnum, dow: anchor.dow })
     const sources = week.days.map(day => ({ ...cloneDayClipboard(day), unused: !isBlockOccupiedDay(day),
       offset: absoluteDayIndex({ wnum, dow: day.dow }) - first }))
-    const copied = placeDays(sources, anchor, count => S.editor.copyToNextWeekConfirm(to, count), () => {
+    void placeDays(sources, anchor, count => S.editor.copyToNextWeekConfirm(to, count), () => {
       const message = S.editor.copiedWeekToNext(wnum, to)
       return to > weeks.length ? `${message} · ${S.editor.pasteExtended(to, 0)}` : message
+    }, () => {
+      setEditingDay(null)
+      setSel(anchor)
+      const targetDays = weeks.find(candidate => candidate.num === to)?.days ?? week.days
+      setDaySelection({ anchor, days: new Set(targetDays.map(day => planDayKey({ wnum: to, dow: day.dow }))) })
+      jumpToWeek(to)
     })
-    if (!copied) return
-    setEditingDay(null)
-    setSel(anchor)
-    const targetDays = weeks.find(candidate => candidate.num === to)?.days ?? week.days
-    setDaySelection({ anchor, days: new Set(targetDays.map(day => planDayKey({ wnum: to, dow: day.dow }))) })
-    jumpToWeek(to)
   }
 
   const jumpToAdjacentWeek = (delta: -1 | 1) => {
@@ -2997,7 +3012,7 @@ export function PlanEditor(props: PlanEditorProps) {
     if (latestWeeks.current.some(week => week.days.some(day =>
       !isRestDay(day) && day.rows.some(row => row.exerciseId),
     ))) return true
-    window.alert(S.editor.noScheduledSessions)
+    void alert(S.editor.noScheduledSessions)
     return false
   }
 
@@ -3009,11 +3024,14 @@ export function PlanEditor(props: PlanEditorProps) {
       if (!hasScheduledSession()) return
       if (!recoveryReady) {
         if (props.embedded) setEmbeddedRecoveryRequested(true)
-        window.alert(S.editor.checkingRemoteBeforeUpdate)
+        await alert(S.editor.checkingRemoteBeforeUpdate)
         return
       }
       const unbound = countUnbound(latestWeeks.current)
-      if (unbound && !window.confirm(S.editor.updatePublishedConfirm(planName, studentName, S.editor.updateUnboundNote(unbound)))) return
+      if (unbound) {
+        const warning = S.editor.updatePublishedConfirm(planName, studentName, S.editor.updateUnboundNote(unbound))
+        if (!await ask(warning, S.common.update)) return
+      }
       setSaving(true); setDeliveryNotice(S.editor.updating)
       // Transient failures (network, 5xx, exhausted 429 back-off) get ONE automatic
       // retry; reconcile re-baselines against the server first, so replaying it is
@@ -3050,10 +3068,10 @@ export function PlanEditor(props: PlanEditorProps) {
             if (res.skippedRows > 0) notify(S.editor.skippedUnboundRows(res.skippedRows))
             if (res.degradedRows > 0) {
               setDeliveryNotice(S.editor.restIncompleteStashed)
-              window.alert(S.editor.restIncompleteStashed)
+              await alert(S.editor.restIncompleteStashed)
             } else if (res.skippedRows > 0) {
               setDeliveryNotice(S.editor.updatedStudentPlanSkipped(studentName))
-              window.alert(S.editor.updatePartialAlert(studentName, res.skippedRows))
+              await alert(S.editor.updatePartialAlert(studentName, res.skippedRows))
             } else {
               setDeliveryNotice(null)
               setStatusText(S.editor.publishedTo(studentName))
@@ -3064,7 +3082,7 @@ export function PlanEditor(props: PlanEditorProps) {
           catch (error) {
             if (error instanceof ApiException && error.code === 'ENTITLEMENT_REQUIRED') {
               setDeliveryNotice(vip.enforced ? '' : S.editor.updateFailedRetry)
-              if (!vip.enforced) window.alert(S.editor.updateFailedAlert(studentName, S.editor.saveFailureReasons.rejected, remoteMirrorStateRef.current.status === 'saved'))
+              if (!vip.enforced) await alert(S.editor.updateFailedAlert(studentName, S.editor.saveFailureReasons.rejected, remoteMirrorStateRef.current.status === 'saved'))
               break
             }
             const scoped = applySaveFailure(error)
@@ -3072,7 +3090,7 @@ export function PlanEditor(props: PlanEditorProps) {
               setDeliveryNotice(scoped)
               // A history/lock conflict must surface the same delivery failure as a transport error.
               const stashed = remoteMirrorStateRef.current.status === 'saved'
-              window.alert(S.editor.updateFailedAlert(studentName, scoped, stashed))
+              await alert(S.editor.updateFailedAlert(studentName, scoped, stashed))
               break
             }
             if (error instanceof ReconciliationError) {
@@ -3084,7 +3102,7 @@ export function PlanEditor(props: PlanEditorProps) {
               const [status, detail] = explain[error.code]
               setDeliveryNotice(status)
               const stashed = remoteMirrorStateRef.current.status === 'saved'
-              window.alert(S.editor.updateFailedAlert(studentName, `${status} — ${detail}`, stashed))
+              await alert(S.editor.updateFailedAlert(studentName, `${status} — ${detail}`, stashed))
               break
             }
             if (attempt < 2) {
@@ -3099,7 +3117,7 @@ export function PlanEditor(props: PlanEditorProps) {
               : error instanceof Error ? error.message : String(error)
             // Only promise cloud safety when the remote mirror actually confirmed a write.
             const stashed = remoteMirrorStateRef.current.status === 'saved'
-            window.alert(S.editor.updateFailedAlert(studentName, reason, stashed))
+            await alert(S.editor.updateFailedAlert(studentName, reason, stashed))
             break
           }
         }
@@ -3108,7 +3126,7 @@ export function PlanEditor(props: PlanEditorProps) {
       return
     }
     const unbound = countUnbound(latestWeeks.current)
-    if (unbound > 0 && !window.confirm(S.editor.saveUnboundConfirm(unbound))) return
+    if (unbound > 0 && !await confirmDraftAction(S.editor.saveUnboundConfirm(unbound), S.common.save)) return
     saveMode.current = 'manual'
     await saver.current.saveNow() // draft: goes through the shared queue
   }
@@ -3143,14 +3161,14 @@ export function PlanEditor(props: PlanEditorProps) {
         incomplete: issues.filter(i => i.inputIssue?.hasIncomplete).length,
         unmatched: countUnbound(latestWeeks.current),
       })
-      window.alert(S.editor.cannotPublishIncomplete(noSets))
+      await alert(S.editor.cannotPublishIncomplete(noSets))
       return
     }
     if (!hasScheduledSession()) { operation?.publish('blocked'); return }
     // Publishing flushes the draft via saveNow below, which skips unbound rows just like a manual
     // save — but here the loss lands in the plan the student is about to see. Warn before latching.
     const unbound = countUnbound(latestWeeks.current)
-    if (unbound > 0 && !window.confirm(S.editor.publishUnboundConfirm(unbound))) {
+    if (unbound > 0 && !await confirmDraftAction(S.editor.publishUnboundConfirm(unbound), S.common.publish)) {
       operation?.publish('blocked', { unmatched: unbound }); return
     }
     // Latch publishing so nothing autosaves while the client still thinks this is a draft — client
@@ -3170,7 +3188,7 @@ export function PlanEditor(props: PlanEditorProps) {
       // background draft write is still running when the plan flips to published (so-所见即所发).
       if (!(await saver.current.saveNow())) {
         operation?.publish('failed', { unmatched: unbound })
-        if (lastSaveFailureAlert.current) window.alert(lastSaveFailureAlert.current)
+        if (lastSaveFailureAlert.current) await alert(lastSaveFailureAlert.current)
         saver.current.scheduleAutosave() // dirty is still set — re-arm so the save retries itself
         return
       }
@@ -3200,7 +3218,7 @@ export function PlanEditor(props: PlanEditorProps) {
       setPlanStartDate(publishedBaseline.planStartDate)
       setPublished(true); becamePublished = true
       if (confirmed && backfillOnPublish && pastTrainingWeeks.length && props.onBackfillAfterPublish) {
-        try { await props.onBackfillAfterPublish() } catch { window.alert(S.sheetImport.backfillFailed) }
+        try { await props.onBackfillAfterPublish() } catch { await alert(S.sheetImport.backfillFailed) }
       }
       // Edits typed during the round-trip aren't in the published plan — surface them, never drop silently.
       // Save responses and calendar projection replace objects without changing
@@ -3221,18 +3239,18 @@ export function PlanEditor(props: PlanEditorProps) {
       const detail = e instanceof ApiException ? e.details : {}
       const overlap = planOverlapMessage(e)
       if (overlap) {
-        window.alert(overlap)
+        await alert(overlap)
       } else if (code === 'PLAN_PUBLISH_INCOMPLETE') {
         const n = Number(detail.empty_exercise_count ?? 0) || S.editor.several
-        window.alert(S.editor.publishEmptyExercises(n))
+        await alert(S.editor.publishEmptyExercises(n))
       } else if (code === 'PLAN_DAYS_EXCEED_WEEKS') {
-        window.alert(S.editor.publishWeeksOverflow(weeksCount))
+        await alert(S.editor.publishWeeksOverflow(weeksCount))
       } else if (code === 'EVALUATION_IN_PROGRESS') {
-        window.alert(S.editor.assessmentPublishRejected)
+        await alert(S.editor.assessmentPublishRejected)
       } else if (code === 'PLAN_NOT_DRAFT') {
-        window.alert(S.editor.alreadyPublishedAlert)
+        await alert(S.editor.alreadyPublishedAlert)
       } else {
-        window.alert(S.editor.publishFailedAlert(code === 'ENTITLEMENT_REQUIRED' ? '' : code))
+        await alert(S.editor.publishFailedAlert(code === 'ENTITLEMENT_REQUIRED' ? '' : code))
       }
       setStatusText(overlap ?? S.editor.publishFailedRetry)
     } finally {
@@ -3320,12 +3338,12 @@ export function PlanEditor(props: PlanEditorProps) {
     setCellSelection(null)
     setPop(current => ({ ...current, visible: false }))
   }
-  const fillBlock = (source: BlockAddress, endWeek: number) => {
+  const fillBlock = async (source: BlockAddress, endWeek: number) => {
     if (readOnly) return
     const grid = buildBlockGrid(weeks, planStartDate, blockWeekdays, extraWeekdays, showRestDays)
     const occupied = blockFillTargets(grid, source, endWeek)
       .filter(target => blockTargetDay(grid, target, planStartDate)?.rows.length).length
-    if (occupied && !window.confirm(S.editor.overwriteDaysConfirm(occupied))) return
+    if (occupied && !await ask(S.editor.overwriteDaysConfirm(occupied), S.editor.pasteOverwrite, { danger: true })) return
     setWeeksWithHistory(prev => fillBlockDays(prev, source, endWeek, planStartDate, blockWeekdays, extraWeekdays, showRestDays))
   }
 
@@ -3344,12 +3362,12 @@ export function PlanEditor(props: PlanEditorProps) {
     setIncomingFill(targets.length ? { day, targets, endWeek: Number(target!.dataset.blockWeek) } : null)
     return targets.length > 0
   })
-  const commitFill = useEditorEvent((day: DayCol, target: HTMLElement) => {
+  const commitFill = useEditorEvent(async (day: DayCol, target: HTMLElement) => {
     const targets = crossFillTargets(target)
     if (!targets.length) return
     const grid = buildBlockGrid(weeks, planStartDate, blockWeekdays, extraWeekdays, showRestDays)
     const occupied = targets.filter(address => blockTargetDay(grid, address, planStartDate)?.rows.length).length
-    if (occupied && !window.confirm(S.editor.overwriteDaysConfirm(occupied))) return
+    if (occupied && !await ask(S.editor.overwriteDaysConfirm(occupied), S.editor.pasteOverwrite, { danger: true })) return
     if (measured.current) observation.source.current = 'copy'
     setWeeksWithHistory(prev => fillBlockDaysFromSource(prev, day, targets, planStartDate, blockWeekdays, extraWeekdays, showRestDays))
     setPreviousActive(false)
@@ -3447,6 +3465,7 @@ export function PlanEditor(props: PlanEditorProps) {
       overflow: 'hidden', background: 'var(--page-bg)', color: 'var(--txt)',
       fontFamily: 'var(--font-sans)', fontSize: 13, WebkitFontSmoothing: 'antialiased',
     }}>
+      {dialog}
       {pastePrompt && <PasteConfirmation {...pastePrompt} cancel={() => setPastePrompt(null)} />}
       {toast?.kind === 'message' && <div className="coach-toast" role="status">{toast.text}</div>}
       {toast?.kind === 'copy' && <div className="coach-toast" role="status">{S.editor.copied}</div>}
@@ -3579,7 +3598,7 @@ export function PlanEditor(props: PlanEditorProps) {
                 const weekday = (addDays(date, 0).getDay() + 6) % 7
                 const extras = [...new Set([...extraWeekdays, weekday])].filter(day => !blockWeekdays.includes(day))
                 if (!saveBlockWeekdays(props.currentPlanId, blockWeekdays) || !saveBlockExtraWeekdays(props.currentPlanId, extras)) {
-                  window.alert(S.block.patternFailed); return
+                  void alert(S.block.patternFailed); return
                 }
                 setColumnWeekdays(Object.fromEntries(blockWeekdays.map((value, index) => [index, value])))
                 setExtraWeekdays(extras)
@@ -3594,7 +3613,7 @@ export function PlanEditor(props: PlanEditorProps) {
                 const column = buildBlockGrid(weeks, planStartDate, blockWeekdays, extraWeekdays, showRestDays).columns[dx]
                 const nextPattern = blockWeekdays.map((value, index) => index === column.patternIndex ? weekday : value)
                 const extras = column.patternIndex === null ? [...new Set([...extraWeekdays, weekday])].filter(day => !nextPattern.includes(day)) : extraWeekdays
-                if (!saveBlockWeekdays(props.currentPlanId, nextPattern) || !saveBlockExtraWeekdays(props.currentPlanId, extras)) { window.alert(S.block.patternFailed); return }
+                if (!saveBlockWeekdays(props.currentPlanId, nextPattern) || !saveBlockExtraWeekdays(props.currentPlanId, extras)) { void alert(S.block.patternFailed); return }
                 setColumnWeekdays(Object.fromEntries(nextPattern.map((value, index) => [index, value])))
                 setExtraWeekdays(extras)
                 setWeeksWithHistory(prev => changeBlockWeekday(prev, dx, weekday, planStartDate, blockWeekdays, extraWeekdays, showRestDays))
@@ -3630,7 +3649,7 @@ export function PlanEditor(props: PlanEditorProps) {
                             if (column.patternIndex === null) {
                               const weekday = (addDays(date, 0).getDay() + 6) % 7
                               const extras = [...new Set([...extraWeekdays, weekday])].filter(value => !blockWeekdays.includes(value))
-                              if (!saveBlockExtraWeekdays(props.currentPlanId, extras)) { window.alert(S.block.patternFailed); return }
+                              if (!saveBlockExtraWeekdays(props.currentPlanId, extras)) { void alert(S.block.patternFailed); return }
                               setExtraWeekdays(extras)
                             }
                             setColumnWeekdays(Object.fromEntries(blockWeekdays.map((value, index) => [index, value])))

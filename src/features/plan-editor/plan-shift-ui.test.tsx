@@ -1,3 +1,4 @@
+import { acknowledge, answerPrompt, promptText } from '../../test/prompt'
 import { installLocalStorageMock } from '../../test/localStorageMock'
 import { openBlockDay } from './blockGridTestUtils'
 import { act, useState } from 'react'
@@ -195,7 +196,6 @@ describe('coach plan shift UI', () => {
   })
 
   it('retains saved day identity when undoing draft edits after publication', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const draftWeek = week(['pending', 'empty', 'empty', 'empty', 'empty', 'empty', 'empty'])
     draftWeek.days[0].serverDayId = null
     draftWeek.days[0].rows[0].serverRowId = null
@@ -328,7 +328,6 @@ describe('coach plan shift UI', () => {
   })
 
   it('keeps the restored schedule while undoing and redoing edits after undoing a shift', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     planApi.undoPlanShift.mockResolvedValue(undefined)
     planApi.getPlan.mockResolvedValue(plan(false))
     act(() => root.render(
@@ -345,6 +344,7 @@ describe('coach plan shift UI', () => {
     act(() => historyKey())
     expect(note.value).toBe('first edit')
     await act(async () => { click(button(host, '撤销')); await Promise.resolve() })
+    await answerPrompt(true)
 
     act(() => historyKey())
     expect(note.value).toBe('')
@@ -360,7 +360,6 @@ describe('coach plan shift UI', () => {
   })
 
   it.each([false, true])('keeps recreated day schedule through prescription undo/redo when save has concurrent edits: %s', async (editDuringSave) => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     let finishSave!: (result: SaveResult) => void
     const onSave = vi.fn((_: Week[]) => new Promise<SaveResult>(resolve => { finishSave = resolve }))
     await act(async () => root.render(
@@ -406,8 +405,6 @@ describe('coach plan shift UI', () => {
   })
 
   it('keeps the refreshed schedule through undo/redo after a save conflict', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
-    vi.spyOn(window, 'alert').mockImplementation(() => {})
     const fresh = plan(true)
     fresh.days[0].id = 'live-day'
     planApi.getPlan.mockResolvedValueOnce(plan()).mockResolvedValueOnce(fresh)
@@ -426,7 +423,7 @@ describe('coach plan shift UI', () => {
     act(() => setInput(note, 'second edit'))
     act(() => historyKey())
     await act(async () => click(button(host, '更新计划')))
-
+    await acknowledge()
     expect(monday.querySelector('[data-day-calendar-label]')?.textContent).toContain('7/22')
     act(() => historyKey())
     expect(note.value).toBe('')
@@ -462,7 +459,6 @@ describe('coach plan shift UI', () => {
   })
 
   it('undoes the latest batch and restores the refreshed schedule', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
     planApi.undoPlanShift.mockResolvedValue(undefined)
     planApi.getPlan.mockResolvedValue(plan(false))
     const latestShift = plan(true).latest_shift
@@ -477,7 +473,11 @@ describe('coach plan shift UI', () => {
 
     await act(async () => { click(button(host, '撤销')); await Promise.resolve() })
 
-    expect(confirm).toHaveBeenCalledWith('撤销最近一次后移（7/20 起 2 天）？学员端会同步恢复。')
+    expect(promptText()).toBe('撤销最近一次后移（7/20 起 2 天）？学员端会同步恢复。')
+    await answerPrompt(false)
+    expect(planApi.undoPlanShift).not.toHaveBeenCalled()
+    await act(async () => click(button(host, '撤销')))
+    await answerPrompt(true)
     expect(planApi.undoPlanShift).toHaveBeenCalledWith('plan')
     expect(planApi.getPlan).toHaveBeenCalledWith('plan')
     expect(host.querySelector('.day[data-dow="0"] [data-day-calendar-label]')?.textContent).toContain('7/20')
@@ -485,7 +485,6 @@ describe('coach plan shift UI', () => {
   })
 
   it('undoes only one batch when undo is activated twice before the refresh finishes', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     let finishUndo!: () => void
     planApi.undoPlanShift.mockImplementation(() => new Promise<void>((resolve) => { finishUndo = resolve }))
     planApi.getPlan.mockResolvedValue(plan(false))
@@ -499,6 +498,8 @@ describe('coach plan shift UI', () => {
 
     const undo = button(host, '撤销')
     act(() => { click(undo); click(undo) })
+    expect(planApi.undoPlanShift).not.toHaveBeenCalled()
+    await answerPrompt(true)
     expect(planApi.undoPlanShift).toHaveBeenCalledTimes(1)
     expect(undo.disabled).toBe(true)
     await act(async () => { finishUndo(); await Promise.resolve() })
@@ -506,7 +507,6 @@ describe('coach plan shift UI', () => {
   })
 
   it('retries only the refresh after undo succeeds but loading the remaining schedule fails', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     planApi.undoPlanShift.mockResolvedValue(undefined)
     planApi.getPlan.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(plan(false))
     act(() => root.render(
@@ -518,6 +518,7 @@ describe('coach plan shift UI', () => {
 
 
     await act(async () => { click(button(host, '撤销')); await Promise.resolve() })
+    await answerPrompt(true)
     expect(host.querySelector('[data-plan-shift-notice]')).not.toBeNull()
     expect(host.querySelector('.coach-toast')?.textContent).toContain('后移已撤销 · 日期刷新失败')
     await act(async () => { click(button(host, '重试刷新')); await Promise.resolve() })
@@ -590,7 +591,6 @@ describe('coach plan shift UI', () => {
 
     planApi.undoPlanShift.mockRejectedValue(new ApiException(409, 'NO_ACTIVE_SHIFT'))
     planApi.getPlan.mockResolvedValueOnce(plan(false))
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
     act(() => root.render(
       <PlanEditor initialWeeks={[shiftedWeek()]} weeksCount={1} planStartDate="2026-07-20"
         studentName="学员" planName="计划" currentPlanId="plan-undo" planStatus="published"
@@ -600,7 +600,7 @@ describe('coach plan shift UI', () => {
 
 
     await act(async () => { click(button(host, '撤销')); await Promise.resolve() })
-    expect(confirm).toHaveBeenCalledOnce()
+    await answerPrompt(true)
     expect(host.querySelector('[data-plan-shift-notice]')).toBeNull()
     expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).not.toContain('失败')
   })

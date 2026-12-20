@@ -1,3 +1,4 @@
+import { answerPrompt } from '../../test/prompt'
 const measured = vi.hoisted(() => vi.fn())
 vi.mock('../../analytics/coach', () => ({ captureCoach: () => ({ track: measured, id: () => 'operation' }) }))
 
@@ -82,10 +83,11 @@ it('preserves a rejected edit and obtains a fresh version only after explicit co
   await act(async () => button('完成').click())
   expect(name.value).toBe('Local')
   expect(done).not.toHaveBeenCalled()
-  vi.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
   await act(async () => button('保存失败，重试').click())
+  await answerPrompt(false)
   expect(get).not.toHaveBeenCalled()
   await act(async () => button('完成').click())
+  await answerPrompt(true)
   expect(update.mock.calls[1].slice(1)).toEqual([{name:'Local',content:template.content},'v2'])
   expect(done).toHaveBeenCalledTimes(1)
 })
@@ -382,7 +384,6 @@ it.each([
     return remote
   })
   vi.spyOn(pending, 'deletePendingRevision').mockResolvedValue()
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   const save = vi.fn(async (weeks: Week[]) => ({weeks, changedDays:2, degradedRows:0, skippedRows:0}))
   const render = (key: string) => act(async () => root.render(<PlanEditor key={key} currentPlanId="extended"
     initialWeeks={initial} weeksCount={6} planStartDate="2026-10-19" initialPublished planStatus="published"

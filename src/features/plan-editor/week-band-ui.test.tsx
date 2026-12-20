@@ -81,7 +81,6 @@ it.each([false, true])('delivers the displayed main/aux order (published=%s)', a
     blockRow('deadlift'), blockRow('leg-curl', { isMain: false }), blockRow('rdl'),
   ]
   const onSave = vi.fn(async (weeks) => ({ weeks, changedDays: 1, degradedRows: 0, skippedRows: 0 }))
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   await act(async () => root.render(<PlanEditor initialWeeks={source} weeksCount={1}
     studentName="学员" planName="计划" initialPublished={published} onSave={onSave} />))
   openBlockDay(host)

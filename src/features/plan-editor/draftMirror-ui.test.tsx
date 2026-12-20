@@ -1,3 +1,4 @@
+import { answerPrompt, promptDialog, promptText } from '../../test/prompt'
 const measured = vi.hoisted(() => vi.fn())
 vi.mock('../../analytics/coach', () => ({ captureCoach: () => ({ track: measured, id: () => 'operation' }) }))
 
@@ -165,7 +166,6 @@ describe('PlanEditor local draft recovery', () => {
   })
 
   it('restores published prescription content without restoring an obsolete shift schedule', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const oldWeeks = weeks('recovered prescription')
     oldWeeks[0].range = '1/1 – 1/7'
     oldWeeks[0].days[0] = {
@@ -212,7 +212,6 @@ describe('PlanEditor local draft recovery', () => {
   })
 
   it.each([1, 2])('freezes the published calendar across undo and redo of a restored %s-week draft', async (publishedWeeks) => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const original = relabelWeeksForStartDate(weeks('server prescription'), '2026-01-01')
     const recovered = relabelWeeksForStartDate(Array.from({ length: publishedWeeks }, (_, index) => ({
       ...weeks(index === 0 ? 'recovered prescription' : 'second week')[0], num: index + 1, num2: `0${index + 1}`,
@@ -324,7 +323,6 @@ describe('PlanEditor local draft recovery', () => {
 
   it('clears the mirror after an explicit save covers the same published edit', async () => {
     vi.useFakeTimers()
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const onSave = vi.fn(async (saved: Week[]) => ({ changedDays: 1, degradedRows: 0, skippedRows: 0, weeks: saved }))
     await act(async () => {
       root.render(
@@ -453,7 +451,6 @@ describe('PlanEditor local draft recovery', () => {
 
   it('leaves no stale mirror after restoring a metadata-mismatched published candidate and saving', async () => {
     vi.useFakeTimers()
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     // Draft-era mirror: different start date than the now-published plan.
     saveDraftMirror('plan', {
       weeks: weeks('draft-era edit'),
@@ -485,8 +482,6 @@ describe('PlanEditor local draft recovery', () => {
 
   it('keeps published rest recovery when delivery degrades retained rows', async () => {
     vi.useFakeTimers()
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
-    vi.spyOn(window, 'alert').mockImplementation(() => {})
     const initial = weeks('retained partial value')
     initial[0].days[0].dayType = 'rest'
     initial[0].days[0].rest = true
@@ -522,7 +517,6 @@ describe('PlanEditor local draft recovery', () => {
 
   it('retains a newer mirror when the coach edits during an in-flight save', async () => {
     vi.useFakeTimers()
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     let resolveSave!: () => void
     const onSave = vi.fn((saved: Week[]) => new Promise<{ changedDays: number; degradedRows: number; skippedRows: number; weeks: Week[] }>((resolve) => {
       resolveSave = () => resolve({ changedDays: 1, degradedRows: 0, skippedRows: 0, weeks: saved })
@@ -789,7 +783,6 @@ describe('PlanEditor local draft recovery', () => {
 
   it('shows the warn stashed state and clears remote state after a successful update', async () => {
     vi.useFakeTimers()
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const onSave = vi.fn(async (saved: Week[]) => ({ changedDays: 1, degradedRows: 0, skippedRows: 0, weeks: saved }))
     await act(async () => {
       root.render(
@@ -846,7 +839,6 @@ describe('PlanEditor local draft recovery', () => {
 
   it('updates from the current page and clears an open recovery candidate', async () => {
     offerRemoteCandidate()
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
     const onSave = vi.fn(async (saved: Week[]) => ({
       changedDays: 1, degradedRows: 0, skippedRows: 0, weeks: saved,
     }))
@@ -868,7 +860,7 @@ describe('PlanEditor local draft recovery', () => {
       await Promise.resolve()
     })
 
-    expect(confirm).not.toHaveBeenCalled()
+    expect(promptDialog()).toBeNull()
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(onSave.mock.calls[0][0][0].days[0].rows[0].note).toBe('server')
     expect(pendingApi.deletePendingRevision).toHaveBeenCalledWith('plan')
@@ -879,8 +871,6 @@ describe('PlanEditor local draft recovery', () => {
 
   it('keeps the recovery candidate when updating the current page fails', async () => {
     offerRemoteCandidate()
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
-    vi.spyOn(window, 'alert').mockImplementation(() => {})
     const onSave = vi.fn().mockRejectedValue(new ReconciliationError('PLAN_SET_SPEC_INCOMPLETE'))
 
     await act(async () => {
@@ -910,8 +900,6 @@ describe('PlanEditor local draft recovery', () => {
   it('blocks update while the remote recovery GET is still pending', () => {
     const request = deferred<ReturnType<typeof createDraftMirror>>()
     pendingApi.getPendingRevision.mockImplementation(() => request.promise)
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
     const onSave = vi.fn()
 
     act(() => root.render(
@@ -922,8 +910,8 @@ describe('PlanEditor local draft recovery', () => {
 
     act(() => click(host, '更新计划'))
 
-    expect(alert).toHaveBeenCalledWith(expect.stringContaining('正在检查云端暂存'))
-    expect(confirm).not.toHaveBeenCalled()
+    expect(promptText()).toContain('正在检查云端暂存')
+    expect(promptDialog()?.querySelectorAll('button')).toHaveLength(1)
     expect(onSave).not.toHaveBeenCalled()
     expect(pendingApi.deletePendingRevision).not.toHaveBeenCalled()
   })
@@ -1010,7 +998,6 @@ describe('PlanEditor local draft recovery', () => {
 
   it('a successful update followed by immediate unmount still DELETEs after an in-flight PUT', async () => {
     vi.useFakeTimers()
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const putRequest = deferred<{
       plan_id: string; version: number; content_hash: string; saved_at: string
     }>()
@@ -1057,7 +1044,6 @@ describe('PlanEditor local draft recovery', () => {
   ])('uses the $state leave-guard copy', async ({ state, advance, expected }) => {
     vi.useFakeTimers()
     if (state === 'local-only') pendingApi.putPendingRevision.mockRejectedValue(new Error('offline'))
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     let leaveGuard: (() => Promise<boolean>) | null = null
     await act(async () => {
       root.render(
@@ -1072,16 +1058,16 @@ describe('PlanEditor local draft recovery', () => {
     act(() => setInput(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!, state))
     if (advance > 0) await act(async () => { await vi.advanceTimersByTimeAsync(advance) })
 
-    let allowed = true
-    await act(async () => { allowed = await leaveGuard!() })
+    let decision!: Promise<boolean>
+    act(() => { decision = leaveGuard!() })
 
-    expect(allowed).toBe(false)
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining(expected))
+    expect(promptText()).toContain(expected)
+    await answerPrompt(false)
+    await expect(decision).resolves.toBe(false)
   })
 
   it.each(['insert', 'delete', 'delete-training', 'delete-rest'] as const)('restores an unpublished empty-day %s from the real remote mirror', async action => {
     vi.useFakeTimers()
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const initial = relabelWeeksForStartDate(weeks(''), '2026-10-19')
     if (action !== 'insert') Object.assign(initial[0].days[3], { serverDayId: 'empty-day', rest: action === 'delete-rest', ...(action === 'delete-training' ? { dayType: 'training' } : action === 'delete-rest' ? { dayType: 'rest' } : {}) })
     const onSave = vi.fn(async (weeks: Week[], _start?: string | null, _past?: boolean, _progress?: unknown, _deleted?: readonly string[]) => ({ changedDays: 1, skippedRows: 0, degradedRows: 0, weeks: structuredClone(weeks) }))
@@ -1095,6 +1081,7 @@ describe('PlanEditor local draft recovery', () => {
     } else {
       act(() => host.querySelector<HTMLElement>('[data-block-week="1"][data-dow="3"]')!.click())
       act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true })))
+      await answerPrompt(true)
     }
     await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
     expect(pendingApi.putPendingRevision).toHaveBeenCalled()
@@ -1154,7 +1141,6 @@ describe('PlanEditor local draft recovery', () => {
     saveDraftMirror('foreign-deletion', { weeks: candidate, planStartDate: '2026-10-19', weeksCount: 1 })
     const onSave = vi.fn(async (saved: Week[], _start?: string | null, _past?: boolean, _progress?: unknown, _deleted?: readonly string[]) =>
       ({ changedDays: 0, degradedRows: 0, skippedRows: 0, weeks: saved }))
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     await act(async () => root.render(<PlanEditor initialWeeks={initial} weeksCount={1} planStartDate="2026-10-19"
       studentName="学员" planName="计划" currentPlanId="foreign-deletion" initialPublished onSave={onSave} />))
     act(() => click(host, '恢复'))
@@ -1167,7 +1153,6 @@ describe('PlanEditor local draft recovery', () => {
 
   it('does not reuse discarded deletion evidence if the same remote snapshot is offered again', async () => {
     vi.useFakeTimers()
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const initial = relabelWeeksForStartDate(weeks(''), '2026-10-19')
     Object.assign(initial[0].days[3], { serverDayId: 'empty-day', rest: false })
     const render = (key: string) => act(async () => root.render(<PlanEditor key={key} initialWeeks={initial} weeksCount={1}
@@ -1175,6 +1160,7 @@ describe('PlanEditor local draft recovery', () => {
     await render('first')
     act(() => host.querySelector<HTMLElement>('[data-block-week="1"][data-dow="3"]')!.click())
     act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true })))
+    await answerPrompt(true)
     await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
     const mirror = pendingApi.putPendingRevision.mock.calls.at(-1)![1]
     const response = { plan_id: mirror.planId, version: mirror.version, content_hash: mirror.contentHash, content: mirror.content, saved_at: '2026-10-19T10:00:00Z' }

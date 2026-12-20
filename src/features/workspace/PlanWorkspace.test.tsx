@@ -1,3 +1,4 @@
+import { acknowledge, answerPrompt, promptDialog, promptText } from '../../test/prompt'
 import * as planImports from '../../api/planImports'
 import * as importDialog from '../plan-editor/import/ImportPlanDialog'
 import { setLocale } from '../../i18n/strings'
@@ -975,8 +976,6 @@ describe('PlanWorkspace editor remount', () => {
       trees.set(id, updated)
       return updated
     })
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
-    vi.spyOn(window, 'alert').mockImplementation(() => {})
     await act(async () => { root.render(<PlanWorkspace me={me} onLogout={() => {}} />); await settle() })
     return trees
   }
@@ -1046,6 +1045,7 @@ describe('PlanWorkspace editor remount', () => {
     })
     expect(current.querySelector('.fill-preview')).not.toBeNull()
     await act(async () => { window.dispatchEvent(new MouseEvent('mouseup')); await settle() })
+    await answerPrompt(true)
     await act(async () => { host.querySelector<HTMLButtonElement>('.block-topbar .block-primary')!.click(); await settle() })
     expect(api.batchDays).toHaveBeenCalledOnce()
     expect(api.batchDays.mock.calls[0][0]).toBe('plan')
@@ -1065,15 +1065,14 @@ describe('PlanWorkspace editor remount', () => {
     const unload = new Event('beforeunload', { cancelable: true })
     await act(async () => { window.dispatchEvent(unload); await settle() })
     expect(unload.defaultPrevented).toBe(true)
-    vi.mocked(window.confirm).mockReturnValue(false)
     await act(async () => { clickNav(host, '总览'); await settle() })
-    expect(window.confirm).toHaveBeenCalled()
-    vi.mocked(window.confirm).mockClear()
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true })); await settle() })
+    expect(host.querySelector('[aria-label="搜索命令"]')).toBeNull()
+    await answerPrompt(false)
     await act(async () => { host.querySelector<HTMLButtonElement>('[data-plan-menu-trigger]')!.click(); await settle() })
     const previousOption = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.includes('力量基础'))!
     await act(async () => { previousOption.click(); await settle() })
-    expect(window.confirm).toHaveBeenCalledOnce()
-    vi.mocked(window.confirm).mockClear()
+    await answerPrompt(false)
     await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true })); await settle() })
     const search = host.querySelector<HTMLInputElement>('[aria-label="搜索命令"]')!
     await act(async () => {
@@ -1081,7 +1080,7 @@ describe('PlanWorkspace editor remount', () => {
       search.dispatchEvent(new Event('input', { bubbles: true })); await settle()
     })
     await act(async () => { search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await settle() })
-    expect(window.confirm).toHaveBeenCalledOnce()
+    await answerPrompt(false)
     expect(host.querySelector('[data-previous-cycle]')).not.toBeNull()
     expect(api.batchDays).not.toHaveBeenCalled()
     await act(async () => { root.render(<PlanWorkspace key="refresh" me={me} onLogout={() => {}} />); await settle() })
@@ -1126,7 +1125,8 @@ describe('PlanWorkspace editor remount', () => {
     expect(host.querySelector<HTMLButtonElement>('.block-topbar .block-primary')!.disabled).toBe(true)
     await act(async () => { await vi.advanceTimersByTimeAsync(1500); await settle() })
     expect(api.batchDays.mock.calls.map(call => call[0])).toEqual(['previous', 'previous'])
-    expect(window.alert).toHaveBeenCalledWith(expect.stringContaining('offline'))
+    expect(promptText()).toContain('offline')
+    await acknowledge()
     expect(host.querySelector('[data-previous-cycle]')!.textContent).toContain('未更新 · 学员还看不到这些改动')
     expect(host.querySelector('[data-current-cycle]')!.textContent).toContain('100')
     expect(host.querySelector<HTMLButtonElement>('.block-topbar .block-primary')!.disabled).toBe(false)
@@ -1173,6 +1173,7 @@ describe('PlanWorkspace editor remount', () => {
     expect(area.textContent).toContain('10/20')
     expect(area.querySelector('[data-plan-shift-undo]')).not.toBeNull()
     await act(async () => { area.querySelector<HTMLButtonElement>('[data-plan-shift-undo]')!.click(); await settle() })
+    await answerPrompt(true)
     expect(api.undoPlanShift).toHaveBeenCalledWith('previous')
     expect(area.textContent).toContain('10/19')
     expect(host.querySelector('[data-current-cycle]')!.textContent).toContain('11/23')
@@ -1207,7 +1208,6 @@ describe('PlanWorkspace editor remount', () => {
       if (fails && id === 'draft1') throw Error('offline')
       return {...drafts.find(d => d.id === id), days:plan('days').days}
     })
-    const alert = vi.spyOn(window,'alert').mockImplementation(() => {})
     await act(async () => {root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle()})
     await act(async () => clickButton(host,'新建周期'))
     const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!
@@ -1229,7 +1229,7 @@ describe('PlanWorkspace editor remount', () => {
     expect(api.batchDays.mock.calls.map(([id]) => id)).toEqual(drafts.map(d => d.id))
     expect(api.captureEditorProps.mock.lastCall![0].currentPlanId).toBe('draft0')
     expect(host.querySelector('[role="dialog"]')).toBeNull()
-    if (fails) expect(alert).toHaveBeenCalledWith(expect.stringContaining('力量'))
+    if (fails) expect(promptText()).toContain('力量')
     else expect(host.textContent).toContain('已建 3 个草稿周期')
   })
 
@@ -1786,7 +1786,6 @@ describe('PlanWorkspace editor remount', () => {
   })
 
   it('043 leaves the current plan and alert intact if the target training day no longer exists', async () => {
-    vi.spyOn(window, 'alert').mockImplementation(() => {})
     api.getPlan.mockResolvedValue(plan('保留我'))
     api.getOverviewAlerts.mockResolvedValue({ generated_at: '', plan_ending: [], training: [{
       student_id: 'student', latest_at: '2026-12-08', items: [{ type: 'incomplete', date: '2026-12-08',
@@ -1949,7 +1948,6 @@ describe('PlanWorkspace editor remount', () => {
   it('019 rejects a request in the overview after opening its onboarding details', async () => {
     api.getPlan.mockResolvedValue(plan('计划'))
     api.getBindRequests.mockResolvedValue([bindRequest])
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     await act(async () => { root.render(<PlanWorkspace me={me} onLogout={() => {}} />); await settle() })
     await act(async () => { clickNav(host, '总览'); await settle() })
     await act(async () => host.querySelector<HTMLElement>('.request-row')!.click())
@@ -1958,7 +1956,7 @@ describe('PlanWorkspace editor remount', () => {
     await act(async () => { host.querySelector<HTMLButtonElement>('.request-reject')!.click(); await settle() })
     expect(api.rejectBindRequest).not.toHaveBeenCalled()
     await act(async () => { host.querySelector<HTMLButtonElement>('.request-dialog button[type=submit]')!.click(); await settle() })
-    expect(window.confirm).not.toHaveBeenCalled()
+    expect(promptDialog()).toBeNull()
     expect(api.rejectBindRequest).toHaveBeenCalledWith('request')
     expect(host.querySelector('.request-card')).toBeNull()
     expect(host.querySelector('.overview-requests')?.textContent).toContain('暂无新申请')
@@ -2984,9 +2982,9 @@ describe('PlanWorkspace editor remount', () => {
     let finish!: (value: PlanResponse) => void
     api.publishPlan.mockRejectedValueOnce(new Error('SENSITIVE')).mockImplementationOnce(() =>
       new Promise<PlanResponse>(resolve => { finish = resolve }))
-    vi.spyOn(window, 'alert').mockImplementation(() => {})
     await act(async () => { root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle() })
     await act(async () => { clickButton(host, '发布给学员'); await settle() })
+    await acknowledge()
     clock += 100
     hidden = true; await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await settle() })
     clock += 5000
@@ -3037,12 +3035,12 @@ describe('PlanWorkspace editor remount', () => {
       { id: 'old', name: '旧周期', start_date: '2026-12-21', end_date: '2027-01-06' },
       { id: 'next', name: '下一周期', start_date: '2027-01-07', end_date: '2027-02-03' },
     ] }))
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
     await act(async () => { root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle() })
     await act(async () => { clickButton(host, '发布给学员'); await settle() })
     expect(measurement).toHaveBeenCalledWith('publish', 'blocked', expect.objectContaining({ plan_id: draft.id }))
-    expect(alert.mock.calls.at(-1)?.[0]).toContain('旧周期（2026-12-21 — 2027-01-06）')
-    expect(alert.mock.calls.at(-1)?.[0]).toContain('下一周期（2027-01-07 — 2027-02-03）')
+    expect(promptText()).toContain('旧周期（2026-12-21 — 2027-01-06）')
+    expect(promptText()).toContain('下一周期（2027-01-07 — 2027-02-03）')
+    await acknowledge()
     expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toContain('日期重叠')
   })
 
@@ -3137,15 +3135,13 @@ describe('PlanWorkspace editor remount', () => {
     const realReconcile = await vi.importActual<typeof import('../plan-editor/reconcile')>('../plan-editor/reconcile')
     api.reconcilePlan.mockImplementation(realReconcile.reconcilePlan)
     api.batchDays.mockRejectedValue(new ApiException(409, 'PLAN_DATES_OVERLAP', { conflicts: [{ id: 'next', name: '后续周期', start_date: '2026-01-12', end_date: '2026-02-08' }] }))
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
     await act(async () => { root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle() })
     openBlockDay(host)
     const input = host.querySelector<HTMLInputElement>('[data-c="weight"] input')!
     act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '125'); input.dispatchEvent(new Event('input', { bubbles: true })) })
     await act(async () => { clickButton(host, '更新计划'); await settle() })
     expect(api.batchDays).toHaveBeenCalledTimes(1)
-    expect(alert.mock.calls.at(-1)?.[0]).toContain('后续周期（2026-01-12 — 2026-02-08）')
+    expect(promptText()).toContain('后续周期（2026-01-12 — 2026-02-08）')
     expect(host.querySelector<HTMLInputElement>('[data-c="weight"] input')?.value).toBe('125')
   })
 

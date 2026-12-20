@@ -231,7 +231,6 @@ it('keeps implicit rest at its source and confirms even an empty training day ch
 
 it('deletes just the selected bricks across days and clears the selection', async () => {
   const save = render()
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   click(brick('good morning'))
   click(brick('replace'), { metaKey: true })
   await blockKey('Delete')
