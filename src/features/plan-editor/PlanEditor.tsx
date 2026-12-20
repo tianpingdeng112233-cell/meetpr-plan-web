@@ -2695,16 +2695,19 @@ export function PlanEditor(props: PlanEditorProps) {
   }
   const applySuccessfulSave = (res: SaveResult, savedWeeks: Week[]) => {
     setPrescribedWeeks(res.weeks)
+    // Explicit rest cards also acquire IDs. An unused slot can still carry
+    // an old ID after a move, so the ID alone cannot identify a saved card.
+    const hasCard = (day: DayCol) => !day.rest || day.dayType === 'rest'
     for (const week of savedWeeks) for (const source of week.days) {
-      if (source.rest) continue
+      if (!hasCard(source)) continue
       const saved = res.weeks.find(candidate => candidate.num === week.num)?.days.find(day => day.dow === source.dow)
-      if (saved && !saved.rest) daySourceTokens.current.set(saved.rows, daySourceToken(source.rows))
+      if (saved && hasCard(saved)) daySourceTokens.current.set(saved.rows, daySourceToken(source.rows))
     }
     // Undo can restore and save a deleted day under a fresh ID. Redo must refer
     // to that restored identity, rather than the ID consumed by the first save.
     const rebind = (deletions: TrackedDayDeletion[]) => deletions.map(deleted => {
       const source = savedWeeks.find(week => week.num === deleted.weekNumber)?.days.find(day => day.dow === deleted.dow)
-      if (!source || source.rest || daySourceToken(source.rows) !== deleted.sourceToken) return deleted
+      if (!source || !hasCard(source) || daySourceToken(source.rows) !== deleted.sourceToken) return deleted
       const day = res.weeks.find(week => week.num === deleted.weekNumber)?.days.find(day => day.dow === deleted.dow)
       return day?.serverDayId ? { ...deleted, id: day.serverDayId } : deleted
     })

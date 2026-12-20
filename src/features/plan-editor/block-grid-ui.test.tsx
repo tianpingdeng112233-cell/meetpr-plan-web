@@ -905,6 +905,36 @@ it('keeps explicit deletion intent through save, undo/save with a new server ID,
   } finally { vi.useRealTimers() }
 })
 
+it.each([true, false])('deletes a new explicit rest day when its save returns before confirmation=%s', async saveFirst => {
+  vi.useFakeTimers()
+  try {
+    const weeks = fixture(1)
+    weeks[0].days[2].rows = []
+    let finish!: () => void
+    const onSave = vi.fn(async (snapshot: Week[], _start?: string | null, _past?: boolean, _progress?: unknown, _deleted?: readonly string[]) => {
+      const saved = structuredClone(snapshot)
+      if (onSave.mock.calls.length === 1) {
+        saved[0].days[2].serverDayId = 'rest-id'
+        await new Promise<void>(resolve => { finish = resolve })
+      }
+      return { changedDays: 1, skippedRows: 0, degradedRows: 0, weeks: saved }
+    })
+    act(() => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="学员" planName="计划"
+      planStartDate="2026-10-19" restDaysEnabled onSave={onSave} />))
+    act(() => cell(1, 2).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })))
+    click([...host.querySelectorAll('[role="menuitem"]')].find(button => button.textContent === '设为休息日')!)
+    await act(async () => vi.advanceTimersByTimeAsync(1600))
+    expect(onSave.mock.calls[0][0][0].days[2].dayType).toBe('rest')
+    click(cell(1, 2))
+    await key('Delete')
+    if (saveFirst) await act(async () => finish())
+    await answerPrompt(true)
+    if (!saveFirst) await act(async () => finish())
+    await act(async () => vi.advanceTimersByTimeAsync(1600))
+    expect(onSave.mock.calls[1]?.[4]).toEqual(['rest-id'])
+  } finally { vi.useRealTimers() }
+})
+
 it.each(['Delete', 'undo', 'delayed Delete', 'delayed week copy'])('binds a new server ID to an explicit %s made while the empty-day autosave is in flight', async gesture => {
   vi.useFakeTimers()
   try {
