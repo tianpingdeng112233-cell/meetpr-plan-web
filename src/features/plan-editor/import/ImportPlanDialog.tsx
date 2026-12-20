@@ -1,3 +1,4 @@
+import { usePromptDialog } from '../../../components/PromptDialog'
 import type { PlanObservation } from '../planObservation'
 import { useVip } from '../../vip/context'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -67,6 +68,7 @@ export interface ImportPlanDialogProps {
   onCreated: (result: ImportedPlan) => void | Promise<void>; onClose: () => void; tabs?: ReactNode; onRemainingChange?: (remaining: number) => void
 }
 export function ImportPlanDialog(p: ImportPlanDialogProps) {
+  const { confirm, dialog } = usePromptDialog()
   const [sheets, setSheets] = useState<ImportSheet[]>([])
   const [filename, setFilename] = useState('')
   const [paste, setPaste] = useState('')
@@ -273,7 +275,7 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
     try { setSheets(pastedToSheets(text, html)) }
     catch (e) { setSheets([]); setError(importError(e)) }
   }
-  return <div className="import-overlay" onMouseDown={() => { if (!busy) p.onClose() }}><section role="dialog" aria-modal="true" aria-label={S.workspace.dialogs.newPlanTitle} className="import-dialog" onKeyDown={e => { if (e.key === 'Escape' && !busy) p.onClose() }} onMouseDown={e => e.stopPropagation()}>
+  return <>{dialog}<div className="import-overlay" onMouseDown={() => { if (!busy) p.onClose() }}><section role="dialog" aria-modal="true" aria-label={S.workspace.dialogs.newPlanTitle} className="import-dialog" onKeyDown={e => { if (e.key === 'Escape' && !busy) p.onClose() }} onMouseDown={e => e.stopPropagation()}>
     <div className="import-title"><h3>{stage === 'blocks' ? S.sheetImport.selectBlock(blocks.length) : stage === 'weeks' ? S.sheetImport.selectWeeks : stage === 'summary' ? S.sheetImport.done : S.workspace.dialogs.newPlanTitle}</h3>{!busy && stage === 'source' && p.tabs}</div>
     {busy && <p role="status">{busy}</p>}
     <fieldset disabled={!!busy} className="import-fields">
@@ -328,8 +330,8 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
         {w.unreadable!.map((item, index) => <p key={index}>{unreadableMessage(w, item, cellsFor(w.index))}</p>)}
         <FailedWeekCells index={w.index} cells={cellsFor(w.index)} highlights={w.unreadable!.flatMap(item => item.source_cells)} onChange={next => setEditedCells(prev => ({ ...prev, [w.index]: next }))} />
         <div className="import-failure-actions"><button className="primary" onClick={() => void recognize([w.index])}>{S.sheetImport.retryUnreadable}</button>
-          <button aria-pressed={skippedUnreadable.has(w.index)} onClick={() => {
-            if (!skippedUnreadable.has(w.index) && !window.confirm(S.sheetImport.confirmSkipUnreadable(w.index + 1, w.unreadable!.length))) return
+          <button aria-pressed={skippedUnreadable.has(w.index)} onClick={async () => {
+            if (!skippedUnreadable.has(w.index) && !await confirm(S.sheetImport.confirmSkipUnreadable(w.index + 1, w.unreadable!.length), S.sheetImport.skipUnreadable)) return
             setSkippedUnreadable(prev => { const next = new Set(prev); if (next.has(w.index)) next.delete(w.index); else next.add(w.index); return next })
           }}>{skippedUnreadable.has(w.index) ? S.sheetImport.undoSkipUnreadable : S.sheetImport.skipUnreadable}</button></div>
       </div>)}
@@ -354,5 +356,5 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
       <footer><button disabled={!!createdRef.current} onClick={() => { setStage('weeks'); setError('') }}>{S.sheetImport.reselect}</button><button className="primary" onClick={() => void create()} disabled={unresolvedGroups > 0 || !exercises.length || !selected.length || !!failures.length || !!unresolvedWeeks.length || goodWeeks.length !== selected.length || !firstDate || !weekdayCountValid || !dateMatchesFirst}>{S.sheetImport.create}</button></footer>
     </>}
     </fieldset>
-  </section></div>
+  </section></div></>
 }

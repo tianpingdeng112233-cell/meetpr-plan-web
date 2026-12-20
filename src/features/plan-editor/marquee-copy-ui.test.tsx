@@ -8,6 +8,7 @@ import type { Week } from './types'
 let host: HTMLDivElement, root: Root
 beforeEach(() => { host = document.createElement('div'); document.body.append(host); root = createRoot(host) })
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.restoreAllMocks() })
+const toastSelector = '[role="status"]:not([data-testid="plan-save-status"])'
 const key = (key: string) => blockKey(key, { metaKey: true })
 const cell = (week: number, dow: number) => host.querySelector<HTMLElement>(`[data-block-week="${week}"][data-dow="${dow}"]`)!
 const brick = (id: string) => host.querySelector<HTMLElement>(`[data-rowid="${id}"]`)!
@@ -61,10 +62,109 @@ it('starts in a gutter, adds a partial day to a rest and full day, toggles brick
   expect(host.querySelector('.is-selected,.row-sel')).toBeNull()
 })
 
+it('replaces the copy status with the paste action and restarts the timeout on repeated copies', async () => {
+  render()
+  click(brick('good morning'))
+  const statuses = () => [...host.querySelectorAll(toastSelector)].map(el => el.textContent)
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  vi.useFakeTimers()
+  try {
+    await key('c')
+    expect(statuses()).toEqual(['已复制'])
+    expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toBe('草稿 · 已存')
+    expect(host.querySelector(toastSelector)?.querySelector('button')).toBeNull()
+    await advance(1000)
+    await key('c')
+    await advance(1999)
+    expect(statuses()).toEqual(['已复制'])
+    await advance(1)
+    expect(statuses()).toEqual([])
+
+    await key('c')
+    click(brick('replace'))
+    await key('v')
+    expect(statuses()).toEqual(['已粘贴撤销⌘Z'])
+    expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toBe('草稿 · 已存')
+    await advance(3999)
+    expect(statuses()).toEqual(['已粘贴撤销⌘Z'])
+    await advance(1)
+    expect(statuses()).toEqual([])
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('replaces undo and redo receipts without overwriting the save status', async () => {
+  render()
+  vi.useFakeTimers()
+  try {
+    const receipt = () => host.querySelector(toastSelector)?.textContent
+    await key('z')
+    expect(receipt()).toBe('没有可撤回的操作')
+    click(brick('good morning'))
+    await key('c')
+    click(brick('replace'))
+    await key('v')
+    click(host.querySelector('.paste-toast button')!)
+    expect(receipt()).toBe('已撤回')
+    await blockKey('z', { metaKey: true, shiftKey: true })
+    expect(receipt()).toBe('已重做')
+    expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toBe('草稿 · 已存')
+    await act(async () => vi.advanceTimersByTimeAsync(1999))
+    expect(receipt()).toBe('已重做')
+    await act(async () => vi.advanceTimersByTimeAsync(1))
+    expect(receipt()).toBeUndefined()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('reports skipped rows separately from the saved draft and the pending snapshot', async () => {
+  const weeks = board()
+  const save = vi.fn(async () => ({ weeks, changedDays: 1, degradedRows: 1, skippedRows: 2 }))
+  act(() => root.render(<PlanEditor initialWeeks={weeks} weeksCount={weeks.length}
+    planStartDate="2026-10-19" studentName="A" planName="计划" onSave={save} />))
+  await key('s')
+  expect(save).toHaveBeenCalledOnce()
+  expect(host.querySelector(toastSelector)?.textContent).toBe('2 行未绑定被跳过')
+  const status = host.querySelector('[data-testid="plan-save-status"]')?.textContent
+  expect(status).toContain('草稿 · 已保存 · 1 个动作待填全')
+  expect(status).not.toContain('被跳过')
+})
+
+it('retires the editor receipt when a newer workspace toast arrives', async () => {
+  render()
+  click(brick('good morning'))
+  await key('c')
+  expect(host.querySelector(toastSelector)?.textContent).toBe('已复制')
+  act(() => window.dispatchEvent(new CustomEvent('meetpr:toast', { detail: '没有未读消息了' })))
+  expect(host.querySelector(toastSelector)).toBeNull()
+})
+
+it('ignores a late save receipt from an unmounted editor after switching students', async () => {
+  const weeks = board()
+  let finish!: () => void
+  const saved = new Promise<void>(resolve => { finish = resolve })
+  act(() => root.render(<PlanEditor key="A" initialWeeks={weeks} weeksCount={weeks.length}
+    planStartDate="2026-10-19" studentName="A" planName="计划" onSave={async () => {
+      await saved
+      return { weeks, changedDays: 1, degradedRows: 0, skippedRows: 1 }
+    }} />))
+  await key('s')
+  render(board(), 'B')
+  click(brick('good morning'))
+  await key('c')
+  await act(async () => finish())
+  expect(host.querySelector(toastSelector)?.textContent).toBe('已复制')
+})
+
 it('cuts only editable sources, cancels the overwrite without losing the cut, then moves and undoes in one step', async () => {
   const save = render()
   drag()
+  await key('c')
+  expect(host.querySelector(toastSelector)?.textContent).toBe('已复制')
   await key('x')
+  expect(host.querySelector(toastSelector)).toBeNull()
   expect(host.querySelectorAll('.ants')).toHaveLength(3)
   expect(brick('logged').closest('.ants')).toBeNull()
   expect(brick('good morning').classList.contains('ants')).toBe(true)
@@ -131,7 +231,6 @@ it('keeps implicit rest at its source and confirms even an empty training day ch
 
 it('deletes just the selected bricks across days and clears the selection', async () => {
   const save = render()
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   click(brick('good morning'))
   click(brick('replace'), { metaKey: true })
   await blockKey('Delete')

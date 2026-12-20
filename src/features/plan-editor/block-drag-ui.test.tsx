@@ -74,7 +74,6 @@ it('shows the drag guidance and cross-section warning while keeping the save ord
 
 it.each([false, true])('reorders in by-day layout, saving only on update for published=%s', async (published) => {
   const onSave = save()
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   act(() => root.render(<PlanEditor initialWeeks={source()} weeksCount={1} studentName="学员" planName="计划"
     initialPublished={published} onSave={onSave} />))
   act(() => host.querySelector<HTMLButtonElement>('[aria-label="按天排"]')!.click())

@@ -17,7 +17,7 @@ export interface SaveController {
   scheduleAutosave: () => void
   saveNow: () => Promise<boolean>
   flush: () => Promise<boolean>
-  cancelAutosave: () => void
+  cancelAutosave: () => boolean
 }
 
 export function createSaveController(opts: { delay: number; persist: () => Promise<boolean> }): SaveController {
@@ -54,7 +54,11 @@ export function createSaveController(opts: { delay: number; persist: () => Promi
     clearTimer()
     return dirty ? kick() : (draining ?? Promise.resolve(true))
   }
-  const cancelAutosave = () => { clearTimer() }
+  const cancelAutosave = () => {
+    const scheduled = timer !== null
+    clearTimer()
+    return scheduled
+  }
 
   return { scheduleAutosave, saveNow, flush, cancelAutosave }
 }

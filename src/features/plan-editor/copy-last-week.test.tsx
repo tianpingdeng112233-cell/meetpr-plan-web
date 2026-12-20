@@ -9,13 +9,11 @@ beforeEach(() => { host = document.createElement('div'); document.body.append(ho
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.restoreAllMocks() })
 
 it.each([true, false])('copies last week via whole-cell shortcuts and confirms occupied targets: %s', async accept => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(accept)
   act(() => root.render(<PlanEditor initialWeeks={blockWeeks([[0],[0]])} weeksCount={2} studentName="学员" planName="计划" />))
   act(() => blockCell(host, 1, 0).click())
   await blockKey('c', { metaKey: true })
   act(() => blockCell(host, 2, 0).click())
   await blockKey('v', { metaKey: true })
-  expect(confirm).not.toHaveBeenCalled()
   expect(host.querySelectorAll('.paste-confirm')).toHaveLength(1)
   act(() => host.querySelector<HTMLButtonElement>(accept ? '.paste-confirm .go' : '.paste-confirm button:first-child')!.click())
   const name = () => blockCell(host, 2, 0).querySelector<HTMLInputElement>('[data-c="name"] input')?.value
@@ -25,7 +23,6 @@ it.each([true, false])('copies last week via whole-cell shortcuts and confirms o
 })
 
 it('replaces editable target rows while retaining logged rows and making independent copies', async () => {
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   const weeks = blockWeeks([[0],[0]])
   weeks[1].days[0].rows.unshift(blockRow('logged', { hasLogs: true, serverRowId: 'logged' }))
   act(() => root.render(<PlanEditor initialWeeks={weeks} weeksCount={2} studentName="学员" planName="计划" />))

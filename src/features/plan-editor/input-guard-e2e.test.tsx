@@ -1,3 +1,4 @@
+import { promptDialog } from '../../test/prompt'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -87,8 +88,6 @@ describe('plan editor intensity-or-weight save and publish chain', () => {
       ],
     })],
   ] as const)('%s：可保存可发布且零告警', async (_label, trainingRow) => {
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
     const onSave = vi.fn(async (weeks: Week[]) => ({ changedDays: 1, degradedRows: 0, skippedRows: 0, weeks }))
     const onPublish = vi.fn(async () => {})
 
@@ -124,8 +123,7 @@ describe('plan editor intensity-or-weight save and publish chain', () => {
     })
     expect(onSave).toHaveBeenCalledTimes(2)
     expect(onPublish).toHaveBeenCalledTimes(1)
-    expect(alert).not.toHaveBeenCalled()
-    expect(confirm).not.toHaveBeenCalled()
+    expect(promptDialog()).toBeNull()
     expect(host.textContent).not.toContain('发布给学员')
     expect(buttonByText(host, '更新计划')).toBeDefined()
   })

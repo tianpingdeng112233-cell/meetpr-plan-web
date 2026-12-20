@@ -1,3 +1,4 @@
+import { usePromptDialog } from '../../components/PromptDialog'
 import { registerReloadBlocker } from '../../reloadSafety'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PlanTemplate } from '../../api/types'
@@ -49,6 +50,7 @@ export function TemplateEditor({ template, isNew, catalog, index, student, onDon
   template: PlanTemplate; isNew: boolean; student: string; catalog: Catalog; index: ExerciseIndex | null
   onDone: () => void | Promise<void>
 }) {
+  const { confirm, dialog } = usePromptDialog()
   const [initial] = useState(() => templateEditorWeeks(template.content,catalog))
   const [draft, setDraft] = useState({name:template.name,weeks:initial})
   const [state, setState] = useState<'saved'|'saving'|'incomplete'|'failed'>('saved')
@@ -76,7 +78,7 @@ export function TemplateEditor({ template, isNew, catalog, index, student, onDon
     const write = async () => {
       try {
         if (conflict.current) {
-          if (!retry || !window.confirm(S.block.templateConflict)) return false
+          if (!retry || !await confirm(S.block.templateConflict, S.editor.pasteOverwrite, { danger: true })) return false
           version.current = (await planTemplates.get(template.id)).updated_at
           conflict.current = false
         }
@@ -107,7 +109,7 @@ export function TemplateEditor({ template, isNew, catalog, index, student, onDon
     const pending = write().finally(() => { inFlight.current=null })
     inFlight.current = pending
     return pending
-  }, [template.id])
+  }, [confirm, template.id])
   useEffect(() => {
     if (saved.current === draft || conflict.current) return
     const timer = setTimeout(() => void flush(), 850)
@@ -122,6 +124,7 @@ export function TemplateEditor({ template, isNew, catalog, index, student, onDon
     try { if (await flush(true)) await onDone() } finally { if (alive.current) setLeaving(false) }
   }
   return <main className="template-page">
+    {dialog}
     <header><b>MEETPR</b><button onClick={finish} disabled={leaving}>{S.block.templateBack(student)}</button>
       <span className="template-badge">{S.block.templates}</span>
       <input ref={nameField} maxLength={60} aria-label={S.block.templateName} value={draft.name} disabled={leaving}

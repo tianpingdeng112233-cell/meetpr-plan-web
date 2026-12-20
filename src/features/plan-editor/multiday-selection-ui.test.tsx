@@ -1,3 +1,4 @@
+import { acknowledge, answerPrompt, promptDialog } from '../../test/prompt'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -46,7 +47,7 @@ it('auto-extends a draft with empty weeks and undoes the paste and extension tog
   select(3,0); await blockKey('v',{metaKey:true})
   act(() => host.querySelector<HTMLButtonElement>('.paste-confirm button.go')!.click())
   expect(host.querySelectorAll('[data-week-slot]')).toHaveLength(5)
-  expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toContain('计划已延长到 5 周')
+  expect(host.querySelector('.paste-toast')?.textContent).toContain('计划已延长到 5 周')
   await act(async () => vi.advanceTimersByTimeAsync(2000))
   expect(onSave).toHaveBeenCalledOnce()
   const saved = onSave.mock.calls[0][0]
@@ -69,11 +70,16 @@ it('auto-extends a draft with empty weeks and undoes the paste and extension tog
 })
 
 it('batch-clears selected days in one undo record and preserves all logged rows', async () => {
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   const weeks = blockWeeks([[0,2]])
   weeks[0].days[0].rows.push(blockRow('locked', { hasLogs: true }))
   act(() => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="学员" planName="计划" />))
   select(1,0); select(1,1,{metaKey:true}); await blockKey('Delete')
+  expect(promptDialog()?.querySelector('.danger')?.textContent).toBe('清空')
+  await blockKey('Escape')
+  expect(promptDialog()).toBeNull()
+  expect(host.querySelectorAll('[data-rowid]')).toHaveLength(3)
+  await blockKey('Delete')
+  await answerPrompt(true)
   expect([...host.querySelectorAll<HTMLElement>('[data-rowid]')].map(row => row.dataset.rowid)).toEqual(['locked'])
   await blockKey('z',{metaKey:true})
   expect(host.querySelectorAll('[data-rowid]')).toHaveLength(3)
@@ -94,7 +100,7 @@ it('shows extension on a published plan with history, preserving locked days and
   select(1,0); select(2,0,{metaKey:true}); select(3,0,{metaKey:true}); await blockKey('c',{metaKey:true})
   select(3,0); await blockKey('v',{metaKey:true})
   act(() => host.querySelector<HTMLButtonElement>('.paste-confirm button.go')!.click())
-  expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toContain('计划已延长到 5 周')
+  expect(host.querySelector('.paste-toast')?.textContent).toContain('计划已延长到 5 周')
   await act(async () => vi.advanceTimersByTimeAsync(2000))
   expect(onSave).not.toHaveBeenCalled()
   await blockKey('z',{metaKey:true})
@@ -129,7 +135,6 @@ it('shows extension on a published plan with history, preserving locked days and
 })
 
 it('fully undoes a published extension when the update was rejected before persistence', async () => {
-  vi.spyOn(window, 'alert').mockImplementation(() => {})
   const onSave = vi.fn(async (saved: Week[]) => { throw new ReconcileConflict('PLAN_HISTORY_IMMUTABLE', structuredClone(saved)) })
   act(() => root.render(<PlanEditor initialWeeks={blockWeeks([[0],[0]])} weeksCount={2} initialPublished planStatus="published"
     planStartDate="2026-10-19" studentName="学员" planName="计划" onSave={onSave} />))
@@ -139,6 +144,7 @@ it('fully undoes a published extension when the update was rejected before persi
   const update = [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.includes('更新计划'))!
   await act(async () => update.click())
   expect(onSave).toHaveBeenCalledOnce()
+  await acknowledge()
   await blockKey('z',{metaKey:true})
   expect(host.querySelectorAll('[data-week-slot]')).toHaveLength(2)
 })
@@ -150,12 +156,12 @@ it('shows extension and clipping together at 52 weeks on published plans, includ
   select(51,0); await blockKey('v',{metaKey:true})
   act(() => host.querySelector<HTMLButtonElement>('.paste-confirm button.go')!.click())
   expect(host.querySelectorAll('[data-week-slot]')).toHaveLength(52)
-  expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent)
+  expect(host.querySelector('.paste-toast')?.textContent)
     .toContain('计划已延长到 52 周，1 天超出上限已跳过')
   select(52,0); await blockKey('v',{metaKey:true})
   act(() => host.querySelector<HTMLButtonElement>('.paste-confirm button.go')!.click())
   expect(host.querySelectorAll('[data-week-slot]')).toHaveLength(52)
-  expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent).toContain('2 天超出计划范围已跳过')
+  expect(host.querySelector('.paste-toast')?.textContent).toBe('已粘贴 1 天,2 天超出计划范围已跳过撤销⌘Z')
 })
 
 it('does not add weeks when overwrite is cancelled', async () => {

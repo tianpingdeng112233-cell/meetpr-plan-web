@@ -1,3 +1,4 @@
+import { answerPrompt, promptDialog } from '../../../test/prompt'
 const measured = vi.hoisted(() => vi.fn())
 vi.mock('../../../analytics/coach', () => ({ captureCoach: () => ({ track: measured, id: () => 'operation' }) }))
 
@@ -322,32 +323,29 @@ it('creates five weeks from six AI source weeks starting on the first prescribed
   vi.mocked(plans.createPlan).mockResolvedValue(draft)
   vi.mocked(plans.getPlan).mockResolvedValue(draft)
   vi.mocked(plans.batchDays).mockResolvedValue(draft)
-  const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
-  try {
-    await source(new ExerciseIndex([{ id: 'squat', name: aiExercise.name } as never]))
-    await click(S.sheetImport.recognize(6))
-    await click(S.sheetImport.create)
+  await source(new ExerciseIndex([{ id: 'squat', name: aiExercise.name } as never]))
+  await click(S.sheetImport.recognize(6))
+  await click(S.sheetImport.create)
 
-    expect(measured).toHaveBeenCalledWith('import', 'success', expect.objectContaining({source:'excel',plan_id:'dated-created'}))
-    expect(JSON.stringify(measured.mock.calls)).not.toContain(aiExercise.name)
-    expect(plans.createPlan).toHaveBeenCalledWith(expect.objectContaining({
-      start_date: '2026-10-31', plan_weeks: 5, end_date: '2026-12-04', anchor_weekday: 6,
-    }))
-    expect(host.querySelector('.import-fields > small')?.textContent).toContain('10-31')
-    expect(host.querySelector('[role=alert]')).toBeNull()
-    expect(alert).not.toHaveBeenCalled()
-    expect(host.textContent).not.toMatch(/截断|只导入最新|表格较长/)
-    expect(onImported).toHaveBeenCalledWith(expect.objectContaining({
-      plan: expect.objectContaining({ start_date: '2026-10-31', plan_weeks: 5, end_date: '2026-12-04' }),
-      weekdays: [5, 6, 1, 2],
-    }))
-    const snapshot = vi.mocked(pending.putPendingRevision).mock.calls[0][1].content
-    expect(snapshot.planStartDate).toBe('2026-10-31')
-    expect(snapshot.weeks).toHaveLength(5)
-    const savedDays = vi.mocked(plans.batchDays).mock.calls.flatMap(([, body]) => body.upsert_days)
-    expect(savedDays.map(day => planDayDateLabel('2026-10-31', day.week_number, day.day_of_week - 1)))
-      .toEqual(['10/31', '11/1', '11/3', '11/4', '11/10', '11/11', '11/17', '11/18', '11/24', '11/25', '12/1', '12/2'])
-  } finally { alert.mockRestore() }
+  expect(measured).toHaveBeenCalledWith('import', 'success', expect.objectContaining({source:'excel',plan_id:'dated-created'}))
+  expect(JSON.stringify(measured.mock.calls)).not.toContain(aiExercise.name)
+  expect(plans.createPlan).toHaveBeenCalledWith(expect.objectContaining({
+    start_date: '2026-10-31', plan_weeks: 5, end_date: '2026-12-04', anchor_weekday: 6,
+  }))
+  expect(host.querySelector('.import-fields > small')?.textContent).toContain('10-31')
+  expect(host.querySelector('[role=alert]')).toBeNull()
+  expect(promptDialog()).toBeNull()
+  expect(host.textContent).not.toMatch(/截断|只导入最新|表格较长/)
+  expect(onImported).toHaveBeenCalledWith(expect.objectContaining({
+    plan: expect.objectContaining({ start_date: '2026-10-31', plan_weeks: 5, end_date: '2026-12-04' }),
+    weekdays: [5, 6, 1, 2],
+  }))
+  const snapshot = vi.mocked(pending.putPendingRevision).mock.calls[0][1].content
+  expect(snapshot.planStartDate).toBe('2026-10-31')
+  expect(snapshot.weeks).toHaveLength(5)
+  const savedDays = vi.mocked(plans.batchDays).mock.calls.flatMap(([, body]) => body.upsert_days)
+  expect(savedDays.map(day => planDayDateLabel('2026-10-31', day.week_number, day.day_of_week - 1)))
+    .toEqual(['10/31', '11/1', '11/3', '11/4', '11/10', '11/11', '11/17', '11/18', '11/24', '11/25', '12/1', '12/2'])
 })
 
 it('retries a dated import after custom-exercise and snapshot failures using the same draft and calendar', async () => {
@@ -812,38 +810,32 @@ it.each(['zh', 'en'] as const)('confirms and undoes skipping unreadable exercise
   setLocale(locale)
   const bad = { ...aiExercise, name: 'Unreadable lift', source_cells: [[1,1], [1,3]] as imports.SourceCell[] }
   unreadableWeek([{ day_index: 1, weekday: 1, source_cells: [[1,1], [1,3]], reason: 'MISSING_SETS', detail: {} }], [aiExercise, bad])
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
   const draft = { id: 'skip', trainee_id: 'trainee', name: 'Synthetic', plan_weeks: 1, start_date: '2026-10-19', status: 'draft', days: [] } as never
   vi.mocked(plans.createPlan).mockResolvedValue(draft); vi.mocked(plans.getPlan).mockResolvedValue(draft); vi.mocked(plans.batchDays).mockResolvedValue(draft)
-  try {
-    await source(new ExerciseIndex([{ id: 'good', name: aiExercise.name } as never])); await click(S.sheetImport.recognize(1))
-    const skip = locale === 'zh' ? '跳过这几个动作' : 'Skip these exercises'
-    const undo = locale === 'zh' ? '已跳过这几个动作 · 撤销' : 'Exercises skipped · Undo'
-    expect(button(S.sheetImport.create).disabled).toBe(true)
-    await click(skip); expect(button(S.sheetImport.create).disabled).toBe(true)
-    await click(skip); expect(button(S.sheetImport.create).disabled).toBe(false)
-    await click(undo); expect(button(S.sheetImport.create).disabled).toBe(true)
-    await click(skip); await click(S.sheetImport.create)
-    expect(catalog.createCustomExercise).not.toHaveBeenCalled()
-    expect(onImported).toHaveBeenCalledOnce()
-    const rows = (onImported.mock.calls[0][0].weeks as Week[]).flatMap(w => w.days.flatMap(d => d.rows))
-    expect(rows.map(row => row.name)).toEqual([aiExercise.name])
-    expect(vi.mocked(plans.batchDays).mock.calls.flatMap(([, body]) => body.upsert_days.flatMap(d => d.exercises)).map(e => e.exercise_id)).toEqual(['good'])
-  } finally { confirm.mockRestore() }
+  await source(new ExerciseIndex([{ id: 'good', name: aiExercise.name } as never])); await click(S.sheetImport.recognize(1))
+  const skip = locale === 'zh' ? '跳过这几个动作' : 'Skip these exercises'
+  const undo = locale === 'zh' ? '已跳过这几个动作 · 撤销' : 'Exercises skipped · Undo'
+  expect(button(S.sheetImport.create).disabled).toBe(true)
+  await click(skip); await answerPrompt(false); expect(button(S.sheetImport.create).disabled).toBe(true)
+  await click(skip); await answerPrompt(true); expect(button(S.sheetImport.create).disabled).toBe(false)
+  await click(undo); expect(button(S.sheetImport.create).disabled).toBe(true)
+  await click(skip); await answerPrompt(true); await click(S.sheetImport.create)
+  expect(catalog.createCustomExercise).not.toHaveBeenCalled()
+  expect(onImported).toHaveBeenCalledOnce()
+  const rows = (onImported.mock.calls[0][0].weeks as Week[]).flatMap(w => w.days.flatMap(d => d.rows))
+  expect(rows.map(row => row.name)).toEqual([aiExercise.name])
+  expect(vi.mocked(plans.batchDays).mock.calls.flatMap(([, body]) => body.upsert_days.flatMap(d => d.exercises)).map(e => e.exercise_id)).toEqual(['good'])
 })
 
 it('keeps an all-unreadable week in its own editable block and never creates an empty plan after skip', async () => {
   unreadableWeek([{ day_index: 1, weekday: 1, source_cells: [[1,1]], reason: 'MISSING_NAME', detail: {} }], [])
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
-  try {
-    await source(); await click(S.sheetImport.recognize(1))
-    expect(host.querySelector('.import-failure')).toBeNull()
-    expect(host.textContent).toContain('W19 周二 · Squat —— 没找到动作名')
-    await click('跳过这几个动作')
-    expect(button(S.sheetImport.create).disabled).toBe(true)
-    expect(host.textContent).toContain('这几周没有训练内容')
-    await click('创建草稿计划'); expect(plans.createPlan).not.toHaveBeenCalled()
-  } finally { confirm.mockRestore() }
+  await source(); await click(S.sheetImport.recognize(1))
+  expect(host.querySelector('.import-failure')).toBeNull()
+  expect(host.textContent).toContain('W19 周二 · Squat —— 没找到动作名')
+  await click('跳过这几个动作'); await answerPrompt(true)
+  expect(button(S.sheetImport.create).disabled).toBe(true)
+  expect(host.textContent).toContain('这几周没有训练内容')
+  await click('创建草稿计划'); expect(plans.createPlan).not.toHaveBeenCalled()
 })
 
 
@@ -863,28 +855,25 @@ it('resolves each unreadable week independently and resets skip when new unreada
   const unreadable: imports.UnreadableExercise[] = [{ day_index: 1, weekday: 0, source_cells: [[1,1]], reason: 'MISSING_NAME', detail: {} }]
   const good = { index: 0, start_date: '2026-10-19', days: [{ weekday: 0, day_index: 1, rest: false, exercises: [aiExercise] }] }
   vi.mocked(imports.recognizeImportWeeks).mockResolvedValueOnce({ weeks: [good, { ...good, index: 1, unreadable }, { ...good, index: 2, unreadable }] })
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
-  try {
-    await source(); await click(S.sheetImport.recognize(3))
-    expect(host.querySelectorAll('.import-unreadable')).toHaveLength(2)
-    await click('跳过这几个动作')
-    expect(host.textContent).not.toContain('W2 还有 1 个动作没读懂')
-    expect(host.textContent).toContain('W3 还有 1 个动作没读懂')
-    expect(button(S.sheetImport.create).disabled).toBe(true)
-    vi.mocked(imports.recognizeImportWeeks).mockResolvedValueOnce({ weeks: [{ ...good, index: 1, unreadable }] })
-    await click('重新识别这一周')
-    expect(host.textContent).toContain('W2 还有 1 个动作没读懂')
-    await click('跳过这几个动作'); await click('跳过这几个动作')
-    expect(button(S.sheetImport.create).disabled).toBe(false)
-    expect(host.textContent).toContain('3 周 · 3 个训练日 · 3 个动作')
-    await click(S.sheetImport.reselect); await click(S.sheetImport.changeSource)
-    await click(S.sheetImport.start)
-    vi.mocked(imports.recognizeImportWeeks).mockResolvedValueOnce({ weeks: [good, { ...good, index: 1, unreadable }, { ...good, index: 2, unreadable }] })
-    await click(S.sheetImport.recognize(3))
-    expect(host.textContent).toContain('W2 还有 1 个动作没读懂')
-    expect(host.textContent).toContain('W3 还有 1 个动作没读懂')
-    expect(button(S.sheetImport.create).disabled).toBe(true)
-  } finally { confirm.mockRestore() }
+  await source(); await click(S.sheetImport.recognize(3))
+  expect(host.querySelectorAll('.import-unreadable')).toHaveLength(2)
+  await click('跳过这几个动作'); await answerPrompt(true)
+  expect(host.textContent).not.toContain('W2 还有 1 个动作没读懂')
+  expect(host.textContent).toContain('W3 还有 1 个动作没读懂')
+  expect(button(S.sheetImport.create).disabled).toBe(true)
+  vi.mocked(imports.recognizeImportWeeks).mockResolvedValueOnce({ weeks: [{ ...good, index: 1, unreadable }] })
+  await click('重新识别这一周')
+  expect(host.textContent).toContain('W2 还有 1 个动作没读懂')
+  await click('跳过这几个动作'); await answerPrompt(true); await click('跳过这几个动作'); await answerPrompt(true)
+  expect(button(S.sheetImport.create).disabled).toBe(false)
+  expect(host.textContent).toContain('3 周 · 3 个训练日 · 3 个动作')
+  await click(S.sheetImport.reselect); await click(S.sheetImport.changeSource)
+  await click(S.sheetImport.start)
+  vi.mocked(imports.recognizeImportWeeks).mockResolvedValueOnce({ weeks: [good, { ...good, index: 1, unreadable }, { ...good, index: 2, unreadable }] })
+  await click(S.sheetImport.recognize(3))
+  expect(host.textContent).toContain('W2 还有 1 个动作没读懂')
+  expect(host.textContent).toContain('W3 还有 1 个动作没读懂')
+  expect(button(S.sheetImport.create).disabled).toBe(true)
 })
 
 it.each([

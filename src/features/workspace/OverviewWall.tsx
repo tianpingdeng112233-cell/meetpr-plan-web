@@ -1,3 +1,4 @@
+import { useCoachToast } from './useCoachToast'
 import { useEffect, useRef, useState } from 'react'
 import type { CoachStudent, PlanResponse } from '../../api/types'
 import { w, wallDate } from '../../i18n/strings-wall'
@@ -58,17 +59,11 @@ export function OverviewWall({
   const [dialog, setDialog] = useState<{ prompt: MeetPrompt; name: string; anchor: HTMLElement } | null>(null)
   const [expanded, setExpanded] = useState('')
   const termAnchor = useRef<HTMLElement | null>(null)
-  const [toast, setToast] = useState('')
+  const [toast, setToast] = useCoachToast(3500)
   useVisiblePolling(async () => {
     const alerts = await getOverviewAlerts()
     setPrompts(alerts?.meet_prompts ?? [])
   }, REQUEST_POLL_INTERVAL_MS)
-  useEffect(() => {
-    if (toast) {
-      const t = setTimeout(() => setToast(''), 3500)
-      return () => clearTimeout(t)
-    }
-  }, [toast])
   const todo = todoModel(
     visible.filter((r) => r.section !== 'ended'),
     stable && !filter ? requests.requests : [],
@@ -422,7 +417,7 @@ export function OverviewWall({
         />
       )}
       {toast && (
-        <div role="status" className="toast on">
+        <div role="status" className="coach-toast toast on">
           {toast}
         </div>
       )}

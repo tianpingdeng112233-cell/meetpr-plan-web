@@ -1,3 +1,4 @@
+import { answerPrompt, promptDialog, promptText } from '../../test/prompt'
 import { setLocale } from '../../i18n/locale'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -92,8 +93,6 @@ describe('CatalogPage', () => {
   it('explains adoption locks when a stale catalog attempts an attribute edit or delete', async () => {
     const update = vi.fn().mockRejectedValue(new ApiException(409, 'EXERCISE_ADOPTED_ATTRIBUTES_LOCKED'))
     const remove = vi.fn().mockRejectedValue(new ApiException(409, 'EXERCISE_ADOPTED'))
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => undefined)
     act(() => root.render(<CatalogPage exerciseList={exercises} catalog={catalog} index={null} currentCoachId="coach-1" onCreateExercise={vi.fn()} onUpdateExercise={update} onDeleteExercise={remove} onUseExercise={vi.fn()}/>))
     const row = [...host.querySelectorAll<HTMLElement>('.catalog-row')].find(row => row.textContent?.includes('史密斯箭步蹲'))!
     act(() => row.click())
@@ -102,7 +101,8 @@ describe('CatalogPage', () => {
     expect(host.querySelector('.catalog-form-error')?.textContent).toBe('已收录为官方动作，只能修改名字')
     clickButton(host, '取消')
     await act(async () => { clickButton(host, '删除动作'); await Promise.resolve() })
-    expect(alert).toHaveBeenCalledWith('已收录为官方动作，不能删除')
+    await answerPrompt(true)
+    expect(promptText()).toBe('已收录为官方动作，不能删除')
   })
 
   it.each(['zh', 'zh-Hant'] as const)('allows only the name to change on an adopted custom exercise and hides delete in %s', async (locale) => {
@@ -294,8 +294,6 @@ describe('CatalogPage', () => {
     const updated = { ...exercises[4], name: '史密斯保加利亚蹲', name_en: 'Smith Bulgarian Split Squat' }
     const onUpdateExercise = vi.fn().mockResolvedValue(updated)
     const onDeleteExercise = vi.fn().mockRejectedValue(new ApiException(409, 'EXERCISE_IN_USE', { plan_count: 2, log_count: 9 }))
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => undefined)
     act(() => root.render(<CatalogPage
       exerciseList={exercises}
       catalog={catalog}
@@ -329,13 +327,17 @@ describe('CatalogPage', () => {
       clickButton(host, '删除动作')
       await Promise.resolve()
     })
+    expect(promptDialog()?.querySelector('.danger')?.textContent).toBe('删除')
+    await answerPrompt(false)
+    expect(onDeleteExercise).not.toHaveBeenCalled()
+    clickButton(host, '删除动作')
+    await answerPrompt(true)
     expect(onDeleteExercise).toHaveBeenCalledWith('custom')
-    expect(alert).toHaveBeenCalledWith('被 2 个计划 / 9 条记录使用，无法删除')
+    expect(promptText()).toBe('被 2 个计划 / 9 条记录使用，无法删除')
   })
 
   it('closes the drawer and toasts after a successful delete', async () => {
     const onDeleteExercise = vi.fn().mockResolvedValue(undefined)
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     act(() => root.render(<CatalogPage
       exerciseList={exercises}
       catalog={catalog}
@@ -354,8 +356,13 @@ describe('CatalogPage', () => {
       clickButton(host, '删除动作')
       await Promise.resolve()
     })
+    expect(promptDialog()?.querySelector('.danger')?.textContent).toBe('删除')
+    await answerPrompt(false)
+    expect(onDeleteExercise).not.toHaveBeenCalled()
+    clickButton(host, '删除动作')
+    await answerPrompt(true)
     expect(onDeleteExercise).toHaveBeenCalledWith('custom')
     expect(host.querySelector('.catalog-drawer')).toBeNull()
-    expect(host.querySelector('.catalog-toast')?.textContent).toContain('已删除「史密斯箭步蹲」')
+    expect(host.querySelector('.coach-toast[role=status]')?.textContent).toBe('已删除「史密斯箭步蹲」')
   })
 })

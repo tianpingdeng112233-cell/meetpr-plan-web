@@ -1,3 +1,4 @@
+import { answerPrompt, promptDialog, promptText } from '../../test/prompt'
 import { openBlockDay } from './blockGridTestUtils'
 import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -274,7 +275,6 @@ describe('exercise history lock UI', () => {
 
   it('published edits never autosave, update directly, and arm the leave guard', async () => {
     vi.useFakeTimers()
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
     const onSave = vi.fn(async (weeks: Week[]) => ({ changedDays: 1, degradedRows: 0, skippedRows: 0, weeks }))
     act(() => root?.render(
       <PlanEditor initialWeeks={[week(1, [row('editable')])]} weeksCount={1}
@@ -295,13 +295,39 @@ describe('exercise history lock UI', () => {
       await Promise.resolve()
       await Promise.resolve()
     })
-    expect(confirm).not.toHaveBeenCalled()
+    expect(promptDialog()).toBeNull()
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(host.textContent).not.toContain('发布给学员')
   })
 
+  it.each(['保存', '发布', '更新'])('waits for one decision before %s even across the autosave delay', async action => {
+    vi.useFakeTimers()
+    const onSave = vi.fn(async (weeks: Week[]) => ({ changedDays: 1, degradedRows: 0, skippedRows: 1, weeks }))
+    const onPublish = vi.fn()
+    act(() => root?.render(<PlanEditor initialWeeks={[week(1, [
+      row('bound'), row('loose', { exerciseId: null, name: '手写动作', ku: false }),
+    ])]} weeksCount={1} studentName="学员" planName="计划" initialPublished={action === '更新'}
+      onSave={onSave} onPublish={onPublish} />))
+    openBlockDay(host)
+    act(() => setInput(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!, '编辑'))
+    const submit = () => {
+      if (action === '保存') window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true, cancelable: true }))
+      else buttonByText(host, action === '更新' ? '更新计划' : '发布给学员').click()
+    }
+    act(() => { submit(); submit() })
+    expect(promptDialog()?.querySelector('.go')?.textContent).toBe(action)
+    await act(async () => vi.advanceTimersByTimeAsync(2000))
+    expect(onSave).not.toHaveBeenCalled()
+    await answerPrompt(false)
+    expect(onSave).not.toHaveBeenCalled()
+    expect(onPublish).not.toHaveBeenCalled()
+    act(() => { submit(); submit() })
+    await answerPrompt(true)
+    expect(onSave).toHaveBeenCalledOnce()
+    expect(onPublish).toHaveBeenCalledTimes(action === '发布' ? 1 : 0)
+  })
+
   it('published update still warns before skipping unbound rows', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false) // cancel: only the message matters
     const onSave = vi.fn(async (weeks: Week[]) => ({ changedDays: 0, degradedRows: 0, skippedRows: 0, weeks }))
     act(() => root?.render(
       <PlanEditor initialWeeks={[week(1, [
@@ -315,7 +341,8 @@ describe('exercise history lock UI', () => {
       buttonByText(host, '更新计划').dispatchEvent(new MouseEvent('click', { bubbles: true }))
       await Promise.resolve()
     })
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('1 行未绑定动作库'))
+    expect(promptText()).toContain('1 行未绑定动作库')
+    await answerPrompt(false)
     expect(onSave).not.toHaveBeenCalled()
   })
 
@@ -325,8 +352,6 @@ describe('exercise history lock UI', () => {
   })
 
   it('keeps published changes unsaved after a scoped 409 instead of showing a false saved state', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
     const merged = [week(1, [row('editable', {
       serverRowId: 'pe', serverSortOrder: 0, hasLogs: true,
       conflictMessage: '学员刚打了卡,该行已锁定并还原',
@@ -346,7 +371,7 @@ describe('exercise history lock UI', () => {
     })
 
     expect(host.textContent).toContain('相关动作已锁定并还原，其余修改仍保留')
-    expect(alert).toHaveBeenCalledWith(expect.stringContaining('学员可能只收到部分修改'))
+    expect(promptText()).toContain('学员可能只收到部分修改')
     expect(host.querySelector('[data-locked="true"]')).not.toBeNull()
     const leave = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(leave)

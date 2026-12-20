@@ -1,3 +1,4 @@
+import { answerPrompt, promptDialog, promptText } from '../../test/prompt'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -119,8 +120,7 @@ it.each(['12-week import', 'published with logs', 'student-added', 'shifted', 'u
   30_000, // The legacy 12-week fixture mounts every edit card; allow slower CI hosts.
 )
 
-it('fills W1D1 through W4 with confirmation and one-step undo', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+it.each([false, true])('fills W1D1 through W4 with confirmation and one-step undo (accept=%s)', async accept => {
   act(() => root.render(<PlanEditor initialWeeks={fixture()} weeksCount={4} studentName="学员" planName="计划" />))
   click(cell(1,0))
   Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => cell(4,0) })
@@ -130,8 +130,9 @@ it('fills W1D1 through W4 with confirmation and one-step undo', async () => {
   })
   expect(host.querySelectorAll('.fill-preview')).toHaveLength(3)
   act(() => window.dispatchEvent(new MouseEvent('mouseup', { clientY: 600 })))
-  expect(confirm).toHaveBeenCalledTimes(1)
-  expect([...cell(4,0).querySelectorAll<HTMLElement>('[data-rowid]')].every(row => !row.dataset.rowid!.startsWith('w4'))).toBe(true)
+  await answerPrompt(accept)
+  const rows = cell(4,0).querySelectorAll('[data-rowid^="w4-"]')
+  expect(rows).toHaveLength(accept ? 0 : 4)
   await key('z',true)
   expect(cell(4,0).querySelector('[data-rowid="w4-0-0"]')).not.toBeNull()
   Reflect.deleteProperty(document, 'elementFromPoint')
@@ -159,9 +160,9 @@ it('box-selects two bricks then appends them to another day with one undo', asyn
 })
 
 it('retains every Dx slot after clearing a draft and allows rebuilding its final day', async () => {
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   act(() => root.render(<PlanEditor initialWeeks={fixture()} weeksCount={4} studentName="学员" planName="计划" planStartDate="2026-10-19" />))
   click(cell(1,0)); click(cell(4,3), { shiftKey: true }); await key('Delete')
+  await answerPrompt(true)
   expect(host.querySelectorAll('.block-column')).toHaveLength(4)
   click(cell(4,3))
   click(cell(4,3).querySelector('[data-add-tier="main"]')!)
@@ -535,15 +536,15 @@ it('opens the newly inserted empty card for editing only when clicked', () => {
 })
 
 it('confirms whole-day deletion, renumbers, collapses the extra column, and restores it with undo', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
   act(() => root.render(<PlanEditor initialWeeks={fixture()} weeksCount={4} studentName="学员" planName="计划" planStartDate="2026-10-19" />))
   click(host.querySelector('[data-insert-week="2"][data-insert-before="2"] button')!)
   click(host.querySelector('[data-insert-date="2026-10-29"]')!)
   await key('Escape'); click(cell(2,2)); await key('Delete')
-  expect(confirm).toHaveBeenLastCalledWith('删除 W2 · D3（周四 10/29）及其中 0 个动作？')
+  expect(promptText()).toBe('删除 W2 · D3（周四 10/29）及其中 0 个动作？')
+  await answerPrompt(false)
   expect(host.querySelectorAll('.block-column')).toHaveLength(5)
-  confirm.mockReturnValue(true)
   await key('Delete')
+  await answerPrompt(true)
   expect(host.querySelectorAll('.block-column')).toHaveLength(4)
   expect(cell(2,2).querySelector('.block-date')?.textContent).toBe('D3 · 10/30')
   await key('z', true)
@@ -647,7 +648,6 @@ it('retains all pending insertion removals across consecutive undo and redo befo
 })
 
 it('disables whole-day deletion with logs but keeps clear-day and brick deletion separate', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
   const weeks = fixture()
   weeks[0].days[0].rows[0].hasLogs = true
   act(() => root.render(<PlanEditor initialWeeks={weeks} weeksCount={4} studentName="学员" planName="计划" planStartDate="2026-10-19" />))
@@ -657,7 +657,7 @@ it('disables whole-day deletion with logs but keeps clear-day and brick deletion
   expect(remove.disabled).toBe(true)
   expect(remove.title).toBe('已有打卡记录，不能删除')
   click(cell(1,0)); await key('Delete')
-  expect(confirm).not.toHaveBeenCalled()
+  expect(promptDialog()).toBeNull()
   expect(cell(1,0).querySelectorAll('.exrow')).toHaveLength(4)
   await key('Escape')
   click(cell(2,0).querySelector('[data-rowid="w2-0-1"]')!)
@@ -755,7 +755,6 @@ it('centers SVG plus signs in insertion buttons and empty cells', () => {
 
 it('labels insertion, weekday columns, delete confirmation and locked deletion in English', async () => {
   setLocale('en')
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
   act(() => root.render(<PlanEditor initialWeeks={fixture()} weeksCount={4} studentName="Student" planName="Block" planStartDate="2026-10-19" />))
   click(host.querySelector('[data-insert-week="2"][data-insert-before="2"] [aria-label="Insert training day"]')!)
   click(host.querySelector('[data-insert-date="2026-10-29"]')!)
@@ -763,14 +762,14 @@ it('labels insertion, weekday columns, delete confirmation and locked deletion i
   await key('Escape')
   act(() => cell(2,2).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })))
   click([...host.querySelectorAll('[role="menuitem"]')].find(el => el.textContent === 'Delete day')!)
-  expect(confirm).toHaveBeenCalledWith('Delete W2 · D3 (Thu Oct 29) and its 0 exercises?')
+  expect(promptText()).toBe('Delete W2 · D3 (Thu Oct 29) and its 0 exercises?')
+  await answerPrompt(true)
   expect(host.querySelectorAll('.block-column')).toHaveLength(4)
 })
 
 it.each(['insert','delete'])('keeps published %s local until Update plan and reopens the saved structure', async action => {
   vi.useFakeTimers()
   try {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     let saved = fixture()
     const onSave = vi.fn(async (weeks: Week[]) => {
       saved = structuredClone(weeks)
@@ -785,6 +784,7 @@ it.each(['insert','delete'])('keeps published %s local until Update plan and reo
       if (action === 'insert') await key('v', true)
     } else {
       click(cell(2,1)); await key('Delete')
+      await answerPrompt(true)
     }
     await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
     expect(host.querySelector('.block-topbar')?.textContent).toContain('有未推送修改')
@@ -804,7 +804,6 @@ it.each(['insert','delete'])('keeps published %s local until Update plan and reo
 it('autosaves a draft empty-day insertion and deletion through the existing save callback', async () => {
   vi.useFakeTimers()
   try {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const onSave = vi.fn(async (weeks: Week[]) => ({ changedDays: 1, skippedRows: 0, degradedRows: 0, weeks: structuredClone(weeks) }))
     act(() => root.render(<PlanEditor initialWeeks={fixture()} weeksCount={4} studentName="学员" planName="计划" planStartDate="2026-10-19" onSave={onSave} />))
     click(host.querySelector('[data-insert-week="2"][data-insert-before="2"] button')!)
@@ -813,6 +812,7 @@ it('autosaves a draft empty-day insertion and deletion through the existing save
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(onSave.mock.calls[0][0][1].days[3]).toMatchObject({ rest: false, rows: [] })
     await key('Delete')
+    await answerPrompt(true)
     await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
     expect(onSave).toHaveBeenCalledTimes(2)
     expect(onSave.mock.calls[1][0][1].days[3]).toMatchObject({ rest: true, rows: [] })
@@ -825,8 +825,6 @@ it.each([[false, 'zh'], [true, 'zh'], [false, 'en'], [true, 'en']] as const)('de
   vi.useFakeTimers()
   try {
     setLocale(locale)
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const onSave = vi.fn(async (weeks: Week[]) => ({ changedDays: 1, skippedRows: 0, degradedRows: 0, weeks: structuredClone(weeks) }))
     const onPublish = vi.fn().mockResolvedValue(undefined)
     act(() => root.render(<PlanEditor initialWeeks={fixture()} weeksCount={4} studentName="学员" planName="计划" planStartDate="2026-10-19" initialPublished={published} onSave={onSave} onPublish={onPublish} />))
@@ -835,7 +833,7 @@ it.each([[false, 'zh'], [true, 'zh'], [false, 'en'], [true, 'en']] as const)('de
       click(host.querySelector(`[data-insert-date="2026-${week === 2 ? '10-29' : '11-05'}"]`)!)
     }
     await act(async () => { click(host.querySelector('.block-primary')!) })
-    expect(alert).not.toHaveBeenCalled()
+    expect(promptDialog()).toBeNull()
     expect(onSave).toHaveBeenCalledOnce()
     expect(onPublish).toHaveBeenCalledTimes(published ? 0 : 1)
     expect(onSave.mock.lastCall![0][1].days[3]).toMatchObject({ rest: false, rows: [] })
@@ -849,12 +847,10 @@ it.each([false, true])('requires at least one scheduled session even when a rest
     if (day.dow === 0) Object.assign(day, { dayType: 'rest', rest: true })
     else Object.assign(day, { dayType: 'training', rest: false, rows: [] })
   }
-  const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   const onPublish = vi.fn(), onSave = vi.fn()
   await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="学员" planName="计划" initialPublished={published} onSave={onSave} onPublish={onPublish} />))
   await act(async () => { click(host.querySelector('.block-primary')!) })
-  expect(alert).toHaveBeenCalledWith('请至少为一个训练日排好动作和组数，再提交给学员。')
+  expect(promptText()).toBe('请至少为一个训练日排好动作和组数，再提交给学员。')
   expect(onPublish).not.toHaveBeenCalled()
   expect(onSave).not.toHaveBeenCalled()
 })
@@ -862,7 +858,6 @@ it.each([false, true])('requires at least one scheduled session even when a rest
 it.each(['Delete', 'menu'])('passes only explicitly deleted server IDs to saving, with undo/redo (%s)', async gesture => {
   vi.useFakeTimers()
   try {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const weeks = fixture()
     weeks[1].days[3] = { ...weeks[1].days[3], rest: false, serverDayId: 'empty-server' }
     const onSave = vi.fn(async (weeks: Week[], _start?: string | null, _past?: boolean, _progress?: unknown, _deleted?: readonly string[]) => ({ changedDays: 1, skippedRows: 0, degradedRows: 0, weeks: structuredClone(weeks) }))
@@ -873,6 +868,7 @@ it.each(['Delete', 'menu'])('passes only explicitly deleted server IDs to saving
       act(() => empty.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })))
       click([...host.querySelectorAll('[role="menuitem"]')].find(button => button.textContent === '删除这天')!)
     }
+    await answerPrompt(true)
     await key('z', true)
     await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
     expect(onSave.mock.calls[0][4]).toEqual([])
@@ -885,7 +881,6 @@ it.each(['Delete', 'menu'])('passes only explicitly deleted server IDs to saving
 it('keeps explicit deletion intent through save, undo/save with a new server ID, and redo/save', async () => {
   vi.useFakeTimers()
   try {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const weeks = fixture()
     weeks[1].days[3] = { ...weeks[1].days[3], rest: false, serverDayId: 'empty-server' }
     const onSave = vi.fn(async (weeks: Week[], _start?: string | null, _past?: boolean, _progress?: unknown, _deleted?: readonly string[]) => {
@@ -896,6 +891,7 @@ it('keeps explicit deletion intent through save, undo/save with a new server ID,
     act(() => root.render(<PlanEditor initialWeeks={weeks} weeksCount={4} studentName="学员" planName="计划" planStartDate="2026-10-19" onSave={onSave} />))
     click(host.querySelector('[data-block-week="2"][data-dow="3"]')!)
     await key('Delete')
+    await answerPrompt(true)
     await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
     expect(onSave.mock.calls[0][4]).toEqual(['empty-server'])
     for (let cycle = 0; cycle < 2; cycle++) {
@@ -909,10 +905,39 @@ it('keeps explicit deletion intent through save, undo/save with a new server ID,
   } finally { vi.useRealTimers() }
 })
 
-it.each(['Delete', 'undo'])('binds a new server ID to an explicit %s made while the empty-day autosave is in flight', async gesture => {
+it.each([true, false])('deletes a new explicit rest day when its save returns before confirmation=%s', async saveFirst => {
   vi.useFakeTimers()
   try {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const weeks = fixture(1)
+    weeks[0].days[2].rows = []
+    let finish!: () => void
+    const onSave = vi.fn(async (snapshot: Week[], _start?: string | null, _past?: boolean, _progress?: unknown, _deleted?: readonly string[]) => {
+      const saved = structuredClone(snapshot)
+      if (onSave.mock.calls.length === 1) {
+        saved[0].days[2].serverDayId = 'rest-id'
+        await new Promise<void>(resolve => { finish = resolve })
+      }
+      return { changedDays: 1, skippedRows: 0, degradedRows: 0, weeks: saved }
+    })
+    act(() => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="学员" planName="计划"
+      planStartDate="2026-10-19" restDaysEnabled onSave={onSave} />))
+    act(() => cell(1, 2).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })))
+    click([...host.querySelectorAll('[role="menuitem"]')].find(button => button.textContent === '设为休息日')!)
+    await act(async () => vi.advanceTimersByTimeAsync(1600))
+    expect(onSave.mock.calls[0][0][0].days[2].dayType).toBe('rest')
+    click(cell(1, 2))
+    await key('Delete')
+    if (saveFirst) await act(async () => finish())
+    await answerPrompt(true)
+    if (!saveFirst) await act(async () => finish())
+    await act(async () => vi.advanceTimersByTimeAsync(1600))
+    expect(onSave.mock.calls[1]?.[4]).toEqual(['rest-id'])
+  } finally { vi.useRealTimers() }
+})
+
+it.each(['Delete', 'undo', 'delayed Delete', 'delayed week copy'])('binds a new server ID to an explicit %s made while the empty-day autosave is in flight', async gesture => {
+  vi.useFakeTimers()
+  try {
     let finish!: (value: { changedDays: number; skippedRows: number; degradedRows: number; weeks: Week[] }) => void
     const onSave = vi.fn(async (weeks: Week[], _start?: string | null, _past?: boolean, _progress?: unknown, _deleted?: readonly string[]) => {
       if (onSave.mock.calls.length === 1) return new Promise<{ changedDays: number; skippedRows: number; degradedRows: number; weeks: Week[] }>(resolve => { finish = resolve })
@@ -923,11 +948,22 @@ it.each(['Delete', 'undo'])('binds a new server ID to an explicit %s made while 
     click(host.querySelector('[data-insert-date="2026-10-29"]')!)
     await act(async () => { await vi.advanceTimersByTimeAsync(1600) })
     expect(onSave).toHaveBeenCalledTimes(1)
-    if (gesture === 'Delete') await key('Delete')
-    else { await key('Escape'); await key('z', true) }
+    if (gesture === 'undo') { await key('Escape'); await key('z', true) }
+    else if (gesture === 'delayed week copy') {
+      const header = host.querySelector<HTMLElement>('[data-wnum="1"] .block-week-label')!
+      act(() => header.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
+      click(header.querySelector('[aria-label="复制到下一周"]')!)
+    } else {
+      await key('Delete')
+      if (gesture === 'Delete') await answerPrompt(true)
+    }
     const saved = structuredClone(onSave.mock.calls[0][0])
     saved[1].days[3].serverDayId = 'new-empty-id'
     await act(async () => { finish({ changedDays: 1, skippedRows: 0, degradedRows: 0, weeks: saved }); await vi.advanceTimersByTimeAsync(4000) })
+    if (gesture.startsWith('delayed')) {
+      await answerPrompt(true)
+      await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
+    }
     expect(onSave.mock.calls[1][4]).toEqual(['new-empty-id'])
     expect(host.querySelector('[data-block-week="2"][data-dow="3"]')).toBeNull()
   } finally { vi.useRealTimers() }
@@ -936,7 +972,6 @@ it.each(['Delete', 'undo'])('binds a new server ID to an explicit %s made while 
 it.each(['replacement-empty', 'old-empty'])('does not transfer an old Delete action to a newly inserted empty day at the same date (%s)', async savedId => {
   vi.useFakeTimers()
   try {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const weeks = fixture()
     weeks[1].days[3] = { ...weeks[1].days[3], rest: false, serverDayId: 'old-empty' }
     const onSave = vi.fn(async (weeks: Week[], _start?: string | null, _past?: boolean, _progress?: unknown, _deleted?: readonly string[]) => {
@@ -947,6 +982,7 @@ it.each(['replacement-empty', 'old-empty'])('does not transfer an old Delete act
     act(() => root.render(<PlanEditor initialWeeks={weeks} weeksCount={4} studentName="学员" planName="计划" planStartDate="2026-10-19" onSave={onSave} />))
     click(host.querySelector('[data-block-week="2"][data-dow="3"]')!)
     await key('Delete')
+    await answerPrompt(true)
     click(host.querySelector('[data-insert-week="2"][data-insert-before="2"] button')!)
     click(host.querySelector('[data-insert-date="2026-10-29"]')!)
     await act(async () => { await vi.advanceTimersByTimeAsync(4000) })

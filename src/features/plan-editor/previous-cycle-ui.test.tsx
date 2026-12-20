@@ -1,3 +1,4 @@
+import { answerPrompt, promptDialog } from '../../test/prompt'
 const measured = vi.hoisted(() => vi.fn())
 vi.mock('../../analytics/coach', () => ({ captureCoach: () => ({ track: measured, id: () => 'operation' }) }))
 
@@ -90,7 +91,6 @@ it.each(['row', 'day'] as const)('030 copies previous %s into current through ex
   old.weeks[4].days[0].rows = [blockRow('source', { name: '上一周期动作', serverRowId: 'server-old', hasLogs: true,
     note: '保持节奏', opaqueSets: [{ set_number: 1, target_reps: 3, target_reps_max: null, intensity_mode: 'weight', target_value: '120', set_type: 'working', rest_seconds: 180, coach_note: '组备注' }] })]
   const onSave = vi.fn(async (weeks: import('./types').Week[]) => ({ weeks, changedDays: 1, degradedRows: 0, skippedRows: 0 }))
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   measured.mockClear()
   render({ previousCycle: old, onSave, currentPlanId: 'target' })
   click(zone().querySelector(kind === 'row' ? '[data-rowid="source"]' : '[data-block-week="5"][data-dow="0"]')!)
@@ -136,7 +136,6 @@ it('030 rejects cross-block brick dragging and fill while allowing fill within c
   const old = previous(), current = blockWeeks([[0], [0]], 2)
   // Deliberately reuse local row IDs and week numbers across blocks.
   const onSave = vi.fn(async (weeks: import('./types').Week[]) => ({ weeks, changedDays: 1, degradedRows: 0, skippedRows: 0 }))
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   render({ previousCycle: old, initialWeeks: current, weeksCount: 2, onSave })
   click(button('展开整份'))
   const oldBrick = zone().querySelector<HTMLElement>('[data-rowid="w1-0-1"]') ?? zone().querySelector<HTMLElement>('[data-rowid="w1-0-0"]')!
@@ -164,6 +163,7 @@ it('030 rejects cross-block brick dragging and fill while allowing fill within c
   expect(zone().querySelector('.block-fill-handle')).toBeNull()
   hit = host.querySelector('[data-current-cycle] [data-block-week="2"][data-dow="0"]')!
   fill()
+  await answerPrompt(true)
   await blockKey('s', { metaKey: true })
   expect(onSave.mock.lastCall![0][1].days[0].rows[0].name).toBe('w1-0-0')
   Reflect.deleteProperty(document, 'elementFromPoint'); Reflect.deleteProperty(document, 'elementsFromPoint')
@@ -228,7 +228,6 @@ it('030-B edits previous W5 independently and submits every previous week from i
   const savePrevious = vi.fn(async (weeks: import('./types').Week[]) => ({ weeks, changedDays: 1, degradedRows: 0, skippedRows: 0 }))
   const saveCurrent = vi.fn()
   const old = { ...previous(), onSave: savePrevious }
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   render({ previousCycle: old, onSave: saveCurrent })
   const top = host.querySelector('.block-topbar')!
   const before = top.textContent
@@ -265,7 +264,6 @@ function editWeight(area: HTMLElement, week: number, value: string) {
 it('030-B undo and redo follow the active cycle while Cmd S always saves current', async () => {
   const currentSave = vi.fn(async (weeks: import('./types').Week[]) => ({ weeks, changedDays: 1, degradedRows: 0, skippedRows: 0 }))
   const oldSave = vi.fn(async (weeks: import('./types').Week[]) => ({ weeks, changedDays: 1, degradedRows: 0, skippedRows: 0 }))
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   render({ onSave: currentSave, previousCycle: { ...previous(), onSave: oldSave } })
   const current = host.querySelector<HTMLElement>('[data-current-cycle]')!
   editWeight(current, 1, '145')
@@ -284,7 +282,6 @@ it.each([false, true])('030-B confirms current-only delivery with a dirty previo
   const saveCurrent = vi.fn(async (weeks: import('./types').Week[]) => ({ weeks, changedDays: 1, degradedRows: 0, skippedRows: 0 }))
   const savePrevious = vi.fn()
   const onPublish = vi.fn().mockResolvedValue(undefined)
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   render({ initialPublished: published, onSave: saveCurrent, onPublish, previousCycle: { ...previous(), onSave: savePrevious } })
   editWeight(zone(), 5, '135')
   const status = host.querySelector('[data-testid="plan-save-status"]')!.textContent
@@ -325,7 +322,6 @@ it.each(['row', 'day'] as const)('030-B copies current %s back into previous wit
   const save = vi.fn(async (weeks: import('./types').Week[]) => ({ weeks, changedDays: 1, degradedRows: 0, skippedRows: 0 }))
   const current = blockWeeks([[0]])
   current[0].days[0].rows = [blockRow('from-current', { boxes: [{ val: '145', empty: false }] })]
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   render({ initialWeeks: current, weeksCount: 1, previousCycle: { ...previous(), onSave: save } })
   click(host.querySelector(`[data-current-cycle] ${kind === 'row' ? '[data-rowid]' : '[data-block-week="1"][data-dow="0"]'}`)!)
   await blockKey('c', { metaKey: true })
@@ -376,7 +372,6 @@ it('030-C rejects cross-cycle movement, preserves source during cross-fill, and 
   old.weeks = blockWeeks(Array.from({ length: 5 }, () => [0]), 2)
   old.weeks[3].days[0].rows[0].hasLogs = true
   const save = vi.fn(async (weeks: import('./types').Week[]) => ({ weeks, changedDays: 1, degradedRows: 0, skippedRows: 0 }))
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   render({ previousCycle: { ...old, onSave: save } })
   expect(zone().querySelector('[data-block-week="4"] [data-rowid]')?.getAttribute('data-drag-disabled')).toBe('true')
   click(button('展开整份'))
@@ -397,9 +392,11 @@ it('030-C rejects cross-cycle movement, preserves source during cross-fill, and 
     act(() => window.dispatchEvent(new MouseEvent('mouseup', { clientY: 30 })))
   }
   fill()
+  await answerPrompt(true)
   expect(button('更新上一周期')).toBeUndefined()
   hit = zone().querySelector('[data-block-week="5"][data-dow="0"]')!
   fill()
+  await answerPrompt(true)
   await act(async () => { click(button('更新上一周期')); await Promise.resolve() })
   expect(save.mock.calls[0][0]).toHaveLength(5)
   expect(save.mock.calls[0][0][4].days[0].rows[0].name).toBe('w1-0-0')
@@ -412,7 +409,6 @@ it('030-B keeps previous submit disabled until current publication has finished'
   let finish!: () => void
   const publish = vi.fn(() => new Promise<void>(resolve => { finish = resolve }))
   const save = vi.fn(async (weeks: import('./types').Week[]) => ({ weeks, changedDays: 1, degradedRows: 0, skippedRows: 0 }))
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   render({ onSave: save, onPublish: publish, previousCycle: { ...previous(), onSave: save } })
   editWeight(zone(), 5, '135')
   click(host.querySelector('.block-topbar .block-primary')!)
@@ -431,7 +427,6 @@ it.each(['by-week', 'by-day'] as const)('030-C fills current W1 through the drop
   const original = structuredClone(old.weeks)
   const onSave = vi.fn(async (weeks: import('./types').Week[]) => ({ weeks, changedDays: 1, degradedRows: 0, skippedRows: 0 }))
   const oldSave = vi.fn()
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   measured.mockClear()
   render({ currentPlanId: 'target', previousCycle: { ...old, onSave: oldSave }, onSave })
   if (layout === 'by-day') click(host.querySelector('[aria-label="按天排"]')!)
@@ -445,6 +440,7 @@ it.each(['by-week', 'by-day'] as const)('030-C fills current W1 through the drop
   expect(current.querySelector('.block-fill-ghost')?.textContent).toContain('跨周期处方')
   expect(zone().querySelector('.fill-preview')).toBeNull()
   act(() => window.dispatchEvent(new MouseEvent('mouseup', { clientY: 30 })))
+  await answerPrompt(true)
   expect(measured).toHaveBeenCalledWith('plan_start', 'click', expect.objectContaining({source:'copy'}))
   expect(current.querySelector('[data-block-week="1"][data-dow="0"]')!.textContent).toContain('跨周期处方')
   expect(current.querySelector('[data-block-week="2"][data-dow="0"]')!.textContent).toContain('跨周期处方')
@@ -472,7 +468,6 @@ it.each(['published', 'completed', 'paused'] as const)('030-C copies the latest 
   const old = previous(); old.plan.status = status
   const save = vi.fn(async (weeks: import('./types').Week[]) => ({ weeks, changedDays: 1, degradedRows: 0, skippedRows: 0 }))
   const oldSave = vi.fn()
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   render({ previousCycle: { ...old, onSave: oldSave }, onSave: save })
   if (status === 'published') editWeight(zone(), 5, '147.5')
   click(zone().querySelector('[data-block-week="5"][data-dow="0"]')!); await blockKey('Escape')
@@ -481,6 +476,7 @@ it.each(['published', 'completed', 'paused'] as const)('030-C copies the latest 
   act(() => zone().querySelector('.block-fill-handle')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })))
   act(() => window.dispatchEvent(new MouseEvent('mousemove', { buttons: 1 })))
   act(() => window.dispatchEvent(new MouseEvent('mouseup')))
+  await answerPrompt(true)
   await blockKey('s', { metaKey: true })
   expect(save.mock.lastCall![0][0].days[0].rows[0].boxes[0].val).toBe(status === 'published' ? '147.5' : '120')
   expect(oldSave).not.toHaveBeenCalled()
@@ -489,7 +485,6 @@ it.each(['published', 'completed', 'paused'] as const)('030-C copies the latest 
 
 it.each(['reject-overwrite', 'escape', 'blur', 'outside', 'layout', 'unmount'] as const)('030-C cancels without modifying either cycle: %s', async action => {
   const save = vi.fn(async (weeks: import('./types').Week[]) => ({ weeks, changedDays: 1, degradedRows: 0, skippedRows: 0 }))
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
   render({ onSave: save })
   click(zone().querySelector('[data-block-week="5"][data-dow="0"]')!); await blockKey('Escape')
   const current = host.querySelector<HTMLElement>('[data-current-cycle]')!
@@ -505,7 +500,8 @@ it.each(['reject-overwrite', 'escape', 'blur', 'outside', 'layout', 'unmount'] a
   if (action === 'unmount') render({ onSave: save }, 'replacement')
   act(() => window.dispatchEvent(new MouseEvent('mouseup')))
   expect(host.querySelector('.fill-preview')).toBeNull()
-  expect(confirm).toHaveBeenCalledTimes(action === 'reject-overwrite' ? 1 : 0)
+  if (action === 'reject-overwrite') await answerPrompt(false)
+  else expect(promptDialog()).toBeNull()
   await blockKey('s', { metaKey: true })
   expect(save.mock.lastCall![0][0].days[0].rows[0].name).toBe('w1-0-0')
   expect(button('更新上一周期')).toBeUndefined()
@@ -521,7 +517,6 @@ it('030-C targets the hovered column, skips logged days and preserves target dat
   current[1].days[2].completedAt = '2026-11-24T10:00:00Z'
   current[2].days[2].serverDayId = 'target-day'
   const save = vi.fn(async (weeks: import('./types').Week[]) => ({ weeks, changedDays: 1, degradedRows: 0, skippedRows: 0 }))
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   render({ previousCycle: old, initialWeeks: current, weeksCount: 3, onSave: save })
   click(zone().querySelector('[data-block-week="5"][data-dow="0"]')!); await blockKey('Escape')
   const target = host.querySelector('[data-current-cycle] [data-block-week="3"][data-dow="2"]')!
@@ -531,6 +526,7 @@ it('030-C targets the hovered column, skips logged days and preserves target dat
   act(() => window.dispatchEvent(new MouseEvent('mousemove', { buttons: 1 })))
   expect(host.querySelectorAll('.fill-preview')).toHaveLength(1)
   act(() => window.dispatchEvent(new MouseEvent('mouseup')))
+  await answerPrompt(true)
   await blockKey('s', { metaKey: true })
   const saved = save.mock.lastCall![0]
   expect(saved[0].days[2]).toEqual(current[0].days[2])
@@ -567,7 +563,6 @@ it.each([true, false])('030-C copies an explicit=%s rest day without changing pr
   old.weeks[3].days[0] = { ...old.weeks[3].days[0], dayType: explicit ? 'rest' : undefined, rest: true, rows: [] }
   const save = vi.fn(async (weeks: import('./types').Week[]) => ({ weeks, changedDays: 1, degradedRows: 0, skippedRows: 0 }))
   const oldSave = vi.fn(async (weeks: import('./types').Week[]) => ({ weeks, changedDays: 1, degradedRows: 0, skippedRows: 0 }))
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   render({ previousCycle: { ...old, restDaysEnabled: true, onSave: oldSave }, restDaysEnabled: true, onSave: save })
   click(zone().querySelector('[data-block-week="4"][data-dow="0"]')!); await blockKey('Escape')
   let target: Element = host.querySelector('[data-current-cycle] [data-block-week="1"][data-dow="0"]')!
@@ -576,6 +571,7 @@ it.each([true, false])('030-C copies an explicit=%s rest day without changing pr
   const move = () => act(() => window.dispatchEvent(new MouseEvent('mousemove', { buttons: 1 })))
   start(); move()
   act(() => window.dispatchEvent(new MouseEvent('mouseup')))
+  await answerPrompt(true)
   await blockKey('s', { metaKey: true })
   expect(save.mock.lastCall![0][0].days[0]).toMatchObject({ dayType: explicit ? 'rest' : undefined, rest: true, rows: [] })
   expect(button('更新上一周期')).toBeUndefined()
@@ -586,6 +582,7 @@ it.each([true, false])('030-C copies an explicit=%s rest day without changing pr
   expect(host.querySelector('[data-current-cycle] .fill-preview')).toBeNull()
   expect(zone().querySelector('.fill-preview')).not.toBeNull()
   act(() => window.dispatchEvent(new MouseEvent('mouseup')))
+  await answerPrompt(true)
   await act(async () => { click(button('更新上一周期')); await Promise.resolve() })
   if (explicit) expect(oldSave.mock.lastCall![0][4].days[0]).toMatchObject({ dayType: 'rest', rest: true, rows: [] })
   Reflect.deleteProperty(document, 'elementFromPoint')

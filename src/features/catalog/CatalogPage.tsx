@@ -1,3 +1,5 @@
+import { usePromptDialog } from '../../components/PromptDialog'
+import { useCoachToast } from '../workspace/useCoachToast'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CreateCustomExerciseInput } from '../../api/exercises'
 import type { Equipment, ExerciseResponse, ExerciseType, LiftFamily, MovementPattern, MuscleGroup } from '../../api/types'
@@ -54,6 +56,7 @@ export function CatalogPage({
   commandExerciseId,
   onCommandExerciseHandled,
 }: Props) {
+  const { confirm, alert, dialog } = usePromptDialog()
   const [categoriesCollapsed, toggleCategories] = usePersistentCollapse('meetpr:sidebar:catalog')
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<CatalogCategory>('all')
@@ -63,7 +66,7 @@ export function CatalogPage({
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [drawer, setDrawer] = useState<DrawerMode>(null)
   const [createPrefill, setCreatePrefill] = useState('')
-  const [toast, setToast] = useState('')
+  const [toast, setToast] = useCoachToast(2600)
   const [creating, setCreating] = useState(false)
   const mutationBlockedRef = useRef(false)
   mutationBlockedRef.current = creating
@@ -99,11 +102,6 @@ export function CatalogPage({
   const muscleRegions = useMemo(() => availableMuscleRegions(exerciseList), [exerciseList])
   const selected = selectedId ? exerciseList.find((exercise) => exercise.id === selectedId) ?? null : null
 
-  useEffect(() => {
-    if (!toast) return
-    const id = window.setTimeout(() => setToast(''), 2600)
-    return () => window.clearTimeout(id)
-  }, [toast])
 
   useGlobalKeyboardHandler(({ event }) => {
     if (!drawer || creating || event.key !== 'Escape') return false
@@ -185,6 +183,7 @@ export function CatalogPage({
   const accessoryRows = rows.filter((exercise) => exercise.exercise_type === 'accessory')
 
   return <main className="data-page catalog-page">
+    {dialog}
     <div className="catalog-body">
       <aside className={`catalog-categories${categoriesCollapsed ? ' collapsed' : ''}`} aria-label={S.catalog.exerciseCategories}>
         <header className="catalog-categories-head">
@@ -299,7 +298,7 @@ export function CatalogPage({
       onUse={() => onUseExercise(selected)}
       onEdit={() => setDrawer('edit')}
       onDelete={async () => {
-        if (!window.confirm(S.catalog.deleteConfirm(displayName(selected)))) return
+        if (!await confirm(S.catalog.deleteConfirm(displayName(selected)), S.common.delete, { danger: true })) return
         setCreating(true)
         try {
           await onDeleteExercise(selected.id)
@@ -310,11 +309,11 @@ export function CatalogPage({
           if (caught instanceof ApiException && caught.code === 'EXERCISE_IN_USE') {
             const planCount = typeof caught.details.plan_count === 'number' ? caught.details.plan_count : 0
             const logCount = typeof caught.details.log_count === 'number' ? caught.details.log_count : 0
-            window.alert(S.catalog.exerciseInUse(planCount, logCount))
+            await alert(S.catalog.exerciseInUse(planCount, logCount))
           } else if (caught instanceof ApiException && caught.code === 'EXERCISE_ADOPTED') {
-            window.alert(S.catalog.adoptedDelete)
+            await alert(S.catalog.adoptedDelete)
           } else {
-            window.alert(S.catalog.deleteFailed)
+            await alert(S.catalog.deleteFailed)
           }
         } finally {
           setCreating(false)
@@ -370,7 +369,7 @@ export function CatalogPage({
         }
       }}
     />}
-    {toast && <div className="catalog-toast"><span>✓</span>{toast}</div>}
+    {toast && <div className="coach-toast" role="status">{toast}</div>}
   </main>
 }
 
