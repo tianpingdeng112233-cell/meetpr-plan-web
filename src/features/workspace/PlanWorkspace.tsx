@@ -1894,6 +1894,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       />
     </div>}
     {view === 'tracking' && <TrackingDashboard
+          coachId={me.id}
           loadInvitation={loadOverviewInvitation}
           students={hasActiveStudents ? students : []}
           selectedStudentId={studentId}
