@@ -1,6 +1,6 @@
 import { usePromptDialog } from '../../components/PromptDialog'
 import { useCoachToast } from '../workspace/useCoachToast'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CreateCustomExerciseInput } from '../../api/exercises'
 import type { Equipment, ExerciseResponse, ExerciseType, LiftFamily, MovementPattern, MuscleGroup } from '../../api/types'
 import { ExerciseIndex } from '../plan-editor/exerciseIndex'
@@ -42,6 +42,8 @@ interface Props {
   onCommandExerciseHandled?: () => void
 }
 
+const isCustom = (exercise: ExerciseResponse) => exercise.created_by_coach_id != null
+
 type DrawerMode = 'detail' | 'create' | 'edit' | null
 
 export function CatalogPage({
@@ -73,13 +75,12 @@ export function CatalogPage({
 
   useEffect(() => registerReloadBlocker(() => mutationBlockedRef.current), [])
 
-  const isCustom = (exercise: ExerciseResponse) => exercise.created_by_coach_id != null
   const isOwnedCustom = (exercise: ExerciseResponse) => exercise.created_by_coach_id === currentCoachId
-  const displayName = (exercise: ExerciseResponse) => {
+  const displayName = useCallback((exercise: ExerciseResponse) => {
     if (exercise.adopted) return exercise.name
     const entry = catalog?.get(exercise.id)
     return fmt.exerciseName({ name: entry?.name ?? exercise.name, name_en: entry?.nameEn ?? exercise.name_en, custom: isCustom(exercise) })
-  }
+  }, [catalog])
   const trimmedQuery = query.trim()
   const searchIds = useMemo(() => {
     if (!trimmedQuery) return undefined
@@ -122,10 +123,10 @@ export function CatalogPage({
     setCategory(next)
     setQuery('')
   }
-  const openDetail = (exercise: ExerciseResponse) => {
+  const openDetail = useCallback((exercise: ExerciseResponse) => {
     setSelectedId(exercise.id)
     setDrawer('detail')
-  }
+  }, [])
   useEffect(() => {
     if (!commandExerciseId) return
     const exercise = exerciseList.find((item) => item.id === commandExerciseId)
@@ -147,40 +148,18 @@ export function CatalogPage({
     { id: 'accessory', label: S.common.accessory },
   ]
 
-  const renderRow = (exercise: ExerciseResponse) => {
-    const custom = isCustom(exercise)
-    const primaryMuscle = exercise.muscle_groups[0]
-    const open = () => openDetail(exercise)
-    return <div
-      key={exercise.id}
-      className={`roster-row catalog-row${selectedId === exercise.id && drawer === 'detail' ? ' selected' : ''}`}
-      role="row"
-      tabIndex={0}
-      onClick={open}
-      onKeyDown={(event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return
-        event.preventDefault()
-        open()
-      }}
-    >
-      <div className="catalog-name-cell" role="cell">
-        <div className="catalog-name">
-          {displayName(exercise)}
-          {exercise.is_competition_lift && <span className="catalog-competition-badge" title={S.catalog.competitionExercise}>{S.catalog.competitionBadge}</span>}
-          {custom && <span className="catalog-tag mine">{S.catalog.customBadge}</span>}
-        </div>
-        <div className="catalog-name-en">{resolveLocale() !== 'en' ? exercise.name_en || '—' : '—'}</div>
-      </div>
-      <div role="cell"><span className={`catalog-tag ${exercise.exercise_type}`}>{EXERCISE_TYPE_SHORT_LABEL[exercise.exercise_type]}</span></div>
-      <div className="catalog-muted" role="cell">{exercise.equipment.length ? exercise.equipment.map((item) => EQUIPMENT_LABEL[item]).join(' · ') : '—'}</div>
-      <div role="cell">{primaryMuscle
-        ? <span className="catalog-meta-tag primary">{MUSCLE_LABEL[primaryMuscle]}</span>
-        : <span className="catalog-muted">—</span>}</div>
-    </div>
+  const primaryRows = useMemo(() => rows.filter(exercise => exercise.exercise_type !== 'accessory'), [rows])
+  const accessoryRows = useMemo(() => rows.filter(exercise => exercise.exercise_type === 'accessory'), [rows])
+  const renderRows = (items: ExerciseResponse[]) => {
+    const selectedIndex = drawer === 'detail' ? items.findIndex(item => item.id === selectedId) : -1
+    const groups = []
+    for (let start = 0; start < items.length; start += GROUP_SIZE) {
+      groups.push(<CatalogRows key={start} items={items} start={start} locale={resolveLocale()}
+        selectedId={selectedIndex >= start && selectedIndex < start + GROUP_SIZE ? selectedId : null}
+        displayName={displayName} openDetail={openDetail} />)
+    }
+    return groups
   }
-
-  const primaryRows = rows.filter((exercise) => exercise.exercise_type !== 'accessory')
-  const accessoryRows = rows.filter((exercise) => exercise.exercise_type === 'accessory')
 
   return <main className="data-page catalog-page">
     {dialog}
@@ -279,10 +258,10 @@ export function CatalogPage({
                 : S.catalog.emptyCategory}</div>
               : !trimmedQuery && category === 'all'
                 ? <>
-                    {primaryRows.length > 0 && <><GroupRow label={S.catalog.competitionAndVariations} count={primaryRows.length} />{primaryRows.map(renderRow)}</>}
-                    {accessoryRows.length > 0 && <><GroupRow label={S.catalog.accessoryExercises} count={accessoryRows.length} />{accessoryRows.map(renderRow)}</>}
+                    {primaryRows.length > 0 && <><GroupRow label={S.catalog.competitionAndVariations} count={primaryRows.length} />{renderRows(primaryRows)}</>}
+                    {accessoryRows.length > 0 && <><GroupRow label={S.catalog.accessoryExercises} count={accessoryRows.length} />{renderRows(accessoryRows)}</>}
                   </>
-                : rows.map(renderRow)}
+                : renderRows(rows)}
           </div>
         </div>
       </section>
@@ -384,6 +363,55 @@ function CategoryButton({ id, label, count, active, onChoose }: {
     <span>{label}</span><small>{count}</small>
   </button>
 }
+
+// Keep every row in the tab order and browser search, but let the browser
+// defer offscreen layout. The initial height estimate matches .catalog-row.
+const GROUP_SIZE = 32
+const CatalogRows = memo(function CatalogRows({ items, start, locale, selectedId, displayName, openDetail }: {
+  items: ExerciseResponse[]
+  start: number
+  locale: ReturnType<typeof resolveLocale>
+  selectedId: string | null
+  displayName: (exercise: ExerciseResponse) => string
+  openDetail: (exercise: ExerciseResponse) => void
+}) {
+  const renderRow = (exercise: ExerciseResponse) => {
+    const custom = isCustom(exercise)
+    const primaryMuscle = exercise.muscle_groups[0]
+    const open = () => openDetail(exercise)
+    return <div
+      key={exercise.id}
+      className={`roster-row catalog-row${selectedId === exercise.id ? ' selected' : ''}`}
+      role="row"
+      tabIndex={0}
+      onClick={open}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return
+        event.preventDefault()
+        open()
+      }}
+    >
+      <div className="catalog-name-cell" role="cell">
+        <div className="catalog-name">
+          {displayName(exercise)}
+          {exercise.is_competition_lift && <span className="catalog-competition-badge" title={S.catalog.competitionExercise}>{S.catalog.competitionBadge}</span>}
+          {custom && <span className="catalog-tag mine">{S.catalog.customBadge}</span>}
+        </div>
+        <div className="catalog-name-en">{locale !== 'en' ? exercise.name_en || '—' : '—'}</div>
+      </div>
+      <div role="cell"><span className={`catalog-tag ${exercise.exercise_type}`}>{EXERCISE_TYPE_SHORT_LABEL[exercise.exercise_type]}</span></div>
+      <div className="catalog-muted" role="cell">{exercise.equipment.length ? exercise.equipment.map((item) => EQUIPMENT_LABEL[item]).join(' · ') : '—'}</div>
+      <div role="cell">{primaryMuscle
+        ? <span className="catalog-meta-tag primary">{MUSCLE_LABEL[primaryMuscle]}</span>
+        : <span className="catalog-muted">—</span>}</div>
+    </div>
+  }
+
+  const group = items.slice(start, start + GROUP_SIZE)
+  return <div role="presentation" style={{ contentVisibility: 'auto', containIntrinsicBlockSize: `auto ${group.length * 55}px` }}>
+    {group.map(renderRow)}
+  </div>
+})
 
 function GroupRow({ label, count }: { label: string; count: number }) {
   return <div className="catalog-group-row" role="row"><span role="cell">{label} · {count}</span></div>
