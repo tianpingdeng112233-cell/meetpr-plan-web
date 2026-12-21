@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { lookupOrder, type Channel, type Checkout, type Receipt } from '../../api/vip'
+import { lookupOrder, type Checkout, type Receipt } from '../../api/vip'
 
-export function useOrderStatus(order: Checkout | null, channel: Channel, onResult: (r: Receipt) => void) {
+export function useOrderStatus(order: Checkout | null, hasQr: boolean, onResult: (r: Receipt) => void) {
   const [notice, setNotice] = useState('')
   const result = useRef(onResult)
   result.current = onResult
@@ -30,8 +30,13 @@ export function useOrderStatus(order: Checkout | null, channel: Channel, onResul
       try {
         const r = await lookupOrder(order.orderId, active)
         if (!live) return
-        if (r.status !== 'pending' && !(channel === 'wechat' && atDeadline && r.status === 'closed')) {
+        if (r.status !== 'pending') {
           finished = true
+          // A lookup started before expiry can return after the refresh action appears.
+          if (hasQr && r.status === 'closed' && Date.now() >= end) {
+            setNotice('')
+            return
+          }
           result.current(r)
         } else if (active) setNotice('暂未查到付款结果')
       } catch {
@@ -51,6 +56,6 @@ export function useOrderStatus(order: Checkout | null, channel: Channel, onResul
       window.clearTimeout(timer)
       check.current = undefined
     }
-  }, [order, channel])
+  }, [order, hasQr])
   return { notice, refresh: () => void check.current?.(true) }
 }

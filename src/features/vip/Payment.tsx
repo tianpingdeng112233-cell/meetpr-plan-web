@@ -43,7 +43,6 @@ export function Payment({
   tier,
   channel,
   switchChannel,
-  popup,
   session,
   coupon,
   applyCoupon,
@@ -58,7 +57,6 @@ export function Payment({
   coupon: string
   applyCoupon: (value: string) => void
   onReceived: () => void
-  popup: React.MutableRefObject<Window | null>
   onResult: (r: Receipt) => void
 }) {
   const kind = orderKind(e, tier)
@@ -73,7 +71,10 @@ export function Payment({
   const [order, setOrder] = useState<Checkout | null>(null)
   const [error, setError] = useState('')
   const [now, setNow] = useState(Date.now)
-  const { notice, refresh } = useOrderStatus(order, channel, onResult)
+  const alipayQrUrl =
+    channel === 'alipay' && order?.alipayQrUrl?.startsWith('https://') ? order.alipayQrUrl : undefined
+  const hasQr = channel === 'wechat' || !!alipayQrUrl
+  const { notice, refresh } = useOrderStatus(order, hasQr, onResult)
   const revision = useRef(0)
   useEffect(() => {
     const turn = ++revision.current
@@ -122,8 +123,6 @@ export function Payment({
         throw Error('CHANNEL_URL')
       setNow(Date.now())
       setOrder(o)
-      if (channel === 'alipay' && o.alipayPayUrl && popup.current && !popup.current.closed)
-        popup.current.location.replace(o.alipayPayUrl)
     })
     ordering = job.catch(() => {})
     void job.catch((err) => {
@@ -143,7 +142,7 @@ export function Payment({
     return () => {
       revision.current++
     }
-  }, [tier, kind, coupon, channel, attempt, popup, session])
+  }, [tier, kind, coupon, channel, attempt, session])
   const submitCoupon = async () => {
     const code = input.trim().toUpperCase(),
       turn = revision.current
@@ -294,7 +293,9 @@ export function Payment({
               className={c === channel ? 'on' : ''}
               key={c}
               onClick={() => {
-                if (c !== channel) switchChannel(c)
+                if (c === channel) return
+                setOrder(null)
+                switchChannel(c)
               }}
             >
               <ChannelIcon channel={c} />
@@ -308,10 +309,23 @@ export function Payment({
           </p>
         )}
         {!order && !error && !invalid && <p role="status">正在获取付款信息…</p>}
-        {order && channel === 'wechat' && (
+        {order && hasQr && (
           <>
             <div className={'pm-qr' + (seconds === 0 ? ' exp' : '')}>
-              <QrImage value={order.wechatCodeUrl!} label="微信付款二维码" margin={0} />
+              {alipayQrUrl ? (
+                <iframe
+                  src={alipayQrUrl}
+                  title="支付宝付款二维码"
+                  width={200}
+                  height={200}
+                  scrolling="no"
+                  tabIndex={seconds === 0 ? -1 : undefined}
+                  style={{ border: 0 }}
+                  sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+                />
+              ) : (
+                <QrImage value={order.wechatCodeUrl!} label="微信付款二维码" margin={0} />
+              )}
               {seconds === 0 && (
                 <button className="pm-btn sm" onClick={() => retry((n) => n + 1)}>
                   刷新二维码
@@ -321,8 +335,8 @@ export function Payment({
             <p className="pm-qrt">
               {seconds ? (
                 <>
-                  <ChannelIcon channel="wechat" />
-                  微信扫码付款
+                  <ChannelIcon channel={channel} />
+                  {channel === 'wechat' ? '微信扫码付款' : '支付宝扫码付款'}
                 </>
               ) : (
                 '二维码已失效'
@@ -333,9 +347,14 @@ export function Payment({
                 {String(Math.floor(seconds / 60)).padStart(2, '0')}:{String(seconds % 60).padStart(2, '0')} 后失效
               </p>
             )}
+            {alipayQrUrl && seconds > 0 && (
+              <a className="pm-btn ghost sm" href={order.alipayPayUrl} target="_blank" rel="noopener noreferrer">
+                用电脑登录支付宝付款
+              </a>
+            )}
           </>
         )}
-        {order && channel === 'alipay' && (
+        {order && !hasQr && (
           <div className="pm-wait">
             <span className="pm-spin" />
             <p className="pm-qrt">

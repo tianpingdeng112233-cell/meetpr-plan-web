@@ -233,17 +233,9 @@ export function VipDialog({ entitlement: e, initial, gate, onClose, onDone, onPa
     initial === 'upgrade' ? 'pay' : initial,
   )
   const [coupon, applyCoupon] = useState('')
-  const [channel, setChannel] = useState<Channel>('wechat')
+  const [channel, switchChannel] = useState<Channel>('wechat')
   const [receipt, setReceipt] = useState<Receipt | null>(null)
   const session = useRef<CheckoutSession>({ lastId: null, settled: null })
-  const popup = useRef<Window | null>(null)
-  const switchChannel = (c: Channel) => {
-    if (c === 'alipay') {
-      popup.current = window.open('about:blank', '_blank')
-      if (popup.current) popup.current.opener = null
-    }
-    setChannel(c)
-  }
   const kind = orderKind(e, tier)
   const success = receipt?.status === 'paid' && !receipt.needsRefund && !!receipt.until
   const resultTitle =
@@ -314,7 +306,6 @@ export function VipDialog({ entitlement: e, initial, gate, onClose, onDone, onPa
           tier={tier}
           channel={channel}
           switchChannel={switchChannel}
-          popup={popup}
           session={session}
           coupon={coupon}
           applyCoupon={applyCoupon}
@@ -391,13 +382,7 @@ export function VipDialog({ entitlement: e, initial, gate, onClose, onDone, onPa
               >
                 换{channel === 'wechat' ? '支付宝' : '微信'}付款
               </button>
-              <button
-                className="pm-btn"
-                onClick={() => {
-                  switchChannel(channel)
-                  setPage('pay')
-                }}
-              >
+              <button className="pm-btn" onClick={() => setPage('pay')}>
                 重新付款
               </button>
             </div>
