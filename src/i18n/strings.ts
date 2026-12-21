@@ -1,3 +1,4 @@
+import { enWeekdayQuestions, zhWeekdayQuestions } from './strings-weekday-questions'
 import { enImport, zhImport } from './strings-import'
 
 import { traditionalExerciseName } from './exercise-names'
@@ -18,6 +19,7 @@ import { enStates, zhStates } from './strings-states'
 import type { Translations } from './types'
 
 const zh = {
+  weekdayQuestions: zhWeekdayQuestions,
   sheetImport: zhImport,
   block: zhBlock,
   app: zhApp,
@@ -34,6 +36,7 @@ const zh = {
 } as const
 
 const en = {
+  weekdayQuestions: enWeekdayQuestions,
   sheetImport: enImport,
   block: enBlock,
   app: enApp,

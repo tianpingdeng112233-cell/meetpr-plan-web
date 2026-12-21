@@ -29,7 +29,15 @@ export interface AIExercise {
   family_guess: LiftFamily | null
   flags: ('note_fallback' | 'inferred')[]
 }
-export interface AIWeek { unreadable?: UnreadableExercise[]; index: number; start_date: string | null; days: { weekday: number | null; day_index: number; rest: boolean; exercises: AIExercise[] }[] }
+export interface AIDay {
+  weekday: number | null
+  day_index: number
+  rest: boolean
+  exercises: AIExercise[]
+  label?: { cell: SourceCell; text: string }
+  weekday_conflict?: number
+}
+export interface AIWeek { unreadable?: UnreadableExercise[]; index: number; start_date: string | null; days: AIDay[] }
 export interface FailedAIWeek { index: number; error: 'PARSE_FAILED'; reason: ImportFailureReason }
 export type AIWeekResult = AIWeek | FailedAIWeek
 export const getImportStatus = (traineeId: string) => api.get<ImportStatus>(`/coach/plan-imports/status?trainee_id=${encodeURIComponent(traineeId)}`, { retryRateLimit: false })
@@ -41,6 +49,7 @@ export const outlineImport = (input: { trainee_id: string; source: 'file' | 'pas
   }, { retryRateLimit: false })
 export const recognizeImportWeeks = (id: string, input: { weeks: { index: number; cells: SheetCell[] }[]; header_cells: SheetCell[]; header_cells_by_sheet?: Record<string, SheetCell[]> }) =>
   api.post<{ weeks: AIWeekResult[] }>(`/coach/plan-imports/${encodeURIComponent(id)}/weeks`, {
+    partial_weekdays: true,
     weeks: input.weeks.map(({ index, cells }) => ({ index, cells })), header_cells: input.header_cells,
     ...(input.header_cells_by_sheet ? { header_cells_by_sheet: input.header_cells_by_sheet } : {}),
   }, { retryRateLimit: false })
