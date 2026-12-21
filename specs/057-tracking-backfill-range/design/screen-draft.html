@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>追踪页屏幕稿 · 补记进图 + 每卡日期</title>
+<style>
+:root{
+  --txt:#0E1726;--sec:#3F4A5A;--mut:#6B7686;--faint:#98A0AC;
+  --line:#E7EAEE;--line-2:#EDEFF2;--ok:#10715A;--bad:#A81E17;
+  --page-bg:#F6F7F9;--card-bg:#fff;--card-border:#E6E8EC;
+  --card-shadow:0 12px 26px -22px rgba(14,23,38,.35);
+  --brand:#B8892E;
+  --mono:"IBM Plex Mono","Noto Sans SC","PingFang SC",ui-monospace,monospace;
+  --sans:-apple-system,"PingFang SC","Noto Sans SC",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#E9EBEE;font-family:var(--sans);color:var(--txt)}
+.note-bar{max-width:1280px;margin:16px auto 10px;padding:0 4px;display:flex;gap:14px;align-items:baseline;flex-wrap:wrap}
+.note-bar b{font-size:15px}
+.note-bar span{color:var(--mut);font-size:12px}
+.frame{max-width:1280px;margin:0 auto 18px;background:var(--page-bg);border:1px solid #D9DCE1;border-radius:10px;overflow:hidden;display:grid;grid-template-columns:200px 1fr;min-height:900px}
+.top{grid-column:1/-1;height:52px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:16px;padding:0 18px}
+.logo{font-weight:900;font-style:italic;letter-spacing:-.5px;font-size:18px}
+.crumb{font:12px var(--mono);color:var(--mut)}
+.search{flex:0 0 380px;height:30px;border:1px solid var(--line);border-radius:15px;color:var(--faint);font-size:12px;display:flex;align-items:center;padding:0 14px}
+.side{background:#FBFBFC;border-right:1px solid var(--line);padding:14px 8px;font-size:14px}
+.side .lbl{color:var(--faint);font-size:11px;padding:4px 10px 10px}
+.side a{display:flex;justify-content:space-between;padding:9px 10px;border-radius:8px;color:var(--sec);text-decoration:none}
+.side a.on{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.08);color:var(--txt);font-weight:700}
+.side a.on::before{content:"";width:6px;height:6px;border-radius:3px;background:#F5A623;margin:7px 8px 0 0}
+.side a.on span{margin-right:auto}
+.main{min-width:0}
+.page-top{height:48px;padding:0 18px;display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line);background:#fff}
+.page-top .c{font:11px var(--mono);color:var(--mut);letter-spacing:.06em}
+.page-top select{height:30px;border:1px solid var(--line);border-radius:6px;padding:0 10px;font-size:13px;font-weight:600;background:#fff}
+.list{padding:16px;display:grid;gap:12px}
+.card{border:1px solid var(--card-border);box-shadow:var(--card-shadow);border-radius:10px;background:var(--card-bg);overflow:hidden;position:relative}
+.card-head{min-height:49px;padding:9px 12px;border-bottom:1px solid var(--line-2);display:flex;align-items:center;gap:12px}
+.card-head h2{margin:0;font-size:13px;font-weight:700}
+.card-head p{margin:2px 0 0;color:var(--mut);font:10px var(--mono)}
+.range{margin-left:auto;display:flex;align-items:center;gap:6px;font:11px var(--mono);color:var(--faint)}
+.range input{height:26px;width:118px;border:1px solid var(--line);border-radius:6px;padding:0 7px;font:11px var(--mono);color:var(--sec);background:#fff}
+.range input:hover{border-color:#C9CED6}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.fam{padding:10px 12px 6px;border-right:1px solid var(--line-2);min-width:0}
+.fam:last-child{border-right:0}
+.fh{display:flex;align-items:center;gap:6px;font-size:12px}
+.fh i{width:6px;height:6px;border-radius:3px}
+.fh b{margin-left:auto;font:600 12px var(--mono)}
+.fh small{display:block;text-align:right;font:10px var(--mono);color:var(--ok);height:14px}
+svg.chart{width:100%;height:auto;aspect-ratio:300/116;display:block;overflow:visible}
+svg text{fill:var(--faint);font:8px var(--mono)}
+svg text.val{fill:var(--sec);font:600 7.5px var(--mono)}
+svg text.val.b{fill:var(--faint);font-weight:500}
+.gl{stroke:var(--line);stroke-width:1}
+.dist{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.drow{display:grid;grid-template-columns:44px 1fr 34px;align-items:center;gap:8px;font:10px var(--mono);color:var(--mut);margin:7px 0}
+.dbar{height:12px;background:var(--line-2);border-radius:3px;overflow:hidden}
+.dbar>div{height:100%;border-radius:3px}
+.tip{position:absolute;z-index:6;pointer-events:none;background:var(--txt);color:#fff;font:11px var(--mono);padding:5px 8px;border-radius:6px;white-space:nowrap;transform:translate(-50%,-120%)}
+.tip::after{content:"";position:absolute;left:50%;bottom:-4px;margin-left:-4px;border:4px solid transparent;border-bottom:0;border-top-color:var(--txt)}
+/* 稿注:只在稿上,不进界面 */
+.pin{position:absolute;width:20px;height:20px;border-radius:10px;background:#D2382B;color:#fff;font:700 11px var(--sans);display:grid;place-items:center;box-shadow:0 0 0 3px rgba(210,56,43,.18);z-index:5}
+.notes{max-width:1280px;margin:0 auto 40px;background:#fff;border:1px dashed #D2382B;border-radius:10px;padding:14px 18px;font-size:13px;line-height:1.75;color:var(--sec)}
+.notes h3{margin:0 0 6px;font-size:13px;color:#D2382B}
+.notes ol{margin:0;padding-left:20px}
+.more{padding:12px 16px 16px;color:var(--faint);font:11px var(--mono)}
+</style>
+</head>
+<body>
+<div class="note-bar"><b>追踪页 · 屏幕稿 v1</b><span>场景：教练 12/13 前的两个周期全部补记，学员 12/13 起在 App 里实练；今天 12/21，所有卡默认最近 30 天（11/22–12/21）。红色圆点编号是稿注，不进界面。</span></div>
+
+<div class="frame">
+  <div class="top"><span class="logo">MEETPR</span><span class="crumb">COACH / 追踪</span><div class="search">跳转学员、屏幕、动作…</div></div>
+  <nav class="side">
+    <div class="lbl">工作区</div>
+    <a>总览</a><a>计划工作台</a><a>动作库</a><a class="on"><span>追踪</span></a>
+  </nav>
+  <main class="main">
+    <div class="page-top"><span class="c">COACH / 追踪</span><span class="c">学员</span><select><option>学员 A</option></select></div>
+    <div class="list" id="list"></div>
+    <div class="more">强度趋势、次数分布、容量占比、体重 四张卡结构不变，各自右上角同样一对日期框（省略未画）。</div>
+  </main>
+</div>
+
+<div class="notes">
+  <h3>稿注</h3>
+  <ol>
+    <li>页面右上角原来的「近 90 天」删掉，改到每张卡右上角放一对日期框（起始、结束），默认最近 30 天；教练改过后这张卡记住自己的范围，换学员沿用，只存在这台电脑的浏览器里。最早能选到这位教练给该学员的第一条记录。</li>
+    <li>补记的点画成空心、颜色变浅，连到补记点的线段也变浅；学员实练的点保持实心原色。鼠标悬停显示日期、「补记」和数值。原有的「虚线 = 中间隔了无记录周」不变。</li>
+    <li>容量柱：实练部分是原色实心段在下，补记部分是同色浅色段叠在上面；整周只有补记的就只有浅色段。柱顶数字是两段合计。</li>
+    <li>首尾两周按实际日期算：11/16 那周只含 11/22 一天，柱子偏矮是照实。</li>
+    <li>平均 RPE 只算实练的组：只有补记的周没有点，留空。</li>
+    <li>分布类卡片把补记的组照常计入，不区分颜色。</li>
+  </ol>
+</div>
+
+<script>
+const C={squat:'#276FBF',bench:'#18855B',deadlift:'#F5A623'};
+const NAME={squat:'深蹲',bench:'卧推',deadlift:'硬拉'};
+const RANGE=['2026-11-22','2026-12-21'];
+const L=30,R=290,T=16,B=84;
+const light=(hex,a)=>{const n=parseInt(hex.slice(1),16);const r=n>>16,g=n>>8&255,b=n&255;const m=v=>Math.round(v+(255-v)*a);return `rgb(${m(r)},${m(g)},${m(b)})`};
+const day=s=>Date.parse('2026-'+s.replace('/','-').padStart(5,'0').replace(/^(\d)-/,'0$1-'));
+function md(s){const [m,d]=s.split('/');return Date.parse(`2026-${m.padStart(2,'0')}-${d.padStart(2,'0')}`)}
+const X0=md('11/22'),X1=md('12/21');
+const xAt=ms=>L+(ms-X0)/(X1-X0)*(R-L);
+
+// e1RM: [date, value, backfilled?]
+const E1={
+  squat:[['11/22',160.0,1],['11/25',161.5,1],['11/29',162.5,1],['12/2',163.0,1],['12/6',165.0,1],['12/9',165.5,1],['12/13',164.2,0],['12/16',166.8,0],['12/19',168.6,0]],
+  bench:[['11/22',102.5,1],['11/26',103.0,1],['11/29',104.0,1],['12/3',104.5,1],['12/6',105.5,1],['12/10',106.0,1],['12/13',105.1,0],['12/17',107.4,0],['12/20',108.1,0]],
+  deadlift:[['11/24',185.0,1],['12/1',187.5,1],['12/8',190.0,1],['12/15',191.8,0],['12/18',195.2,0]],
+};
+const WEEKS=['11/16','11/23','11/30','12/7','12/14','12/21'];
+// volume tons: [real, backfilled]
+const VOL={
+  squat:[[0,1.9],[0,7.6],[0,8.1],[2.7,5.4],[8.4,0],[0,0]],
+  bench:[[0,1.2],[0,5.0],[0,5.3],[1.8,3.4],[5.6,0],[0,0]],
+  deadlift:[[0,0],[0,1.6],[0,1.7],[0,1.4],[1.9,0],[0,0]],
+};
+// avg RPE: null = only backfilled sets that week
+const RPE={
+  squat:[null,null,null,8.0,8.3,null],
+  bench:[null,null,null,7.8,8.2,null],
+  deadlift:[null,null,null,null,8.5,null],
+};
+const DIST={ // intensity share (%), includes backfilled
+  squat:[['<70%',22],['70–80%',41],['80–90%',29],['≥90%',8]],
+  bench:[['<70%',18],['70–80%',44],['80–90%',30],['≥90%',8]],
+  deadlift:[['<70%',30],['70–80%',38],['80–90%',25],['≥90%',7]],
+};
+
+function rangeBox(){return `<div class="range"><input type="date" value="${RANGE[0]}">–<input type="date" value="${RANGE[1]}"></div>`}
+function card(title,sub,body,id){return `<section class="card" id="${id}"><div class="card-head"><div><h2>${title}</h2><p>${sub}</p></div>${rangeBox()}</div>${body}</section>`}
+function head(f,val,detail){return `<div class="fh"><i style="background:${C[f]}"></i>${NAME[f]}<b>${val}</b></div><small style="display:block;text-align:right;font:10px var(--mono);color:var(--ok);height:14px">${detail||''}</small>`}
+function yScale(vals){const mn=Math.min(...vals),mx=Math.max(...vals),pad=(mx-mn)*.12||1;return {mn:mn-pad,mx:mx+pad,y:v=>B-(v-(mn-pad))/((mx+pad)-(mn-pad))*(B-T)}}
+function grid(s,fmt){return [0,.5,1].map(t=>{const v=s.mn+(s.mx-s.mn)*t,y=s.y(v);return `<line class="gl" x1="${L}" x2="${R}" y1="${y}" y2="${y}"/><text x="${L-4}" y="${y+3}" text-anchor="end">${fmt(v)}</text>`}).join('')}
+
+function e1rmChart(f){
+  const pts=E1[f],col=C[f],s=yScale(pts.map(p=>p[1]));
+  let g=grid(s,v=>Math.round(v));
+  const xy=pts.map(p=>[xAt(md(p[0])),s.y(p[1])]);
+  g+=`<path d="M${xy.map(p=>p.join(',')).join(' L')} L${xy.at(-1)[0]},${B} L${xy[0][0]},${B} Z" fill="${light(col,.9)}" opacity=".55"/>`;
+  for(let i=1;i<pts.length;i++){const bf=pts[i][2]||pts[i-1][2];g+=`<line x1="${xy[i-1][0]}" y1="${xy[i-1][1]}" x2="${xy[i][0]}" y2="${xy[i][1]}" stroke="${bf?light(col,.55):col}" stroke-width="${bf?1.4:1.8}"/>`}
+  pts.forEach((p,i)=>{const last=i===pts.length-1;
+    g+= p[2]?`<circle cx="${xy[i][0]}" cy="${xy[i][1]}" r="2.4" fill="#fff" stroke="${light(col,.45)}" stroke-width="1.2" data-tip="${p[0]} · 补记 · ${p[1].toFixed(1)} kg"/>`
+            :`<circle cx="${xy[i][0]}" cy="${xy[i][1]}" r="${last?3.5:2.2}" fill="${col}"/>`;
+    if(i%2===0||last) g+=`<text class="val${p[2]?' b':''}" x="${xy[i][0]}" y="${xy[i][1]-6}" text-anchor="middle">${p[1].toFixed(1)}</text>`;});
+  ['11/22','12/7','12/21'].forEach((d,i)=>g+=`<text x="${xAt(md(d))}" y="${B+16}" text-anchor="${['start','middle','end'][i]}">${d}</text>`);
+  return `<svg class="chart" viewBox="0 0 300 116">${g}</svg>`;
+}
+function volChart(f){
+  const col=C[f],tot=VOL[f].map(v=>v[0]+v[1]),mx=Math.max(...tot)*1.15||1,y=v=>B-v/mx*(B-T);
+  let g=[0,.5,1].map(t=>{const v=mx*t,yy=y(v);return `<line class="gl" x1="${L}" x2="${R}" y1="${yy}" y2="${yy}"/><text x="${L-4}" y="${yy+3}" text-anchor="end">${v.toFixed(1)}</text>`}).join('');
+  const n=WEEKS.length,slot=(R-L)/n,bw=slot*.62;
+  VOL[f].forEach(([r,b],i)=>{const x=L+slot*i+(slot-bw)/2;
+    if(r>0)g+=`<rect x="${x}" y="${y(r)}" width="${bw}" height="${B-y(r)}" rx="2" fill="${col}" opacity=".85"/>`;
+    if(b>0)g+=`<rect x="${x}" y="${y(r+b)}" width="${bw}" height="${y(r)-y(r+b)}" rx="2" fill="${light(col,.62)}" ${r>0?'':''} data-tip="${WEEKS[i]} 周 · 补记 ${b.toFixed(1)} 吨${r?` · 实练 ${r.toFixed(1)} 吨`:''}"/>`;
+    if(r+b>0)g+=`<text class="val" x="${x+bw/2}" y="${y(r+b)-4}" text-anchor="middle">${(r+b).toFixed(1)}</text>`;
+    g+=`<text x="${x+bw/2}" y="${B+16}" text-anchor="middle">${WEEKS[i]} 周</text>`;});
+  return `<svg class="chart" viewBox="0 0 300 116">${g}</svg>`;
+}
+function rpeChart(f){
+  const col=C[f],vals=RPE[f],have=vals.filter(v=>v!=null),s=yScale(have.length?have:[8]);
+  let g=grid(s,v=>v.toFixed(1));const n=WEEKS.length,slot=(R-L)/n,cx=i=>L+slot*i+slot/2;
+  let prev=null;vals.forEach((v,i)=>{if(v==null)return;if(prev!=null){g+=`<line x1="${cx(prev)}" y1="${s.y(vals[prev])}" x2="${cx(i)}" y2="${s.y(v)}" stroke="${col}" stroke-width="1.8" ${i-prev>1?'stroke-dasharray="4 3"':''}/>`}prev=i;});
+  vals.forEach((v,i)=>{if(v!=null){g+=`<circle cx="${cx(i)}" cy="${s.y(v)}" r="2.6" fill="${col}"/><text class="val" x="${cx(i)}" y="${s.y(v)-6}" text-anchor="middle">${v.toFixed(1)}</text>`}
+    g+=`<text x="${cx(i)}" y="${B+16}" text-anchor="middle">${WEEKS[i]} 周</text>`;});
+  return `<svg class="chart" viewBox="0 0 300 116">${g}</svg>`;
+}
+function distBody(f){return DIST[f].map(([k,v])=>`<div class="drow"><span>${k}</span><div class="dbar"><div style="width:${v}%;background:${C[f]};opacity:.8"></div></div><span style="text-align:right">${v}%</span></div>`).join('')}
+
+const fams=['squat','bench','deadlift'];
+const delta=f=>{const p=E1[f];return `较起点 +${(p.at(-1)[1]-p[0][1]).toFixed(1)} kg`};
+document.getElementById('list').innerHTML=
+  card('e1RM 趋势','竞技主项估算',`<div class="grid3">${fams.map(f=>`<div class="fam">${head(f,E1[f].at(-1)[1].toFixed(1)+' kg',delta(f))}${e1rmChart(f)}</div>`).join('')}</div>`,'c-e1rm')+
+  card('容量趋势','每周训练容量（吨）',`<div class="grid3">${fams.map(f=>{const t=VOL[f].map(v=>v[0]+v[1]).filter(Boolean);return `<div class="fam">${head(f,(t.at(-1)||0).toFixed(1)+' 吨')}${volChart(f)}</div>`}).join('')}</div>`,'c-vol')+
+  card('平均 RPE 趋势','有 RPE 训练组的周均值',`<div class="grid3">${fams.map(f=>{const h=RPE[f].filter(v=>v!=null);return `<div class="fam">${head(f,'RPE '+h.at(-1).toFixed(1))}${rpeChart(f)}</div>`}).join('')}</div>`,'c-rpe')+
+  card('强度分布','按已完成训练组强度占比',`<div class="dist">${fams.map(f=>`<div class="fam">${head(f,'')}${distBody(f)}</div>`).join('')}</div>`,'c-dist');
+
+// hover tooltip
+const tip=document.createElement('div');tip.className='tip';tip.style.display='none';document.body.appendChild(tip);
+document.addEventListener('mousemove',e=>{const t=e.target.closest('[data-tip]');if(!t){tip.style.display='none';return}tip.textContent=t.dataset.tip;tip.style.display='block';tip.style.left=e.pageX+'px';tip.style.top=e.pageY+'px'});
+// 稿注编号与示例浮窗:相对所在卡片定位,窗口变宽也跟着走
+function place(){
+  document.querySelectorAll('.pin,.tip.static').forEach(e=>e.remove());
+  function at(sel,dx,dy,make){const el=document.querySelector(sel);if(!el)return;const card=el.closest('.card');const r=el.getBoundingClientRect(),c=card.getBoundingClientRect();const n=make();n.style.left=(r.left-c.left+dx)+'px';n.style.top=(r.top-c.top+dy)+'px';card.appendChild(n)}
+  const pin=(n,sel,dx,dy)=>at(sel,dx,dy,()=>{const p=document.createElement('div');p.className='pin';p.textContent=n;return p});
+  const c=document.querySelector('#c-e1rm circle[data-tip*="12/2 "]');
+  if(c){const card=c.closest('.card'),r=c.getBoundingClientRect(),k=card.getBoundingClientRect();const s=document.createElement('div');s.className='tip static';s.textContent=c.dataset.tip;s.style.left=(r.left-k.left+r.width/2)+'px';s.style.top=(r.top-k.top-2)+'px';card.appendChild(s)}
+  // 按 svg viewBox 坐标落点
+  const pinV=(n,sel,vx,vy)=>{const el=document.querySelector(sel);if(!el)return;const k=el.getBoundingClientRect().width/300;at(sel,vx*k-10,vy*k-10,()=>{const p=document.createElement('div');p.className='pin';p.textContent=n;return p})};
+  pin('1','#c-e1rm .range',-28,3);
+  pinV('2','#c-e1rm .fam:first-child svg',100,62);
+  pinV('3','#c-vol .fam:first-child svg',78,22);
+  pinV('4','#c-vol .fam:first-child svg',52,64);
+  pinV('5','#c-rpe .fam:first-child svg',140,40);
+  pin('6','#c-dist .fam:first-child .fh',60,-3);
+}
+window.addEventListener('load',place);window.addEventListener('resize',place);
+</script>
+</body>
+</html>
