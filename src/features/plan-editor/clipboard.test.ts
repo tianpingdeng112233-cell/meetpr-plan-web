@@ -291,3 +291,19 @@ it('round-trips unlike effort types on an imported exercise through plain text',
   const parsed = parseClipboardRows(serializeRowsForClipboard([row]))
   expect(parsed?.[0]).toMatchObject({ mixedEfforts, weightRange: row.weightRange })
 })
+
+it('058 keeps distinct identical back-offs and per-set drops in grid and text copies', () => {
+  const weeks = blockWeeks([[0]])
+  const part = { mode: 'kg' as const, reps: '4', weightMode: 'per_set' as const, topSetDrop: true,
+    boxes: ['5', '7.5', '10'].map(val => ({ val, empty: false })),
+    intensity: { mode: 'rpe' as const, value: '7', high: '' } }
+  const row = blockRow('sumo', { note: '慢下\n停顿', backoffs: [part, part] })
+  weeks[0].days[0].rows = [row]
+  const { content } = encodeGridClipboard(weeks, [{ wnum: 1, dow: 0 }], false)!
+  const rows = parseClipboardRows(content.text)!
+  expect(rows).toHaveLength(1)
+  expect(rows[0]).toMatchObject({ note: row.note, backoffs: [part, part] })
+  if (content.kind !== 'day') throw new Error('expected day')
+  content.rows[0].backoffs![0].boxes[0].val = '20'
+  expect(part.boxes[0].val).toBe('5')
+})

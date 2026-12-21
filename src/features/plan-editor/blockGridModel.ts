@@ -1,3 +1,4 @@
+import { rowSetCount } from './weeklySummary'
 import type { ActualSet, StudentAddedExercise } from './actuals'
 import type { DayCol, ExerciseRow, Week } from './types'
 import { addDays, dowLabel, mdLabel, recommendedDateForDay, isoDate } from './mapping'
@@ -26,7 +27,7 @@ export function blockDayProgress(
       let recorded = !!studentAddedByDay.get(day.serverDayId)?.length
       for (const row of day.rows) {
         if (!row.serverRowId) continue
-        const prescribed = row.opaqueSets?.length ?? row.boxes.length
+        const prescribed = row.opaqueSets?.length ?? rowSetCount(row)
         total += prescribed
         const sets = actualsForRow(row) ?? []
         if (sets.length) recorded = true

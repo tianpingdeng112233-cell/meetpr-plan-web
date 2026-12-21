@@ -42,6 +42,8 @@
 .block-brick { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: 5px; row-gap: 0; border: 1px solid var(--line-2); border-radius: 9px; padding: 0 8px; margin-bottom: 3px; height: auto; min-height: 24px; box-sizing: border-box; background: #f4f4f2; font-size: 13px; user-select: none; min-width: 0; }
 /* Wrap at intrinsic text widths before either label can squeeze the name. */
 .block-brick > span { flex: 1 1 auto; min-width: min(6em, 100%); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; line-height: 22px; }
+.block-brick.multi-prescription code { white-space: pre; }
+.block-brick.multi-prescription > span { align-self: flex-start; }
 .block-brick code { flex: 0 1 auto; min-width: 0; max-width: 100%; margin-left: auto; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/22px var(--font-mono); }
 /* Wrap the whole summary below the name; only its text may shrink or wrap.
    End alignment keeps the status beside the last line of actual shorthand. */
@@ -176,7 +178,25 @@
 .block-cell:lang(en) .exercise-fields { grid-template-columns: minmax(0, 1fr); }
 .block-cell:lang(en) .set-rep-fields > .gcell,
 .block-cell:lang(en) .set-rep-fields input { min-width: 0; }
-.block-cell .exrow:has(.set-numbers) :is([data-c="index"],.exercise-fields,.note-cell),
+.block-cell .prescriptions { grid-column: 2 / 4; display: grid; grid-template-columns: subgrid; row-gap: 6px; }
+.block-cell .prescription-part {
+  display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; position: relative; align-items: start;
+}
+.block-cell .prescription-part + .prescription-part { padding-top: 6px; border-top: 1px dashed var(--bd); }
+.block-cell .add-backoff {
+  justify-self: start; border: 1px dashed var(--bd); border-radius: var(--r-pill); padding: 0 8px;
+  color: var(--mut); font: 11px/18px var(--font-sans);
+}
+.block-cell .delete-backoff { position: absolute; right: 0; top: 6px; width: 22px; height: 22px; color: var(--mut); font-size: 11px; }
+.block-cell .prescription-part:has(.set-numbers) .delete-backoff { top: 0; height: 18px; }
+.block-cell .add-backoff:hover, .block-cell .delete-backoff:hover { background: var(--card-bg); color: var(--ink); }
+.block-cell .missing-top {
+  display: inline-block; text-align: center; width: 15px; border-radius: 4px; font: 700 11px/16px var(--font-mono);
+  margin-right: 3px; color: var(--warn); background: var(--tag-warn-bg);
+}
+.block-cell .daygrid .exrow[data-missing-top] { background: color-mix(in srgb, var(--gold-cta) 7%, var(--card-bg)); border-color: var(--gold-200); }
+.block-cell .exrow:has(.prescription-part:first-child .set-numbers) [data-c="index"],
+.block-cell .prescription-part:has(.set-numbers) .exercise-fields,
 .block-cell .student-added-row :is([data-c="index"],.exercise-fields) { margin-top: 14px; }
 .block-cell .set-table, .block-cell .set-band { display: grid; gap: 3px; min-width: 0; }
 .block-cell .set-band + .set-band { margin-top: 1px; }
@@ -201,6 +221,14 @@
   width: 100%; min-width: 0; height: 24px; margin: 0; padding: 0 2px; border: 1px solid var(--bd); border-radius: 6px;
   color: var(--txt); background: var(--card-bg); font: 500 12.5px var(--font-mono); text-align: center;
 }
+.block-cell .drop-weight { position: relative; min-width: 0; display: flex; align-items: center; }
+.block-cell .drop-weight > span { position: absolute; left: 4px; pointer-events: none; font: 12px var(--font-mono); }
+.block-cell .drop-weight small { position: absolute; left: calc(100% + 5px); font: 10px var(--font-mono); color: var(--mut); }
+.block-cell .set-line .drop-weight input { padding-left: 10px; font-size: 11px; }
+/* Reserve room for the trailing kg even when all six columns are occupied. */
+.block-cell .set-band:has(.drop-weight small) .set-line { grid-template-columns: 130px repeat(6, 45px); }
+.block-cell .set-band:has(.actual-line) .drop-weight { width: 0; min-width: 100%; }
+.block-cell:lang(en) .set-controls:has(select option[value="top_set_drop"]:checked) select { font-size: 10px; }
 .block-cell .set-line :is(.intensity-range-inputs,.weight-range-inputs) { grid-column: 2 / -1; display: flex; gap: 3px; align-items: center; }
 .block-cell .set-line :is(.intensity-range-inputs,.weight-range-inputs) input { width: 48px; }
 .block-cell .set-table[data-wide] .set-line { grid-template-columns: 130px repeat(3, 99px); }
@@ -223,7 +251,7 @@
 .block-cell .set-line .system-filled { border: 1px dashed var(--bd); text-decoration: none; }
 .block-cell .set-line .actual-chip:empty { background: transparent; border: 0; }
 /* The hidden copy wraps at the textarea width and sets the grid row height on every engine. */
-.block-cell .exrow .note-cell { display: grid; grid-template-columns: minmax(0, 1fr); position: static; align-self: start; }
+.block-cell .exrow .note-cell { display: grid; grid-template-columns: minmax(0, 1fr); position: static; align-self: stretch; }
 .block-cell .note-cell textarea, .block-cell .note-cell::after {
   grid-area: 1 / 1; box-sizing: border-box; width: 100%; min-height: 51px; margin: 0; padding: 4px 7px;
   white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--bd); font: 12.5px/17px var(--font-sans);

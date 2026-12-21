@@ -1,4 +1,4 @@
-import { isTargetRange } from './ranges'
+import { validPrescription } from './draftMirror'
 import type { DayCol, ExerciseRow } from './types'
 
 export interface ClipboardDay { offset: number; partial?: boolean; rows: ExerciseRow[]; dayType?: DayCol['dayType'] }
@@ -15,11 +15,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function isBoxes(value: unknown): boolean {
-  return Array.isArray(value) && value.every(box => isRecord(box)
-    && typeof box.val === 'string' && typeof box.empty === 'boolean')
-}
-
 function isRows(value: unknown): value is ExerciseRow[] {
   return Array.isArray(value) && value.every(row => isRecord(row)
     && typeof row.id === 'string' && typeof row.name === 'string'
@@ -27,15 +22,8 @@ function isRows(value: unknown): value is ExerciseRow[] {
     && row.conflictMessage === null
     && (row.exerciseId === null || typeof row.exerciseId === 'string')
     && ['ku', 'custom', 'isMain', 'aux'].every(key => typeof row[key] === 'boolean')
-    && typeof row.reps === 'string' && typeof row.note === 'string'
-    && ['kg', 'rpe', 'bodyweight'].includes(row.mode as string)
-    && isBoxes(row.boxes)
-    && (row.mixedEfforts === undefined || (Array.isArray(row.mixedEfforts) && row.mixedEfforts.every(e => e === null || isTargetRange(e))))
-    && (row.weightRange === undefined || isTargetRange(row.weightRange))
-    && (row.intensityBoxes === undefined || isBoxes(row.intensityBoxes))
-    && (row.intensity == null || (isRecord(row.intensity)
-      && ['pct', 'rpe', 'rir', 'weight_range', 'rpe_range', 'fixed_weight'].includes(row.intensity.mode as string)
-      && isTargetRange(row.intensity)))
+    && typeof row.note === 'string' && validPrescription(row)
+    && (row.backoffs === undefined || (Array.isArray(row.backoffs) && row.backoffs.every(validPrescription)))
     && (row.importDoubts === undefined || (Array.isArray(row.importDoubts)
       && row.importDoubts.every(item => typeof item === 'string')))
     && (row.opaqueSets === undefined || (Array.isArray(row.opaqueSets)

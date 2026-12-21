@@ -1,6 +1,6 @@
 import type { ClipboardDay, EditorClipboard } from './clipboardStore'
 import { absoluteDayIndex, orderRowsForDisplay, type GridSelectionItem, type RowDisplayTier } from './selectionModel'
-import { isRestDay, type Week } from './types'
+import { prescriptionOf, prescriptionRows, isRestDay, type Week } from './types'
 import { formatRange, parseRange } from './ranges'
 import { materializeIntensityRow } from './intensityModel'
 import type { ExerciseIndex } from './exerciseIndex'
@@ -57,7 +57,7 @@ function clipboardRecords(text: string): string[][] {
 
 export function serializeRowsForClipboard(rows: ExerciseRow[]): string {
   const lines: string[] = [STABLE_ZH.clipboard.header]
-  for (const row of rows) {
+  for (const source of rows) for (const [index, row] of prescriptionRows(source).entries()) {
     const intensity = displayedRowIntensity(row)
     const mixedModes = row.mixedEfforts?.map(e => e?.mode === 'pct' ? e.pctAnchor ?? 'one_rm' : e?.mode ?? '')
     const mode = mixedModes ? 'sets:' + mixedModes.join('/') : intensity?.mode ?? (row.mode === 'bodyweight' ? STABLE_ZH.clipboard.bodyweight : STABLE_ZH.clipboard.none)
@@ -73,7 +73,9 @@ export function serializeRowsForClipboard(rows: ExerciseRow[]): string {
         ? formatRange(intensity, '-')
         : intensity.value
     const displayWeightMode = displayedWeightMode(row)
-    const weightMode = displayWeightMode === 'bodyweight' ? STABLE_ZH.clipboard.bodyweight
+    const weightMode = row.topSetDrop ? (row.weightMode === 'per_set' ? 'top_set_drop_per_set' : 'top_set_drop')
+      : displayWeightMode === 'free_weight' ? 'free_weight'
+      : displayWeightMode === 'bodyweight' ? STABLE_ZH.clipboard.bodyweight
       : displayWeightMode === 'per_set' ? STABLE_ZH.clipboard.perSetWeight
         : displayWeightMode === 'weight_range' ? STABLE_ZH.clipboard.weightRange
           : STABLE_ZH.clipboard.fixedWeight
@@ -85,7 +87,7 @@ export function serializeRowsForClipboard(rows: ExerciseRow[]): string {
     const pctAnchor = intensity?.mode === 'pct'
       ? rowPctAnchor(row) === 'top_set' ? STABLE_ZH.clipboard.topSet : rowPctAnchor(row) === 'e1rm' ? 'e1RM' : '1RM'
       : ''
-    lines.push([row.name, String(row.boxes.length), row.reps, mode, intensityValue, weightMode, weights, row.note, pctAnchor].map(clipboardCell).join('\t'))
+    lines.push([row.name, String(row.boxes.length), row.reps, mode, intensityValue, weightMode, weights, index ? '' : row.note, pctAnchor, ...(index ? ['backoff'] : [])].map(clipboardCell).join('\t'))
   }
   return lines.join('\n')
 }
@@ -129,6 +131,7 @@ export function parseClipboardRows(text: string, exerciseIndex?: ExerciseResolve
     const weightModeText = modern ? (cells[5] ?? '').trim() : ''
     const mode: IntensityMode = modern && weightModeText === STABLE_ZH.clipboard.bodyweight
       ? 'bodyweight' : modern && legacyMode !== 'bodyweight' ? 'kg' : legacyMode
+    const drop = weightModeText === 'top_set_drop' || weightModeText === 'top_set_drop_per_set'
     const weightRangeMode = weightModeText === STABLE_ZH.clipboard.weightRange || weightModeText === 'weight_range'
     const weightText = modern ? cells[6] ?? '' : legacyMode === 'kg' ? cells[4] ?? '' : ''
     const weightValues = mode === 'bodyweight' || weightRangeMode
@@ -181,7 +184,7 @@ export function parseClipboardRows(text: string, exerciseIndex?: ExerciseResolve
         : pctAnchorText === STABLE_ZH.clipboard.topSet || pctAnchorText === 'top_set' ? 'top_set' as const
           : 'one_rm' as const
       : undefined
-    rows.push({
+    const parsed: ExerciseRow = {
       id: `paste-${lineIndex}-${Date.now()}-${Math.round(performance.now())}`,
       serverRowId: null,
       serverSortOrder: null,
@@ -203,14 +206,20 @@ export function parseClipboardRows(text: string, exerciseIndex?: ExerciseResolve
         intensity,
         ...(pctAnchor ? { pctAnchor } : {}),
         ...(singleValue ? { intensityMode, intensityBoxes } : {}),
-        weightMode: modern && !legacyPerSetRpe && (weightModeText === STABLE_ZH.clipboard.perSet || weightModeText === STABLE_ZH.clipboard.perSetWeight)
+        ...(drop ? { topSetDrop: true } : {}),
+        weightMode: weightModeText === 'free_weight' ? 'free_weight' : weightModeText === 'top_set_drop_per_set' ? 'per_set'
+          : modern && !legacyPerSetRpe && (weightModeText === STABLE_ZH.clipboard.perSet || weightModeText === STABLE_ZH.clipboard.perSetWeight)
           ? 'per_set' as const
           : 'uniform' as const,
       } : {}),
       boxes,
       note: [modern ? cells[7] ?? '' : (cells[5] ?? '').trim(), compact?.percentage ? `${compact.percentage}%` : '',
         resolved && resolved.name !== name ? splitExerciseSpecification(name).specification : ''].filter(Boolean).join(' · '),
-    })
+    }
+    const previous = rows.at(-1)
+    if (modern && cells[9] === 'backoff' && previous && previous.name === parsed.name) {
+      ;(previous.backoffs ??= []).push(prescriptionOf(parsed))
+    } else rows.push(parsed)
   }
   return rows.length > 0 ? rows : null
 }
@@ -220,6 +229,7 @@ function cloneRow(row: ExerciseRow, prefix: string, index: number): ExerciseRow 
   const source = materializeIntensityRow(row)
   return {
     ...source,
+    backoffs: source.backoffs?.map(part => structuredClone(part)),
     id: `${prefix}-${index}-${Date.now()}-${++cloneSerial}`,
     serverRowId: null,
     serverSortOrder: null,

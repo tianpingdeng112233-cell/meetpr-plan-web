@@ -103,6 +103,7 @@ function serverDaysFromBatch(days: Parameters<typeof plans.batchDays>[1]['upsert
         has_logs: false,
         sets: exercise.sets.map((set, setIndex) => ({
           ...set,
+          top_set_drop_kg: set.top_set_drop_kg?.toFixed(1) ?? null,
           intensity_mode: set.intensity_mode ?? (set.target_weight != null ? 'weight' : 'rpe'),
           target_value: set.target_value ?? set.target_weight ?? set.target_rpe ?? set.rpe_low
             ?? set.weight_low ?? set.target_pct ?? set.rir_target ?? '1',
@@ -858,7 +859,7 @@ describe('reconcilePlan — skippedRows counts only contentful unbound rows', ()
       ])
   })
 
-  it('keeps opaque rest and notes by set index when edited reps are unified, then stays idempotent', async () => {
+  it('keeps opaque rest and notes by set index when only first segment reps and count change, then stays idempotent', async () => {
     const richer = richerPerSetExercise()
     const baseline = serverPlan([serverDay([richer])], 'draft')
     vi.mocked(plans.getPlan).mockResolvedValue(baseline)
@@ -878,8 +879,8 @@ describe('reconcilePlan — skippedRows counts only contentful unbound rows', ()
     }))).toEqual([
       { reps: 6, rest: 180, note: '第 1 组' },
       { reps: 6, rest: 180, note: '第 2 组' },
-      { reps: 6, rest: 180, note: '第 3 组' },
-      { reps: 6, rest: null, note: null },
+      { reps: 4, rest: 180, note: '第 3 组' },
+      { reps: 3, rest: null, note: null },
     ])
 
     const saved = await vi.mocked(plans.batchDays).mock.results[0].value
@@ -922,7 +923,8 @@ describe('reconcilePlan — skippedRows counts only contentful unbound rows', ()
     const weeks = mapPlanToWeeks(baseline, new Map([['ex1', { name: '深蹲', custom: false }]]))
     const target = weeks[0].days[0].rows[0]
     target.mode = 'bodyweight'
-    target.boxes = Array.from({ length: 3 }, () => ({ val: '', empty: true }))
+    target.boxes = [{ val: '', empty: true }]
+    target.backoffs = target.backoffs?.map(part => ({ ...part, mode: 'bodyweight', boxes: [{ val: '', empty: true }] }))
 
     await reconcilePlan('p', weeks)
 
@@ -1753,4 +1755,24 @@ describe('template placement through the plan save and reload paths', () => {
     expect(live.source_template_id).toBeNull()
     expect(live.source).toBe('coach')
   })
+})
+
+it('058 sends numeric drops in a single batch exercise and recognizes response-only hint lines on reload', async () => {
+  vi.clearAllMocks()
+  mockBatchEcho()
+  vi.mocked(plans.getPlan).mockResolvedValue(serverPlan([], 'draft'))
+  const lift = boundRow('sumo', null, 'sumo', '200', { reps: '3', backoffs: [
+    { mode: 'kg', reps: '5', topSetDrop: true, intensity: { mode: 'rpe', value: '7', high: '' },
+      boxes: ['10', '15', '20'].map(val => ({ val, empty: false })) },
+  ] })
+  const first = await reconcilePlan('p', [weekWithMondayRows([lift])])
+  const exercises = vi.mocked(plans.batchDays).mock.calls[0][1].upsert_days[0].exercises
+  expect(exercises).toHaveLength(1)
+  expect(exercises[0].sets.map(s => s.top_set_drop_kg)).toEqual([undefined, 10, 15, 20])
+  const saved = await vi.mocked(plans.batchDays).mock.results[0].value
+  for (const set of saved.days[0].exercises[0].sets.slice(1)) {
+    set.coach_note = '顶组 -' + Number(set.top_set_drop_kg) + ' kg'
+  }
+  vi.mocked(plans.getPlan).mockResolvedValue(saved)
+  expect((await reconcilePlan('p', first.weeks)).changedDays).toBe(0)
 })

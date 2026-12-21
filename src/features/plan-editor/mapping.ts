@@ -5,7 +5,7 @@ import type {
   PlanShiftSummary,
   ShiftPlanResponse,
 } from '../../api/types'
-import type { OpaqueSetSpec, Week, DayCol, ExerciseRow, IntensityValueMode, RowIntensity, SetBox, WeightMode } from './types'
+import type { ExerciseSegment, OpaqueSetSpec, Week, DayCol, ExerciseRow, IntensityValueMode, RowIntensity, SetBox, WeightMode } from './types'
 import { rowSetGridSignature, snapshotOpaqueSets } from './types'
 import { fmt, localizedArray, S } from '../../i18n/strings'
 import { zhCommon } from '../../i18n/strings-common'
@@ -366,6 +366,37 @@ export function mapExercise(ex: Omit<PlanExerciseResponse, 'sets' | 'plan_day_id
     }
   }
 
+  const groups: OpaqueSetSpec[][] = []
+  let previous: string | undefined
+  for (const set of sets) {
+    const kind = segmentKind(set)
+    if (kind !== previous) groups.push([])
+    groups[groups.length - 1].push(set)
+    previous = kind
+  }
+  const [first, ...backoffs] = groups.map(mapSegment)
+  return withOpaqueSets({
+    id: ex.id, serverRowId: ex.id, serverSortOrder: ex.sort_order,
+    hasLogs: ex.has_logs ?? false, conflictMessage: null,
+    ...(planTarget(ex.target) ? { planTarget: ex.target! } : {}), exerciseId: ex.exercise_id, name, ...(entry?.nameEn ? { nameEn: entry.nameEn } : {}), ku: !custom, custom, isMain: ex.is_main_lift,
+    aux: false, ...first, ...(backoffs.length ? { backoffs } : {}),
+    note: ex.notes ?? '',
+  }, sets)
+}
+
+function segmentKind(set: OpaqueSetSpec) {
+  const bodyweight = set.load_mode === 'bodyweight' || isLegacyBodyweightSet(set)
+  const legacy = !bodyweight && set.load_mode == null
+  const effort = legacy && set.intensity_mode === 'rpe' ? 'rpe' : intensityFromSet(set)?.mode
+  const weight = bodyweight ? 'bodyweight' : set.top_set_drop_kg != null ? 'drop'
+    : set.load_mode === 'free_weight' || set.load_mode === 'weight_range' ? set.load_mode
+    : set.target_weight != null || (legacy && set.intensity_mode === 'weight') ? 'kg' : 'none'
+  return JSON.stringify([set.target_reps, set.target_reps_max, set.set_type === 'failed',
+    effort === 'pct' ? set.pct_anchor ?? 'one_rm' : effort === 'fixed_weight' ? null : effort, weight])
+}
+
+function mapSegment(sets: OpaqueSetSpec[]): ExerciseSegment {
+  const drop = sets[0].top_set_drop_kg != null
   const bodyweight = sets.every((s) => s.load_mode === 'bodyweight'
     || isLegacyBodyweightSet(s))
   const legacyRpeSource = !bodyweight && sets.every((set) => (
@@ -376,13 +407,11 @@ export function mapExercise(ex: Omit<PlanExerciseResponse, 'sets' | 'plan_day_id
   ))
   const loadMode = sets[0].load_mode ?? null
   const uniformLoadMode = sets.every((set) => (set.load_mode ?? null) === loadMode)
-  const efforts = sets.map(intensityFromSet)
-  const kinds = new Set(efforts.map((e, i) => e?.mode === 'pct' ? sets[i].pct_anchor ?? 'one_rm' : e?.mode).filter(Boolean))
-  const mixed = kinds.size > 1 || (kinds.has('rpe_range') && efforts.includes(null))
-  const mixedEfforts = mixed && (bodyweight || (uniformLoadMode && loadMode === 'weight_range'))
-    ? efforts.map((e, i) => e?.mode === 'pct' ? { ...e, pctAnchor: sets[i].pct_anchor ?? 'one_rm' as const } : e)
-    : undefined
-  const first = (uniformLoadMode || bodyweight) && !mixedEfforts ? efforts.find(e => e != null) ?? null : null
+  // A homogeneous segment can still straddle two generations of RPE wire data.
+  const efforts = sets.map(set => !bodyweight && set.load_mode == null && set.intensity_mode === 'rpe'
+    ? { mode: 'rpe' as const, value: optionalNum(set.target_value), high: '' }
+    : intensityFromSet(set))
+  const first = uniformLoadMode || bodyweight || efforts[0]?.mode === 'rpe' ? efforts[0] : null
   const intensity = first?.mode === 'rpe_range'
     ? { ...first, ...rangeFromSets(efforts.map(e => ({ value: e?.value ?? '', high: e?.high ?? '' }))) }
     : first
@@ -393,6 +422,7 @@ export function mapExercise(ex: Omit<PlanExerciseResponse, 'sets' | 'plan_day_id
     return { empty: value === '', val: value }
   })
   const boxes: SetBox[] = sets.map((s) => {
+    if (drop) return { empty: false, val: optionalNum(s.top_set_drop_kg) }
     if (bodyweight || loadMode === 'free_weight') return { empty: true, val: '' }
     const weight = s.target_weight ?? (s.load_mode == null && s.intensity_mode === 'weight' ? s.target_value : null)
     return { empty: weight == null, val: optionalNum(weight) }
@@ -403,17 +433,13 @@ export function mapExercise(ex: Omit<PlanExerciseResponse, 'sets' | 'plan_day_id
   const reps = sets.every(set => set.set_type === 'failed') ? STABLE_ZH.failureReps : repsMax != null && repsMax > baseReps
     ? `${baseReps}-${repsMax}`
     : hasAmrap ? `${baseReps}+` : String(baseReps)
-  return withOpaqueSets({
-    id: ex.id, serverRowId: ex.id, serverSortOrder: ex.sort_order,
-    hasLogs: ex.has_logs ?? false, conflictMessage: null,
-    ...(planTarget(ex.target) ? { planTarget: ex.target! } : {}), exerciseId: ex.exercise_id, name, ...(entry?.nameEn ? { nameEn: entry.nameEn } : {}), ku: !custom, custom, isMain: ex.is_main_lift,
-    aux: false,
+  return {
+    ...(drop ? { topSetDrop: true } : {}),
     reps,
     // `mode: rpe` is provenance only: reconcile keeps load_mode=null until an
     // explicit row edit materializes the first-class intensity fields.
     mode: bodyweight ? 'bodyweight' : legacyRpeSource ? 'rpe' : 'kg',
-    ...(bodyweight && (loadMode === 'bodyweight' || intensity || mixedEfforts) ? { bodyweightIntensity: true } : {}),
-    ...(mixedEfforts ? { mixedEfforts } : {}),
+    ...(bodyweight && (loadMode === 'bodyweight' || intensity) ? { bodyweightIntensity: true } : {}),
     ...(legacyWeightSource ? { legacyWeightSource: true } : {}),
     ...((legacyRpeSource || singleValueMode) ? {
       intensityMode: intensityModeForBoxes(intensityBoxes),
@@ -424,10 +450,9 @@ export function mapExercise(ex: Omit<PlanExerciseResponse, 'sets' | 'plan_day_id
     ...(legacyRpeSource ? {} : {
       intensity,
     }),
-    weightMode: loadMode === 'free_weight' ? 'free_weight' : weightModeForBoxes(boxes),
+    weightMode: !drop && loadMode === 'free_weight' ? 'free_weight' : weightModeForBoxes(boxes),
     boxes,
-    note: ex.notes ?? '',
-  }, sets)
+  }
 }
 
 export function mapPlanToWeeks(plan: PlanWithChildren, catalog: Catalog): Week[] {

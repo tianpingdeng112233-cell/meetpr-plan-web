@@ -1,4 +1,4 @@
-import { canonicalEfforts } from './types'
+import { canonicalEfforts, canonicalSegment } from './types'
 import { canonicalRange, isTargetRange } from './ranges'
 import type { Week } from './types'
 import { isRestDay } from './types'
@@ -48,6 +48,25 @@ function isIntensity(value: unknown): boolean {
   )
 }
 
+export function validPrescription(row: unknown): boolean {
+  return isRecord(row)
+    && (row.topSetDrop === undefined || typeof row.topSetDrop === 'boolean')
+    && typeof row.reps === 'string'
+    && (row.mode === 'kg' || row.mode === 'rpe' || row.mode === 'bodyweight')
+    && (row.intensity === undefined || isIntensity(row.intensity))
+    && (row.pctAnchor === undefined || row.pctAnchor === 'one_rm' || row.pctAnchor === 'e1rm' || row.pctAnchor === 'top_set')
+    && (row.intensityMode === undefined || row.intensityMode === 'uniform' || row.intensityMode === 'per_set')
+    && (row.mixedEfforts === undefined || (Array.isArray(row.mixedEfforts) && row.mixedEfforts.every(isIntensity)))
+    && (row.weightRange === undefined || isTargetRange(row.weightRange))
+    && (row.intensityBoxes === undefined || (
+      Array.isArray(row.intensityBoxes)
+      && row.intensityBoxes.every((box) => isRecord(box) && typeof box.val === 'string' && typeof box.empty === 'boolean')
+    ))
+    && (row.weightMode === undefined || row.weightMode === 'uniform' || row.weightMode === 'per_set' || row.weightMode === 'free_weight')
+    && Array.isArray(row.boxes)
+    && row.boxes.every((box) => isRecord(box) && typeof box.val === 'string' && typeof box.empty === 'boolean')
+}
+
 function isWeek(value: unknown): value is Week {
   if (!isRecord(value) || typeof value.num !== 'number' || typeof value.num2 !== 'string'
     || typeof value.range !== 'string' || typeof value.isCurrent !== 'boolean'
@@ -75,20 +94,8 @@ function isWeek(value: unknown): value is Week {
       // old signature and stripped during normalization.
       && (row.target === undefined || row.target === null || typeof row.target === 'string')
       && typeof row.aux === 'boolean'
-      && typeof row.reps === 'string'
-      && (row.mode === 'kg' || row.mode === 'rpe' || row.mode === 'bodyweight')
-      && (row.intensity === undefined || isIntensity(row.intensity))
-      && (row.pctAnchor === undefined || row.pctAnchor === 'one_rm' || row.pctAnchor === 'e1rm' || row.pctAnchor === 'top_set')
-      && (row.intensityMode === undefined || row.intensityMode === 'uniform' || row.intensityMode === 'per_set')
-      && (row.mixedEfforts === undefined || (Array.isArray(row.mixedEfforts) && row.mixedEfforts.every(isIntensity)))
-      && (row.weightRange === undefined || isTargetRange(row.weightRange))
-      && (row.intensityBoxes === undefined || (
-        Array.isArray(row.intensityBoxes)
-        && row.intensityBoxes.every((box) => isRecord(box) && typeof box.val === 'string' && typeof box.empty === 'boolean')
-      ))
-      && (row.weightMode === undefined || row.weightMode === 'uniform' || row.weightMode === 'per_set' || row.weightMode === 'free_weight')
-      && Array.isArray(row.boxes)
-      && row.boxes.every((box) => isRecord(box) && typeof box.val === 'string' && typeof box.empty === 'boolean')
+      && validPrescription(row)
+      && (row.backoffs === undefined || (Array.isArray(row.backoffs) && row.backoffs.every(validPrescription)))
       && typeof row.note === 'string'
     ))
   })
@@ -130,6 +137,8 @@ function canonicalWeek(week: Week, preserveEmptyDays: boolean) {
           custom: row.custom,
           isMain: row.isMain,
           aux: row.aux,
+          ...(row.topSetDrop ? { topSetDrop: true } : {}),
+          backoffs: row.backoffs?.map(canonicalSegment),
           reps: row.reps,
           mode: row.mode,
           intensity: row.intensity == null ? row.intensity : {

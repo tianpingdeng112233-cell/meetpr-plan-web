@@ -129,3 +129,25 @@ it('omits placeholder training days and treats old empty template days as rest',
   expect(saturday.rest).toBe(true)
   expect(saturday.dayType).toBeUndefined()
 })
+
+it('058 carries top-set percentages and drops with RPE through editing and placement, flags RIR', () => {
+  const weeks = blockWeeks([[0]])
+  const lift = blockRow('lift', { intensity: strength('rpe'), backoffs: [
+    { mode: 'kg', reps: '5', boxes: [empty], intensity: { mode: 'pct', value: '90', high: '' }, pctAnchor: 'top_set' },
+    { mode: 'kg', reps: '4', boxes: [{ val: '7.5', empty: false }], topSetDrop: true, intensity: strength('rpe') },
+  ] })
+  weeks[0].days[0].rows = [lift]
+  const template = templateContent(weeks)
+  const ex = template.weeks[0].days[0].exercises[0]
+  expect(ex.needs_review).toBe(false)
+  expect(ex.sets).toMatchObject([
+    { load_mode: 'rpe', target_rpe: 8 }, { load_mode: 'pct', target_pct: 90, pct_anchor: 'top_set' },
+    { load_mode: 'free_weight', target_rpe: 8, top_set_drop_kg: 7.5 },
+  ])
+  expect(ex.sets[0]).not.toHaveProperty('target_weight')
+  expect(templateContent(templateEditorWeeks(template, new Map()), null, true)).toEqual(template)
+  const placed = placeTemplate(template, weeks, 1, { rowPrefix: 'copy' }).weeks[0].days[0].rows[0]
+  expect(placed.backoffs).toMatchObject([{ pctAnchor: 'top_set' }, { topSetDrop: true, boxes: [{ val: '7.5' }] }])
+  lift.backoffs![1].intensity = strength('rir')
+  expect(templateContent(weeks).weeks[0].days[0].exercises[0]).toMatchObject({ needs_review: true })
+})

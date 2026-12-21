@@ -2,7 +2,7 @@ import { STABLE_ZH } from '../../i18n/stable-zh'
 import { S } from '../../i18n/strings'
 import { formatRange } from './ranges'
 import { rowWeightRange, displayedRowIntensity, rowIntensityBoxes, rowWeightBoxes } from './intensityModel'
-import type { ExerciseRow, PctAnchor } from './types'
+import { prescriptionRows, type ExerciseRow, type PctAnchor } from './types'
 
 function percent(anchor?: PctAnchor) {
   return anchor === 'e1rm' ? S.editor.pctE1rm : anchor === 'top_set' ? S.editor.pctTopSet : S.editor.pctOneRm
@@ -28,6 +28,10 @@ export function effortSummary(row: ExerciseRow): string {
 }
 
 export function shorthand(row: ExerciseRow): string {
+  return prescriptionRows(row).map(segmentShorthand).join('\n')
+}
+
+function segmentShorthand(row: ExerciseRow): string {
   const load = effortSummary(row)
   const weights = rowWeightBoxes(row).map((box) => (box.empty ? '—' : box.val))
   const range = rowWeightRange(row)
@@ -46,7 +50,7 @@ export function shorthand(row: ExerciseRow): string {
   return [
     `${row.boxes.length || '—'}×${row.reps === STABLE_ZH.failureReps ? S.editor.failureReps : row.reps}`,
     load,
-    weight ? `· ${weight}` : '',
+    row.topSetDrop ? S.editor.dropShort + weight : weight ? `· ${weight}` : '',
   ]
     .filter(Boolean)
     .join(' ')

@@ -107,6 +107,17 @@ describe('PlanEditor local draft recovery', () => {
     vi.useRealTimers()
   })
 
+  it('058 offers recovery when only the back-offs differ and keeps both identical prescriptions', async () => {
+    const snapshot = weeks('same')
+    const part = { mode: 'kg' as const, reps: '5', topSetDrop: true, boxes: [{ val: '10', empty: false }] }
+    snapshot[0].days[0].rows[0].backoffs = [part, part]
+    saveDraftMirror('plan', { weeks: snapshot, weeksCount: 1, planStartDate: '2026-01-01' }, localStorage)
+    await act(async () => root.render(<PlanEditor currentPlanId="plan" initialWeeks={weeks('same')}
+      weeksCount={1} studentName="学员" planName="周期" planStartDate="2026-01-01" />))
+    act(() => click(host, '恢复'))
+    expect(host.querySelector('.block-brick code')?.textContent).toContain('1×5 顶组−10\n1×5 顶组−10')
+  })
+
   it('restores a shipped v3 snapshot and recognizes the same content after a server reload', async () => {
     const content = { weeks: weeks('shipped'), weeksCount: 1, planStartDate: '2026-01-01' }
     // Golden bytes from 94ee22c. Do not compute this signature with the implementation under test.

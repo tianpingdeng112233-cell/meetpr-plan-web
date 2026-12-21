@@ -1,4 +1,4 @@
-import { rowSetGridSignature, type ExerciseRow, type IntensityMode, type LoadMode, type RowIntensity } from './types'
+import { prescriptionRows, rowSetGridSignature, type ExerciseRow, type IntensityMode, type LoadMode, type RowIntensity } from './types'
 import { isSingleValueIntensity, rowIntensity, rowWeightRange, rowIntensityBoxes, rowWeightBoxes } from './intensityModel'
 import { S } from '../../i18n/strings'
 import { STABLE_ZH } from '../../i18n/stable-zh'
@@ -15,6 +15,7 @@ export const REPS_MIN = 1
 export const REPS_MAX = 50
 
 export const INPUT_GUARD_REASONS = {
+  get drop() { return S.editor.dropGuard },
   get kg() { return S.editor.kgGuard(KG_MAX_EXCLUSIVE) },
   get pct() { return S.editor.pctGuard(PCT_MIN, PCT_MAX) },
   get rpe() { return S.editor.rpeGuard(RPE_MIN, RPE_MAX) },
@@ -60,6 +61,11 @@ function parsedDecimal(value: string): number | null {
 
 function isHalfStep(value: number): boolean {
   return Number.isInteger(value * 2)
+}
+
+export function isValidDrop(value: string): boolean {
+  const kg = parsedDecimal(value)
+  return kg != null && kg >= 0.5 && kg <= 200 && isHalfStep(kg)
 }
 
 export function isValidWeight(value: string): boolean {
@@ -133,7 +139,16 @@ export interface BoundRowInputIssue {
 
 /** Single source of truth for spec-034 completion and matrix validation. */
 export function getBoundRowInputIssue(row: ExerciseRow): BoundRowInputIssue | null {
-  if (!row.exerciseId || row.hasLogs || row.aux) return null
+  if (!row.exerciseId || row.hasLogs || (row.aux && !row.backoffs?.length)) return null
+  for (const part of prescriptionRows(row)) {
+    const issue = segmentInputIssue(part)
+    if (issue) return issue
+  }
+  return null
+}
+
+export function segmentInputIssue(row: ExerciseRow): BoundRowInputIssue | null {
+  if (!row.exerciseId || row.hasLogs) return null
 
   const reps = row.reps.trim()
   const missingReps = reps === '' || reps === '—'
@@ -156,13 +171,13 @@ export function getBoundRowInputIssue(row: ExerciseRow): BoundRowInputIssue | nu
   const invalidIntensity = invalidRowIntensity || invalidWeightRange || invalidIntensityIndexes.length > 0
   const weights = rowWeightBoxes(row)
   const invalidWeightIndexes = weights.flatMap((box, index) => (
-    !box.empty && box.val.trim() !== '' && !isValidWeight(box.val) ? [index] : []
+    !box.empty && box.val.trim() !== '' && !(row.topSetDrop ? isValidDrop : isValidWeight)(box.val) ? [index] : []
   ))
   const rowIntensityPresent = intensity?.mode === 'rpe_range' && !invalidRowIntensity
   // A row selector cannot represent different load modes within one exercise.
   // Reconciliation writes unchanged source sets verbatim, so check their own prescriptions.
   const stored = row.opaqueSets
-  const mixedSets = stored?.some(set => set.load_mode !== stored[0].load_mode)
+  const mixedSets = !row.backoffs?.length && stored?.some(set => set.load_mode !== stored[0].load_mode)
     && row.opaqueSetBaseline === rowSetGridSignature(row) ? stored : undefined
   const incompleteSet = row.boxes.some((_, index) => {
     const set = mixedSets?.[index]
@@ -176,6 +191,7 @@ export function getBoundRowInputIssue(row: ExerciseRow): BoundRowInputIssue | nu
       ? !!intensityBoxes[index] && !intensityBoxes[index].empty && intensityBoxes[index].val.trim() !== ''
       : rowIntensityPresent
     const hasWeight = !!weightRange || !!weights[index] && !weights[index].empty && weights[index].val.trim() !== ''
+    if (row.topSetDrop) return !hasWeight || !!intensity && !['rpe', 'rir'].includes(intensity.mode)
     if (row.mode === 'bodyweight') return false
     return row.weightMode === 'free_weight' ? intensity != null && !hasIntensity : !hasIntensity && !hasWeight
   })
@@ -192,7 +208,7 @@ export function getBoundRowInputIssue(row: ExerciseRow): BoundRowInputIssue | nu
     const reason = intensityReason(singleIntensity.mode)
     if (reason) reasons.push(reason)
   }
-  if (invalidWeightIndexes.length > 0) reasons.push(INPUT_GUARD_REASONS.kg)
+  if (invalidWeightIndexes.length > 0) reasons.push(row.topSetDrop ? INPUT_GUARD_REASONS.drop : INPUT_GUARD_REASONS.kg)
   return {
     hasIncomplete,
     invalidReps,

@@ -1,3 +1,4 @@
+import { rowSetCount } from './weeklySummary'
 import { usePromptDialog } from '../../components/PromptDialog'
 import { useCoachToast } from '../workspace/useCoachToast'
 import { usePlanObservation, useProgressShown, type PlanObservation } from './planObservation'
@@ -15,7 +16,7 @@ import type { ChatExerciseRefV1 } from '../../api/types'
 import { clearEditedDoubts, activeImportDoubts, countImportDoubts, withoutImportDoubts } from './import/doubts'
 import { useCallback, useEffect, useMemo, useRef, useState, useImperativeHandle, useLayoutEffect, type Ref } from 'react'
 import type { ColKey, ColWidths, Week, DayCol, ExerciseRow } from './types'
-import { COL_DEFAULTS, COL_MIN, isContentfulUnbound, isRestDay } from './types'
+import { prescriptionRows, missingTopSet, editSegment, COL_DEFAULTS, COL_MIN, isContentfulUnbound, isRestDay } from './types'
 import { isValidReps, isValidIntensityValue, getBoundRowInputIssue, type BoundRowInputIssue } from './inputGuard'
 import { groupActualsByExercise, groupStudentAddedByDay, type ActualSet, type StudentAddedExercise } from './actuals'
 import { getStudentSetLogs } from '../../api/coach'
@@ -286,7 +287,7 @@ function savedClock(iso: string): string {
 
 export interface IssueRow {
   rowId: string
-  kind: 'unbound' | 'noSets' | 'importDoubt'
+  kind: 'unbound' | 'noSets' | 'importDoubt' | 'missingTopSet'
 }
 
 interface DetailedIssueRow extends IssueRow {
@@ -311,13 +312,15 @@ function exerciseIssues(wk: Week): DetailedIssueRow[] {
     if (isRestDay(d)) continue
     for (const r of d.rows) {
       if (r.hasLogs) {
-        if (activeImportDoubts(r.importDoubts).length) issues.push({ rowId: r.id, kind: 'importDoubt' })
+        if (missingTopSet(d, r)) issues.push({ rowId: r.id, kind: 'missingTopSet' })
+        else if (activeImportDoubts(r.importDoubts).length) issues.push({ rowId: r.id, kind: 'importDoubt' })
         continue
       }
       if (isContentfulUnbound(r)) issues.push({ rowId: r.id, kind: 'unbound' })
       else {
         const inputIssue = getBoundRowInputIssue(r)
         if (inputIssue) issues.push({ rowId: r.id, kind: 'noSets', inputIssue })
+        else if (missingTopSet(d, r)) issues.push({ rowId: r.id, kind: 'missingTopSet' })
         else if (activeImportDoubts(r.importDoubts).length) issues.push({ rowId: r.id, kind: 'importDoubt' })
       }
     }
@@ -435,10 +438,11 @@ function focusNameEnd(input: HTMLInputElement) {
 function rowTabStops(row: Element, origin?: HTMLElement) {
   // Set bands interleave intensity and weight in the DOM. Read each field
   // across all bands before advancing, including both ends of a range.
-  return ['name', 'sets', 'reps', 'int', 'weight'].flatMap(field =>
-    [...row.querySelectorAll<HTMLElement>(`[data-c="${field}"] :is(input, select, button)`)]
+  const parts = [...row.querySelectorAll('.prescription-part')]
+  return (parts.length ? parts : [row]).flatMap(part => ['name', 'sets', 'reps', 'int', 'weight'].flatMap(field =>
+    [...part.querySelectorAll<HTMLElement>(`[data-c="${field}"] :is(input, select, button)`)]
       .filter(control => control === origin
-        || (field !== 'name' && control instanceof HTMLInputElement && !control.disabled)))
+        || (field !== 'name' && control instanceof HTMLInputElement && !control.disabled))))
 }
 
 function adjacentRowInput(cell: HTMLElement, direction: 1 | -1) {
@@ -450,7 +454,7 @@ function adjacentRowInput(cell: HTMLElement, direction: 1 | -1) {
   if (!(target instanceof HTMLElement)) return
   // An empty sets draft commits on blur, removing the intensity and weight inputs.
   if (direction === 1 && target instanceof HTMLInputElement && target.value === '' && target.closest('[data-c="sets"]')) {
-    return row.querySelector<HTMLInputElement>('[data-c="reps"] input:enabled')
+    return (target.closest('.prescription-part') ?? row).querySelector<HTMLInputElement>('[data-c="reps"] input:enabled')
   }
   const inputs = rowTabStops(row, target)
   const index = inputs.indexOf(target)
@@ -790,7 +794,7 @@ export function PlanEditor(props: PlanEditorProps) {
             if (!row.serverRowId) return false
             const sets = grouped.get(row.serverRowId)
             if (!sets?.length) return row.hasLogs
-            const total = row.opaqueSets?.length ?? row.boxes.length
+            const total = row.opaqueSets?.length ?? rowSetCount(row)
             return sets.filter(set => set.set_index >= 0 && set.set_index < total).length < total
           })))
         if (missingDate || missingRow) {
@@ -1636,9 +1640,9 @@ export function PlanEditor(props: PlanEditorProps) {
     dow: number,
     rowId: string,
     field: PlanCellField,
-    setIndex?: number,
+    setIndex?: number, segmentIndex?: number,
   ) => {
-    const selection = { weekNumber: wnum, dow, rowId, field, setIndex }
+    const selection = { weekNumber: wnum, dow, rowId, field, setIndex, segmentIndex }
     setSel({ wnum, dow })
     setDaySelection(singleDaySelection({ wnum, dow }))
     setRowSelection((current) => (
@@ -1695,6 +1699,7 @@ export function PlanEditor(props: PlanEditorProps) {
   // Editor edits/bindings opt into Q7; sheet import applies the same gate when binding rows.
   const classifyEditedRow = (row: ExerciseRow): ExerciseRow => {
     const weightChoice = editingWeights.get(row.id)
+    if (row.topSetDrop || row.pctAnchor === 'top_set' || row.pctAnchor === 'e1rm') return row
     if (props.templateMode || !freeWeightEnabled() || (weightChoice && weightChoice !== 'new') || row.weightModeSelected
       || (!row.autoLoadMode && (row.mode === 'bodyweight' || row.weightMode === 'free_weight'))
       || row.aux || !row.exerciseId
@@ -1758,10 +1763,14 @@ export function PlanEditor(props: PlanEditorProps) {
         ...d,
         rows: d.rows.map((r) => {
           if (r.id !== rowId || r.hasLogs) return r
-          const next = classifyEditedRow(updater(materializeIntensityRow(r)))
-          const mode = rowIntensity(next)?.mode
-          if (props.templateMode && next.importDoubts?.length && (mode === 'pct' || mode === 'rpe')
-            && next.boxes.length && rowIntensityBoxes(next).every(b => !b.empty && isValidIntensityValue(mode,b.val))) {
+          const edited = updater(materializeIntensityRow(r))
+          const next = edited.backoffs !== r.backoffs || edited.note !== r.note ? edited : classifyEditedRow(edited)
+          // Templates carry a single review flag per exercise, without a set index.
+          if (props.templateMode && next.importDoubts?.length && prescriptionRows(next).every(part => {
+            const mode = rowIntensity(part)?.mode
+            return (mode === 'pct' || mode === 'rpe') && part.boxes.length > 0
+              && rowIntensityBoxes(part).every(b => !b.empty && isValidIntensityValue(mode, b.val))
+          })) {
             return {...next,importDoubts:undefined}
           }
           return next
@@ -2257,7 +2266,7 @@ export function PlanEditor(props: PlanEditorProps) {
           if (day.dow !== cellSelection.dow) return day
           return {
             ...day,
-            rows: day.rows.map((row) => row.id !== cellSelection.rowId ? row : (() => {
+            rows: day.rows.map((row) => row.id !== cellSelection.rowId ? row : editSegment(row, cellSelection.segmentIndex ?? 0, row => {
               const materialized = materializeIntensityRow(row)
               if (pairs) {
                 const perSet = pairs.map((pair, i) => i > sourceIndex ? { ...pairs[sourceIndex] } : pair)
@@ -2286,7 +2295,7 @@ export function PlanEditor(props: PlanEditorProps) {
                   index > sourceIndex ? { ...source } : box
                 )),
               }
-            })()),
+            })),
           }
         }),
       }
@@ -2979,6 +2988,7 @@ export function PlanEditor(props: PlanEditorProps) {
     const invalid = inputIssues.filter((i) => (i.inputIssue?.reasons.length ?? 0) > 0).length
     const reasons = [...new Set(inputIssues.flatMap((i) => i.inputIssue?.reasons ?? []))]
     const parts = []
+    if (issues.some(i => i.kind === 'missingTopSet')) parts.push(S.editor.missingTopSet)
     if (unbound) parts.push(S.editor.unboundIssue(unbound))
     if (incomplete) parts.push(S.editor.incompleteIssue(incomplete, published))
     if (invalid) parts.push(S.editor.invalidIssue(invalid, reasons.join(' / ')))
@@ -3713,7 +3723,7 @@ export function PlanEditor(props: PlanEditorProps) {
                         rowTier={rowTier}
                         onSelect={() => {}}
                         onSelectRow={(rowId, modifiers) => handleSelectRow(wk.num, day.dow, rowId, modifiers)}
-                        onSelectCell={(rowId, field, setIndex) => handleSelectCell(wk.num, day.dow, rowId, field, setIndex)}
+                        onSelectCell={(rowId, field, setIndex, part) => handleSelectCell(wk.num, day.dow, rowId, field, setIndex, part)}
                         dayMoveState={moveStateForDay(wk.num, day.dow)}
                         dayMoveDisabledHint={dayMoveDisabledReason(day, dayMoveLocked)}
                         onDayMoveStart={(e) => handleDayMoveStart(wk.num, day, e)}
