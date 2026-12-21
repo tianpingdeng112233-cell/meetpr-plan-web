@@ -972,7 +972,7 @@ const hantWorkspace = {
         endingDetail: (date: string) => `${date} \u7D50\u675F\uFF0C\u5F8C\u9762\u9084\u6C92\u6709\u65B0\u8AB2\u8868`,
         rpeDetail: (actual: string, target: string) => `RPE ${actual}\uFF08\u8AB2\u8868 ${target}\uFF09`, failedDetail: "\u672A\u5B8C\u6210",
         moreSets: (n: number) => `\u7B49 ${n} \u7D44`,
-        clear: "\u5168\u90E8\u6E05\u9664", empty: "\u66AB\u7121\u8A13\u7DF4\u63D0\u9192",
+        clear: "\u5168\u90E8\u6E05\u9664", empty: "\u66AB\u7121\u63D0\u9192",
     },
     overview: {
         setNumber: (n: number) => `\u7B2C ${n} \u7D44`, invite: "\u9080\u8ACB\u5B78\u54E1", attention: "\u9700\u8981\u6CE8\u610F", normal: "\u6B63\u5E38", reminders: "\u63D0\u9192",
