@@ -1,7 +1,7 @@
 import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { CoachStudent, ExerciseStatsOverview } from '../../api/types'
+import type { CoachStudent, ExerciseStatsOverview, TrackingDay } from '../../api/types'
 import { TrackingDashboard } from './TrackingDashboard'
 
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -11,52 +11,35 @@ const students: CoachStudent[] = [
   { id: 'student-b', display_name: '乙学员', status: 'active', evaluation: null },
 ]
 
-function overview(withTracking = true): ExerciseStatsOverview {
-  const base: ExerciseStatsOverview = {
-    exercises: [],
-    one_rm: { squat: null, bench: null, deadlift: null },
-    last_trained_at: '2026-08-08',
-    recent_4w: { trained_days: 8, total_planned_days: 10, completion_rate: .8 },
-  }
-  if (!withTracking) return base
+function day(date: string, backfilled = false, value = '163'): TrackingDay {
+  const top = { weight_kg: '150', reps: 5, intensity: '83.4' }
   return {
-    ...base,
-    e1rm_series: {
-      squat: { trend: 'up', points: [{ date: '2026-07-06', value: '100' }, { date: '2026-08-03', value: '112' }] },
-      bench: { trend: 'flat', points: [{ date: '2026-07-06', value: '75' }, { date: '2026-08-03', value: '75' }] },
-      // 单点 + 后端 trend='new':detail 不显示「较起点」,趋势不自算。
-      deadlift: { trend: 'new', points: [{ date: '2026-08-03', value: '140' }] },
-    },
-    weekly_volume: [{
-      week_start: '2026-08-03', volume_kg: '14700', avg_rpe: '8.1',
-      volume_by_family: { squat: '6000', bench: '3900', deadlift: '4800', other: '0' },
-    }],
-    weekly_family_metrics: {
-      squat: [{ week_start: '2026-07-27', volume_kg: '5200', avg_rpe: '7.8', top_set_intensity: '81.5' }, { week_start: '2026-08-03', volume_kg: '6000', avg_rpe: '8.2', top_set_intensity: '84.0' }],
-      bench: [{ week_start: '2026-08-03', volume_kg: '3900', avg_rpe: '7.5', top_set_intensity: '78.0' }],
-      deadlift: [{ week_start: '2026-08-03', volume_kg: '4800', avg_rpe: null, top_set_intensity: '86.5' }],
-    },
-    intensity_distribution: {
-      squat: { lt70: 2, b70_80: 3, b80_90: 4, gte90: 1 },
-      bench: { lt70: 4, b70_80: 4, b80_90: 2, gte90: 0 },
-      // 全零分布必须落空态,不画空柱状图。
-      deadlift: { lt70: 0, b70_80: 0, b80_90: 0, gte90: 0 },
-    },
-    rep_distribution: {
-      squat: [{ reps: 1, count: 2 }, { reps: 5, count: 6 }, { reps: 8, count: 2 }],
-      bench: [{ reps: 3, count: 4 }, { reps: 8, count: 6 }],
-      deadlift: [{ reps: 1, count: 3 }, { reps: 9, count: 7 }],
-    },
+    date, e1rm: { value, backfilled },
+    volume_real_kg: backfilled ? '0' : '4000', volume_backfilled_kg: backfilled ? '2000' : '0',
+    rpe_sum_real: backfilled ? '0' : '97', rpe_count_real: backfilled ? 0 : 12,
+    top_real: backfilled ? null : top, top_backfilled: backfilled ? top : null,
+    intensity_buckets: { lt70: 0, b70_80: 1, b80_90: 2, gte90: 0 },
+    rep_buckets: [0, 0, 0, 0, 3, 0, 0, 0],
   }
 }
 
-function Harness({ cache, ensure }: {
+function overview(squat = [day('2026-12-02', true), day('2026-12-14', false, '175')]): ExerciseStatsOverview {
+  return {
+    exercises: [], one_rm: { squat: null, bench: null, deadlift: null },
+    last_trained_at: '2026-12-14',
+    recent_4w: { trained_days: 8, total_planned_days: 10, completion_rate: .8 },
+    tracking_daily: { squat, bench: [day('2026-10-01')], deadlift: [] },
+  }
+}
+
+function Harness({ cache, ensure, coachId = 'coach-a' }: {
+  coachId?: string
   cache: Record<string, ExerciseStatsOverview | null | undefined>
   ensure: (studentId: string) => void
 }) {
   const [studentId, setStudentId] = useState('student-a')
   return <TrackingDashboard
-    students={students}
+    coachId={coachId} students={students}
     selectedStudentId={studentId}
     onStudentChange={setStudentId}
     overview={cache[studentId]}
@@ -69,6 +52,13 @@ describe('TrackingDashboard', () => {
   let root: Root
 
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 21, 0, 15))
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+    })
     host = document.createElement('div')
     document.body.appendChild(host)
     root = createRoot(host)
@@ -77,12 +67,14 @@ describe('TrackingDashboard', () => {
   afterEach(() => {
     act(() => root.unmount())
     host.remove()
-    vi.clearAllMocks()
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
   })
 
   it('shows a read-only sample with local charts and never requests a student overview', async () => {
     const ensure = vi.fn()
-    await act(async () => root.render(<TrackingDashboard loadInvitation={async () => ({ email: null, name: null, code: null })} students={[]} selectedStudentId="previous" onStudentChange={vi.fn()}
+    await act(async () => root.render(<TrackingDashboard coachId="coach-a" loadInvitation={async () => ({ email: null, name: null, code: null })} students={[]} selectedStudentId="previous" onStudentChange={vi.fn()}
       overview={undefined} onEnsureOverview={ensure} />))
     expect(host.querySelector('select')?.textContent).toBe('示例学员')
     expect(host.querySelector('select')?.closest('[inert]')).toBeTruthy()
@@ -91,91 +83,195 @@ describe('TrackingDashboard', () => {
     expect(ensure).not.toHaveBeenCalled()
   })
 
-  it('draws all eight cards from the injected overview with the lift color contract', () => {
+  function show(data = overview(), coachId = 'coach-a') {
     const ensure = vi.fn()
-    act(() => root.render(<Harness cache={{ 'student-a': overview() }} ensure={ensure} />))
+    act(() => root.render(<Harness key={coachId} coachId={coachId} cache={{ 'student-a': data, 'student-b': overview() }} ensure={ensure} />))
+    return ensure
+  }
 
-    expect(host.querySelectorAll('.tracking-card')).toHaveLength(8)
-    expect([...host.querySelectorAll('.tracking-card-head h2')].map((node) => node.textContent)).toEqual([
-      'e1RM 趋势', '容量趋势', '平均 RPE 趋势', '强度趋势',
-      '强度分布', '次数分布', '三项容量占比', '体重',
-    ])
-    expect(host.textContent).toContain('112.0 kg')
-    expect(host.textContent).toContain('较起点 +12.0 kg')
-    expect(host.textContent).toContain('6.0 吨')
-    expect(host.textContent).toContain('暂无体态打卡数据')
-    expect(host.querySelector('[data-family="squat"] polyline')?.getAttribute('stroke')).toBe('#276FBF')
-    expect(host.querySelector('[data-family="bench"] polyline')?.getAttribute('stroke')).toBe('#18855B')
-    // deadlift e1RM 单点无连线;色彩契约走它的 volume 柱渐变(明暗)。
-    expect(host.querySelector('[aria-label="硬拉容量趋势柱状图"] linearGradient stop')?.getAttribute('stop-color')).toBe('#F5A623')
-    // 光幕:多点折线带渐变面积;虚线:squat e1RM 两点隔了 4 周 → 虚线段。
-    expect(host.querySelector('[aria-label="深蹲 e1RM 折线图"] path[fill^="url(#"]')).not.toBeNull()
-    expect(host.querySelector('[aria-label="深蹲 e1RM 折线图"] polyline.tracking-line-dash')).not.toBeNull()
-    // 相邻两周之间不画虚线:squat 周指标 7/27→8/3 连续。
-    expect(host.querySelector('[aria-label="深蹲平均 RPE 趋势折线图"] polyline.tracking-line-dash')).toBeNull()
-    expect(host.querySelector('[aria-label="深蹲强度分布柱状图"]')?.textContent).toContain('90%+')
-    expect(host.querySelector('[aria-label="硬拉次数分布柱状图"]')?.textContent).toContain('8+')
-    expect(host.querySelector('[aria-label="深蹲容量占比横条图"]')).not.toBeNull()
-  })
+  const squat = (title: string) => host.querySelector(`[data-card-title="${title}"] [data-family="squat"]`)!
+  const start = (title = 'e1RM 趋势') => host.querySelector<HTMLInputElement>(`[data-card-title="${title}"] input`)!
+  function change(input: HTMLInputElement | HTMLSelectElement, value: string) {
+    expect(input).toBeTruthy()
+    act(() => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value)
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+  }
 
-  it('aligns weekly points on a card-wide shared week axis', () => {
-    act(() => root.render(<Harness cache={{ 'student-a': overview() }} ensure={vi.fn()} />))
-
-    // 共享轴 = 三 family week_start 并集(7/27, 8/3)→ 两个 slot。
-    // bench 只有 8/3 一周,它唯一的柱子必须落在第 2 个 slot,与 squat 的第二根同 x,不独占全轴。
-    const benchBar = host.querySelector<SVGRectElement>('[aria-label="卧推容量趋势柱状图"] rect')
-    const squatBars = host.querySelectorAll<SVGRectElement>('[aria-label="深蹲容量趋势柱状图"] rect')
-    expect(squatBars).toHaveLength(2)
-    expect(benchBar?.getAttribute('x')).toBe(squatBars[1]?.getAttribute('x'))
-
-    // 折线同理:bench 单点落在共享轴末端(t=1 → x=PLOT_R=288),不居中。
-    const benchDot = host.querySelector<SVGCircleElement>('[aria-label="卧推强度趋势折线图"] circle')
-    expect(benchDot?.getAttribute('cx')).toBe('288')
-    // 共享轴端点标签在单周 family 的图上也显示两端。
-    expect(host.querySelector('[aria-label="卧推平均 RPE 趋势折线图"]')?.textContent).toContain('7/27 周')
-  })
-
-  it('uses the backend trend for single-point e1RM and never shows a zero delta', () => {
-    act(() => root.render(<Harness cache={{ 'student-a': overview() }} ensure={vi.fn()} />))
-
-    const deadliftHead = host.querySelector('[data-card-title="e1RM 趋势"] [data-family="deadlift"] .tracking-family-head')
-    expect(deadliftHead?.textContent).toContain('140.0 kg')
-    expect(deadliftHead?.textContent).not.toContain('较起点')
-    expect(deadliftHead?.textContent).toContain('新数据')
-    // 单点不把同一日期标在轴两端。
-    const labels = [...host.querySelectorAll('[aria-label="硬拉 e1RM 折线图"] text')].map((node) => node.textContent)
-    expect(labels.filter((text) => text === '8/3')).toHaveLength(1)
-  })
-
-  it('dashes weekly lines across a calendar week no family trained (slot 差会漏判的情形)', () => {
-    const data = overview()
-    // 三个 family 都跳过 7/13 那周:共享轴槽位仍相邻(0/1),必须按日历周判出虚线。
-    data.weekly_family_metrics = {
-      squat: [
-        { week_start: '2026-07-06', volume_kg: '5200', avg_rpe: '7.8', top_set_intensity: '81.5' },
-        { week_start: '2026-07-20', volume_kg: '6000', avg_rpe: '8.2', top_set_intensity: '84.0' },
-      ],
-      bench: [],
-      deadlift: [],
+  it('057 #1 shows hollow points and light volume only, with no RPE for backfilled sets', () => {
+    show(overview([day('2026-12-02', true)]))
+    for (const title of ['e1RM 趋势', '强度趋势']) {
+      expect(squat(title)?.querySelector('circle[stroke]')).toBeTruthy()
     }
-    act(() => root.render(<Harness cache={{ 'student-a': data }} ensure={vi.fn()} />))
-
-    expect(host.querySelector('[aria-label="深蹲平均 RPE 趋势折线图"] polyline.tracking-line-dash')).not.toBeNull()
-    // 光幕渐变 id 全局唯一(useId per chart)。
-    const gradientIds = [...host.querySelectorAll('linearGradient')].map((node) => node.id)
-    expect(new Set(gradientIds).size).toBe(gradientIds.length)
+    const bars = squat('容量趋势').querySelectorAll('rect[fill]')
+    expect(bars).toHaveLength(1)
+    expect(bars[0].classList.contains('tracking-backfilled')).toBe(true)
+    expect(squat('平均 RPE 趋势').textContent).toContain('暂无数据')
   })
 
-  it('shows the empty state for an all-zero distribution instead of a blank chart', () => {
-    act(() => root.render(<Harness cache={{ 'student-a': overview() }} ensure={vi.fn()} />))
+  it('057 #3 skips a backfilled week, dashes the gap and shows the real RPE count', () => {
+    show(overview([day('2026-12-02'), day('2026-12-07', true), day('2026-12-14')]))
+    const chart = squat('平均 RPE 趋势')
+    expect(chart?.querySelectorAll('circle[fill]') ?? []).toHaveLength(2)
+    expect(chart.querySelector('.tracking-line-dash')).toBeTruthy()
+    expect(chart.querySelector('[data-tip]')?.getAttribute('data-tip')).toBe('11/30 周 · RPE 8.1 · 12 组')
+  })
 
-    const deadliftIntensity = host.querySelector('[data-card-title="强度分布"] [data-family="deadlift"]')
-    expect(deadliftIntensity?.querySelector('svg')).toBeNull()
-    expect(deadliftIntensity?.textContent).toContain('暂无数据')
+  it('057 #5 defaults seven cards to the local last 30 days and leaves bodyweight alone', () => {
+    show()
+    const dates = host.querySelectorAll<HTMLInputElement>('input[type=date]')
+    expect(dates).toHaveLength(14)
+    dates.forEach((input, i) => expect(input.value).toBe(i % 2 ? '2026-12-21' : '2026-11-22'))
+    expect(host.textContent).not.toContain('近 90 天')
+    expect(host.querySelector('[data-card-title="体重"] input')).toBeNull()
+    expect(host.textContent).toContain('暂无体态打卡数据')
+  })
+
+  it('057 #6 changes only one range and recomputes locally', () => {
+    const ensure = show()
+    expect(squat('e1RM 趋势')?.textContent ?? '').toContain('较起点 +12.0 kg')
+    change(start(), '2026-12-10')
+    expect(squat('e1RM 趋势').textContent).not.toContain('较起点')
+    expect(squat('e1RM 趋势').textContent).toContain('175.0 kg')
+    expect(start('容量趋势').value).toBe('2026-11-22')
+    expect(squat('容量趋势').querySelectorAll('rect[fill]')).toHaveLength(2)
+    expect(ensure).toHaveBeenCalledTimes(1)
+  })
+
+  it('057 #7 restores per coach after reload and keeps ranges when switching students', () => {
+    show()
+    change(start(), '2026-12-01')
+    change(start('容量趋势'), '2026-10-05')
+    show(overview(), 'coach-b')
+    expect(start().value).toBe('2026-11-22')
+    show()
+    expect(start().value).toBe('2026-12-01')
+    change(host.querySelector('select')!, 'student-b')
+    expect(start('容量趋势').value).toBe('2026-10-05')
+    expect(start().value).toBe('2026-12-01')
+  })
+
+  it('057 #2 stacks both segments, labels the total and opens the breakdown on tap', () => {
+    show(overview([day('2026-12-14'), day('2026-12-15', true)]))
+    const chart = squat('容量趋势')
+    const [real, back] = chart.querySelectorAll('rect[fill]')
+    expect(real.getAttribute('x')).toBe(back.getAttribute('x'))
+    expect(Number(real.getAttribute('y'))).toBeCloseTo(Number(back.getAttribute('y')) + Number(back.getAttribute('height')))
+    expect(chart.querySelector('text.val')?.textContent).toBe('6.0')
+    act(() => chart.querySelector('[data-tip]')!.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('12/14 周 · 6.0 吨（实练 4.0 · 补记 2.0）')
+    act(() => document.body.click())
+    expect(document.querySelector('[role="tooltip"]')).toBeNull()
+  })
+
+  it('057 #4 includes backfilled sets in both distributions and shows empty lifts without bars', () => {
+    show(overview([day('2026-12-02', true)]))
+    expect(squat('强度分布').textContent).toContain('67% · 2 组')
+    expect(squat('次数分布').textContent).toContain('100% · 3 组')
+    expect(squat('三项容量占比').textContent).toContain('2.0 吨')
+    expect(host.querySelector('[data-card-title="强度分布"] [data-family="deadlift"]')?.textContent).toContain('暂无数据')
+  })
+
+  it('057 #8 clips to the first day across lifts without overwriting the saved start', () => {
+    show()
+    change(start(), '2026-10-05')
+    const data = overview()
+    data.tracking_daily!.bench = [day('2026-12-01')]
+    show(data)
+    expect(start().min).toBe('2026-12-01')
+    expect(start().value).toBe('2026-12-01')
+    expect(start().max).toBe('2026-12-21')
+    const end = host.querySelectorAll<HTMLInputElement>('input')[1]
+    expect(end.min).toBe('2026-12-01')
+    expect(end.max).toBe('2026-12-21')
+    change(host.querySelector('select')!, 'student-b')
+    expect(start().value).toBe('2026-10-05')
+  })
+
+  it('057 #9 clears, swaps and clips the native date fields', () => {
+    show()
+    const end = host.querySelectorAll<HTMLInputElement>('input')[1]
+    change(start(), '2026-12-10')
+    change(end, '2026-12-01')
+    expect([start().value, end.value]).toEqual(['2026-12-01', '2026-12-10'])
+    change(start(), '')
+    change(end, '2027-01-01')
+    expect([start().value, end.value]).toEqual(['2026-11-22', '2026-12-21'])
+  })
+
+  it('057 #11 starts with local defaults if storage reads throw', () => {
+    const denied = () => { throw new Error('denied') }
+    vi.stubGlobal('localStorage', { getItem: denied, setItem: denied })
+    show()
+    expect(start().value).toBe('2026-11-22')
+    expect(squat('e1RM 趋势').textContent).toContain('较起点 +12.0 kg')
+  })
+
+  it('057 #11 keeps the selected dates and chart range when storage writes throw', () => {
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('denied') })
+    show()
+    const end = host.querySelectorAll<HTMLInputElement>('[data-card-title="e1RM 趋势"] input')[1]
+    change(start(), '2026-12-11')
+    change(end, '2026-12-15')
+    expect.soft([start().value, end.value]).toEqual(['2026-12-11', '2026-12-15'])
+    const points = squat('e1RM 趋势').querySelectorAll<SVGElement>('[data-tip]')
+    expect([...points].map(point => point.dataset.tip)).toEqual(['12/14 · 175.0 kg'])
+  })
+
+  it('shows a point tooltip on hover or tap and preserves the gap across an empty calendar week', () => {
+    show()
+    const chart = squat('e1RM 趋势')
+    expect(chart.querySelector('.tracking-line-dash')).toBeTruthy()
+    const [first, last] = chart.querySelectorAll('[data-tip]')
+    act(() => first.dispatchEvent(new MouseEvent('pointerover', { bubbles: true })))
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('12/2 · 补记 · 163.0 kg')
+    act(() => first.dispatchEvent(new MouseEvent('pointerout', { bubbles: true })))
+    expect(document.querySelector('[role="tooltip"]')).toBeNull()
+    act(() => last.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('12/14 · 175.0 kg')
+    act(() => window.dispatchEvent(new Event('scroll')))
+    expect(document.querySelector('[role="tooltip"]')).toBeNull()
+  })
+
+  it('aligns the same week across lifts and leaves the final empty week on the axis', () => {
+    const data = overview()
+    data.tracking_daily!.bench.push(day('2026-12-14'))
+    show(data)
+    const bench = host.querySelector('[aria-label="卧推容量趋势柱状图"]')!
+    const bars = squat('容量趋势').querySelectorAll('rect[fill]')
+    expect(bench.querySelector('rect[fill]')?.getAttribute('x')).toBe(bars[1].getAttribute('x'))
+    expect(bench.textContent).toContain('12/21 周')
+    expect(squat('容量趋势').textContent).toContain('4.0 吨')
+    expect(squat('强度趋势').querySelector('[data-tip]')?.getAttribute('data-tip')).toBe('11/30 周 · 补记 · 150 kg × 5 · 83.4%')
+  })
+
+  it('leaves all 21 charts empty when no sets exist and does not require an earliest day', () => {
+    const data = overview([])
+    data.tracking_daily!.bench = []
+    show(data)
+    expect(host.querySelectorAll('.tracking-chart-empty')).toHaveLength(21)
+    expect(start().min).toBe('')
+    expect(start().value).toBe('2026-11-22')
+  })
+
+  it('keeps backfill visible in the inert preview even after selecting a historical range', async () => {
+    show()
+    change(start(), '2026-10-01')
+    change(host.querySelectorAll<HTMLInputElement>('input')[1], '2026-10-02')
+    await act(async () => root.render(<TrackingDashboard coachId="coach-a" students={[]} selectedStudentId=""
+      loadInvitation={async () => ({ email: null, name: null, code: null })} onStudentChange={vi.fn()}
+      overview={undefined} onEnsureOverview={vi.fn()} />))
+    expect(squat('e1RM 趋势').querySelector('circle[stroke]')).toBeTruthy()
+    expect(start().value).toBe('2026-11-22')
+    show()
+    expect(start().value).toBe('2026-10-01')
   })
 
   it('shows a separate old-backend placeholder on every affected card', () => {
-    act(() => root.render(<Harness cache={{ 'student-a': overview(false) }} ensure={vi.fn()} />))
+    const data = overview()
+    delete data.tracking_daily
+    show(data)
 
     expect(host.querySelectorAll('.tracking-card')).toHaveLength(8)
     expect(host.querySelectorAll('.tracking-version-placeholder')).toHaveLength(7)

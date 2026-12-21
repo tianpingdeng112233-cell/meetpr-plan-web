@@ -67,7 +67,31 @@ export interface StudentOnboardingProfile {
   note_to_coach?: string | null
 }
 
+export interface TopSet {
+  weight_kg: string
+  reps: number
+  intensity: string | null
+}
+
+export interface TrackingDay {
+  date: string
+  e1rm: { value: string; backfilled: boolean } | null
+  volume_real_kg: string
+  volume_backfilled_kg: string
+  rpe_sum_real: string
+  rpe_count_real: number
+  top_real: TopSet | null
+  top_backfilled: TopSet | null
+  intensity_buckets: IntensityDistribution
+  /** Indices 0–7 correspond to 1 through 8+ reps. */
+  rep_buckets: number[]
+}
+
+export type TrackingDaily = Record<LiftFamily, TrackingDay[]>
+
 export interface ExerciseStatsOverview {
+  /** Backend 090, sorted ascending within each lift. */
+  tracking_daily?: TrackingDaily
   exercises: { exercise_id: string; name: string; session_count: number; last_logged_at: string }[]
   one_rm: { squat: string | null; bench: string | null; deadlift: string | null }
   /** Rolling e1RM per competition-lift family; optional until every backend deploy carries it. */
