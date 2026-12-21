@@ -55,13 +55,17 @@
 .pm-code{font:600 12px var(--mono);font-style:normal;letter-spacing:.5px;padding:2px 7px;border-radius:6px;background:#fff;border:1px dashed #d9cdb9;margin-left:4px}
 .pm-cpx{font-style:normal;font-size:12px;color:var(--mute);margin-left:6px}
 .pm-amt b{font:600 30px/1 var(--mono);letter-spacing:-.5px}.pm-amt em{font-style:normal;font-size:16px;margin-right:2px;vertical-align:5px}
-.pm-method{display:flex;flex-direction:column;align-items:center;min-height:330px}
+/* Keep room for the desktop checkout link, including while switching channels. */
+.pm-method{display:flex;flex-direction:column;align-items:center;min-height:416px}
+.pm-method > a.pm-btn{margin-top:12px}
 .pm-tabs{align-self:stretch;display:grid;grid-template-columns:1fr 1fr;background:var(--soft);border-radius:999px;padding:4px;margin-bottom:22px}
 .pm-tabs button{text-align:center;font-size:14px;padding:8px 0;border-radius:999px;color:var(--body)}
 .pm-tabs button.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(17,24,39,.12)}
 .pm-qr{position:relative;padding:12px;border:1px solid var(--line);border-radius:16px;background:#fff}
 .pm-qr img{display:block}
-.pm-qr.exp img{opacity:.12;filter:blur(1px)}
+/* Fit the 200px Alipay page to the existing 210px WeChat code. */
+.pm-qr iframe{display:block;zoom:1.05}
+.pm-qr.exp :is(img,iframe){opacity:.12;filter:blur(1px);pointer-events:none}
 .pm-qr.exp .pm-btn{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
 .pm-qrt{margin-top:14px;font-size:15px;font-weight:600}
 .pm-sub{margin-top:4px;font-size:13px;color:var(--mute)}.pm-sub.big{font-size:14px;margin-top:8px}
@@ -140,5 +144,5 @@
 .vip-banner { display:flex; flex:none; align-items:center; justify-content:space-between; padding:5px 16px; font-size:13px; border-bottom:1px solid }
 .vip-banner.locked { background:#fceceb; color:#923b32; border-color:#f2d1cd }
 
-.pm-wait a.pm-btn { display:inline-flex; align-items:center; text-decoration:none }
+.pm-method a.pm-btn { display:inline-flex; align-items:center; text-decoration:none }
 .communication-video-list em.vip-video-label { display:inline-flex; align-items:center; gap:3px; color:#795821; background:#fdf4e3; border-radius:999px; padding:1px 6px }

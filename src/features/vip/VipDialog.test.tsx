@@ -29,6 +29,7 @@ let supportQuote = false,
   settledKind = 'upgrade'
 let holdCheckout: Promise<void> | null = null
 let holdPoll: Promise<void> | null = null
+let alipayQrUrl: string | undefined
 const requests: { path: string; body: Record<string, string> }[] = []
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -41,6 +42,7 @@ beforeEach(() => {
   alreadyPaid = false
   holdPoll = null
   holdCheckout = null
+  alipayQrUrl = undefined
   requests.length = 0
   paid.mockClear()
   supportQuote = false
@@ -99,8 +101,9 @@ beforeEach(() => {
           orderId: 'order' + ++sequence,
           payableCents: cents,
           expiresAt: new Date(Date.now() + 15000).toISOString(),
-          wechatCodeUrl: 'weixin://test/' + sequence,
-          alipayPayUrl: 'https://stub.invalid/test',
+          ...(body.channel === 'alipay'
+            ? { alipayPayUrl: 'https://stub.invalid/test', alipayQrUrl }
+            : { wechatCodeUrl: 'weixin://test/' + sequence }),
         })
       if (path.includes('/orders/order'))
         return reply({ status, tier: 'growth', kind: settledKind, until: '2027-01-04', needsRefund: false })
@@ -194,18 +197,107 @@ it('expires a WeChat code, stops polling and replaces it on refresh', async () =
   expect(sequence).toBe(2)
   expect(host.textContent).toContain('00:15 后失效')
 })
-it('opens Alipay on selection and actively checks the order on 已完成付款', async () => {
-  const replace = vi.fn()
-  vi.stubGlobal(
-    'open',
-    vi.fn(() => ({ location: { replace } })),
-  )
+async function openAlipay(qrUrl: string | undefined) {
+  vi.useFakeTimers()
+  alipayQrUrl = qrUrl
+  await render()
+  await click('去付款')
+  await click('支付宝')
+}
+it('embeds the Alipay QR page and offers the separate desktop checkout without opening a tab', async () => {
+  vi.stubGlobal('open', vi.fn())
+  const qrUrl = 'https://stub.invalid/qr?qr_pay_mode=4&qrcode_width=200'
+  await openAlipay(qrUrl)
+  expect(window.open).not.toHaveBeenCalled()
+  const frame = host.querySelector<HTMLIFrameElement>('.pm-qr iframe[title="支付宝付款二维码"]')
+  expect(frame?.src).toBe(qrUrl)
+  expect(frame?.width).toBe('200')
+  expect(frame?.height).toBe('200')
+  expect(frame?.getAttribute('scrolling')).toBe('no')
+  expect(frame?.getAttribute('sandbox')).toBe('allow-scripts allow-same-origin allow-forms allow-popups')
+  expect(host.textContent).toContain('支付宝扫码付款')
+  expect(host.textContent).toContain('00:15 后失效')
+  expect(host.textContent).not.toContain('已完成付款')
+  const link = host.querySelector('a')!
+  expect(link.textContent).toBe('用电脑登录支付宝付款')
+  expect(link.href).toBe('https://stub.invalid/test')
+  expect(link.target).toBe('_blank')
+  expect(link.rel).toBe('noopener noreferrer')
+  await click('微信支付')
+  expect(host.querySelector('iframe')).toBeNull()
+  expect(host.querySelector('img[alt="微信付款二维码"]')).not.toBeNull()
+  expect(host.textContent).not.toContain('用电脑登录支付宝付款')
+})
+it.each(['https://stub.invalid/qr', undefined])('automatically settles the Alipay order with QR URL %s', async (qr) => {
+  settledKind = 'open'
+  await openAlipay(qr)
+  status = 'paid'
+  await act(async () => vi.advanceTimersByTimeAsync(2000))
+  expect(requests.at(-1)?.path).toBe('/coach/vip/orders/order2')
+  expect(host.querySelector('h3')?.textContent).toBe('VIP 已开通')
+  expect(host.textContent).toContain('2027 年 1 月 4 日')
+  expect(paid).toHaveBeenCalledTimes(1)
+})
+it('keeps an expired Alipay QR refreshable when the order closes at the deadline', async () => {
+  await openAlipay('https://stub.invalid/qr/first')
+  await act(async () => vi.advanceTimersByTimeAsync(14000))
+  expect(host.textContent).toContain('00:01 后失效')
+  status = 'closed'
+  await act(async () => vi.advanceTimersByTimeAsync(1000))
+  expect(host.textContent).toContain('二维码已失效')
+  expect(host.textContent).not.toContain('用电脑登录支付宝付款')
+  const calls = requests.length
+  await act(async () => vi.advanceTimersByTimeAsync(4000))
+  expect(requests.length).toBe(calls)
+  alipayQrUrl = 'https://stub.invalid/qr/new'
+  await click('刷新二维码')
+  expect(host.querySelector('iframe')?.src).toBe(alipayQrUrl)
+  expect(host.textContent).toContain('00:15 后失效')
+})
+it('keeps the refresh action when an in-flight Alipay lookup returns closed after expiry', async () => {
+  await openAlipay('https://stub.invalid/qr')
+  await act(async () => vi.advanceTimersByTimeAsync(12000))
+  let release!: () => void
+  holdPoll = new Promise((resolve) => {
+    release = resolve
+  })
+  await act(async () => vi.advanceTimersByTimeAsync(3000))
+  expect(host.textContent).toContain('二维码已失效')
+  const calls = requests.length
+  status = 'closed'
+  await act(async () => {
+    holdPoll = null
+    release()
+    await vi.advanceTimersByTimeAsync(2000)
+  })
+  expect(host.textContent).toContain('刷新二维码')
+  expect(requests.length).toBe(calls)
+})
+it('clears the lookup error once a retry confirms that the Alipay QR expired', async () => {
+  await openAlipay('https://stub.invalid/qr')
+  await act(async () => vi.advanceTimersByTimeAsync(14000))
+  vi.mocked(fetch).mockRejectedValueOnce(new Error('offline'))
+  await act(async () => vi.advanceTimersByTimeAsync(1000))
+  expect(host.textContent).toContain('暂时无法查询付款结果')
+  status = 'closed'
+  await click('再查一次')
+  expect(host.textContent).not.toContain('再查一次')
+  expect(host.textContent).not.toContain('暂时无法查询付款结果')
+  expect(host.textContent).toContain('刷新二维码')
+})
+it('keeps Alipay in the dialog and offers manual checkout and lookup without a QR URL', async () => {
+  vi.stubGlobal('open', vi.fn())
   await render()
   await click('去付款')
   expect(button('微信支付').querySelector('img')?.getAttribute('src')).toBe('/payments/wechat-pay.png')
   expect(button('支付宝').querySelector('img')?.getAttribute('src')).toBe('/payments/alipay.png')
   await click('支付宝')
-  expect(replace).toHaveBeenCalledWith('https://stub.invalid/test')
+  expect(window.open).not.toHaveBeenCalled()
+  expect(host.querySelector('iframe')).toBeNull()
+  expect(host.textContent).toContain('在支付宝页面完成付款')
+  const link = host.querySelector('a')!
+  expect(link.textContent).toBe('重新打开支付宝')
+  expect(link.href).toBe('https://stub.invalid/test')
   status = 'closed'
   await click('已完成付款')
   expect(requests.at(-1)?.path).toMatch(/\?refresh=true$/)
@@ -250,10 +342,6 @@ it('quotes renewal from historical VIP dates after grace without inferring the k
 })
 
 it('settles the preceding order if changing channel discovers it was already paid', async () => {
-  vi.stubGlobal(
-    'open',
-    vi.fn(() => null),
-  )
   await render(starter, 'upgrade')
   status = 'paid'
   alreadyPaid = true
@@ -264,10 +352,6 @@ it('settles the preceding order if changing channel discovers it was already pai
 })
 it('queues the active check if an automatic lookup is in flight', async () => {
   vi.useFakeTimers()
-  vi.stubGlobal(
-    'open',
-    vi.fn(() => null),
-  )
   await render()
   await click('去付款')
   await click('支付宝')
@@ -356,10 +440,6 @@ it('keeps the checkout price consistent after returning to the tiers with an app
   expect(requests.at(-1)?.body).toMatchObject({ coupon: 'MEETPR20', tier: 'senior' })
 })
 it('does not create a second renewal if a notification settled the visible order before switching channels', async () => {
-  vi.stubGlobal(
-    'open',
-    vi.fn(() => null),
-  )
   await render({ ...starter, tier: 'growth', studentLimit: 25 })
   await click('去付款')
   settledKind = 'renew'
@@ -370,10 +450,6 @@ it('does not create a second renewal if a notification settled the visible order
 })
 
 it('stops queued channel changes when a superseded request discovers a settled renewal', async () => {
-  vi.stubGlobal(
-    'open',
-    vi.fn(() => null),
-  )
   await render({ ...starter, tier: 'growth', studentLimit: 25 })
   await click('去付款')
   let release!: () => void

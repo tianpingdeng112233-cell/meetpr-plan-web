@@ -40,6 +40,7 @@ export interface Checkout {
   payableCents: number
   wechatCodeUrl?: string
   alipayPayUrl?: string
+  alipayQrUrl?: string
 }
 export interface Receipt {
   status: 'pending' | 'paid' | 'closed' | 'refunded'
