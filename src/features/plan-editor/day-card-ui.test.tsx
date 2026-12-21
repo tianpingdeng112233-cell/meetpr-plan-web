@@ -1,22 +1,26 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { TemplateEditor } from './TemplateEditor'
+import { planTemplates } from '../../api/planTemplates'
+import { templateContent } from './planTemplates'
 import { PlanEditor } from './PlanEditor'
 import { blockWeeks, openBlockDay, blockKey } from './blockGridTestUtils'
-import type { ExerciseRow } from './types'
+import type { ExerciseRow, ExerciseSegment } from './types'
 import type { StudentSetLog } from '../../api/types'
 import { resolveLocale, setLocale } from '../../i18n/locale'
 
-const api = vi.hoisted(() => ({ logs: vi.fn() }))
-vi.mock('../../api/coach', () => ({ getStudentSetLogs: api.logs, getExerciseStats: vi.fn().mockResolvedValue({ recent_sessions: [] }) }))
+const api = vi.hoisted(() => ({ logs: vi.fn(), stats: vi.fn() }))
+vi.mock('../../api/coach', () => ({ getStudentSetLogs: api.logs, getExerciseStats: api.stats }))
 let host: HTMLDivElement, root: Root
 beforeEach(() => {
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
   api.logs.mockResolvedValue([])
+  api.stats.mockResolvedValue({ recent_sessions: [] })
 })
-afterEach(() => { act(() => root.unmount()); host.remove(); vi.useRealTimers() })
+afterEach(() => { act(() => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.useRealTimers() })
 
 async function open(count: number, locked = false, onSave = vi.fn(), patch: Partial<ExerciseRow> = {}) {
   const weeks = blockWeeks([[0]])
@@ -36,7 +40,8 @@ it('keeps English day-card options and per-set toggles compact', async () => {
   try {
     const card = await open(4)
     const labels = card.querySelectorAll('.set-controls :is(option,button)')
-    expect([...labels].filter(el => (el.textContent ?? '').length > (el.tagName === 'OPTION' ? 9 : 6))
+    expect([...labels].some(el => el.textContent === 'Top set −kg')).toBe(true)
+    expect([...labels].filter(el => el.textContent !== 'Top set −kg' && (el.textContent ?? '').length > (el.tagName === 'OPTION' ? 9 : 6))
       .map(el => el.textContent)).toEqual([])
   } finally {
     setLocale(previousLocale)
@@ -222,4 +227,171 @@ it('sizes logged per-set columns from the actual chips while both prescription i
   expect(band.querySelectorAll('input[data-guard-field="weight"]')).toHaveLength(6)
   expect(band.querySelector('.actual-chip')?.textContent).toBe('172.5×3@8.5')
   expect(band.style.gridTemplateColumns).toContain('repeat(6, min-content)')
+})
+
+it('058 adds a 3×5 back-off, edits it independently and deletes only the chosen prescription', async () => {
+  const card = await open(1, false, vi.fn(), { boxes: [{ val: '', empty: true }] })
+  const add = [...card.querySelectorAll('button')].find(b => b.textContent === '＋ 退让组')
+  expect(add).toBeDefined()
+  act(() => add!.click())
+  expect([...card.querySelectorAll<HTMLInputElement>('[data-c=sets] input')].map(i => i.value)).toEqual(['1', '3'])
+  const reps = card.querySelectorAll<HTMLInputElement>('[data-c=reps] input')
+  expect([...reps].map(i => i.value)).toEqual(['3', '5'])
+  expect(card.querySelectorAll<HTMLSelectElement>('[data-c=int] select')[1].value).toBe('top_set')
+  expect(card.querySelectorAll<HTMLSelectElement>('[data-c=weight] select')[1].value).toBe('none')
+  change(reps[1], '4')
+  act(() => add!.click())
+  const remove = card.querySelectorAll<HTMLButtonElement>('[aria-label="删除退让组"]')
+  expect(remove).toHaveLength(2)
+  act(() => remove[1].click())
+  expect([...card.querySelectorAll<HTMLInputElement>('[data-c=reps] input')].map(i => i.value)).toEqual(['3', '4'])
+})
+
+it('058 clears percentage in both directions, validates per-set drops and keeps RPE', async () => {
+  const card = await open(1, false, vi.fn(), { boxes: [{ val: '', empty: true }] })
+  act(() => card.querySelector<HTMLButtonElement>('.add-backoff')!.click())
+  const effort = card.querySelectorAll<HTMLSelectElement>('[data-c=int] select')[1]
+  const weight = card.querySelectorAll<HTMLSelectElement>('[data-c=weight] select')[1]
+  const drops = () => card.querySelectorAll<HTMLInputElement>('[data-guard-field=weight]')
+  change(weight, 'top_set_drop')
+  expect(effort.value).toBe('')
+  expect(weight.selectedOptions[0].textContent).toBe('顶组 −kg')
+  change(drops()[0], '10')
+  change(effort, 'rpe')
+  change(card.querySelectorAll<HTMLInputElement>('[data-guard-field=intensity]')[1], '7')
+  act(() => card.querySelector<HTMLButtonElement>('.weight-mode-toggle')!.click())
+  expect([...drops()].map(el => el.value)).toEqual(['10','10','10'])
+  for (const bad of ['0','0.25','200.5']) {
+    change(drops()[1], bad)
+    expect(drops()[1].getAttribute('aria-invalid')).toBe('true')
+  }
+  change(drops()[1], '15')
+  change(drops()[2], '20')
+  expect(host.textContent).not.toContain('处待核对')
+  await blockKey('Escape')
+  expect(host.querySelector('.block-brick code')!.textContent).toBe('1×3 @8\n3×5 @7 顶组−10/15/20')
+  const reopened = openBlockDay(host)
+  const select = reopened.querySelectorAll<HTMLSelectElement>('[data-c=int] select')[1]
+  change(select, 'e1rm')
+  expect(reopened.querySelectorAll<HTMLSelectElement>('[data-c=weight] select')[1].value).toBe('none')
+  expect(drops()).toHaveLength(0)
+})
+
+it('058 flags only missing top sets, counts a row once and still publishes', async () => {
+  const weeks = blockWeeks([[0]], 4)
+  const [top, legacy, orphan, drop] = weeks[0].days[0].rows
+  for (const lift of [legacy, orphan]) Object.assign(lift, { intensity: { mode: 'pct', value: '90', high: '' },
+    pctAnchor: 'top_set', boxes: [{ val: '', empty: true }] })
+  Object.assign(legacy, { exerciseId: top.exerciseId, name: top.name })
+  Object.assign(drop, { topSetDrop: true, boxes: [{ val: '10', empty: false }] })
+  const publish = vi.fn()
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="A" planName="Block"
+    onSave={vi.fn(async () => ({ weeks, skippedRows: 0, degradedRows: 0, changedDays: 0 }))} onPublish={publish} />))
+  expect(host.textContent).toContain('2 处待核对')
+  expect(host.querySelectorAll('.block-brick [title="前面没有顶组"]')).toHaveLength(2)
+  const card = openBlockDay(host)
+  expect([...card.querySelectorAll('.exrow')].map(el => el.querySelector('.row-mark')?.textContent)).toEqual(['✓','✓','!','!'])
+  await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === '发布给学员')!.click())
+  expect(publish).toHaveBeenCalledOnce()
+})
+
+it('058 aligns actuals by original set number and appends extras only to the final locked back-off', async () => {
+  api.logs.mockResolvedValue([0, 1, 3, 4].map(set_index => ({ plan_exercise_id: 'exercise', set_index,
+    weight_kg: set_index ? '190' : '200', reps: set_index ? 5 : 3, completed: true, rpe: set_index ? '7' : '8' })))
+  const card = await open(1, true, vi.fn(), { backoffs: [{
+    mode: 'kg', reps: '5', topSetDrop: true, boxes: Array(3).fill({ val: '10', empty: false }),
+  }] })
+  const lines = card.querySelectorAll('[data-actuals]')
+  expect([...lines].map(line => [...line.children].map(el => el.textContent))).toEqual([
+    ['实际', '200×3@8'], ['实际', '190×5@7', '', '190×5@7', '190×5@7'],
+  ])
+  expect(card.querySelectorAll('.set-table')[1].querySelector('.set-numbers')?.textContent).toBe('234+1')
+  expect(card.querySelector('.exrow :is(input,select,textarea,button):enabled')).toBeNull()
+})
+
+async function editTemplateBackoff(part: ExerciseSegment) {
+  vi.useFakeTimers()
+  const weeks = blockWeeks([[0]])
+  Object.assign(weeks[0].days[0].rows[0], { intensity: { mode: 'rpe', value: '8', high: '' }, backoffs: [part] })
+  const template = { name: 'A', id: 'a', weeks_count: 1, created_at: '', updated_at: 'v1', content: templateContent(weeks) }
+  const update = vi.spyOn(planTemplates, 'update').mockResolvedValue(template)
+  await act(async () => root.render(<TemplateEditor template={template} isNew={false} student="A" index={null}
+    catalog={new Map()} onDone={() => {}} />))
+  const card = openBlockDay(host)
+  const backoff = card.querySelectorAll('.prescription-part')[1]
+  const effort = backoff.querySelector<HTMLSelectElement>('[data-c=int] select')!
+  return { backoff, effort, update }
+}
+
+it('058 holds incomplete template edits and lets an RPE back-off switch back to a relative load', async () => {
+  const { backoff, effort, update } = await editTemplateBackoff(
+    { mode: 'kg', reps: '5', boxes: [{ val: '', empty: true }], pctAnchor: 'top_set', intensity: { mode: 'pct', value: '90', high: '' } },
+  )
+  change(backoff.querySelector<HTMLInputElement>('[data-guard-field=intensity]')!, '')
+  await act(async () => { await vi.advanceTimersByTimeAsync(900) })
+  expect(update).not.toHaveBeenCalled()
+  change(effort, 'rpe')
+  expect([...effort.options].map(o => o.value)).toContain('top_set')
+  change(backoff.querySelector<HTMLInputElement>('[data-guard-field=intensity]')!, '7')
+  change(backoff.querySelector<HTMLSelectElement>('[data-c=weight] select')!, 'top_set_drop')
+  await act(async () => { await vi.advanceTimersByTimeAsync(900) })
+  expect(update).not.toHaveBeenCalled()
+  change(backoff.querySelector<HTMLInputElement>('[data-guard-field=weight]')!, '10')
+  await act(async () => { await vi.advanceTimersByTimeAsync(900) })
+  expect(update.mock.calls[0][1].content.weeks[0].days[0].exercises[0].sets[1])
+    .toMatchObject({ load_mode: 'free_weight', target_rpe: 7, top_set_drop_kg: 10 })
+})
+
+it('058 shows the opaque marker only for hidden settings, including those after the top set', async () => {
+  const base = { target_reps_max: null, set_type: 'working' as const, rest_seconds: null, coach_note: null }
+  const sets = [{ ...base, set_number: 1, target_reps: 3 }, { ...base, set_number: 2, target_reps: 5 }]
+  const weeks = blockWeeks([[0]], 2)
+  for (const [i, lift] of weeks[0].days[0].rows.entries()) {
+    lift.backoffs = [{ mode: 'kg', reps: '5', topSetDrop: true, boxes: [{ val: '10', empty: false }] }]
+    lift.opaqueSets = i ? [sets[0], { ...sets[1], rest_seconds: 60 }] : sets
+  }
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="A" planName="Block" />))
+  const card = openBlockDay(host)
+  expect([...card.querySelectorAll('.exrow')].map(el => !!el.querySelector('.opaque-set'))).toEqual([false, true])
+})
+
+it('058 shows every relative prescription in the template overview', async () => {
+  const weeks = blockWeeks([[0]])
+  Object.assign(weeks[0].days[0].rows[0], { intensity: { mode: 'rpe', value: '8', high: '' }, backoffs: [
+    { mode: 'kg', reps: '5', boxes: [{ val: '', empty: true }], pctAnchor: 'top_set', intensity: { mode: 'pct', value: '90', high: '' } },
+    { mode: 'kg', reps: '4', boxes: [{ val: '10', empty: false }], topSetDrop: true, intensity: { mode: 'rpe', value: '7', high: '' } },
+  ] })
+  const template = { name: 'A', id: 'a', weeks_count: 1, created_at: '', updated_at: 'v1', content: templateContent(weeks) }
+  vi.spyOn(planTemplates, 'list').mockResolvedValue([{ ...template, training_days: [[true]] }])
+  vi.spyOn(planTemplates, 'get').mockResolvedValue(template)
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="A"
+    planName="Base" onEditTemplate={() => {}} renderCommunication={() => null} />))
+  await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === '模板')!.click())
+  await act(async () => host.querySelector<HTMLButtonElement>('.template-card-pick')!.click())
+  expect(document.querySelector('.template-overview-row code')?.textContent).toBe('1×3 @8\n1×5 90%顶组\n1×4 @7 顶组−10')
+})
+
+it('058 keeps the top-set anchor when changing a free-weight template back-off to a percentage', async () => {
+  const { backoff, effort, update } = await editTemplateBackoff(
+    { mode: 'kg', reps: '5', boxes: [{ val: '', empty: true }], weightMode: 'free_weight' },
+  )
+  change(effort, 'top_set')
+  change(backoff.querySelector<HTMLInputElement>('[data-guard-field=intensity]')!, '90')
+  await act(async () => { await vi.advanceTimersByTimeAsync(900) })
+  expect(update.mock.calls[0][1].content.weeks[0].days[0].exercises[0].sets[1])
+    .toMatchObject({ load_mode: 'pct', target_pct: 90, pct_anchor: 'top_set' })
+})
+
+it('058 retains a template review flag until a back-off with stripped RIR is filled', async () => {
+  const { backoff, effort, update } = await editTemplateBackoff({
+    mode: 'kg', reps: '5', topSetDrop: true, boxes: [{ val: '10', empty: false }],
+    intensity: { mode: 'rir', value: '2', high: '' },
+  })
+  change(backoff.querySelector<HTMLInputElement>('[data-guard-field=reps]')!, '6')
+  await act(async () => { await vi.advanceTimersByTimeAsync(900) })
+  expect(update.mock.calls[0][1].content.weeks[0].days[0].exercises[0].needs_review).toBe(true)
+  change(effort, 'rpe')
+  change(backoff.querySelector<HTMLInputElement>('[data-guard-field=intensity]')!, '7')
+  await act(async () => { await vi.advanceTimersByTimeAsync(900) })
+  expect(update.mock.calls[1][1].content.weeks[0].days[0].exercises[0].needs_review).toBe(false)
 })

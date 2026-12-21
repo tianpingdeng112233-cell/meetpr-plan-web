@@ -1,10 +1,11 @@
+import { rowSetCount } from '../weeklySummary'
 import { shorthand } from '../prescriptionShorthand'
 import { activeImportDoubts } from '../import/doubts'
 import { actualShorthand, actualShorthandParts } from '../actualShorthand'
 import { actualWeightTone, filledSetPrescription, splitActualSets, type ActualSet, type StudentAddedExercise } from '../actuals'
 import { Fragment, memo, useMemo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { blockFillTargets, projectBlockGrid, DAY_CARD_INSET, DAY_CARD_MAX_HEIGHT, DAY_CARD_WIDTH, byDayCardFit, isBlockOccupiedDay, dayCardLeft, blockEditColumns, buildBlockGrid, blockTargetDay, blockInsertDates, type DayProgress, type BlockLayout, type BlockAddress } from '../blockGridModel'
-import { isRestDay, type DayCol, type ExerciseRow, type Week } from '../types'
+import { missingTopSet, isRestDay, type DayCol, type ExerciseRow, type Week } from '../types'
 import { addDays, isoDate, recommendedDateForDay, DOW_LABELS, mdLabel } from '../mapping'
 import { fmt, S } from '../../../i18n/strings'
 import { marqueeSelection, type GridSelectionItem, orderRowsForDisplay, planDayKey, type PlanDayTarget } from '../selectionModel'
@@ -151,6 +152,7 @@ const BlockBrick = memo(function BlockBrick({ row, weekNumber, day, actuals, rea
   cut, target, selected, aux, sectionStart, highlighted, flashing, videoHighlighted, dragging, drop, video, videoCount,
   pending, onOpenVideo, onSelectRow, onDrag }: BrickProps) {
   const name = fmt.exerciseName({ name: row.name, name_en: row.nameEn, custom: row.custom }) || S.common.unnamed
+  const missingTop = missingTopSet(day, row)
   const prescription = useMemo(() => shorthand(row), [row])
   const actual = !!actuals?.length
   const recorded = useMemo(() => {
@@ -159,7 +161,7 @@ const BlockBrick = memo(function BlockBrick({ row, weekNumber, day, actuals, rea
       summary: actualShorthand(row, actuals),
       parts: actualShorthandParts(row, actuals),
       filled: actuals.some(set => set.filled_by),
-      weightOff: splitActualSets(actuals, row.opaqueSets?.length ?? row.boxes.length)
+      weightOff: splitActualSets(actuals, row.opaqueSets?.length ?? rowSetCount(row))
         .prescribed.some(set => set.completed && actualWeightTone(row, set.set_index, set) === 'off'),
     }
   }, [row, actuals])
@@ -168,7 +170,7 @@ const BlockBrick = memo(function BlockBrick({ row, weekNumber, day, actuals, rea
   // On unlogged rows the overview toggle changes only the outer text color.
   // Reuse the prescription subtree, including its single interactive video badge.
   const labelAndSummary = useMemo(() => <>
-    <span>{name}</span><div className="block-brick-summary">
+    <span>{missingTop && <b className="missing-top" title={S.editor.missingTopSet}>!</b>}{name}</span><div className="block-brick-summary">
       <code>{actual && recorded ? recorded.filled ? <FilledShorthand row={row} sets={actuals} />
         : <>{recorded.parts.setsAndEffort}{recorded.parts.weight != null && <> · <span className={recorded.weightOff ? 'actual-weight-off' : undefined}>{recorded.parts.weight}</span></>}</>
         : summary}</code>
@@ -176,8 +178,8 @@ const BlockBrick = memo(function BlockBrick({ row, weekNumber, day, actuals, rea
         {video && <VideoBadge first={video} total={videoCount} pending={pending} onOpen={onOpenVideo} />}
       </span>
     </div>
-  </>, [name, actual, recorded, actuals, row, summary, video, videoCount, pending, onOpenVideo])
-  return <div className={`block-brick${highlighted ? ' exercise-note-highlight' : ''}${flashing ? ' exercise-note-flash' : ''}${dragging ? ' brick-dragging' : ''}${drop ? ` brick-drop-${drop}` : ''}${actual ? ' actual-display' : ''}${videoHighlighted ? ' video-highlight' : ''}${cut ? ' cut ants' : target ? ' paste-target' : selected ? ' row-sel' : ''}${aux ? ' aux' : ''}${sectionStart ? ' section-start' : ''}`}
+  </>, [missingTop, name, actual, recorded, actuals, row, summary, video, videoCount, pending, onOpenVideo])
+  return <div className={`block-brick${row.backoffs?.length && !actual ? ' multi-prescription' : ''}${highlighted ? ' exercise-note-highlight' : ''}${flashing ? ' exercise-note-flash' : ''}${dragging ? ' brick-dragging' : ''}${drop ? ` brick-drop-${drop}` : ''}${actual ? ' actual-display' : ''}${videoHighlighted ? ' video-highlight' : ''}${cut ? ' cut ants' : target ? ' paste-target' : selected ? ' row-sel' : ''}${aux ? ' aux' : ''}${sectionStart ? ' section-start' : ''}`}
     data-drag-disabled={readOnly || dragLocked} onMouseDown={event => onDrag(event, weekNumber, day, row)}
     data-rowid={row.id} data-import-doubt={activeImportDoubts(row.importDoubts).length ? 'true' : undefined}
     data-locked={row.hasLogs} role="button" tabIndex={0} title={hint || `${name} ${summary}${row.hasLogs ? ' ✓' : ''}`} data-hint={hint || undefined}

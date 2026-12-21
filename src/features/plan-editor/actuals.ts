@@ -70,7 +70,7 @@ export function filledSetPrescription(row: ExerciseRow, set: ActualSet) {
 
   const bodyweight = target ? target.load_mode === 'bodyweight' || isLegacyBodyweightSet(target) : row.mode === 'bodyweight'
   const weight = target ? target.target_weight ?? (target.load_mode == null && target.intensity_mode === 'weight' ? target.target_value : null)
-    : rowWeightBoxes(row)[index]?.val
+    : row.topSetDrop ? null : rowWeightBoxes(row)[index]?.val
   const range = target ? (target.load_mode === 'weight_range' ? weightBounds(target) : undefined) : rowWeightRange(row)
   const bounds = range && rangeAt(range, index)
   const load = bodyweight ? S.common.bodyweight : bounds ? `${bounds.value}–${bounds.high}`
@@ -103,7 +103,7 @@ export function actualWeightTone(row: ExerciseRow, position: number, set: Actual
     const weight = num(target.target_weight ?? (target.load_mode == null && target.intensity_mode === 'weight' ? target.target_value : null))
     return weight == null ? 'na' : toTone(actual === weight)
   }
-  if (displayedWeightMode(row) === 'bodyweight') return 'na'
+  if (row.topSetDrop || displayedWeightMode(row) === 'bodyweight') return 'na'
   const range = rowWeightRange(row)
   if (range) {
     const intensity = rangeAt(range, position)
@@ -141,7 +141,7 @@ export function actualIntensityChip(
   const rpeText = rpe == null ? '—' : `@${rpe}`
   if (intensity?.mode === 'pct') {
     const actual = num(set.weight_kg)
-    if (!explicitLoad && e1rm != null && e1rm > 0 && actual != null) {
+    if (row.pctAnchor !== 'top_set' && !explicitLoad && e1rm != null && e1rm > 0 && actual != null) {
       const actualPct = actual / e1rm * 100
       const targetBox = rowIntensityBoxes(row)[position]
       const target = targetBox && !targetBox.empty ? num(targetBox.val) : null

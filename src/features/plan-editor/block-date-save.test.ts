@@ -50,6 +50,7 @@ function serverDaysFromBatch(days: Parameters<typeof plans.batchDays>[1]['upsert
         has_logs: false,
         sets: exercise.sets.map((set, setIndex) => ({
           ...set,
+          top_set_drop_kg: set.top_set_drop_kg?.toFixed(1) ?? null,
           intensity_mode: set.intensity_mode ?? (set.target_weight != null ? 'weight' : 'rpe'),
           target_value: set.target_value ?? set.target_weight ?? set.target_rpe ?? set.rpe_low
             ?? set.weight_low ?? set.target_pct ?? set.rir_target ?? '1',

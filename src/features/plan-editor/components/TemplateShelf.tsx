@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useMemo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { planTemplates } from '../../../api/planTemplates'
 import type { PlanTemplate, PlanTemplateSummary } from '../../../api/types'
 import { S } from '../../../i18n/strings'
-import { hasTemplateExercises, templateContent, templateTrainingDays, type WeekRange } from '../planTemplates'
+import { shorthand } from '../prescriptionShorthand'
+import { templateEditorWeeks, hasTemplateExercises, templateContent, templateTrainingDays, type WeekRange } from '../planTemplates'
 import type { BlockLayout } from '../blockGridModel'
 import type { Week } from '../types'
 import './templates.css'
@@ -50,18 +51,15 @@ function Overview({ template, layout, exerciseName, close, edit, pick, rail }: {
     window.addEventListener('resize', update)
     return () => { observer?.disconnect(); window.removeEventListener('resize', update) }
   }, [rail])
-  const { weeks } = template.content
+  const weeks = useMemo(() => templateEditorWeeks(template.content, new Map()), [template.content])
   const trainingDays = templateTrainingDays(template.content)
   const active = S.common.weekdaysMondayFirst.map((_,d) => trainingDays.some(week => week[d]))
   const byDay = layout === 'by-day'
   const dayCell = (w: number, d: number) => <div className="template-overview-day" key={`${w}-${d}`}>
-    {weeks[w].days.find(day => day.day_of_week === d+1)?.exercises.slice().sort((a,b) => a.sort_order-b.sort_order).map(ex => {
-      const first = ex.sets[0]
-      const reps = ex.sets.map(s => s.set_type === 'failed' ? S.editor.failureReps : `${s.target_reps}${s.target_reps_max ? '–'+s.target_reps_max : ''}${s.set_type === 'amrap' ? '+' : ''}`)
-      const loads = ex.sets.map(s => s.load_mode === 'pct' ? `${s.target_pct}%` : s.load_mode === 'rpe' ? `@${s.target_rpe}` : '')
-      const compact = (values: string[]) => new Set(values).size === 1 ? values[0] : values.join('/')
-      const display = `${ex.sets.length}×${compact(reps)}${loads.some(Boolean) ? (first?.load_mode === 'pct' ? ' · ' : ' ') + compact(loads) : ''}`
-      return <div className="template-overview-row" key={ex.sort_order}><span title={exerciseName(ex.exercise_id)}>{exerciseName(ex.exercise_id)}</span><code title={display}>{display}</code></div>
+    {weeks[w].days[d].rows.map(row => {
+      const display = shorthand(row)
+      const name = exerciseName(row.exerciseId!)
+      return <div className="template-overview-row" key={row.id}><span title={name}>{name}</span><code title={display}>{display}</code></div>
     })}
   </div>
   return createPortal(<section role="dialog" aria-label={S.block.templateOverview} className="template-overview"

@@ -139,6 +139,7 @@ export type EmptyWeightChoice = 'new' | 'uniform' | 'per_set' | 'none'
 /** Empty kg slots have no stored display mode. Keep the coach's choice for this open card. */
 export function cardWeightMode(row: ExerciseRow, choice?: EmptyWeightChoice) {
   const mode = displayedWeightMode(row)
+  if (row.topSetDrop) return mode
   if (mode !== 'fixed_weight' && mode !== 'per_set') return mode
   if (rowWeightBoxes(row).some(box => !box.empty && box.val.trim() !== '')) return mode
   if (choice === 'new' || choice === 'uniform') return 'fixed_weight'
@@ -165,12 +166,18 @@ export function selectCardIntensity(row: ExerciseRow, option: CardIntensityOptio
   const isAnchor = option === 'one_rm' || option === 'e1rm' || option === 'top_set'
   const anchor = isAnchor ? option : undefined
   const mode = isAnchor ? 'pct' : option
-  const current = materializeIntensityRow(row)
+  // Templates offer explicit anchors even for a previously free-weight set.
+  // Ordinary free-weight prescriptions use the unanchored 'pct' option.
+  const current = materializeIntensityRow(anchor && row.weightMode === 'free_weight'
+    ? { ...row, weightMode: 'uniform' } : row)
   if (anchor && rowIntensity(current)?.mode === 'pct') return { ...current, pctAnchor: anchor }
   const single = mode === 'rpe' || mode === 'rir' || mode === 'pct'
   return {
     ...clearPctAnchor(current),
     mixedEfforts: undefined,
+    ...(current.topSetDrop && (mode === 'pct' || mode === 'rpe_range') ? {
+      topSetDrop: undefined, weightMode: 'uniform', boxes: current.boxes.map(() => ({ val: '', empty: true })),
+    } : {}),
     intensity: mode ? { mode, value: '', high: '' } : null,
     ...(current.mode === 'bodyweight' ? { bodyweightIntensity: true } : {}),
     ...(mode === 'pct' ? { pctAnchor: anchor ?? 'one_rm' } : {}),

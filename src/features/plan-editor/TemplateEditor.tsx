@@ -9,13 +9,22 @@ import { PlanEditor } from './PlanEditor'
 import { templateContent, templateEditorWeeks } from './planTemplates'
 import { type Catalog } from './mapping'
 import type { ExerciseIndex } from './exerciseIndex'
-import type { ExerciseRow, Week } from './types'
+import { prescriptionRows, type ExerciseRow, type Week } from './types'
 import { rowIntensity, rowIntensityBoxes } from './intensityModel'
-import { isValidIntensityValue, isValidReps } from './inputGuard'
+import { isValidDrop, isValidIntensityValue, isValidReps } from './inputGuard'
 
 type TemplateDraft = {name: string; weeks: Week[]}
 
 function incompleteField(row: ExerciseRow): string | null {
+  for (const part of prescriptionRows(row)) {
+    const issue = incompletePrescription(part)
+    if (issue) return issue
+  }
+  return null
+}
+
+function incompletePrescription(row: ExerciseRow): string | null {
+  if (row.topSetDrop && row.boxes.some(b => b.empty || !isValidDrop(b.val))) return S.editor.dropWeight
   if (!row.exerciseId || !row.boxes.length || !isValidReps(row.reps)) return S.block.templateIncomplete
   const mode = rowIntensity(row)?.mode
   if ((mode === 'pct' || mode === 'rpe') && rowIntensityBoxes(row).some(box => box.empty || !isValidIntensityValue(mode, box.val))) {

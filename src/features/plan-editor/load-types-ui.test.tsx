@@ -55,10 +55,27 @@ describe('056 editor load types', () => {
   function weight() { return host.querySelector<HTMLSelectElement>('[aria-label="重量模式"]')! }
   function reps() { return host.querySelector<HTMLInputElement>('[data-guard-field="reps"]')! }
 
+  it('058 keeps the original top-set reference when editing a note with auto classification enabled', async () => {
+    vi.stubEnv('VITE_FREE_WEIGHT_ENABLED', 'true')
+    vi.useFakeTimers()
+    render([blockRow('top', { exerciseId: 'raise', hasLogs: true }), emptyRow('raise', {
+      reps: '5', pctAnchor: 'top_set', intensity: { mode: 'pct', value: '90', high: '' },
+    })])
+    const card = openBlockDay(host)
+    const note = card.querySelector<HTMLTextAreaElement>('textarea:enabled')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(note, '轻松')
+      note.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => { await vi.advanceTimersByTimeAsync(800) })
+    const restored = loadDraftMirror('load-types')!.content.weeks[0].days[0].rows[1]
+    expect(rowToDesired(restored)?.sets[0]).toMatchObject({ load_mode: 'pct', pct_anchor: 'top_set', target_pct: '90' })
+  })
+
   it.each(['', 'false'])('keeps free weight hidden and reps-only rows incomplete with gate %s', (gate) => {
     vi.stubEnv('VITE_FREE_WEIGHT_ENABLED', gate)
     render([emptyRow()]); openBlockDay(host)
-    expect([...weight().options].map(option => option.textContent)).toEqual(['不设重量', '重量', '重量区间', '自重'])
+    expect([...weight().options].map(option => option.textContent)).toEqual(['不设重量', '重量', '重量区间', '自重', '顶组 −kg'])
     act(() => change(reps(), '15'))
     expect(weight().value).toBe('none')
     expect(host.textContent).toContain('1 处待核对')
@@ -68,7 +85,7 @@ describe('056 editor load types', () => {
     vi.stubEnv('VITE_FREE_WEIGHT_ENABLED', 'true'); vi.useFakeTimers()
     render([emptyRow('raise', { reps: '15', boxes: Array.from({ length: 3 }, () => ({ val: '10', empty: false })) })])
     openBlockDay(host)
-    expect([...weight().options].map(option => option.textContent)).toEqual(['不设重量', '重量', '重量区间', '自重', '自选重量'])
+    expect([...weight().options].map(option => option.textContent)).toEqual(['不设重量', '重量', '重量区间', '自重', '顶组 −kg', '自选重量'])
     act(() => change(weight(), 'free_weight'))
     act(() => change(host.querySelector<HTMLSelectElement>('[aria-label="强度类型"]')!, 'rpe'))
     act(() => change(host.querySelector<HTMLInputElement>('[aria-label="统一强度值"]')!, '8'))
@@ -105,11 +122,11 @@ describe('056 editor load types', () => {
     render([emptyRow('raise', { reps: '15' })]); openBlockDay(host)
     act(() => weight().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
     const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')]
-    expect(options).toHaveLength(5)
-    expect(options[4].querySelector('small')?.textContent).toBe('学员自己挑重量，记录时填')
+    expect(options).toHaveLength(6)
+    expect(options[5].querySelector('small')?.textContent).toBe('学员自己挑重量，记录时填')
     act(() => options[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })))
-    expect(document.activeElement).toBe(options[4])
-    act(() => options[4].click())
+    expect(document.activeElement).toBe(options[5])
+    act(() => options[5].click())
     expect(weight().value).toBe('free_weight')
     expect(document.querySelector('[role="listbox"]')).toBeNull()
   })

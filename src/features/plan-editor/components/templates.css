@@ -43,10 +43,10 @@ button.template-primary, .template-page > header button.template-primary, .templ
 .template-overview-grid { display: grid; gap: 6px; }
 .template-overview-grid > b { color: #5c6371; font: 500 12px/22px var(--font-sans); }
 .template-overview-day { min-width: 0; background: white; border: 1px solid #e5e7eb; border-radius: 8px; padding: 3px 5px; min-height: 20px; }
-.template-overview-row { display: flex; gap: 4px; align-items: center; height: 22px; font-size: 12px; }
+.template-overview-row { display: flex; gap: 4px; align-items: baseline; min-height: 22px; font-size: 12px; }
 .template-overview-row > span, .template-overview-row > code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .template-overview-row > span { flex: 1; }
-.template-overview-row > code { color: #6b7280; max-width: 60%; font: 11px var(--font-mono); }
+.template-overview-row > code { white-space: pre; text-align: right; color: #6b7280; max-width: 60%; font: 11px var(--font-mono); }
 .template-ghost { position: fixed; pointer-events: none; width: 160px; z-index: 120; padding: 10px; box-shadow: 0 6px 20px #11182726; }
 .template-ghost.template-demo { padding: 0; animation: template-drag-demo 2.6s ease-in-out both; }
 @keyframes template-drag-demo {

@@ -444,6 +444,7 @@ export interface PlanSetResponse {
   rpe_high?: string | null
   weight_low?: string | null
   weight_high?: string | null
+  top_set_drop_kg?: string | null
   target_weight?: string | null
   set_type: SetType
   rest_seconds: number | null
@@ -576,6 +577,7 @@ export interface CreatePlanExerciseBody {
   notes?: string | null
 }
 export interface CreatePlanSetBody {
+  top_set_drop_kg?: number | null
   set_number: number
   target_reps: number
   target_reps_max?: number | null
@@ -598,6 +600,7 @@ export interface CreatePlanSetBody {
 }
 
 export interface BatchPlanSetBody {
+  top_set_drop_kg?: number | null
   set_number: number
   target_reps: number
   target_reps_max: number | null
@@ -661,6 +664,8 @@ export interface PlanHandoffResponse {
 
 /** Coach-owned prescriptions use calendar weekdays (Monday = 1). */
 export interface TemplateSet {
+  pct_anchor?: 'top_set' | null
+  top_set_drop_kg?: number | null
   set_number: number
   target_reps: number
   target_reps_max: number | null

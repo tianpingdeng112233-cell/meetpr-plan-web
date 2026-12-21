@@ -1,5 +1,5 @@
 import type { ExerciseType, LiftFamily } from '../../api/types'
-import type { ExerciseRow, Week } from './types'
+import { prescriptionRows, type ExerciseRow, type Week } from './types'
 import { rowWeightBoxes } from './intensityModel'
 
 export interface CatalogClassification {
@@ -45,11 +45,15 @@ export function parseTargetReps(reps: string): number | null {
  *  and bodyweight sets included) — week, day-section and any future consumer
  *  must go through this, never `boxes.length` inline. */
 export function rowSetCount(row: ExerciseRow): number {
-  return row.boxes.length
+  return row.boxes.length + (row.backoffs?.reduce((sum, part) => sum + part.boxes.length, 0) ?? 0)
 }
 
 export function rowTonnage(row: ExerciseRow): number {
-  if (row.mode === 'bodyweight') return 0
+  return prescriptionRows(row).reduce((sum, part) => sum + segmentTonnage(part), 0)
+}
+
+function segmentTonnage(row: ExerciseRow): number {
+  if (row.mode === 'bodyweight' || row.topSetDrop) return 0
   const reps = parseTargetReps(row.reps)
   if (reps == null) return 0
 

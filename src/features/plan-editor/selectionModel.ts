@@ -1,4 +1,4 @@
-import type { ExerciseRow, Week } from './types'
+import { prescriptionRows, type ExerciseRow, type Week } from './types'
 import {
   cardWeightMode, type EmptyWeightChoice,
   displayedRowIntensity,
@@ -23,6 +23,7 @@ export interface PlanCellSelection {
   rowId: string
   field: PlanCellField
   setIndex?: number
+  segmentIndex?: number
 }
 
 export interface PlanCellInfo {
@@ -143,6 +144,7 @@ export function samePlanCell(
   right: PlanCellSelection | null,
 ): boolean {
   return samePlanRow(left, right)
+    && (left?.segmentIndex ?? 0) === (right?.segmentIndex ?? 0)
     && left?.field === right?.field
     && left?.setIndex === right?.setIndex
 }
@@ -154,6 +156,7 @@ export function planCellKey(selection: PlanCellSelection): string {
     selection.rowId,
     selection.field,
     selection.setIndex ?? '',
+    ...(selection.segmentIndex ? [selection.segmentIndex] : []),
   ].join(':')
 }
 
@@ -194,7 +197,10 @@ function rowSelections(
 
 export function listPlanCells(weeks: readonly Week[], editingWeights?: ReadonlyMap<string, EmptyWeightChoice>): PlanCellSelection[] {
   return weeks.flatMap((week) => week.days.flatMap((day) => (
-    day.rows.flatMap((row) => rowSelections(week.num, day.dow, row, editingWeights))
+    day.rows.flatMap(row => prescriptionRows(row).flatMap((part, segmentIndex) => {
+      const cells = rowSelections(week.num, day.dow, part, editingWeights)
+      return segmentIndex ? cells.slice(1).map(cell => ({ ...cell, segmentIndex })) : cells
+    }))
   )))
 }
 
@@ -327,7 +333,8 @@ export function resolvePlanCell(
   const day = week.days[dayIndex]
   const rowIndex = day.rows.findIndex((row) => row.id === selection.rowId)
   if (rowIndex < 0) return null
-  const row = day.rows[rowIndex]
+  const row = prescriptionRows(day.rows[rowIndex])[selection.segmentIndex ?? 0]
+  if (!row) return null
   const weightBoxes = rowWeightBoxes(row)
   const weightMode = displayedWeightMode(row)
   const visibleWeightCount = weightMode === 'fixed_weight' ? Math.min(1, weightBoxes.length)

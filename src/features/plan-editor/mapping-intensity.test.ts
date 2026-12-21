@@ -301,7 +301,10 @@ describe('preserving independent targets through edits', () => {
     const range = { load_mode: 'weight_range', weight_low: '190', weight_high: '195' } as const
     const row = read({ ...range, target_rpe: '8' }, { ...range, rir_target: 2 })
     expect(getBoundRowInputIssue(row)).toBeNull()
-    const sets = rowToDesired({ ...row, reps: '4', weightRange: { value: '180', high: '185' } })!.sets
+    const change = { reps: '4', weightRange: { value: '180', high: '185' } }
+    // 058 now exposes each effort type separately. Editing the first leaves the second alone.
+    expect(rowToDesired({ ...row, ...change })!.sets[1]).toMatchObject({ weight_low: '190', target_reps: 5 })
+    const sets = rowToDesired({ ...row, ...change, backoffs: row.backoffs?.map(s => ({ ...s, ...change })) })!.sets
     expect(sets[0]).toMatchObject({ target_rpe: '8', weight_low: '180' })
     expect(sets[1]).toMatchObject({ rir_target: '2', target_rpe: null, weight_low: '180' })
   })
@@ -319,4 +322,67 @@ describe('preserving independent targets through edits', () => {
     expect(getBoundRowInputIssue(row)).toBeNull()
     expect(shorthand(row)).toContain('80%e1RM')
   })
+})
+
+it('058 groups adjacent like sets and splits on reps, effort, weight and top-set reference', () => {
+  const top = set('top', { target_reps: 3, load_mode: 'rpe', target_rpe: '8' })
+  const drop = (kg: string) => set(kg, { load_mode: 'free_weight', target_rpe: '7', top_set_drop_kg: kg,
+    coach_note: '停顿\n顶组 -' + Number(kg) + ' kg' })
+  const ex = exercise('sumo', [top, top, top, top, set('more', { load_mode: 'rpe', target_rpe: '8' }),
+    set('fixed', { load_mode: 'rpe', target_rpe: '8', target_weight: '120' }),
+    drop('10.0'), drop('15.0'), drop('20.0'), set('rir', { ...drop('5.0'), target_rpe: null, rir_target: 0 }),
+    set('pct', { load_mode: 'pct', target_pct: '90' }),
+    set('relative', { load_mode: 'pct', target_pct: '90', pct_anchor: 'top_set' })])
+  ex.sets.reverse()
+  const row = mapPlanToWeeks(plan([ex]), new Map())[0].days[0].rows[0]
+  expect(row.boxes).toHaveLength(4)
+  expect(row.backoffs).toMatchObject([
+    { reps: '5', intensity: { mode: 'rpe' } }, { boxes: [{ val: '120' }] },
+    { topSetDrop: true, weightMode: 'per_set', boxes: [{ val: '10' }, { val: '15' }, { val: '20' }] },
+    { topSetDrop: true, intensity: { mode: 'rir', value: '0' } },
+    { pctAnchor: 'one_rm' }, { pctAnchor: 'top_set' },
+  ])
+  expect(row.opaqueSets?.[6].coach_note).toBe('停顿')
+})
+
+it('058 expands edits and preserves real set notes, RIR zero, and numeric deductions on opaque writes', () => {
+  const ex = exercise('sumo', [
+    set('top', { target_reps: 3, load_mode: 'rpe', target_rpe: '8' }),
+    ...[10, 15, 20].map(kg => set(String(kg), { load_mode: 'free_weight', top_set_drop_kg: kg + '.0',
+      rest_seconds: 60, target_rpe: '7', coach_note: '停顿\n顶组 -' + kg + ' kg' })),
+    set('last', { load_mode: 'free_weight', top_set_drop_kg: '0.5', rir_target: 0 }),
+  ])
+  const row = mapPlanToWeeks(plan([ex]), new Map())[0].days[0].rows[0]
+  expect(rowToDesired(row)?.sets[1]).toMatchObject({ top_set_drop_kg: 10, coach_note: '停顿' })
+  row.backoffs![0].boxes[1].val = '15.5'
+  const sets = rowToDesired(row)!.sets
+  expect(sets.map(s => [s.set_number, s.target_reps, s.load_mode, s.target_rpe, s.top_set_drop_kg])).toEqual([
+    [1, 3, 'rpe', '8', undefined], [2, 5, 'free_weight', '7', 10], [3, 5, 'free_weight', '7', 15.5],
+    [4, 5, 'free_weight', '7', 20], [5, 5, 'free_weight', null, 0.5],
+  ])
+  expect(sets[2]).toMatchObject({ target_weight: null, target_pct: null, rest_seconds: 60, coach_note: '停顿' })
+  expect(sets[4].rir_target).toBe('0')
+  expect(rowToDesired({ ...row, exerciseId: null })).toBeNull()
+  row.backoffs![0].boxes[1].val = '15.25'
+  expect(getBoundRowInputIssue(row)).not.toBeNull()
+})
+
+it('058 shorthand uses one line per prescription and never counts a drop as absolute kg', () => {
+  const ex = exercise('sumo', [
+    set('top', { target_reps: 3, load_mode: 'rpe', target_rpe: '8' }),
+    ...[5, 7.5, 10].map(kg => set(String(kg), { load_mode: 'free_weight', top_set_drop_kg: String(kg), target_rpe: '7' })),
+    set('last', { load_mode: 'free_weight', top_set_drop_kg: '10.0' }),
+    set('pct', { load_mode: 'pct', target_pct: '90', pct_anchor: 'top_set' }),
+  ])
+  const row = mapPlanToWeeks(plan([ex]), new Map())[0].days[0].rows[0]
+  expect(shorthand(row)).toBe('1×3 @8\n3×5 @7 顶组−5/7.5/10\n1×5 顶组−10\n1×5 90%顶组')
+})
+
+it('058 merges legacy and formal RPE values without losing either when editing reps', () => {
+  const row = mapPlanToWeeks(plan([exercise('sumo', [
+    set('legacy', { intensity_mode: 'rpe', target_value: '8', load_mode: null }),
+    set('formal', { load_mode: 'rpe', target_rpe: '7' }),
+  ])]), new Map())[0].days[0].rows[0]
+  expect(shorthand(row)).toBe('2×5 @8/7')
+  expect(rowToDesired({ ...row, reps: '4' })!.sets.map(s => s.target_rpe)).toEqual(['8', '7'])
 })

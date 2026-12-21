@@ -47,10 +47,18 @@ export interface OpaqueSetSpec {
   rpe_high?: string | null
   weight_low?: string | null
   weight_high?: string | null
+  top_set_drop_kg?: string | number | null
   target_weight?: string | null
   set_type: SetType
   rest_seconds: number | null
   coach_note: string | null
+}
+
+/** Backend 088 appends this compatibility line to responses only. */
+export function setCoachNote(set: { coach_note?: string | null; top_set_drop_kg?: string | number | null }) {
+  const note = set.coach_note ?? null
+  if (set.top_set_drop_kg == null || !note) return note
+  return note.replace(/(?:^|\r?\n)顶组 -\d+(?:\.5)? kg$/, '') || null
 }
 
 /** Strip response identity fields while retaining every writable set field. */
@@ -70,17 +78,18 @@ export function snapshotOpaqueSets(sets: readonly OpaqueSetSpec[]): OpaqueSetSpe
     rpe_high: set.rpe_high,
     weight_low: set.weight_low,
     weight_high: set.weight_high,
+    top_set_drop_kg: set.top_set_drop_kg,
     target_weight: set.target_weight,
     set_type: set.set_type,
     rest_seconds: set.rest_seconds,
-    coach_note: set.coach_note,
+    coach_note: setCoachNote(set),
   }))
 }
 
 export type ImportDoubt = 'new_exercise' | 'note_fallback' | 'inferred' | 'no_date' | 'empty_week'
 
 /** One exercise line inside a day. */
-export interface ExerciseRow {
+export interface ExerciseRow extends ExerciseSegment {
   importDoubts?: ImportDoubt[]
   id: string
   /** Persisted plan_exercise identity. UI-only/new/imported rows have no server identity yet. */
@@ -101,6 +110,18 @@ export interface ExerciseRow {
   custom: boolean    // coach-created custom exercise
   isMain: boolean    // backend is_main_lift flag (independent of aux)
   aux: boolean       // accessory with no structured intensity
+  backoffs?: ExerciseSegment[]
+  /** Original per-set wire data, retained so unsupported fields round-trip losslessly. */
+  opaqueSets?: OpaqueSetSpec[]
+  /** Grid-owned set fields at the time `opaqueSets` were captured. */
+  opaqueSetBaseline?: string
+  note: string
+}
+
+/** The first prescription lives on the row for compatibility with old drafts. */
+export interface ExerciseSegment {
+  /** In this mode boxes hold deductions, never absolute weights. */
+  topSetDrop?: boolean
   reps: string       // target reps, e.g. "5" / "8+" / "—"
   /**
    * Legacy source mode. New non-bodyweight rows use `kg`; an omitted `intensity`
@@ -134,11 +155,45 @@ export interface ExerciseRow {
   bodyweightIntensity?: boolean
   /** One slot per set. In the new model these are concrete target weights. */
   boxes: SetBox[]
-  /** Original per-set wire data, retained so unsupported fields round-trip losslessly. */
-  opaqueSets?: OpaqueSetSpec[]
-  /** Grid-owned set fields at the time `opaqueSets` were captured. */
-  opaqueSetBaseline?: string
-  note: string
+}
+
+/** Project a back-off into the same controls as the first prescription. Never
+ * inherit optional effort or weight fields from the preceding prescription. */
+export function segmentRow(row: ExerciseRow, segment: ExerciseSegment): ExerciseRow {
+  return {
+    id: row.id, exerciseId: row.exerciseId, name: row.name, ku: row.ku, custom: row.custom,
+    serverRowId: row.serverRowId, serverSortOrder: row.serverSortOrder, hasLogs: row.hasLogs,
+    conflictMessage: null, isMain: row.isMain, aux: false, note: row.note, ...segment,
+  }
+}
+
+export function prescriptionOf(row: ExerciseRow): ExerciseSegment {
+  const { reps, mode, legacyWeightSource, intensity, weightRange, mixedEfforts, pctAnchor,
+    intensityMode, intensityBoxes, weightMode, weightModeSelected, autoLoadMode, bodyweightIntensity, boxes, topSetDrop } = row
+  return { reps, mode, legacyWeightSource, intensity, weightRange, mixedEfforts, pctAnchor,
+    intensityMode, intensityBoxes, weightMode, weightModeSelected, autoLoadMode, bodyweightIntensity, boxes, topSetDrop }
+}
+
+export function prescriptionRows(row: ExerciseRow): ExerciseRow[] {
+  return [row, ...(row.backoffs ?? []).map(segment => segmentRow(row, segment))]
+}
+
+export function editSegment(row: ExerciseRow, index: number, update: (part: ExerciseRow) => ExerciseRow): ExerciseRow {
+  if (!index) return update(row)
+  return { ...row, backoffs: row.backoffs?.map((part, i) =>
+    i === index - 1 ? prescriptionOf(update(segmentRow(row, part))) : part) }
+}
+
+// If the first prescription is independent, it already precedes every later
+// reference. Otherwise the first one itself needs an earlier matching exercise.
+export function missingTopSet(day: DayCol, row: ExerciseRow): boolean {
+  if (!row.exerciseId || !(row.topSetDrop || (row.intensity?.mode === 'pct' && row.pctAnchor === 'top_set'))) return false
+  for (const other of day.rows) {
+    if (other.id === row.id) break
+    if (other.exerciseId && (other.exerciseId === row.exerciseId
+      || (other.name === row.name && row.name !== STABLE_ZH.unknownExercise))) return false
+  }
+  return true
 }
 
 export function canonicalEfforts(efforts: ExerciseRow['mixedEfforts']) {
@@ -146,12 +201,13 @@ export function canonicalEfforts(efforts: ExerciseRow['mixedEfforts']) {
 }
 
 /** Stable comparison of the set fields the grid can actually edit. */
-export function rowSetGridSignature(row: Pick<
-  ExerciseRow,
-  'reps' | 'mode' | 'bodyweightIntensity' | 'legacyWeightSource' | 'intensity' | 'pctAnchor'
-  | 'weightRange' | 'mixedEfforts' | 'intensityMode' | 'intensityBoxes' | 'weightMode' | 'boxes'
->): string {
-  return JSON.stringify({
+export function rowSetGridSignature(row: ExerciseSegment & Pick<ExerciseRow, 'backoffs'>): string {
+  return JSON.stringify({ ...canonicalSegment(row), backoffs: row.backoffs?.map(canonicalSegment) })
+}
+
+export function canonicalSegment(row: ExerciseSegment) {
+  return {
+    ...(row.topSetDrop ? { topSetDrop: true } : {}),
     reps: row.reps,
     mode: row.mode,
     ...(row.bodyweightIntensity ? { bodyweightIntensity: true } : {}),
@@ -164,22 +220,27 @@ export function rowSetGridSignature(row: Pick<
     intensityBoxes: row.intensityBoxes?.map(({ val, empty }) => ({ val, empty })) ?? null,
     weightMode: row.weightMode ?? null,
     boxes: row.boxes.map(({ val, empty }) => ({ val, empty })),
-  })
+  }
 }
 
 /** Whether the retained server provenance contains settings hidden by the grid. */
 export function hasOpaqueSetSettings(row: ExerciseRow): boolean {
   const sets = row.opaqueSets
   if (!sets?.length) return false
-  const first = sets[0]
-  const lastIndex = sets.length - 1
-  return sets.some((set, index) => (
-    set.target_reps !== first.target_reps
-    || set.target_reps_max !== first.target_reps_max
-    || set.rest_seconds != null
-    || (row.mode !== 'bodyweight' && set.coach_note != null)
-    || set.set_type !== (row.reps === STABLE_ZH.failureReps ? 'failed' : row.reps.includes('+') && index === lastIndex ? 'amrap' : 'working')
-  ))
+  let offset = 0
+  for (const part of prescriptionRows(row)) {
+    const first = sets[offset]
+    for (let i = 0; i < part.boxes.length; i++) {
+      const set = sets[offset++]
+      if (!set) return false
+      const expectedType = part.reps === STABLE_ZH.failureReps ? 'failed'
+        : part.reps.includes('+') && i === part.boxes.length - 1 ? 'amrap' : 'working'
+      if (set.target_reps !== first.target_reps || set.target_reps_max !== first.target_reps_max
+        || set.rest_seconds != null || (part.mode !== 'bodyweight' && set.coach_note != null)
+        || set.set_type !== expectedType) return true
+    }
+  }
+  return false
 }
 
 export interface DayCol {
@@ -243,7 +304,7 @@ export function setCount(row: ExerciseRow): string {
  *  false: skipping them loses nothing. */
 export function isContentfulUnbound(row: ExerciseRow): boolean {
   if (row.exerciseId) return false
-  return row.name.trim() !== ''
+  return !!row.backoffs?.length || row.name.trim() !== ''
     || row.boxes.some((b) => !b.empty && b.val !== '')
     || row.intensityBoxes?.some((b) => !b.empty && b.val !== '') === true
     || !!row.intensity || !!row.weightRange
