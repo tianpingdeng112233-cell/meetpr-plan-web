@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>导入 · 星期认不出时的询问 · 定稿 2026-12-21</title>
+<style>
+  :root {
+    --ink: #111827; --sec: #3F4A5A; --mut: #6B7686; --bd: #dddcd9; --card-border: #e6e4e0;
+    --panel-bg: #fafafa; --tint: #f2f2f0; --amber: #fffbeb; --amber-bd: #fde68a; --amber-ink: #9a4a06;
+    --font-sans: "IBM Plex Sans", "Noto Sans SC", "PingFang SC", -apple-system, sans-serif;
+    --font-mono: "Archivo", "IBM Plex Sans", "PingFang SC", -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px 24px 64px; background: #ecebe8; color: var(--ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+  .board { display: flex; flex-wrap: wrap; gap: 40px 32px; justify-content: center; align-items: flex-start; }
+  .screen { width: 620px; max-width: 100%; min-width: 0; }
+  .caption { display: flex; align-items: baseline; gap: 10px; margin: 0 4px 12px; font-size: 13px; color: var(--mut); }
+  .caption b { font: 600 12px var(--font-mono); letter-spacing: .08em; color: var(--ink); }
+
+  /* —— replica of the live import dialog (import.css) —— */
+  .dialog { padding: 24px; border-radius: 20px; background: white; border: 1px solid var(--card-border); box-shadow: 0 30px 60px -30px rgb(17 24 39 / 50%); display: grid; gap: 18px; }
+  .dialog h3 { margin: 0; font-size: 20px; }
+  .dialog small, .footnote { font-size: 12px; color: #6b7280; }
+  .summary { display: grid; grid-template-columns: repeat(3, 1fr); padding: 16px 0; background: #f4f4f2; border-radius: 14px; text-align: center; font-family: var(--font-mono); font-size: 18px; }
+  .summary span + span { border-left: 1px solid #e5e7eb; }
+  .footnote { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+  .footnote b { font-size: 14px; color: var(--ink); }
+  .doubts { border: 1px solid var(--card-border); border-radius: 14px; }
+  .doubts > div { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; padding: 12px; border-bottom: 1px solid #f3f4f6; font-size: 12px; }
+  .doubts > div:last-child { border-bottom: 0; }
+  .doubts .tag { padding: 3px 10px; border-radius: 999px; background: var(--tint); color: var(--sec); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+  .doubts .tag.warn { background: #fdf4e3; color: #9a4a06; }
+  .doubts span:nth-child(2) { color: var(--sec); }
+  footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  footer button { font: inherit; cursor: pointer; border: 1px solid #d1d5db; background: white; border-radius: 999px; padding: 9px 12px; }
+  footer .back { border: 0; padding-left: 0; background: none; }
+  footer .primary { background: var(--ink); color: white; border-color: var(--ink); }
+  footer .primary:disabled { opacity: .45; cursor: default; }
+  footer .right { display: flex; align-items: center; gap: 12px; }
+  footer .pending { font-size: 12px; color: var(--amber-ink); font-weight: 600; }
+
+  /* —— new: a question the coach answers by tapping one option —— */
+  .asks { display: grid; gap: 10px; }
+  .asks-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
+  .asks-title i { font: 600 12px var(--font-mono); font-style: normal; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; display: inline-grid; place-items: center; background: var(--amber-ink); color: white; }
+  .asks-title i.done { background: #17603a; }
+  .ask { padding: 18px; border: 1px solid var(--amber-bd); border-radius: 14px; background: var(--amber); display: grid; gap: 14px; }
+  .ask-q { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.5; }
+  .ask-q mark { padding: 3px 9px; margin: 0 2px; border: 1px dashed #d9b84a; border-radius: 8px; background: white; color: var(--ink); font: 600 15px var(--font-mono); white-space: nowrap; }
+  .ask-scope { margin: 0; font-size: 12px; color: var(--amber-ink); }
+  .where { display: grid; gap: 8px; }
+  .where-ref { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--sec); }
+  .where-ref b { font: 600 12px var(--font-mono); padding: 2px 8px; border-radius: 6px; background: white; border: 1px solid var(--amber-bd); color: var(--ink); }
+  .where-ref .copy { margin-left: auto; font: inherit; font-size: 12px; padding: 4px 10px; border: 1px solid var(--bd); border-radius: 999px; background: white; cursor: pointer; }
+  .sheet { height: 232px; overflow: auto; border: 1px solid #e5e7eb; border-radius: 10px; background: white; overscroll-behavior: contain; }
+  .sheet table { border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
+  .sheet th { position: sticky; top: 0; z-index: 2; background: #f3f4f6; color: #6b7280; font: 500 11px var(--font-mono); padding: 4px 0; border-bottom: 1px solid #e5e7eb; }
+  .sheet th:first-child { left: 0; z-index: 3; }
+  .sheet td.rn, .sheet th:first-child { position: sticky; left: 0; min-width: 34px; width: 34px; background: #f3f4f6; color: #6b7280; font: 500 11px var(--font-mono); text-align: center; border-right: 1px solid #e5e7eb; }
+  .sheet td.rn { z-index: 1; }
+  .sheet td { min-width: 104px; max-width: 150px; padding: 6px 8px; border-bottom: 1px solid #eef0f2; border-right: 1px solid #eef0f2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--sec); }
+  .sheet td.day { color: var(--ink); font-weight: 600; }
+  .sheet td.hit { background: #fef3c7; color: var(--ink); font-weight: 700; box-shadow: inset 0 0 0 2px #d97706; }
+  .sheet tr.head td:not(.rn) { color: #9aa0a8; font-size: 11.5px; }
+  .options { display: flex; flex-wrap: wrap; gap: 8px; }
+  .options button { min-width: 84px; height: 46px; padding: 0 18px; font: inherit; font-size: 15px; font-weight: 600; border: 1px solid var(--bd); border-radius: 12px; background: white; color: var(--ink); cursor: pointer; }
+  .options button:hover { border-color: var(--ink); }
+  .options button.suggested { background: var(--ink); border-color: var(--ink); color: white; }
+  .answered { display: flex; align-items: center; gap: 10px; padding: 12px 14px 12px 16px; border: 1px solid var(--card-border); border-radius: 14px; background: var(--panel-bg); font-size: 13.5px; }
+  .answered mark { padding: 3px 9px; border: 1px dashed var(--bd); border-radius: 8px; background: white; color: var(--ink); font: 600 13px var(--font-mono); }
+  .answered .arrow { color: #9aa0a8; }
+  .answered b { font-size: 15px; }
+  .answered .scope { color: #6b7280; font-size: 12px; }
+  .answered button { margin-left: auto; font: inherit; font-size: 12.5px; border: 1px solid var(--bd); background: white; border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+  @media (max-width: 520px) { body { padding: 20px 10px 48px; } .dialog { padding: 18px; } .options button { flex: 1 1 40%; } }
+</style>
+</head>
+<body>
+<div class="board" id="board"></div>
+
+<script>
+const DAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+// taken: weekdays the sheet states clearly. Each question lists the free days, the likeliest first.
+// The week as it sits in the coach's sheet (sparse rows, like the live grid). labels[i] is the blue day cell.
+const PLAN = [
+  [['相扑','硬拉',1,6,155,6],['相扑','硬拉',1,6,165,6],['相扑','硬拉',1,6,175,6],['长暂停','卧推',1,2,107.5,6],['长暂停','卧推',2,4,100,6],['哑铃推肩','',3,10,30,6],['ywl','',3,15,'',''],['坐姿二头弯举','',3,12,8,6]],
+  [['高杆','深蹲',1,6,135,''],['高杆','深蹲',1,6,145,''],['高杆','深蹲',1,6,155,''],['哑铃卧推','',3,10,'',''],['单脚哑铃硬拉','',3,10,8,''],['单边腿后勾','',3,12,8,''],['龙门架三头下压','',3,15,10,'']],
+  [['长暂停','卧推',1,3,105,6],['长暂停','卧推',1,3,110,7],['长暂停','卧推',3,5,97.5,6],['传统','硬拉',3,5,150,6],['坐姿划船','',3,12,50,7],['侧平举','',3,15,8,7],['悬垂举腿','',3,12,'','']],
+  [['低杆','深蹲',1,5,160,6],['低杆','深蹲',1,5,170,7],['低杆','深蹲',2,5,160,6],['窄距','卧推',3,6,90,6],['保加利亚分腿蹲','',3,10,20,7],['高位下拉','',3,12,55,7],['绳索面拉','',3,15,15,6]],
+  [['哑铃卧推','',3,12,26,7],['坐姿划船','',3,12,50,7],['侧平举','',3,15,8,7],['悬垂举腿','',3,12,'','']],
+];
+const COLS = ['A','B','C','D','E','F','G'];
+function weekRows(labels) {
+  const rows = [[14, ['WEEK1 12.5']], [15, ['周训练提示','','','','训练总容量']], [16, ['','','','','深蹲','5860']], [17, ['','','','','卧推','4742.5']], [18, ['','','','','硬拉','5220']]];
+  let top = 19;
+  labels.forEach((label, d) => {
+    rows.push([top, [label,'','睡眠时长','','饮食摄入','','身体压力'], 'day']);
+    rows.push([top + 2, ['','','训练总时长','','一天总步数','','训练疲劳值']]);
+    rows.push([top + 4, ['训练项目','','组数','次数','重量','实际重量','实际RPE'], 'head']);
+    PLAN[d].forEach((e, i) => rows.push([top + 5 + i, [e[0], e[1], e[2], e[3], '', e[4], e[5]]]));
+    top += 5 + PLAN[d].length + 1;
+  });
+  return rows;
+}
+
+const SCREENS = [
+  { tag: '01', note: '一天写了「周末」· 还没回答（表格可以上下左右滑）', stats: ['4 周', '16 个训练日', '116 个动作'], taken: [0, 1, 3], labels: ['DAY1 周一','DAY2 周二','DAY3 周四','DAY4 周末'],
+    asks: [{ q: '表里的 <mark>DAY4 周末</mark> 是星期几？', short: 'DAY4 周末', scope: 'W2–W4 也这样写，答一次就行', order: [5, 6, 2, 4], pick: null,
+      where: { sheet: 'BLOCK3', ref: 'A59' } }] },
+  { tag: '02', note: '两天写了同一个星期', stats: ['4 周', '16 个训练日', '112 个动作'], taken: [0, 1, 3], labels: ['DAY1 周一','DAY2 周二','DAY3 周四','DAY4 周四'],
+    asks: [{ q: '<mark>DAY3</mark> 和 <mark>DAY4</mark> 都写了周四，DAY4 排到星期几？', short: 'DAY4 周四', scope: 'W2–W4 也这样写，答一次就行', order: [4, 5, 6, 2], pick: null,
+      where: { sheet: 'BLOCK3', ref: 'A59' } }] },
+  { tag: '03', note: '两个问题 · 第一个已回答', stats: ['4 周', '20 个训练日', '141 个动作'], taken: [0, 1, 3], labels: ['DAY1 周一','DAY2 周二','DAY3 周四','DAY4 周末','DAY5 机动'],
+    asks: [{ q: '表里的 <mark>DAY4 周末</mark> 是星期几？', short: 'DAY4 周末', scope: 'W2–W4 也这样写，答一次就行', order: [5, 6, 2, 4], pick: 5 },
+           { q: '表里的 <mark>DAY5 机动</mark> 排到星期几？', short: 'DAY5 机动', scope: 'W2–W4 也这样写，答一次就行', order: [6, 5, 4, 2], pick: null,
+      where: { sheet: 'BLOCK3', ref: 'A72' } }] },
+];
+
+function render() {
+  document.getElementById('board').innerHTML = SCREENS.map((s, si) => {
+    const open = s.asks.filter(a => a.pick === null).length;
+    return `
+    <section class="screen">
+      <div class="caption"><b>${s.tag}</b><span>${s.note}</span></div>
+      <div class="dialog">
+        <h3>识别完成</h3>
+        <small>学员甲 · BLOCK3 · W1–W4 · 12-07</small>
+        <div class="summary">${s.stats.map(t => `<span>${t}</span>`).join('')}</div>
+        <div class="asks">
+          <div class="asks-title">${open ? `有 ${open} 个问题要你回答` : '问题都回答了'}<i class="${open ? '' : 'done'}">${open || '✓'}</i></div>
+          ${s.asks.map((a, ai) => {
+            if (a.pick !== null) return `<div class="answered"><mark>${a.short}</mark><span class="arrow">→</span><b>${DAYS[a.pick]}</b><span class="scope">W1–W4</span><button onclick="pick(${si},${ai},null)">改</button></div>`;
+            const usedByOthers = s.asks.filter((o, oi) => oi !== ai && o.pick !== null).map(o => o.pick);
+            const options = a.order.filter(d => !s.taken.includes(d) && !usedByOthers.includes(d));
+            return `<div class="ask">
+              <p class="ask-q">${a.q}</p>
+              <div class="where">
+                <div class="where-ref">在表里的位置<b>${a.where.sheet} 页</b><b>W1 · ${a.where.ref}</b><button type="button" class="copy" onclick="copyRef(this,'${a.where.sheet}!${a.where.ref}')">复制位置</button></div>
+                <div class="sheet"><table><thead><tr><th></th>${COLS.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>
+                  ${weekRows(s.labels).map(r => `<tr class="${r[2] === 'head' ? 'head' : ''}"><td class="rn">${r[0]}</td>${COLS.map((_, i) => `<td class="${'A' + r[0] === a.where.ref && i === 0 ? 'hit' : r[2] === 'day' && i === 0 ? 'day' : ''}">${r[1][i] ?? ''}</td>`).join('')}</tr>`).join('')}
+                </tbody></table></div>
+              </div>
+              <p class="ask-scope" style="margin:0">${a.scope}</p>
+              <div class="options">${options.map((d, i) => `<button type="button" class="${i === 0 ? 'suggested' : ''}" onclick="pick(${si},${ai},${d})">${DAYS[d]}</button>`).join('')}</div>
+            </div>`;
+          }).join('')}
+        </div>
+        <div class="footnote"><b>需要注意的</b><span>仅推断数值和无内容周计入 ⚠ 待核对</span></div>
+        <div class="doubts">
+          <div><span class="tag">新建动作</span><span>动作库里没找到，已按原名建成你的自定义动作</span><b>3</b></div>
+          <div><span class="tag warn">推断数值</span><span>数字在原表里找不到，比如一个重量铺满了 4 组</span><b>0</b></div>
+        </div>
+        <footer><button class="back">← 重新选周</button><span class="right">${open ? `<span class="pending">先回答上面的问题</span>` : ''}<button class="primary" ${open ? 'disabled' : ''}>创建草稿计划</button></span></footer>
+      </div>
+    </section>`;
+  }).join('');
+}
+function focusHits() {
+  document.querySelectorAll('.sheet').forEach(box => { const hit = box.querySelector('.hit'); if (hit) box.scrollTop = hit.offsetTop - 30; });
+}
+function copyRef(button, ref) { navigator.clipboard?.writeText(ref); button.textContent = '已复制 ' + ref; setTimeout(() => { button.textContent = '复制位置'; }, 1600); }
+function pick(si, ai, di) { SCREENS[si].asks[ai].pick = di; render(); focusHits(); }
+render(); focusHits();
+</script>
+</body>
+</html>
