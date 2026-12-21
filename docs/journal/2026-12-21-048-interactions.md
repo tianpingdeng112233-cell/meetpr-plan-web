@@ -1,6 +1,6 @@
 # 048 · 教练工作台交互卡顿
 
-先读 CONTEXT.md、026 和 048。以 web 9344950、backend 22f942c 的线上入口 index-BP9e2lGm.js 为基线。12 月 21 日用 SHA-256 核对线上脚本与该提交一致。T2 / P1，与动作库同一 PR，待 David 决定合并和部署。
+先读 CONTEXT.md、026 和 048。以 web 9344950、backend 22f942c 的线上入口 index-BP9e2lGm.js 为基线。12 月 21 日用 SHA-256 核对线上脚本与该提交一致。T2 / P1，与动作库同一 PR。David 已确认合并和部署。
 
 ## 范围和验收
 
@@ -43,4 +43,8 @@
 
 - 先红后绿。PlanWorkspace 在别的学员视频返回及输入一个字时原先各重读 50 条反馈，现均为零。048 的拖动用例原先会改变 html 样式和类名，现保持不变。MessagesPage 父页面刷新时不再对 50 条消息各建格式器。复审修复和用例见[审查记录](../reviews/2026-12-21-coach-interactions.md)。
 - 1920×970 和 1440×970 实拖。保留同一输入框、未发送草稿和焦点。验证捕获、手柄计算光标、自由浮动、右下角缩放、失焦取消、右栏上下停靠、分界线调宽与复位、历史反馈打开视频、视频下方停靠、双击复位、取消引用后原草稿恢复。视频左侧停靠仅在 1920 宽验证。截图为[浮动回复框](../evidence/2026-12-21-interactions/1920-float.png)和[视频下方](../evidence/2026-12-21-interactions/1440-below.png)，视频为本地测试图。
-- npm test 150 文件 2177 项全绿。npm run lint、VITE_API_BASE='' npm run build、node scripts/gen-zh-hant.mjs --check 和 git diff --check 通过。构建仍有原有大包和 Browserslist 提示。仅本地验收，未部署。
+- npm test 150 文件 2177 项全绿。npm run lint、VITE_API_BASE='' npm run build、node scripts/gen-zh-hant.mjs --check 和 git diff --check 通过。构建仍有原有大包和 Browserslist 提示。以上是合并前的本地验收结果。
+
+## 国内部署
+
+2026-12-21 07:12 UTC，[#281](https://github.com/tianpingdeng112233-cell/meetpr-plan-web/pull/281) 合入 main `062940b` 后，经 [backend #587](https://github.com/tianpingdeng112233-cell/MeetPR-backend/pull/587) 换装并[上线国内](https://github.com/tianpingdeng112233-cell/MeetPR-backend/actions/runs/50748798363/attempts/2)。合并后的网页 2183 项测试通过，24 份线上文件与构建逐字节一致。前一线上包已包含 #280，和本页合并前的计时基线不同。两版回读、Edge 复测与回退镜像见[后端验收记录](https://github.com/tianpingdeng112233-cell/MeetPR-backend/blob/cd516548d326fb2cf4d91e38e45e8e64ea06f165/docs/journal/2026-12-21-web281-deployment.md)。
