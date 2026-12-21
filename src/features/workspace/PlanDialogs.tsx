@@ -1,4 +1,4 @@
-import { beginPlan, type PlanObservation } from '../plan-editor/planObservation'
+import { usePlanCreation, type PlanObservation } from '../plan-editor/planObservation'
 import type { GroupBlock } from '../../api/plans'
 import type { PlanResponse } from '../../api/types'
 import { afterPlan, meetStart, overlapWeeks, scheduleBlocks, type BlockRow } from './blockDates'
@@ -6,9 +6,6 @@ import { ApiException } from '../../api/client'
 import { useVip } from '../vip/context'
 import { planOverlapMessage } from '../plan-editor/planOverlap'
 import { WeekdayPicker } from '../plan-editor/import/WeekdayPicker'
-import { getImportStatus, type ImportStatus } from '../../api/planImports'
-import { ImportPlanDialog, type ImportedPlan } from '../plan-editor/import/ImportPlanDialog'
-import type { ExerciseIndex } from '../plan-editor/exerciseIndex'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { calendarFieldLabel, calendarInputStyle, mmdd, planEndISO, weekdayIndex } from '../plan-editor/components/PlanCalendarControls'
 import { defaultFirstDate, orderedWeekdays } from './blockPlanSettings'
@@ -58,7 +55,7 @@ const primaryButton: CSSProperties = {
 
 export interface BlockPlanSettings { name: string; weeks: number; startDate: string; weekdays: number[] }
 
-export function NewPlanDialog({ creation, plans = [], competitionDate, onCreateGroup, open, studentName, onClose, onCreate, settings, initialStartDate, traineeId, exerciseIndex, onImported, calendarLocked = false, calendarLockedHint, weeksLocked = false }: {
+export function NewPlanDialog({ creation, plans = [], competitionDate, onCreateGroup, open, studentName, onClose, onCreate, settings, initialStartDate, traineeId, calendarLocked = false, calendarLockedHint, weeksLocked = false }: {
   open: boolean
   studentName: string
   onClose: () => void
@@ -68,37 +65,15 @@ export function NewPlanDialog({ creation, plans = [], competitionDate, onCreateG
   creation?: React.MutableRefObject<PlanObservation>
   onCreateGroup?: (name: string, blocks: GroupBlock[], weekdays: number[]) => Promise<void>
   traineeId?: string
-  exerciseIndex?: ExerciseIndex | null
-  onImported?: (result: ImportedPlan) => void | Promise<void>
   initialStartDate?: string
   settings?: BlockPlanSettings
   calendarLockedHint?: string
   calendarLocked?: boolean
   weeksLocked?: boolean
 }) {
-  const { enforced, paidVersion } = useVip()
-  const [importStatus, setImportStatus] = useState<ImportStatus | null>(null)
-  const [method, setMethod] = useState<'manual' | 'import'>('manual')
-  const localCreation = useRef<PlanObservation>()
-  const active = creation ?? localCreation
-  useEffect(() => {
-    if (!open || settings || !traineeId) return
-    const session = beginPlan(traineeId, method === 'manual' ? 'blank' : 'excel')
-    active.current = session
-    return () => {
-      if (!creation || !session?.planId) session?.close()
-    }
-  }, [open, traineeId, method, !!settings, active])
+  const { enforced } = useVip()
+  const active = usePlanCreation(open && !settings ? traineeId : undefined, 'blank', creation)
   const cancel = () => { if (!settings) active.current?.close(true); onClose() }
-  useEffect(() => {
-    setMethod('manual'); setImportStatus(null)
-  }, [open, traineeId, !!settings])
-  useEffect(() => {
-    if (!open || settings || !traineeId) return
-    let live = true
-    void getImportStatus(traineeId).then(status => { if (live) setImportStatus(status) }).catch(() => {})
-    return () => { live = false }
-  }, [open, traineeId, !!settings, paidVersion])
   const copy = S.workspace.blocks
   const published = plans.filter(plan => plan.status === 'published')
   const latest = published.reduce<PlanResponse | undefined>((last, plan) => !last || plan.end_date > last.end_date ? plan : last, undefined)
@@ -130,13 +105,6 @@ export function NewPlanDialog({ creation, plans = [], competitionDate, onCreateG
     setCreating(false); setError('')
   }, [open])
   if (!open) return null
-  const tabs = importStatus?.enabled && <div className="import-tabs" role="group" aria-label={S.workspace.dialogs.newPlanTitle}>
-    <button type="button" aria-pressed={method === 'manual'} onClick={() => setMethod('manual')}>{S.sheetImport.manual}</button>
-    <button type="button" aria-pressed={method === 'import'} onClick={() => setMethod('import')}>{S.sheetImport.title}</button>
-  </div>
-  if (method === 'import' && importStatus && traineeId && exerciseIndex && onImported) return <ImportPlanDialog
-    traineeId={traineeId} studentName={studentName} status={importStatus} exerciseIndex={exerciseIndex}
-    creation={active} onCreated={onImported} onClose={cancel} tabs={tabs} onRemainingChange={remaining => setImportStatus(prev => prev ? { ...prev, remaining_today: remaining } : prev)} />
   const ordered = orderedWeekdays(days, first)
   const total = rows.reduce((sum,row) => sum + row.weeks, 0)
   const start = backwards ? (meet ? meetStart(meet, first, total) : '') : startDate
@@ -166,7 +134,7 @@ export function NewPlanDialog({ creation, plans = [], competitionDate, onCreateG
           setError(planOverlapMessage(reason) ?? (reason instanceof Error && reason.message === 'PATTERN_CONFLICT' ? S.block.patternConflict : reason instanceof Error && reason.message === 'PATTERN_STORAGE_FAILED' ? S.block.patternFailed : settings ? S.block.settingsFailed : S.workspace.dialogs.createFailed))
         }).finally(() => setCreating(false))
       }} style={{ ...panel, maxHeight: 'calc(100vh - 40px)', overflowY: 'auto', width: settings ? 540 : 620, borderRadius: 14 }}>
-      <div className="import-title"><h3 style={{ margin: 0, fontSize: 20 }}>{title}</h3>{tabs}</div>
+      <h3 style={{ margin: 0, fontSize: 20 }}>{title}</h3>
       <div style={{ color: 'var(--fg-tertiary)', fontSize: 12 }}>{S.workspace.dialogs.studentPrefix}{studentName}</div>
       {settings ? <div className="block-plan-name-weeks" style={{ display: 'grid', gridTemplateColumns: '1fr' }}>
         <label><span style={calendarFieldLabel}>{S.workspace.dialogs.planName}</span>

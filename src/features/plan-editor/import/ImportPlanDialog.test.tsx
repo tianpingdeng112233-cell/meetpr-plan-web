@@ -8,7 +8,6 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { GroupedTextFixes } from './GroupedTextFixes'
 import { VipProvider } from '../../vip/VipWorkspace'
-import { NewPlanDialog } from '../../workspace/PlanDialogs'
 import { ExerciseIndex } from '../exerciseIndex'
 import * as plans from '../../../api/plans'
 import * as catalog from '../../../api/exercises'
@@ -23,7 +22,7 @@ import { mapPlanToWeeks, planDayDateLabel } from '../mapping'
 import { saveBlockPlan } from '../saveBlockPlan'
 import { openBlockDay } from '../blockGridTestUtils'
 import type { PlanWithChildren } from '../../../api/types'
-import type { ImportedPlan } from './ImportPlanDialog'
+import { ImportPlanDialog, type ImportedPlan } from './ImportPlanDialog'
 import { S, setLocale } from '../../../i18n/strings'
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -35,19 +34,24 @@ const onImported = vi.fn()
 let host: HTMLDivElement, root: Root
 beforeEach(() => { host = document.createElement('div'); document.body.append(host); root = createRoot(host); vi.clearAllMocks() })
 afterEach(() => { act(() => root.unmount()); host.remove(); setLocale('zh') })
-async function render(index = new ExerciseIndex([])) {
-  await act(async () => root.render(<NewPlanDialog open studentName="Synthetic trainee" traineeId="trainee" exerciseIndex={index} onImported={onImported} onClose={vi.fn()} onCreate={vi.fn()} />))
+const available = { enabled: true, daily_limit: 3, remaining_today: 3 }
+async function render(index = new ExerciseIndex([]), status = available) {
+  await act(async () => root.render(<ImportPlanDialog studentName="Synthetic trainee" traineeId="trainee"
+    status={status} exerciseIndex={index} onCreated={onImported} onClose={vi.fn()} />))
 }
 function button(text: string) { return [...host.querySelectorAll('button')].find(b => b.textContent === text)! }
-it('hides import when disabled and disables recognition when the quota is zero', async () => {
-  vi.mocked(imports.getImportStatus).mockResolvedValue({ enabled: false, daily_limit: 3, remaining_today: 0 })
+it.each([
+  ['zh', '从表格导入'], ['zh-Hant', '從表格匯入'], ['en', 'Import from a sheet'],
+] as const)('uses the sheet import title and accessible name when choosing a source in %s', async (locale, title) => {
+  setLocale(locale)
   await render()
-  expect(host.textContent).not.toContain('从表格导入')
-  expect(imports.getImportStatus).toHaveBeenCalledWith('trainee')
-  await act(async () => root.render(null))
-  vi.mocked(imports.getImportStatus).mockResolvedValue({ enabled: true, daily_limit: 3, remaining_today: 0 })
-  await render()
-  await act(async () => button('从表格导入').click())
+  const dialog = host.querySelector('[role="dialog"]')!
+  expect(dialog.querySelector('h3')?.textContent).toBe(title)
+  expect(dialog.getAttribute('aria-label')).toBe(title)
+  expect(dialog.querySelector('button[aria-pressed]')).toBeNull()
+})
+it('disables recognition when the quota is zero', async () => {
+  await render(undefined, { ...available, remaining_today: 0 })
   expect(button('今天的次数用完了，明天再来').disabled).toBe(true)
 })
 
@@ -67,12 +71,12 @@ it.each([
       : { error: 'IMPORT_DAILY_LIMIT' }, { status: response })
     throw Error(url)
   }))
-  vi.mocked(imports.getImportStatus).mockResolvedValue({ enabled: true, rule, daily_limit: 5, remaining_today: response ? 3 : 0 })
+  const quota = { enabled: true, rule, daily_limit: 5, remaining_today: response ? 3 : 0 }
   try {
     await act(async () => root.render(<VipProvider>
-      <NewPlanDialog open studentName="Synthetic trainee" traineeId="trainee" exerciseIndex={new ExerciseIndex([])} onImported={onImported} onClose={vi.fn()} onCreate={vi.fn()} />
+      <ImportPlanDialog studentName="Synthetic trainee" traineeId="trainee" status={quota}
+        exerciseIndex={new ExerciseIndex([])} onCreated={onImported} onClose={vi.fn()} />
     </VipProvider>))
-    await click('从表格导入')
     expect(host.textContent).not.toContain('试用期')
     if (response) {
       expect(host.textContent).toContain('今天还能为 Synthetic trainee 导入 3 次')
@@ -121,10 +125,9 @@ function blockOutline() {
   return { import_id: 'blocks-run', sheet: '比赛', truncated_rows: 0, header_region: blocks[1].header_region_by_sheet.比赛!, weeks: blocks[1].weeks, blocks, skipped_sheets: ['说明'] }
 }
 it('selects the latest block, switches its week list and recognizes only the chosen block', async () => {
-  vi.mocked(imports.getImportStatus).mockResolvedValue({ enabled: true, daily_limit: 3, remaining_today: 3 })
   vi.mocked(imports.outlineImport).mockResolvedValue(blockOutline())
   vi.mocked(imports.recognizeImportWeeks).mockResolvedValue({ weeks: [] })
-  await render(); await click('从表格导入'); await uploadBlocks()
+  await render(); await uploadBlocks()
   expect(host.querySelector('h3')?.textContent).toBe('这个表格里有 2 个 block')
   expect(host.textContent).toContain('一个 block 导成一份计划。选一个继续；想导别的，之后再导一次。')
   expect(host.textContent).toContain('没当成 block 的页：说明（说明、计算或记录，不是计划）')
@@ -154,13 +157,12 @@ it('reads each week and its retry from the correct sheet in a cross-sheet block'
   outline.blocks[0].sheets = ['基础', '比赛']
   outline.blocks[0].weeks[1].region = { sheet: '比赛', r1: 2, c1: 1, r2: 2, c2: 2 }
   outline.blocks[0].header_region_by_sheet = { ...outline.blocks[0].header_region_by_sheet, 比赛: outline.header_region }
-  vi.mocked(imports.getImportStatus).mockResolvedValue({ enabled: true, daily_limit: 3, remaining_today: 3 })
   vi.mocked(imports.outlineImport).mockResolvedValue(outline)
   vi.mocked(imports.recognizeImportWeeks).mockResolvedValue({ weeks: [
     { index: 0, start_date: '2026-09-07', days: [{ weekday: 0, day_index: 1, rest: false, exercises: [aiExercise] }] },
     { index: 1, error: 'PARSE_FAILED', reason: 'BAD_OUTPUT' },
   ] })
-  await render(); await click('从表格导入'); await uploadBlocks()
+  await render(); await uploadBlocks()
   expect(host.textContent).toContain('「基础」…「比赛」2 页')
   await act(async () => host.querySelector<HTMLInputElement>('input[type=radio]')!.click())
   await click('选这个 block，下一步选周'); await click('识别这 2 周')
@@ -183,10 +185,9 @@ it.each(['single', 'legacy'] as const)('skips the block picker for a %s file res
     import_id: response.import_id, sheet: response.sheet, header_region: response.header_region, truncated_rows: 0,
     weeks: [{ ...response.weeks[0], region: { r1: 2, c1: 1, r2: 2, c2: 2 } }],
   }
-  vi.mocked(imports.getImportStatus).mockResolvedValue({ enabled: true, daily_limit: 3, remaining_today: 3 })
   vi.mocked(imports.outlineImport).mockResolvedValue(outline)
   vi.mocked(imports.recognizeImportWeeks).mockResolvedValue({ weeks: [] })
-  await render(); await click('从表格导入'); await uploadBlocks()
+  await render(); await uploadBlocks()
   expect(host.querySelector('h3')?.textContent).toBe('选择要导入的周')
   expect(host.querySelector('input[type=radio]')).toBeNull()
   expect(button('← 换一个 block')).toBeUndefined()
@@ -218,9 +219,8 @@ it.each([undefined, []])('omits the skipped-sheet line when skipped_sheets is %j
   const outline: imports.ImportOutline = blockOutline()
   outline.skipped_sheets = skipped_sheets
   outline.blocks![0].weeks.forEach(w => { w.start_date = null })
-  vi.mocked(imports.getImportStatus).mockResolvedValue({ enabled: true, daily_limit: 3, remaining_today: 3 })
   vi.mocked(imports.outlineImport).mockResolvedValue(outline)
-  await render(); await click('从表格导入'); await uploadBlocks()
+  await render(); await uploadBlocks()
   expect(host.textContent).not.toContain('没当成 block 的页')
   expect(host.textContent).toContain('没写日期')
   expect([...host.querySelectorAll<HTMLInputElement>('input[type=radio]')].map(input => input.checked)).toEqual([false, true])
@@ -230,10 +230,9 @@ it.each([undefined, []])('omits the skipped-sheet line when skipped_sheets is %j
   expect(imports.outlineImport).toHaveBeenCalledTimes(1)
 })
 it('clears edited failed-week cells and recognition results when switching blocks with the same week indexes', async () => {
-  vi.mocked(imports.getImportStatus).mockResolvedValue({ enabled: true, daily_limit: 3, remaining_today: 3 })
   vi.mocked(imports.outlineImport).mockResolvedValue(blockOutline())
   vi.mocked(imports.recognizeImportWeeks).mockResolvedValue({ weeks: [{ index: 0, error: 'PARSE_FAILED', reason: 'BAD_OUTPUT' }] })
-  await render(); await click('从表格导入'); await uploadBlocks()
+  await render(); await uploadBlocks()
   await click('选这个 block，下一步选周'); await click('识别这 1 周')
   await act(async () => inputValue(host.querySelector<HTMLInputElement>('[aria-label="W1 B2"]')!, '999'))
   await click('← 重新选周'); await click('← 换一个 block')
@@ -264,8 +263,7 @@ it.each([
   ['en', 'This table is empty.'],
 ] as const)('shows an all-empty file message in %s without calling outline', async (locale, message) => {
   setLocale(locale)
-  vi.mocked(imports.getImportStatus).mockResolvedValue({ enabled: true, daily_limit: 3, remaining_today: 3 })
-  await render(); await click(S.sheetImport.title); await uploadWorkbook(true)
+  await render(); await uploadWorkbook(true)
   await uploadWorkbook(false)
   expect(host.querySelector('[role=alert]')?.textContent).toBe(message)
   expect(button(S.sheetImport.start).disabled).toBe(true)
@@ -273,9 +271,8 @@ it.each([
   expect(imports.outlineImport).not.toHaveBeenCalled()
 })
 it('sends only content sheets in the outline request for an uploaded workbook', async () => {
-  vi.mocked(imports.getImportStatus).mockResolvedValue({ enabled: true, daily_limit: 3, remaining_today: 3 })
   threeWeeks()
-  await render(); await click('从表格导入'); await uploadWorkbook(true)
+  await render(); await uploadWorkbook(true)
   expect(button('开始识别').disabled).toBe(false)
   await click('开始识别')
   expect(imports.outlineImport).toHaveBeenCalledTimes(1)
@@ -284,8 +281,7 @@ it('sends only content sheets in the outline request for an uploaded workbook', 
   })
 })
 async function source(index = new ExerciseIndex([]), text = 'Squat\t4*8\t100') {
-  vi.mocked(imports.getImportStatus).mockResolvedValue({ enabled: true, daily_limit: 3, remaining_today: 3 })
-  await render(index); await click(S.sheetImport.title)
+  await render(index)
   await act(async () => {
     const event = new Event('paste', { bubbles: true, cancelable: true })
     Object.defineProperty(event, 'clipboardData', { value: { getData: (type: string) => type === 'text/plain' ? text : '' } })
@@ -545,15 +541,12 @@ it('retains completed batches and retries only unresolved weeks after a transpor
   expect(button('创建草稿计划').disabled).toBe(false)
 })
 
-it('keeps the reduced daily quota when switching back to manual and import', async () => {
+it('shows the reduced daily quota when returning to the source step', async () => {
   threeWeeks(); await source(); await click('← 换一个表格')
-  expect(host.textContent).toContain('导入 2 次')
-  await click('手动新建'); await click('从表格导入')
   expect(host.textContent).toContain('导入 2 次')
 })
 it('handles malformed WPS files with the save-as hint', async () => {
-  vi.mocked(imports.getImportStatus).mockResolvedValue({ enabled: true, daily_limit: 3, remaining_today: 3 })
-  await render(); await click('从表格导入')
+  await render()
   await act(async () => {
     const input = host.querySelector<HTMLInputElement>('input[type=file]')!
     Object.defineProperty(input, 'files', { value: [{ name: 'Synthetic.et', size: 12, arrayBuffer: async () => { throw new Error('invalid workbook') } }] })
@@ -580,9 +573,8 @@ it.each([
   ['en', 'Unable to read this table format. Try saving it as .xlsx or pasting it directly.'],
 ] as const)('explains outline validation errors in %s', async (locale, message) => {
   setLocale(locale)
-  vi.mocked(imports.getImportStatus).mockResolvedValue({ enabled: true, daily_limit: 3, remaining_today: 3 })
   vi.mocked(imports.outlineImport).mockRejectedValueOnce(new ApiException(400, 'VALIDATION_ERROR'))
-  await render(); await click(S.sheetImport.title); await uploadWorkbook(true); await click(S.sheetImport.start)
+  await render(); await uploadWorkbook(true); await click(S.sheetImport.start)
   expect(host.querySelector('[role=alert]')?.textContent).toBe(message)
   expect(plans.createPlan).not.toHaveBeenCalled()
 })

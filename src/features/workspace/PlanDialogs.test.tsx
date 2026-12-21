@@ -2,6 +2,9 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CompletePlanDialog, NewPlanDialog } from './PlanDialogs'
+import * as planImports from '../../api/planImports'
+import { ExerciseIndex } from '../plan-editor/exerciseIndex'
+import { ImportPlanDialog } from '../plan-editor/import/ImportPlanDialog'
 import { isReloadBlocked } from '../../reloadSafety'
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -19,6 +22,7 @@ describe('PlanDialogs', () => {
   afterEach(() => {
     act(() => root.unmount())
     host.remove()
+    vi.restoreAllMocks()
     vi.useRealTimers()
   })
 
@@ -36,6 +40,27 @@ describe('PlanDialogs', () => {
     expect(confirm?.style.background).toBe('var(--green)')
     act(() => confirm?.dispatchEvent(new MouseEvent('click', { bubbles: true })))
     expect(onComplete).toHaveBeenCalledOnce()
+  })
+
+  it('opens new block and sheet import independently without a method switch or a status request', async () => {
+    const status = { enabled: true, daily_limit: 3, remaining_today: 2 }
+    const getStatus = vi.spyOn(planImports, 'getImportStatus').mockResolvedValue(status)
+    const student = { studentName: '学员', traineeId: 'student', onClose: vi.fn() }
+    await act(async () => root.render(<NewPlanDialog open {...student} onCreate={vi.fn()} />))
+    expect(host.querySelector('h3')?.textContent).toBe('新建周期')
+    expect(host.textContent).not.toContain('从表格导入')
+    expect(host.textContent).toContain('倒推到比赛日')
+    expect(host.textContent).toContain('再加一个周期')
+
+    await act(async () => root.render(<ImportPlanDialog {...student} status={status}
+      exerciseIndex={new ExerciseIndex([])} onCreated={vi.fn()} />))
+    expect(host.querySelector('input[type="file"]')).not.toBeNull()
+    expect(host.textContent).not.toContain('手动新建')
+    expect(host.textContent).toContain('今天还能为 学员 导入 2 次')
+    expect(getStatus).not.toHaveBeenCalled()
+    expect(isReloadBlocked()).toBe(true)
+    act(() => root.render(null))
+    expect(isReloadBlocked()).toBe(false)
   })
 
   it('disables creation on a one-day overlap with a published plan', async () => {

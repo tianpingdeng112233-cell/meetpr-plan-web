@@ -243,6 +243,7 @@ export interface PlanEditorProps {
   openSettingsRequest?: boolean
   onSettingsRequestHandled?: () => void
   onNewPlan?: () => void | Promise<void>
+  onImportPlan?: () => void | Promise<void>
   onDeleteCurrentDraft?: () => void | Promise<void>
   onMarkComplete?: () => void | Promise<void>
   /** Backfill the current plan's past, unlogged sessions as assumed-complete（补记历史）. */
@@ -3520,6 +3521,7 @@ export function PlanEditor(props: PlanEditorProps) {
           await props.onPlanAction!(id, action)
         } : undefined}
         onNewPlan={studentEnded ? undefined : guardLeave(props.onNewPlan)}
+        onImportPlan={studentEnded ? undefined : guardLeave(props.onImportPlan)}
         onBackToBoard={props.onBackToBoard}
         onOpenStudentCurrent={guardLeave(props.onOpenStudentCurrent)}
         handoffLabel={props.handoffLabel} onRetryHandoff={props.onRetryHandoff}

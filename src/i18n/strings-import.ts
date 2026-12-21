@@ -14,7 +14,7 @@ export const zhImport = {
   unresolvedGroups: (n: number) => `还有 ${n} 种写法没处理`,
   noIntensity: '不设强度', noWeight: '不设重量', fixed: '已处理',
 
-  manual: '手动新建', title: '从表格导入', drop: '把训练表拖到这里，或 ', chooseFile: '选择文件',
+  title: '从表格导入', drop: '把训练表拖到这里，或 ', chooseFile: '选择文件',
   formats: '.xlsx · .xls · .csv · WPS 表格 · 任何教练的排法都可以', orPaste: '或者直接粘贴', paste: '粘贴表格',
   pasteHint: '在 WPS / Excel / 金山文档 / Google Sheets 里选中整份计划，⌘C 复制，在这里 ⌘V 粘贴',
   privacy: '表格内容将由 AI 识别，不会上传文件名', remaining: (name: string, n: number) => `今天还能为 ${name} 导入 ${n} 次`,
@@ -67,7 +67,7 @@ export const enImport: Translations<typeof zhImport> = {
   unresolvedGroups: n => `${n} text groups still need a fix`,
   noIntensity: 'No intensity', noWeight: 'No weight', fixed: 'Handled',
 
-  manual: 'Create manually', title: 'Import from a sheet', drop: 'Drop your training sheet here, or ', chooseFile: 'Choose a file',
+  title: 'Import from a sheet', drop: 'Drop your training sheet here, or ', chooseFile: 'Choose a file',
   formats: '.xlsx · .xls · .csv · WPS · Any training sheet layout', orPaste: 'Or paste directly', paste: 'Paste a table',
   pasteHint: 'Copy your plan from WPS / Excel / Google Sheets and paste it here', privacy: 'AI will read the table content. The filename is not uploaded.',
   remaining: (name, n) => `${n} imports remaining for ${name} today`, exhausted: 'Daily limit reached. Try again tomorrow.', start: 'Start recognition',
