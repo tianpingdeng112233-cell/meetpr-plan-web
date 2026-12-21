@@ -1,0 +1,35 @@
+.weekday-questions { display: grid; gap: 10px; line-height: normal; }
+.weekday-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
+.weekday-title i { font: 600 12px var(--font-mono); min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; display: inline-grid; place-items: center; background: #9a4a06; color: white; }
+.weekday-title i.done { background: #17603a; }
+.weekday-question { min-width: 0; padding: 18px; border: 1px solid #fde68a; border-radius: 14px; background: #fffbeb; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.weekday-question > p:first-child { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.5; overflow-wrap: anywhere; }
+.weekday-question mark { padding: 3px 9px; margin: 0 2px; border: 1px dashed #d9b84a; border-radius: 8px; background: white; color: var(--ink); font: 600 15px var(--font-mono); white-space: nowrap; }
+.weekday-scope { margin: 0; font-size: 12px; color: #9a4a06; }
+.weekday-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.weekday-questions .weekday-options button { min-width: 84px; height: 46px; padding: 0 18px; font-size: 15px; font-weight: 600; border: 1px solid var(--bd); border-radius: 12px; background: white; color: var(--ink); }
+.weekday-options button:hover { border-color: var(--ink); }
+.weekday-options button.suggested { background: var(--ink); border-color: var(--ink); color: white; }
+.weekday-answer { min-width: 0; display: flex; align-items: center; gap: 10px; padding: 12px 14px 12px 16px; border: 1px solid var(--card-border); border-radius: 14px; background: var(--panel-bg); font-size: 13.5px; }
+.weekday-answer mark { padding: 3px 9px; border: 1px dashed var(--bd); border-radius: 8px; background: white; color: var(--ink); font: 600 13px var(--font-mono); overflow-wrap: anywhere; }
+.weekday-answer .arrow { color: #9aa0a8; }
+.weekday-answer b { font-size: 15px; white-space: nowrap; }
+.weekday-answer .scope { color: #6b7280; font-size: 12px; }
+.weekday-questions .weekday-answer button { margin-left: auto; font-size: 12.5px; border: 1px solid var(--bd); background: white; border-radius: 999px; padding: 6px 12px; }
+.import-dialog .weekday-footer { justify-content: space-between; align-items: center; }
+.weekday-footer .weekday-pending { margin-left: auto; font-size: 12px; color: #9a4a06; font-weight: 600; }
+
+.weekday-source { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.weekday-location { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--sec); overflow-wrap: anywhere; }
+.weekday-location b { font: 600 12px var(--font-mono); padding: 2px 8px; border-radius: 6px; background: white; border: 1px solid #fde68a; color: var(--ink); }
+.weekday-questions .weekday-location button { margin-left: auto; font-size: 12px; padding: 4px 10px; border: 1px solid var(--bd); border-radius: 999px; background: white; }
+.weekday-sheet { height: 232px; overflow: auto; border: 1px solid #e5e7eb; border-radius: 10px; background: white; overscroll-behavior: contain; }
+.weekday-sheet table { border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
+.weekday-sheet th { position: sticky; top: 0; z-index: 2; background: #f3f4f6; color: #6b7280; font: 500 11px var(--font-mono); padding: 4px 0; border-bottom: 1px solid #e5e7eb; }
+.weekday-sheet th:first-child { z-index: 3; }
+.weekday-sheet td.rn, .weekday-sheet th:first-child { position: sticky; left: 0; min-width: 34px; width: 34px; background: #f3f4f6; color: #6b7280; font: 500 11px var(--font-mono); text-align: center; border-right: 1px solid #e5e7eb; }
+.weekday-sheet td.rn { z-index: 1; }
+.weekday-sheet td { min-width: 104px; max-width: 150px; padding: 6px 8px; border-bottom: 1px solid #eef0f2; border-right: 1px solid #eef0f2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--sec); }
+.weekday-sheet td.day { color: var(--ink); font-weight: 600; }
+.weekday-sheet td.hit { background: #fef3c7; color: var(--ink); font-weight: 700; box-shadow: inset 0 0 0 2px #d97706; }
+.weekday-sheet tr.head td:where(:not(.rn, .day, .hit)) { color: #9aa0a8; font-size: 11.5px; }

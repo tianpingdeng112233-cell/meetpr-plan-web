@@ -21,6 +21,7 @@ import { shiftISODate } from '../mapping'
 import { ApiException } from '../../../api/client'
 import { FailedWeekCells } from './FailedWeekCells'
 import { defaultFirstDate, orderedWeekdays } from '../../workspace/blockPlanSettings'
+import { useWeekdayQuestions, WeekdayQuestions } from './WeekdayQuestions.tsx'
 import { WeekdayPicker } from './WeekdayPicker'
 import { readableWeek, unreadableMessage } from './unreadable'
 import { GroupedTextFixes } from './GroupedTextFixes'
@@ -89,6 +90,7 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
   const [selected, setSelected] = useState<number[]>([])
   const [name, setName] = useState(S.sheetImport.defaultName)
   const resetRecognition = () => {
+    weekday.reset()
     setResults([]); setTextFixes({}); setEditedCells({}); setSkippedUnreadable(new Set()); setEmptyWeeks(new Set()); createdRef.current = null; addedRef.current = []
     setFirstDate(defaultFirstDate(0)); setInferredConfirmed(false); setChosenDays(null); setFirst(0)
   }
@@ -175,13 +177,14 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
     .map(w => !('error' in w) && !emptyWeeks.has(w.index) && !w.unreadable?.length && !w.days.some(d => d.exercises.length > 0)
       ? { index: w.index, error: 'PARSE_FAILED' as const, reason: 'EMPTY_WEEK' as const }
       : w)
-  const recognizedWeeks = activeResults.filter((w): w is AIWeek => !('error' in w))
+  const weekday = useWeekdayQuestions(activeResults.filter((w): w is AIWeek => !('error' in w)))
+  const recognizedWeeks = weekday.weeks
   const goodWeeks = recognizedWeeks.map(readableWeek)
   const textGroups = groupUnparsed(goodWeeks)
   const unresolvedGroups = textGroups.filter(group => !validTextFix(textFixes[group.key])).length
   const unreadableWeeks = recognizedWeeks.filter(w => w.unreadable?.length)
   const unresolvedWeeks = unreadableWeeks.filter(w => !skippedUnreadable.has(w.index))
-  const ordinalWeeks = goodWeeks.filter(w => w.days.some(d => d.weekday === null))
+  const ordinalWeeks = goodWeeks.filter(w => w.days.length && w.days.every(d => d.weekday === null))
   const trainingDayCount = ordinalWeeks[0]?.days.filter(d => !d.rest).length ?? 0
   const days = chosenDays ?? defaultImportWeekdays(trainingDayCount)
   useEffect(() => {
@@ -209,14 +212,14 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
     empty_week: selected.filter(index => emptyWeeks.has(index)).length,
   }
   const needsFirstDate = counts.no_date > 0 || ordinalWeeks.length > 0
-  const summaryStartDate = needsFirstDate ? goodWeeks[0]?.start_date ?? firstDate
+  const summaryStartDate = needsFirstDate || weekday.pending ? goodWeeks[0]?.start_date ?? firstDate
     : importStartDate(aiWeeksToParsed(goodWeeks)) ?? firstDate
   const dateMatchesFirst = !ordinalWeeks.length || (!!firstDate && days.includes(first) && weekdayIndex(firstDate) === first)
   const createdRef = useRef<PlanResponse | null>(null)
   const addedRef = useRef<ExerciseResponse[]>([])
   const creatingRef = useRef(false)
   const create = async () => {
-    if (busy || creatingRef.current || unresolvedGroups || !exercises.length || unresolvedWeeks.length || failures.length || goodWeeks.length !== selected.length || !weekdayCountValid || !dateMatchesFirst || !firstDate) return
+    if (busy || creatingRef.current || weekday.pending || unresolvedGroups || !exercises.length || unresolvedWeeks.length || failures.length || goodWeeks.length !== selected.length || !weekdayCountValid || !dateMatchesFirst || !firstDate) return
     const operation = creation.current
     creatingRef.current = true; setBusy(S.editor.saving); setError('')
     try {
@@ -328,6 +331,7 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
     {stage === 'summary' && outline && <>
       <small>{name} · W{(selected[0] ?? 0) + 1}–W{(selected.at(-1) ?? 0) + 1} · {mmdd(summaryStartDate)}</small>
       <div className="import-summary">{S.sheetImport.summary(selected.length, goodWeeks.reduce((n,w) => n + w.days.filter(d => !d.rest).length, 0), exercises.length).split(' · ').map((stat, index) => <span key={index}>{index > 0 && <span className="import-stat-divider"> · </span>}{stat}</span>)}</div>
+      <WeekdayQuestions state={weekday} cellsFor={cellsFor} block={filename ? block : undefined} />
       <GroupedTextFixes groups={textGroups} fixes={textFixes} onFix={(key, fix) => setTextFixes(prev => ({ ...prev, [key]: fix }))} />
       {failures.map(w => <div key={w.index} className="import-failure">
         <b>{S.sheetImport.failed(w.index + 1, S.sheetImport.reasons[w.reason])}</b>
@@ -364,7 +368,11 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
       {unresolvedGroups > 0 && <small role="status">{S.sheetImport.unresolvedGroups(unresolvedGroups)}</small>}
       {unresolvedWeeks.map(w => <small key={w.index}>{S.sheetImport.unresolvedUnreadable(w.index + 1, w.unreadable!.length)}</small>)}
       {failures[0] && <small>{S.sheetImport.handleFirst(failures[0].index + 1)}</small>}
-      <footer><button disabled={!!createdRef.current} onClick={() => { setStage('weeks'); setError('') }}>{S.sheetImport.reselect}</button><button className="primary" onClick={() => void create()} disabled={unresolvedGroups > 0 || !exercises.length || !selected.length || !!failures.length || !!unresolvedWeeks.length || goodWeeks.length !== selected.length || !firstDate || !weekdayCountValid || !dateMatchesFirst}>{S.sheetImport.create}</button></footer>
+      <footer className={weekday.questions.length ? 'weekday-footer' : undefined}>
+        <button className={weekday.questions.length ? 'import-back' : undefined} disabled={!!createdRef.current} onClick={() => { setStage('weeks'); setError('') }}>{S.sheetImport.reselect}</button>
+        {weekday.pending > 0 && <span className="weekday-pending">{S.weekdayQuestions.pending}</span>}
+        <button className="primary" onClick={() => void create()} disabled={weekday.pending > 0 || unresolvedGroups > 0 || !exercises.length || !selected.length || !!failures.length || !!unresolvedWeeks.length || goodWeeks.length !== selected.length || !firstDate || !weekdayCountValid || !dateMatchesFirst}>{S.sheetImport.create}</button>
+      </footer>
     </>}
     </fieldset>
   </section></div></>

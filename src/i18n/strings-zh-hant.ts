@@ -12,6 +12,7 @@ import type { zhImport } from './strings-import'
 import type { zhStates } from './strings-states'
 import type { zhStats } from './strings-stats'
 import type { zhVideo } from './strings-video'
+import type { zhWeekdayQuestions } from './strings-weekday-questions'
 import type { zhWorkspace } from './strings-workspace'
 
 const hantAdmin = {
@@ -931,6 +932,22 @@ const hantVideo = {
     closePlayer: "\u95DC\u9589\u64AD\u653E", athleteRpe: "\u5B78\u54E1\u81EA\u5831", athleteRpeLabel: "\u5B78\u54E1\u81EA\u5831 RPE", notProvided: "\u672A\u586B", coachRpe: "\u6559\u7DF4\u6821\u6E96", calibrateRpeAria: "\u6559\u7DF4\u6821\u6E96 RPE", calibrateRpe: "\u6821\u6E96 RPE", clearCalibration: "\u6E05\u9664\u6821\u6E96", saving: "\u5132\u5B58\u4E2D\u2026", previousVideo: "\u4E0A\u4E00\u689D\u5F71\u7247", nextVideo: "\u4E0B\u4E00\u689D\u5F71\u7247", addMarkerHere: "\u5728\u6B64\u8655\u6253\u9EDE", gettingLink: "\u6B63\u5728\u53D6\u5F97\u64AD\u653E\u9023\u7D50\u2026", annotatedFrame: "\u6A19\u8A3B\u5E40", annotatedFrameClose: (time: string) => `\u6A19\u8A3B\u5E40 ${time}\uFF0C\u9EDE\u9078\u95DC\u9589`, annotatedFrameHint: (time: string) => `\u270F\uFE0F ${time} \u6A19\u8A3B\u5E40 \u00B7 \u9EDE\u9078\u95DC\u9589`, annotationLayer: "\u5F71\u7247\u6A19\u8A3B\u5716\u5C64", annotationTools: "\u6A19\u8A3B\u5DE5\u5177", pen: "\u756B\u7B46", line: "\u76F4\u7DDA", undo: "\u5FA9\u539F", notePlaceholder: "\u6253\u9EDE\u5099\u8A3B\uFF08\u9078\u586B\uFF09", sending: "\u50B3\u9001\u4E2D\u2026", sendToChat: "\u50B3\u9001\u5230\u804A\u5929", pause: "\u66AB\u505C", play: "\u64AD\u653E", previousFrame: "\u4E0A\u4E00\u5E40", nextFrame: "\u4E0B\u4E00\u5E40", fineScrub: "\u9010\u5E40\u5FAE\u8ABF", scrubHint: "\u4E0A\u62C9\u6216\u6309\u4F4F \u21E7 \u9010\u5E40", progress: "\u5F71\u7247\u9032\u5EA6", progressHint: "\u62D6\u66F3\u8DF3\u8F49 \u00B7 \u62D6\u96E2\u9032\u5EA6\u689D\u6216\u6309\u4F4F \u21E7 \u9010\u5E40\u5FAE\u8ABF \u00B7 \u6EFE\u8F2A\u9010\u5E40", exitFullscreen: "\u9000\u51FA\u5168\u5C4F", watchFullscreen: "\u5168\u5C4F\u89C0\u770B", playbackSpeed: "\u64AD\u653E\u901F\u5EA6", markerFeedbackPlaceholder: "\u5BEB\u4E0B\u9019\u500B\u6642\u523B\u7684\u52D5\u4F5C\u53CD\u994B\u2026", markerComment: "\u6253\u9EDE\u77ED\u8A55", saveMarker: "\u5132\u5B58\u6253\u9EDE", feedbackTitle: "\u7D66\u5B78\u54E1\u7684\u53CD\u994B", feedbackPlaceholder: "\u6307\u51FA\u52D5\u4F5C\u554F\u984C\u3001\u7D66\u51FA\u4E0B\u4E00\u7D44\u5EFA\u8B70\u2026", sent: "\u5DF2\u50B3\u9001 \u2713", sendFeedback: "\u50B3\u9001\u53CD\u994B", setData: "\u672C\u7D44\u8CC7\u6599", fileSize: "\u6A94\u6848\u5927\u5C0F", markers: (count: number) => `\u6253\u9EDE \u00B7 ${count} \u8655`, markerServiceError: "\u6253\u9EDE\u670D\u52D9\u7570\u5E38", noMarkers: "\u9084\u6C92\u6709\u6253\u9EDE", hasAnnotation: "\u542B\u6A19\u8A3B\u5E40", deleteMarker: (time: string) => `\u522A\u9664 ${time} \u6253\u9EDE`, summary: (videos: number, days: number) => `${videos} \u689D \u00B7 \u8FD1 ${days} \u500B\u8A13\u7DF4\u65E5`, expandList: "\u5C55\u958B\u5F71\u7247\u7247\u6BB5\u5217\u8868", collapseList: "\u6536\u8D77\u5F71\u7247\u7247\u6BB5\u5217\u8868", status: "\u5F71\u7247\u72C0\u614B", loadFailed: "\u5F71\u7247\u8F09\u5165\u5931\u6557", noMatching: "\u66AB\u7121\u7B26\u5408\u689D\u4EF6\u7684\u5F71\u7247", itemCount: (count: number) => `\u00B7 ${count} \u689D`, unlinkedSet: "\u672A\u95DC\u806F\u7D44",
 } as const satisfies Translations<typeof zhVideo>
 
+const hantWeekdayQuestions = {
+    title: (n: number) => `\u6709 ${n} \u500B\u554F\u984C\u8981\u4F60\u56DE\u7B54`,
+    done: "\u554F\u984C\u90FD\u56DE\u7B54\u4E86",
+    pending: "\u5148\u56DE\u7B54\u4E0A\u9762\u7684\u554F\u984C",
+    openQuote: "\u300C", closeQuote: "\u300D",
+    before: "\u8868\u88E1\u7684", after: (followUp: boolean) => followUp ? "\u6392\u5230\u661F\u671F\u5E7E\uFF1F" : "\u662F\u661F\u671F\u5E7E\uFF1F",
+    between: "\u548C", both: (weekday: string) => `\u90FD\u5BEB\u4E86${weekday}\uFF0C`, schedule: "\u6392\u5230\u661F\u671F\u5E7E\uFF1F",
+    trainingDay: (n: number) => `\u7B2C ${n} \u500B\u8A13\u7DF4\u65E5`,
+    noLabel: (n: number) => `\u7B2C ${n} \u500B\u8A13\u7DF4\u65E5\u662F\u661F\u671F\u5E7E\uFF1F`,
+    location: "\u5728\u8868\u88E1\u7684\u4F4D\u7F6E", sheet: (name: string) => `${name} \u9801`,
+    copy: "\u8907\u88FD\u4F4D\u7F6E", copied: (ref: string) => `\u5DF2\u8907\u88FD ${ref}`, failed: "\u8907\u88FD\u5931\u6557",
+    separator: "\u3001",
+    scope: (weeks: string) => `${weeks} \u4E5F\u9019\u6A23\u5BEB\uFF0C\u7B54\u4E00\u6B21\u5C31\u884C`,
+    edit: "\u6539",
+} as const satisfies Translations<typeof zhWeekdayQuestions>
+
 const hantWorkspace = {
     blocks: {
         uncertain: "\u672A\u6536\u5230\u5EFA\u7D44\u78BA\u8A8D\uFF0C\u8ACB\u5728\u9031\u671F\u83DC\u55AE\u6838\u5C0D\u8349\u7A3F\u3002", partial: (names: string) => `\u8349\u7A3F\u5DF2\u4FDD\u7559\uFF0C\u8ACB\u6AA2\u67E5\u9019\u4E9B\u9031\u671F\u7684\u8A13\u7DF4\u65E5\uFF1A${names}`, today: "\u56DE\u5230\u4ECA\u65E5", noToday: "\u4ECA\u5929\u6C92\u6709\u5728\u7DF4\u7684\u8AB2\u8868", other: "\u5176\u4ED6", title: "\u65B0\u5EFA\u9031\u671F", initial: "\u65B0\u9031\u671F", group: "\u9019\u7D44\u9031\u671F\u53EB\u4EC0\u9EBC", name: "\u9031\u671F\u540D", add: "\uFF0B \u518D\u52A0\u4E00\u500B\u9031\u671F", hint: "\uFF08\u4E00\u6B21\u6392\u597D\u6574\u6BB5\u5099\u8CFD\uFF09", first: "\u2462 \u7B2C\u4E00\u500B\u9031\u671F\u5F9E\u54EA\u5929\u958B\u59CB", backwards: "\u5012\u63A8\u5230\u6BD4\u8CFD\u65E5", meet: "\u6BD4\u8CFD\u65E5", meetBadge: "\u6BD4\u8CFD", unnamed: "\u672A\u547D\u540D",
@@ -1096,5 +1113,6 @@ export const zhHant = {
   states: hantStates,
   stats: hantStats,
   video: hantVideo,
+  weekdayQuestions: hantWeekdayQuestions,
   workspace: hantWorkspace,
 }
