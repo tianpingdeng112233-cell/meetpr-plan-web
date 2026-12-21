@@ -112,6 +112,9 @@ interface ReqOpts {
 
 async function raw(path: string, opts: ReqOpts, session?: RequestSession): Promise<Response> {
   const headers: Record<string, string> = { 'X-MeetPR-Locale': localeTag(), 'X-MeetPR-Caps': 'set-weight-nullable' }
+  if (/^\/plans(?:[/?]|$)/.test(path) || /\/exercise-stats(?:\?|$)/.test(path)) {
+    headers['X-MeetPR-Targets'] = '2'
+  }
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
   const token = opts.auth !== false ? getAccessToken() : null
   if (token) headers['Authorization'] = `Bearer ${token}`

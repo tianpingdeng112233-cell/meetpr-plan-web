@@ -10,6 +10,7 @@ import { rowSetGridSignature, snapshotOpaqueSets } from './types'
 import { fmt, localizedArray, S } from '../../i18n/strings'
 import { zhCommon } from '../../i18n/strings-common'
 import { STABLE_ZH } from '../../i18n/stable-zh'
+import { rangeFromSets } from './ranges'
 import { isLegacyBodyweightSet } from './legacyBodyweight'
 import { trainingDayOrdinalFromDows } from './weekBandModel'
 
@@ -30,9 +31,13 @@ function optionalNum(value: string | number | null | undefined): string {
 }
 
 export function intensityFromSet(set: OpaqueSetSpec): RowIntensity | null {
-  switch (set.load_mode) {
+  switch (isLegacyBodyweightSet(set) ? 'bodyweight' : set.load_mode) {
+    case 'weight_range':
     case 'bodyweight':
     case 'free_weight':
+      if (set.rpe_low != null || set.rpe_high != null) return {
+        mode: 'rpe_range', value: optionalNum(set.rpe_low), high: optionalNum(set.rpe_high),
+      }
       if (set.target_rpe != null) return { mode: 'rpe', value: optionalNum(set.target_rpe), high: '' }
       if (set.rir_target != null) return { mode: 'rir', value: optionalNum(set.rir_target), high: '' }
       if (set.target_pct != null) return { mode: 'pct', value: optionalNum(set.target_pct), high: '' }
@@ -40,9 +45,6 @@ export function intensityFromSet(set: OpaqueSetSpec): RowIntensity | null {
     case 'pct': return { mode: 'pct', value: optionalNum(set.target_pct), high: '' }
     case 'rpe': return { mode: 'rpe', value: optionalNum(set.target_rpe), high: '' }
     case 'rir': return { mode: 'rir', value: optionalNum(set.rir_target), high: '' }
-    case 'weight_range': return {
-      mode: 'weight_range', value: optionalNum(set.weight_low), high: optionalNum(set.weight_high),
-    }
     case 'rpe_range': return {
       mode: 'rpe_range', value: optionalNum(set.rpe_low), high: optionalNum(set.rpe_high),
     }
@@ -51,14 +53,8 @@ export function intensityFromSet(set: OpaqueSetSpec): RowIntensity | null {
   }
 }
 
-function singleIntensityValue(set: OpaqueSetSpec): string {
-  if (set.load_mode === 'bodyweight' || set.load_mode === 'free_weight') return intensityFromSet(set)?.value ?? ''
-  switch (set.load_mode) {
-    case 'pct': return optionalNum(set.target_pct)
-    case 'rpe': return optionalNum(set.target_rpe)
-    case 'rir': return optionalNum(set.rir_target)
-    default: return ''
-  }
+export function weightBounds(set: OpaqueSetSpec) {
+  return { value: optionalNum(set.weight_low), high: optionalNum(set.weight_high) }
 }
 
 function weightModeForBoxes(boxes: SetBox[]): WeightMode {
@@ -380,10 +376,20 @@ export function mapExercise(ex: Omit<PlanExerciseResponse, 'sets' | 'plan_day_id
   ))
   const loadMode = sets[0].load_mode ?? null
   const uniformLoadMode = sets.every((set) => (set.load_mode ?? null) === loadMode)
-  const intensity = uniformLoadMode ? intensityFromSet(sets[0]) : null
+  const efforts = sets.map(intensityFromSet)
+  const kinds = new Set(efforts.map((e, i) => e?.mode === 'pct' ? sets[i].pct_anchor ?? 'one_rm' : e?.mode).filter(Boolean))
+  const mixed = kinds.size > 1 || (kinds.has('rpe_range') && efforts.includes(null))
+  const mixedEfforts = mixed && (bodyweight || (uniformLoadMode && loadMode === 'weight_range'))
+    ? efforts.map((e, i) => e?.mode === 'pct' ? { ...e, pctAnchor: sets[i].pct_anchor ?? 'one_rm' as const } : e)
+    : undefined
+  const first = (uniformLoadMode || bodyweight) && !mixedEfforts ? efforts.find(e => e != null) ?? null : null
+  const intensity = first?.mode === 'rpe_range'
+    ? { ...first, ...rangeFromSets(efforts.map(e => ({ value: e?.value ?? '', high: e?.high ?? '' }))) }
+    : first
+  const weightRange = uniformLoadMode && loadMode === 'weight_range' ? rangeFromSets(sets.map(weightBounds)) : undefined
   const singleValueMode = intensity?.mode === 'pct' || intensity?.mode === 'rpe' || intensity?.mode === 'rir'
-  const intensityBoxes: SetBox[] = sets.map((set) => {
-    const value = legacyRpeSource ? optionalNum(set.target_value) : singleIntensityValue(set)
+  const intensityBoxes: SetBox[] = sets.map((set, index) => {
+    const value = legacyRpeSource ? optionalNum(set.target_value) : efforts[index]?.value ?? ''
     return { empty: value === '', val: value }
   })
   const boxes: SetBox[] = sets.map((s) => {
@@ -406,13 +412,15 @@ export function mapExercise(ex: Omit<PlanExerciseResponse, 'sets' | 'plan_day_id
     // `mode: rpe` is provenance only: reconcile keeps load_mode=null until an
     // explicit row edit materializes the first-class intensity fields.
     mode: bodyweight ? 'bodyweight' : legacyRpeSource ? 'rpe' : 'kg',
-    ...(loadMode === 'bodyweight' ? { bodyweightIntensity: true } : {}),
+    ...(bodyweight && (loadMode === 'bodyweight' || intensity || mixedEfforts) ? { bodyweightIntensity: true } : {}),
+    ...(mixedEfforts ? { mixedEfforts } : {}),
     ...(legacyWeightSource ? { legacyWeightSource: true } : {}),
     ...((legacyRpeSource || singleValueMode) ? {
       intensityMode: intensityModeForBoxes(intensityBoxes),
       intensityBoxes,
     } : {}),
-    ...(loadMode === 'pct' ? { pctAnchor: sets[0].pct_anchor ?? 'one_rm' } : {}),
+    ...(intensity?.mode === 'pct' ? { pctAnchor: sets.find(s => s.pct_anchor)?.pct_anchor ?? 'one_rm' } : {}),
+    ...(weightRange ? { weightRange } : {}),
     ...(legacyRpeSource ? {} : {
       intensity,
     }),

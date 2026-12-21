@@ -1,3 +1,6 @@
+import { rowToDesired } from './reconcile'
+import { shorthand } from './prescriptionShorthand'
+import { getBoundRowInputIssue } from './inputGuard'
 import { describe, expect, it } from 'vitest'
 import type { PlanExerciseResponse, PlanSetResponse, PlanWithChildren } from '../../api/types'
 import { mapPlanToWeeks, type Catalog } from './mapping'
@@ -84,7 +87,7 @@ describe('spec 034 plan read reconstruction', () => {
       boxes: [{ val: '170', empty: false }, { val: '172.5', empty: false }],
     })
     expect(rows[1]).toMatchObject({
-      intensity: { mode: 'weight_range', value: '165', high: '175' }, weightMode: 'uniform',
+      intensity: null, weightRange: { value: '165', high: '175' }, weightMode: 'uniform',
       boxes: [{ val: '', empty: true }, { val: '', empty: true }],
     })
     expect(rows[2]).toMatchObject({
@@ -240,11 +243,80 @@ describe('day card display modes', () => {
     }
     expect(selectCardIntensity(pct, 'rpe').intensityBoxes?.[0].val).toBe('')
   })
-  it('offers one percentage and no RPE range for bodyweight and athlete-chosen weight', () => {
-    for (const variant of [{ mode: 'bodyweight' as const, bodyweightIntensity: true }, { weightMode: 'free_weight' as const }]) {
-      const special = { ...row, ...variant, intensity: { mode: 'pct' as const, value: '75', high: '' } }
-      expect(cardIntensityOptions(special)).toEqual(['', 'pct', 'rpe', 'rir'])
-      expect(cardIntensityOption(special)).toBe('pct')
+  it('offers all effort targets for bodyweight and keeps the free-weight gate', () => {
+    expect(cardIntensityOptions({ ...row, mode: 'bodyweight', bodyweightIntensity: true })).toEqual(cardIntensityOptions(row))
+    expect(cardIntensityOptions({ ...row, weightMode: 'free_weight' })).toEqual(['', 'pct', 'rpe', 'rir'])
+  })
+})
+
+describe('independent targets after reopening and changing reps', () => {
+  function read(sets: PlanSetResponse[]) {
+    return mapPlanToWeeks(plan([exercise('sumo', sets)]), new Map())[0].days[0].rows[0]
+  }
+  const range = { load_mode: 'weight_range', weight_low: '190', weight_high: '195', target_weight: null } as const
+  it('preserves both the RPE and the range in the collapsed card and the request', () => {
+    const row = read([set('a', { ...range, target_rpe: '9.0' })])
+    expect(shorthand(row)).toBe('1×5 @9 · 190–195')
+    expect(rowToDesired({ ...row, reps: '4' })?.sets[0]).toMatchObject({ ...range, target_rpe: '9' })
+  })
+  it.each(['weight_range', 'bodyweight'] as const)('keeps an explicit reference with %s', load_mode => {
+    const data = { load_mode, target_pct: '80', pct_anchor: 'e1rm' as const, target_weight: null }
+    const row = read([set('a', { ...(load_mode === 'weight_range' ? range : {}), ...data })])
+    expect(cardIntensityOption(row)).toBe('e1rm')
+    expect(rowToDesired(row)?.sets[0]).toMatchObject(data)
+    expect(rowToDesired({ ...row, reps: '4' })?.sets[0]).toMatchObject(data)
+  })
+  it('preserves sparse intensity including RIR 0', () => {
+    const row = read([set('a', range), set('b', { ...range, rir_target: 0 })])
+    expect(getBoundRowInputIssue(row)).toBeNull()
+    expect(rowToDesired({ ...row, reps: '4' })?.sets.map(s => s.rir_target)).toEqual([null, '0'])
+  })
+  it('pairs the two ranges by set number', () => {
+    const targets = [
+      { ...range, weight_low: '180', weight_high: '185', rpe_low: '6.5', rpe_high: '7.5' },
+      { ...range, rpe_low: '8', rpe_high: '9' },
+    ]
+    const row = read(targets.map((t, i) => set(String(i), t)))
+    expect(shorthand(row)).toBe('2×5 @6.5–7.5/8–9 · 180–185/190–195')
+    expect(rowToDesired({ ...row, reps: '4' })?.sets).toMatchObject(targets)
+    expect(getBoundRowInputIssue(row)).toBeNull()
+  })
+})
+
+it('omits the percentage reference on empty per-set efforts with an explicit kg interval', () => {
+  const sets = [set('a', { load_mode: 'weight_range', weight_low: '190', weight_high: '195' }),
+    set('b', { load_mode: 'weight_range', weight_low: '190', weight_high: '195', target_pct: '80', pct_anchor: 'top_set' })]
+  const row = mapPlanToWeeks(plan([exercise('sumo', sets)]), new Map())[0].days[0].rows[0]
+  const updated = rowToDesired({ ...row, reps: '4' })!.sets
+  expect(updated[0].pct_anchor ?? null).toBeNull()
+  expect(updated[1].pct_anchor).toBe('top_set')
+})
+
+describe('preserving independent targets through edits', () => {
+  function read(...targets: Partial<PlanSetResponse>[]) {
+    const sets = targets.map((t, i) => set(String(i), t))
+    return mapPlanToWeeks(plan([exercise('pull', sets)]), new Map())[0].days[0].rows[0]
+  }
+  it('preserves unlike intensity types instead of treating RIR 2 as RPE 2', () => {
+    const range = { load_mode: 'weight_range', weight_low: '190', weight_high: '195' } as const
+    const row = read({ ...range, target_rpe: '8' }, { ...range, rir_target: 2 })
+    expect(getBoundRowInputIssue(row)).toBeNull()
+    const sets = rowToDesired({ ...row, reps: '4', weightRange: { value: '180', high: '185' } })!.sets
+    expect(sets[0]).toMatchObject({ target_rpe: '8', weight_low: '180' })
+    expect(sets[1]).toMatchObject({ rir_target: '2', target_rpe: null, weight_low: '180' })
+  })
+  it('keeps formal fields with a legacy bodyweight marker and only removes the first marker', () => {
+    const legacy = { intensity_mode: 'rpe', target_value: '10', load_mode: null } as const
+    const row = read({ ...legacy, coach_note: '自重 保留 自重 说明', target_rpe: '8' })
+    expect(shorthand(row)).toContain('@8')
+    for (const r of [row, { ...row, reps: '3' }]) {
+      expect(rowToDesired(r)?.sets[0]).toMatchObject({ load_mode: 'bodyweight', target_rpe: '8', coach_note: '保留 自重 说明' })
     }
+    expect(read({ ...legacy, coach_note: '非自重训练' }).mode).toBe('rpe')
+  })
+  it('lets bodyweight stand alone on one set and shows the selected anchor on the other', () => {
+    const row = read({ load_mode: 'bodyweight' }, { load_mode: 'bodyweight', target_pct: '80', pct_anchor: 'e1rm' })
+    expect(getBoundRowInputIssue(row)).toBeNull()
+    expect(shorthand(row)).toContain('80%e1RM')
   })
 })

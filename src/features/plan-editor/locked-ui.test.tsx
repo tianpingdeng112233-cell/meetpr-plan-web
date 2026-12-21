@@ -517,10 +517,11 @@ describe('guarded input filtering ergonomics', () => {
     act(() => weightSelect.dispatchEvent(new Event('change', { bubbles: true })))
     expect(host.querySelectorAll('[data-guard-field="weight"]')).toHaveLength(0)
     expect(host.querySelectorAll('[data-guard-field^="weight-range"]')).toHaveLength(2)
-    expect(host.querySelector<HTMLSelectElement>('[aria-label="强度类型"]')?.value).toBe('')
+    expect(host.querySelector<HTMLSelectElement>('[aria-label="强度类型"]')?.value).toBe('rpe')
 
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set?.call(weightSelect, 'bodyweight')
     act(() => weightSelect.dispatchEvent(new Event('change', { bubbles: true })))
+    expect(select.value).toBe('rpe')
     expect(host.querySelector('.bodyweight-summary')?.textContent).toBe('每组 BW')
   })
 

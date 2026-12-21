@@ -125,7 +125,7 @@ describe('pct anchor merged selector', () => {
   })
 
   it.each(['weight_range', 'bodyweight'] as const)(
-    'clears the anchor when switching pct to %s and restores the default when switching back',
+    'keeps the chosen percentage anchor when switching weight to %s',
     async (weightMode) => {
     vi.useFakeTimers()
     act(() => root.render(
@@ -138,7 +138,7 @@ describe('pct anchor merged selector', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(800) })
 
     const switched = loadDraftMirror(`plan-${weightMode}`)?.content.weeks[0].days[0].rows[0]
-    expect(switched && Object.hasOwn(switched, 'pctAnchor')).toBe(false)
+    expect(switched?.pctAnchor).toBe('top_set')
 
     if (weightMode === 'bodyweight') {
       act(() => changeSelect(host.querySelector<HTMLSelectElement>('[aria-label="重量模式"]')!, 'fixed_weight'))

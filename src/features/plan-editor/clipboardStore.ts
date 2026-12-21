@@ -1,3 +1,4 @@
+import { isTargetRange } from './ranges'
 import type { DayCol, ExerciseRow } from './types'
 
 export interface ClipboardDay { offset: number; partial?: boolean; rows: ExerciseRow[]; dayType?: DayCol['dayType'] }
@@ -29,10 +30,12 @@ function isRows(value: unknown): value is ExerciseRow[] {
     && typeof row.reps === 'string' && typeof row.note === 'string'
     && ['kg', 'rpe', 'bodyweight'].includes(row.mode as string)
     && isBoxes(row.boxes)
+    && (row.mixedEfforts === undefined || (Array.isArray(row.mixedEfforts) && row.mixedEfforts.every(e => e === null || isTargetRange(e))))
+    && (row.weightRange === undefined || isTargetRange(row.weightRange))
     && (row.intensityBoxes === undefined || isBoxes(row.intensityBoxes))
     && (row.intensity == null || (isRecord(row.intensity)
       && ['pct', 'rpe', 'rir', 'weight_range', 'rpe_range', 'fixed_weight'].includes(row.intensity.mode as string)
-      && typeof row.intensity.value === 'string' && typeof row.intensity.high === 'string'))
+      && isTargetRange(row.intensity)))
     && (row.importDoubts === undefined || (Array.isArray(row.importDoubts)
       && row.importDoubts.every(item => typeof item === 'string')))
     && (row.opaqueSets === undefined || (Array.isArray(row.opaqueSets)

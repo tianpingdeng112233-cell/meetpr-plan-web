@@ -1,4 +1,4 @@
-import { blockWeeks } from './blockGridTestUtils'
+import { blockRow, blockWeeks } from './blockGridTestUtils'
 import { describe, expect, it } from 'vitest'
 import type { ExerciseResponse } from '../../api/types'
 import type { ExerciseRow } from './types'
@@ -104,7 +104,7 @@ describe('plan editor clipboard rows', () => {
 
     expect(serialized).toContain('\t无\t\t重量区间\t165-175\t')
     expect(parsed?.[0]).toMatchObject({
-      intensity: { mode: 'weight_range', value: '165', high: '175' },
+      intensity: null, weightRange: { value: '165', high: '175' },
       weightMode: 'uniform',
       boxes: [{ val: '', empty: true }, { val: '', empty: true }],
     })
@@ -255,4 +255,39 @@ it('encodes partial and whole days with calendar gaps and omits logged rows only
   ] })
   expect(cut.sources).toEqual([{ wnum: 1, dow: 0, rowIds: ['w1-0-0'] }, { wnum: 2, dow: 0 }])
   expect(encodeGridClipboard(weeks, [{ wnum: 1, dow: 0, rowIds: [logged.id] }], true)).toBeNull()
+})
+
+it('copies separate range pairs and formal bodyweight effort across the text clipboard', () => {
+  const intensity = { mode: 'rpe_range' as const, value: '6.5', high: '7.5',
+    perSet: [{ value: '6.5', high: '7.5' }, { value: '8', high: '9' }] }
+  const weightRange = { value: '180', high: '185',
+    perSet: [{ value: '180', high: '185' }, { value: '190', high: '195' }] }
+  const boxes = [{ val: '', empty: true }, { val: '', empty: true }]
+  const rows = [
+    blockRow('sumo', { name: '相扑硬拉', intensity, weightRange, boxes }),
+    blockRow('bw', { name: '引体向上', mode: 'bodyweight', bodyweightIntensity: true, intensity, boxes }),
+  ]
+  const parsed = parseClipboardRows(serializeRowsForClipboard(rows))
+  expect(parsed?.[0]).toMatchObject({ intensity, weightRange })
+  expect(parsed?.[1]).toMatchObject({ mode: 'bodyweight', bodyweightIntensity: true, intensity })
+})
+
+it('preserves a multiline coach note in a single clipboard row', () => {
+  const note = ' 慢下放\n停顿 "1" 秒\t再起 '
+  const parsed = parseClipboardRows(serializeRowsForClipboard([blockRow('pull', { name: '相扑硬拉', note })]))
+  expect(parsed).toHaveLength(1)
+  expect(parsed?.[0].note).toBe(note)
+})
+
+it('round-trips unlike effort types on an imported exercise through plain text', () => {
+  const mixedEfforts = [
+    { mode: 'rpe' as const, value: '8', high: '' },
+    { mode: 'rir' as const, value: '2', high: '' },
+    { mode: 'pct' as const, value: '65', high: '', pctAnchor: 'top_set' as const },
+    { mode: 'rpe_range' as const, value: '7', high: '9' },
+  ]
+  const row = blockRow('sumo', { name: '相扑硬拉', intensity: null, mixedEfforts,
+    boxes: mixedEfforts.map(() => ({ val: '', empty: true })), weightRange: { value: '190', high: '195' } })
+  const parsed = parseClipboardRows(serializeRowsForClipboard([row]))
+  expect(parsed?.[0]).toMatchObject({ mixedEfforts, weightRange: row.weightRange })
 })

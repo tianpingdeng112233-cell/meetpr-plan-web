@@ -43,7 +43,7 @@ export const STABLE_ZH = {
   liftNameTokens: { squat: '深蹲', bench: '卧推', deadlift: '硬拉' },
   weekdaysMondayFirst: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'],
   patterns: {
-    bodyweight: /自重|bodyweight/i,
+    bodyweight: /(^|\s)(自重|bodyweight)(?=\s|$)/i,
     reps: /^(\d{1,2})(?:\s*(?:(?:-|–|—|~|到|至)\s*(\d{1,2})|(\+)))?$/,
     repsCharacter: /[0-9\-–—~到至+]/,
     repRange: /(\d{1,2})\s*(?:-|–|—|~|到|至)\s*(\d{1,2})/,

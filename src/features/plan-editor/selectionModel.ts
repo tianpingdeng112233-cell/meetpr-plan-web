@@ -5,10 +5,11 @@ import {
   displayedWeightMode,
   inferredIntensityMode,
   isSingleValueIntensity,
-  rowIntensity,
+  rowPctAnchor, rowWeightRange,
   rowIntensityBoxes,
   rowWeightBoxes,
 } from './intensityModel'
+import { rangeAt } from './ranges'
 import { trainingDayOrdinal } from './weekBandModel'
 import { S, fmt } from '../../i18n/strings'
 
@@ -166,12 +167,12 @@ function rowSelections(
   const weightMode = editingWeights ? cardWeightMode(row, editingWeights.get(row.id)) : displayedWeightMode(row)
   const visibleWeightBoxes = weightMode === 'fixed_weight' || weightMode === 'none' ? weightBoxes.slice(0, 1)
     : weightMode === 'per_set' ? weightBoxes
-      : weightMode === 'weight_range' ? [null]
+      : weightMode === 'weight_range' ? rowWeightRange(row)?.perSet ?? [null]
         : []
   const intensity = displayedRowIntensity(row)
   const visibleIntensityBoxes = isSingleValueIntensity(intensity)
     ? (inferredIntensityMode(row) === 'uniform' ? rowIntensityBoxes(row).slice(0, 1) : rowIntensityBoxes(row))
-    : null
+    : intensity?.perSet ?? null
   return [
     { weekNumber, dow, rowId: row.id, field: 'name' },
     { weekNumber, dow, rowId: row.id, field: 'sets' },
@@ -252,13 +253,13 @@ function cellLabel(row: ExerciseRow, field: PlanCellField, setIndex?: number): s
     case 'name': return S.editor.cellNameLabel(name)
     case 'sets': return S.editor.cellSetsLabel(name)
     case 'reps': return S.editor.cellRepsLabel(name)
-    case 'intensity': return setIndex == null || inferredIntensityMode(row) === 'uniform'
+    case 'intensity': return setIndex == null || (!row.intensity?.perSet && inferredIntensityMode(row) === 'uniform')
       ? S.editor.cellIntensityLabel(name)
       : S.editor.cellSetIntensityLabel(setIndex + 1, name)
     case 'weight': {
       const mode = displayedWeightMode(row)
       const label = mode === 'fixed_weight' ? S.editor.fixedWeight
-        : mode === 'weight_range' ? S.editor.weightRange
+        : mode === 'weight_range' && !rowWeightRange(row)?.perSet ? S.editor.weightRange
           : mode === 'bodyweight' ? S.common.bodyweight
             : S.editor.setWeight((setIndex ?? 0) + 1)
       return S.editor.cellWeightLabel(label, name)
@@ -272,18 +273,23 @@ function cellValue(row: ExerciseRow, field: PlanCellField, setIndex?: number): s
     case 'sets': return row.boxes.length > 0 ? S.common.countSets(row.boxes.length) : '/'
     case 'reps': return row.reps && row.reps !== '—' ? S.common.countReps(row.reps) : '/'
     case 'intensity': {
-      if (row.mode === 'bodyweight') return 'BW'
       const intensity = displayedRowIntensity(row)
-      if (!intensity) return '/'
+      if (!intensity) return row.mode === 'bodyweight' ? 'BW' : '/'
       if (isSingleValueIntensity(intensity)) {
         const box = rowIntensityBoxes(row)[setIndex ?? 0]
         const value = !box || box.empty ? '—' : box.val
-        if (intensity.mode === 'pct') return `${value}% 1RM`
+        if (intensity.mode === 'pct') {
+          const anchor = rowPctAnchor(row)
+          return `${value}% ${anchor === 'e1rm' ? 'e1RM' : anchor === 'top_set' ? S.editor.topSetToday : '1RM'}`
+        }
         if (intensity.mode === 'rpe') return `RPE ${value}`
         return `RIR ${value}`
       }
       switch (intensity.mode) {
-        case 'rpe_range': return `RPE ${intensity.value || '—'}–${intensity.high || '—'}`
+        case 'rpe_range': {
+          const pair = rangeAt(intensity, setIndex ?? 0)
+          return `RPE ${pair.value || '—'}–${pair.high || '—'}`
+        }
         case 'weight_range':
         case 'fixed_weight': return '/'
       }
@@ -291,10 +297,11 @@ function cellValue(row: ExerciseRow, field: PlanCellField, setIndex?: number): s
     }
     case 'weight': {
       const mode = displayedWeightMode(row)
-      const intensity = rowIntensity(row)
+      const range = rowWeightRange(row)
       if (mode === 'bodyweight') return 'BW'
-      if (mode === 'weight_range' && intensity?.mode === 'weight_range') {
-        return `${intensity.value || '—'}–${intensity.high || '—'} kg`
+      if (range) {
+        const pair = rangeAt(range, setIndex ?? 0)
+        return `${pair.value || '—'}–${pair.high || '—'} kg`
       }
       const box = rowWeightBoxes(row)[setIndex ?? -1]
       if (!box || box.empty || box.val.trim() === '') return '/'
@@ -325,12 +332,12 @@ export function resolvePlanCell(
   const weightMode = displayedWeightMode(row)
   const visibleWeightCount = weightMode === 'fixed_weight' ? Math.min(1, weightBoxes.length)
     : weightMode === 'per_set' ? weightBoxes.length
-      : weightMode === 'weight_range' ? 1
+      : weightMode === 'weight_range' ? rowWeightRange(row)?.perSet?.length ?? 1
         : 0
   const intensity = displayedRowIntensity(row)
   const visibleIntensityCount = isSingleValueIntensity(intensity)
     ? Math.max(1, inferredIntensityMode(row) === 'uniform' ? Math.min(1, row.boxes.length) : row.boxes.length)
-    : null
+    : intensity?.perSet?.length ?? null
   if (
     selection.field === 'weight'
     && (selection.setIndex == null || selection.setIndex < 0 || selection.setIndex >= visibleWeightCount)

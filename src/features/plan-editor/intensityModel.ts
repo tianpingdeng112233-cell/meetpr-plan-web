@@ -1,4 +1,4 @@
-import type { DisplayWeightMode, ExerciseRow, IntensityValueMode, PctAnchor, RowIntensity, SetBox, WeightMode } from './types'
+import type { TargetRange, DisplayWeightMode, ExerciseRow, IntensityValueMode, PctAnchor, RowIntensity, SetBox, WeightMode } from './types'
 
 export function isSingleValueIntensity(
   intensity: RowIntensity | null,
@@ -16,7 +16,7 @@ export function isLegacyRpeRow(row: ExerciseRow): boolean {
 export function rowIntensity(row: ExerciseRow): RowIntensity | null {
   // Old bodyweight drafts retained hidden intensity. Only an explicit new
   // selection or a formal server load mode can activate an intensity target.
-  if (row.mode === 'bodyweight' && (!row.bodyweightIntensity || !isSingleValueIntensity(row.intensity ?? null))) return null
+  if (row.mode === 'bodyweight' && !row.bodyweightIntensity) return null
   if (row.intensity !== undefined) return row.intensity
   if (isLegacyRpeRow(row)) {
     const first = (row.intensityBoxes ?? row.boxes).find((box) => !box.empty && box.val.trim() !== '')
@@ -61,13 +61,19 @@ export function inferredWeightMode(row: ExerciseRow): WeightMode {
   return weightModeForBoxes(row)
 }
 
-/** Weight-column modes. The backend's weight_range/fixed_weight values
- * remain in row.intensity for wire compatibility, but their UI belongs here. */
+/** Older mirrors stored a weight interval in the effort selector. */
+export function rowWeightRange(row: ExerciseRow): TargetRange | undefined {
+  if (row.mode === 'bodyweight' || row.weightMode === 'free_weight') return
+  if (row.weightRange) return row.weightRange
+  const old = row.intensity
+  if (old?.mode === 'weight_range') return { value: old.value, high: old.high }
+}
+
 export function displayedWeightMode(row: ExerciseRow): DisplayWeightMode {
   if (row.mode === 'bodyweight') return 'bodyweight'
   if (row.weightMode === 'free_weight') return 'free_weight'
   const intensity = rowIntensity(row)
-  if (intensity?.mode === 'weight_range') return 'weight_range'
+  if (rowWeightRange(row)) return 'weight_range'
   // Stored fixed_weight and old pure-kg rows predate the UI's explicit
   // uniform/per-set choice. Their wire values are authoritative: a differing
   // set must stay individually visible and editable instead of being folded
@@ -104,6 +110,9 @@ export function inferredIntensityMode(row: ExerciseRow): IntensityValueMode {
  * edit. Its RPE slots already live independently from the empty weight slots. */
 export function materializeIntensityRow(row: ExerciseRow): ExerciseRow {
   if (row.mode === 'bodyweight') return row
+  if (row.intensity?.mode === 'weight_range') {
+    return { ...row, weightRange: rowWeightRange(row), intensity: null }
+  }
   if (!row.legacyWeightSource && row.mode !== 'rpe' && row.intensity !== undefined && row.weightMode !== undefined) return row
   const intensity = rowIntensity(row)
   const intensityBoxes = rowIntensityBoxes(row).map((box) => ({ ...box }))
@@ -137,7 +146,7 @@ export function cardWeightMode(row: ExerciseRow, choice?: EmptyWeightChoice) {
 }
 
 type CardIntensityOption = '' | 'pct' | 'rpe' | 'rir' | 'rpe_range' | PctAnchor
-const usesPctReference = (row: ExerciseRow) => row.mode !== 'bodyweight' && row.weightMode !== 'free_weight'
+const usesPctReference = (row: ExerciseRow) => row.weightMode !== 'free_weight'
 
 export function cardIntensityOptions(row: ExerciseRow): CardIntensityOption[] {
   return usesPctReference(row)
@@ -161,6 +170,7 @@ export function selectCardIntensity(row: ExerciseRow, option: CardIntensityOptio
   const single = mode === 'rpe' || mode === 'rir' || mode === 'pct'
   return {
     ...clearPctAnchor(current),
+    mixedEfforts: undefined,
     intensity: mode ? { mode, value: '', high: '' } : null,
     ...(current.mode === 'bodyweight' ? { bodyweightIntensity: true } : {}),
     ...(mode === 'pct' ? { pctAnchor: anchor ?? 'one_rm' } : {}),

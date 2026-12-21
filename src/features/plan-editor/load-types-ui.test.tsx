@@ -1,6 +1,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { rowToDesired } from './reconcile'
 import { PlanEditor } from './PlanEditor'
 import { blockRow, blockWeeks, openBlockDay } from './blockGridTestUtils'
 import { ExerciseIndex } from './exerciseIndex'
@@ -182,5 +183,58 @@ describe('056 editor load types', () => {
     expect(host.textContent).toContain('3×力竭 · 自重')
     expect(host.textContent).toContain('3×15 @8 · 自选')
     expect(host.textContent).toContain('4×5 · 142.5')
+  })
+
+  it('keeps 190–195 kg when a coach selects RPE', () => {
+    render([emptyRow('raise', { reps: '5', intensity: { mode: 'weight_range', value: '190', high: '195' } })])
+    openBlockDay(host)
+    const strength = host.querySelector<HTMLSelectElement>('[aria-label="强度类型"]')!
+    expect(weight().value).toBe('weight_range')
+    act(() => change(strength, 'rpe'))
+    expect(strength.value).toBe('rpe')
+    expect(weight().value).toBe('weight_range')
+    expect(host.querySelector<HTMLInputElement>('[aria-label="重量区间下限"]')?.value).toBe('190')
+    expect(host.querySelector<HTMLInputElement>('[aria-label="重量区间上限"]')?.value).toBe('195')
+  })
+
+  it('splits, resizes, reopens and folds ranges independently without mixing sets', async () => {
+    vi.useFakeTimers()
+    render([emptyRow('raise', { reps: '5', intensity: { mode: 'rpe_range', value: '7', high: '8' },
+      weightRange: { value: '180', high: '185' } })])
+    openBlockDay(host)
+    const cells = (field: string) => Array.from(host.querySelectorAll<HTMLInputElement>(`[data-guard-field="${field}"]`))
+    const toggle = (field: string) => act(() => host.querySelector<HTMLButtonElement>(`.${field}-mode-toggle`)!.click())
+    toggle('weight')
+    expect(cells('intensity')).toHaveLength(1)
+    expect(cells('weight-range-low').map(el => el.value)).toEqual(['180', '180', '180'])
+    toggle('intensity')
+    act(() => change(cells('intensity-high')[2], '9'))
+    act(() => change(cells('weight-range-low')[2], '190'))
+    act(() => change(cells('weight-range-high')[2], '195'))
+    const count = host.querySelector<HTMLInputElement>('[data-rowid] input[inputmode="numeric"]')!
+    act(() => change(count, '4'))
+    expect(cells('intensity-high').map(el => el.value)).toEqual(['8', '8', '9', '9'])
+    expect(cells('weight-range-low').map(el => el.value)).toEqual(['180', '180', '190', '190'])
+    await act(async () => { await vi.advanceTimersByTimeAsync(800) })
+    const restored = loadDraftMirror('load-types')!.content.weeks[0].days[0].rows[0]
+    expect(rowToDesired(restored)?.sets[3]).toMatchObject({ rpe_low: '7', rpe_high: '9', weight_low: '190', weight_high: '195' })
+    act(() => change(count, '3'))
+    act(() => change(cells('intensity-high')[0], '6'))
+    toggle('intensity')
+    expect(cells('intensity-high').map(el => el.value)).toEqual(['8'])
+    expect(cells('weight-range-high').map(el => el.value)).toEqual(['185', '185', '195'])
+  })
+
+  it('takes the first valid single value on each row when folding', () => {
+    render([emptyRow('raise', { reps: '5', intensityMode: 'per_set', weightMode: 'per_set',
+      intensity: { mode: 'rpe', value: '11', high: '' },
+      intensityBoxes: [{ val: '11', empty: false }, { val: '8', empty: false }],
+      boxes: [{ val: '1001', empty: false }, { val: '195', empty: false }] })])
+    openBlockDay(host)
+    for (const field of ['intensity', 'weight']) {
+      act(() => host.querySelector<HTMLButtonElement>(`.${field}-mode-toggle`)!.click())
+    }
+    expect(host.querySelector<HTMLInputElement>('[data-guard-field="intensity"]')?.value).toBe('8')
+    expect(host.querySelector<HTMLInputElement>('[data-guard-field="weight"]')?.value).toBe('195')
   })
 })

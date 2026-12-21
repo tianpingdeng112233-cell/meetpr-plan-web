@@ -1,9 +1,11 @@
-import { Fragment, useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { S } from '../../../i18n/strings'
 import { parseTargetReps } from '../weeklySummary'
 import { WeightModeSelect } from './WeightModeSelect'
-import type { ExerciseRow } from '../types'
-import { filterStrengthInput, getBoundRowInputIssue, INPUT_GUARD_REASONS, intensityReason } from '../inputGuard'
+import { effortSummary } from '../prescriptionShorthand'
+import { editRange, toggleRange } from '../ranges'
+import type { Bounds, ExerciseRow, TargetRange } from '../types'
+import { filterStrengthInput, getBoundRowInputIssue, INPUT_GUARD_REASONS, intensityReason, isValidIntensity, isValidIntensityValue, isValidWeight } from '../inputGuard'
 import {
   cardIntensityOption, cardIntensityOptions, cardWeightMode, selectCardIntensity, type EmptyWeightChoice,
   clearPctAnchor,
@@ -15,7 +17,7 @@ import {
   rowIntensity,
   rowIntensityBoxes,
   rowPctAnchor,
-  rowWeightBoxes,
+  rowWeightBoxes, rowWeightRange,
 } from '../intensityModel'
 import { actualIntensityChip, actualRpe, filledSetPrescription, actualWeightTone, formatActualWeight, splitActualSets, type ActualSet } from '../actuals'
 import type { LoadMode, RowIntensity } from '../types'
@@ -136,6 +138,44 @@ export function ActualLine({ row, actuals, kind, e1rm = null, highlightedSetInde
   )
 }
 
+function RangeInputs({ range, mode, band, disabled, selectCell, cellKey, onEdit }: {
+  range: TargetRange
+  mode: 'weight_range' | 'rpe_range'
+  band?: Band
+  disabled?: boolean
+  selectCell: (index: number) => void
+  cellKey: (index: number) => string
+  onEdit: (index: number, bounds: Bounds) => void
+}) {
+  const weight = mode === 'weight_range'
+  const kind = weight ? 'weight' : 'intensity'
+  return (range.perSet ?? [range]).map(({ value, high }, index) => {
+    if (band && (index < band.start || index >= band.planEnd)) return null
+    const invalid = !isValidIntensity({ mode, value, high })
+    const input = (upper: boolean) => {
+      const label = weight ? (upper ? S.editor.weightRangeHigh : S.editor.weightRangeLow)
+        : (upper ? S.editor.rpeRangeHigh : S.editor.rpeRangeLow)
+      const field = weight ? (upper ? 'weight-range-high' : 'weight-range-low')
+        : (upper ? 'intensity-high' : 'intensity')
+      return <GuardedInput
+        value={upper ? high : value} inputMode="decimal" filter={filterStrengthInput}
+        placeholder={weight ? (upper ? '175' : '165') : (upper ? '8' : '7')}
+        className={invalid ? 'guard-invalid' : undefined} disabled={disabled}
+        data-guard-field={field} data-input-invalid={invalid || undefined} data-set-index={index}
+        data-plan-cell={kind} data-plan-cell-key={upper ? undefined : cellKey(index)}
+        aria-label={range.perSet ? `${label} ${index + 1}` : label}
+        aria-invalid={invalid || undefined} title={invalid ? intensityReason(mode) ?? undefined : undefined}
+        onFocus={() => selectCell(index)} onClick={event => { stop(event); selectCell(index) }}
+        onValue={next => onEdit(index, upper ? { value, high: next } : { value: next, high })}
+      />
+    }
+    return <span key={index} className={`${kind}-range-inputs`} data-per-set={!!range.perSet || undefined}>
+      {input(false)}<span className="range-separator">–</span>{input(true)}
+      {weight && !range.perSet && <span className="intensity-unit">kg</span>}
+    </span>
+  })
+}
+
 export function EditableIntensity({ templateMode, band, row, width, edit, selectedCell, selectCell, cellKey, readOnly, actuals, e1rm, highlightedSetIndex }: {
   row: ExerciseRow
   templateMode?: boolean
@@ -167,7 +207,7 @@ export function EditableIntensity({ templateMode, band, row, width, edit, select
   const intensityMode = inferredIntensityMode(row)
   const intensityBoxes = rowIntensityBoxes(row)
   const pctAnchor = rowPctAnchor(row)
-  const invalid = (issue?.invalidIntensity ?? false) && !singleValue
+  const invalid = intensity?.mode === 'rpe_range' && (intensity.perSet ?? [intensity]).some(pair => !isValidIntensity({ ...pair, mode: 'rpe_range' }))
   const title = invalid && intensity ? intensityReason(intensity.mode) ?? undefined : undefined
   const updateIntensity = (updater: (current: RowIntensity | null) => RowIntensity | null) => {
     edit((current) => {
@@ -191,6 +231,10 @@ export function EditableIntensity({ templateMode, band, row, width, edit, select
     }
   })
   const toggleIntensityMode = () => edit((current) => {
+    if (current.intensity?.mode === 'rpe_range') return {
+      ...current, intensity: toggleRange(current.intensity, current.boxes.length,
+        pair => isValidIntensity({ ...pair, mode: 'rpe_range' })),
+    }
     const materialized = materializeIntensityRow(current)
     const currentIntensity = rowIntensity(materialized)
     if (!isSingleValueIntensity(currentIntensity)) return materialized
@@ -200,7 +244,7 @@ export function EditableIntensity({ templateMode, band, row, width, edit, select
       intensityMode: next,
       intensityBoxes: rowIntensityBoxes(materialized).map((box) => ({ ...box })),
     }
-    const first = rowIntensityBoxes(materialized).find((box) => !box.empty && box.val.trim() !== '')
+    const first = rowIntensityBoxes(materialized).find(box => !box.empty && isValidIntensityValue(currentIntensity.mode, box.val))
       ?? { val: '', empty: true }
     return {
       ...materialized,
@@ -209,29 +253,29 @@ export function EditableIntensity({ templateMode, band, row, width, edit, select
       intensityBoxes: materialized.boxes.map(() => ({ ...first })),
     }
   })
-  const perSet = singleValue && intensityMode === 'per_set'
+  const perSet = singleValue ? intensityMode === 'per_set' : !!intensity?.perSet
   if (band?.start && (!perSet || band.start >= band.planEnd)) return null
-  const RangeGroup = band ? 'span' : Fragment
   const cardOption = templateMode && intensity?.mode === 'pct' ? 'one_rm' : cardIntensityOption(row)
   const controls = <>
     <select aria-label={S.editor.intensityType}
-      value={band ? cardOption : intensity?.mode ?? ''}
+      value={row.mixedEfforts ? 'mixed' : band ? cardOption : intensity?.mode ?? ''}
       disabled={readOnly || row.hasLogs} title={row.hasLogs ? S.editor.rowLocked : title}
-      onFocus={() => selectCell(singleValue ? 0 : undefined)}
-      onClick={event => { stop(event); selectCell(singleValue ? 0 : undefined) }}
+      onFocus={() => selectCell(singleValue || perSet ? 0 : undefined)}
+      onClick={event => { stop(event); selectCell(singleValue || perSet ? 0 : undefined) }}
       onChange={event => {
         const option = event.currentTarget.value as ReturnType<typeof cardIntensityOption>
         edit(current => selectCardIntensity(current, option))
       }}>
+      {row.mixedEfforts && <option value="mixed" disabled>{S.editor.perSet}</option>}
       {band ? (templateMode ? ['', 'one_rm', 'rpe'] as const : cardIntensityOptions(row)).map(option =>
         <option key={option} value={option}>{intensityLabel(option)}</option>) : <>
         <option value="">{S.editor.noIntensity}</option>
         {INTENSITY_OPTIONS.filter(option => option.mode !== 'rpe_range'
-          || (row.mode !== 'bodyweight' && row.weightMode !== 'free_weight'))
+          || (row.weightMode !== 'free_weight'))
           .map(option => <option value={option.mode} key={option.mode}>{option.label}</option>)}
       </>}
     </select>
-    {singleValue && (!band || !(readOnly || row.hasLogs) || perSet) && (
+    {(singleValue || (band && intensity?.mode === 'rpe_range')) && (!band || !(readOnly || row.hasLogs) || perSet) && (
       <button type="button" className="intensity-mode-toggle" aria-pressed={band ? perSet : undefined}
         disabled={readOnly || row.hasLogs || row.boxes.length === 0}
         title={perSet ? S.editor.switchUniformIntensity : S.editor.switchPerSetIntensity}
@@ -242,14 +286,15 @@ export function EditableIntensity({ templateMode, band, row, width, edit, select
   </>
   return (
     <div
-      className={`gcell intcell plan-cell${selectedCell(singleValue ? 0 : undefined) ? ' plan-cell-selected' : ''}`}
+      className={`gcell intcell plan-cell${selectedCell(singleValue || perSet ? 0 : undefined) ? ' plan-cell-selected' : ''}`}
       data-c="int" data-plan-cell="intensity"
-      data-plan-cell-key={!singleValue ? cellKey() : band && !row.boxes.length ? cellKey(0) : undefined}
-      onClick={(event) => { stop(event); selectCell(singleValue ? 0 : undefined) }}
+      data-plan-cell-key={!singleValue && !perSet ? cellKey() : band && !row.boxes.length ? cellKey(0) : undefined}
+      onClick={(event) => { stop(event); selectCell(singleValue || perSet ? 0 : undefined) }}
       style={band ? undefined : { width, padding: '4px 4px', gap: 3, display: 'flex', flexWrap: 'wrap', alignItems: 'center' }}
     >
       <div className={`intensity-controls${perSet ? ' is-per-set' : ''}${band ? ' set-line' : ''}`}>
         {band ? <span className="set-controls" data-muted={!row.boxes.length || !intensity || undefined}>{band.start === 0 && controls}</span> : controls}
+        {row.mixedEfforts && <span style={{ gridColumn: '2 / -1', overflowWrap: 'anywhere' }}>{effortSummary(row)}</span>}
         {singleValue && intensity && (
           <>
             {(intensityMode === 'uniform' ? intensityBoxes.slice(0, 1) : intensityBoxes).map((box, index) => {
@@ -282,7 +327,7 @@ export function EditableIntensity({ templateMode, band, row, width, edit, select
                 {pctAnchor === 'e1rm' ? '×e1RM' : S.editor.topSetMultiplier}
               </span>
             )}
-            {!band && intensity.mode === 'pct' && row.mode !== 'bodyweight' && row.weightMode !== 'free_weight' && !readOnly && !row.hasLogs && (
+            {!band && intensity.mode === 'pct' && row.weightMode !== 'free_weight' && !readOnly && !row.hasLogs && (
               <select
                 className="pct-anchor-select"
                 aria-label={S.editor.percentAnchor}
@@ -301,30 +346,11 @@ export function EditableIntensity({ templateMode, band, row, width, edit, select
             )}
           </>
         )}
-        {intensity && !singleValue && (!band || row.boxes.length > 0) && (
-          <RangeGroup {...(band ? { className: 'intensity-range-inputs' } : {})}>
-            <GuardedInput
-              value={intensity.value} inputMode="decimal" placeholder={intensityPlaceholder(intensity)}
-              className={invalid ? 'guard-invalid' : undefined}
-              data-guard-field="intensity" data-input-invalid={invalid ? 'true' : undefined}
-              aria-invalid={invalid || undefined} title={title}
-              disabled={readOnly || row.hasLogs} filter={filterStrengthInput}
-              onFocus={() => selectCell()} onClick={stop}
-              onValue={(value) => updateIntensity((current) => current ? { ...current, value } : current)}
-            />
-            <span className="range-separator">–</span>
-            <GuardedInput
-              value={intensity.high} inputMode="decimal"
-              placeholder="8"
-              className={invalid ? 'guard-invalid' : undefined}
-              data-guard-field="intensity-high" data-input-invalid={invalid ? 'true' : undefined}
-              aria-invalid={invalid || undefined} title={title}
-              disabled={readOnly || row.hasLogs} filter={filterStrengthInput}
-              onFocus={() => selectCell()} onClick={stop}
-              onValue={(high) => updateIntensity((current) => current ? { ...current, high } : current)}
-            />
-            <span className="intensity-unit" />
-          </RangeGroup>
+        {intensity?.mode === 'rpe_range' && (!band || row.boxes.length > 0) && (
+          <RangeInputs mode="rpe_range" range={intensity} band={band} disabled={readOnly || row.hasLogs}
+            selectCell={index => selectCell(perSet ? index : undefined)}
+            cellKey={index => cellKey(perSet ? index : undefined)}
+            onEdit={(index, pair) => updateIntensity(current => current && editRange(current, index, pair))} />
         )}
       </div>
       {actualLine}
@@ -375,30 +401,22 @@ export function EditableWeight({ band, emptyChoice, onWeightChoice, newRow, row,
   })
   const setWeightMode = (next: ReturnType<typeof displayedWeightMode> | 'none') => edit((current) => {
     if (displayedWeightMode(current) === next) return { ...current, weightModeSelected: true }
-    const materialized = { ...materializeIntensityRow(current), weightModeSelected: true }
-    const currentIntensity = rowIntensity(materialized)
-    if (next === 'bodyweight' || next === 'free_weight') return {
-      ...clearPctAnchor(materialized),
+    const materialized = { ...materializeIntensityRow(current), weightModeSelected: true,
+      weightRange: undefined, bodyweightIntensity: undefined }
+    const intensity = displayedRowIntensity(current)
+    if (next === 'bodyweight' || next === 'free_weight' || next === 'weight_range') return {
+      ...(next === 'free_weight' ? clearPctAnchor(materialized) : materialized),
       mode: next === 'bodyweight' ? 'bodyweight' : 'kg',
       bodyweightIntensity: next === 'bodyweight',
       weightMode: next === 'free_weight' ? 'free_weight' : 'uniform',
-      intensity: isSingleValueIntensity(currentIntensity) ? currentIntensity : null,
+      weightRange: next === 'weight_range' ? { value: '', high: '' } : undefined,
+      intensity: next === 'free_weight' && !isSingleValueIntensity(intensity) ? null : intensity,
       boxes: materialized.boxes.map(() => ({ val: '', empty: true })),
     }
-    if (next === 'weight_range') return {
-      ...clearPctAnchor(materialized),
-      mode: 'kg',
-      intensity: { mode: 'weight_range', value: '', high: '' },
-      weightMode: 'uniform',
-      boxes: materialized.boxes.map(() => ({ val: '', empty: true })),
-    }
-    const intensity = currentIntensity?.mode === 'weight_range' || currentIntensity?.mode === 'fixed_weight'
-      ? null
-      : currentIntensity
     if (next === 'none') return { ...materialized, mode: 'kg', intensity, weightMode: 'uniform',
       boxes: materialized.boxes.map(() => ({ val: '', empty: true })) }
     if (next === 'per_set') return { ...materialized, mode: 'kg', intensity, weightMode: 'per_set' }
-    const first = materialized.boxes.find((box) => !box.empty && box.val.trim() !== '') ?? { val: '', empty: true }
+    const first = materialized.boxes.find(box => !box.empty && isValidWeight(box.val)) ?? { val: '', empty: true }
     return {
       ...materialized,
       mode: 'kg',
@@ -407,20 +425,19 @@ export function EditableWeight({ band, emptyChoice, onWeightChoice, newRow, row,
       boxes: materialized.boxes.map(() => ({ ...first })),
     }
   })
-  const range = rowIntensity(row)?.mode === 'weight_range' ? rowIntensity(row) : null
-  const invalidRange = issue?.invalidIntensity ?? false
-  const updateRange = (field: 'value' | 'high', value: string) => edit((current) => {
+  const range = rowWeightRange(row)
+  const perSet = displayMode === 'per_set' || !!range?.perSet
+  const updateRange = (update: (current: TargetRange, count: number) => TargetRange) => edit(current => {
     const materialized = materializeIntensityRow(current)
-    const currentIntensity = rowIntensity(materialized)
-    if (currentIntensity?.mode !== 'weight_range') return materialized
-    return { ...materialized, intensity: { ...currentIntensity, [field]: value } }
+    const weightRange = rowWeightRange(materialized)
+    return weightRange ? { ...materialized, weightRange: update(weightRange, materialized.boxes.length) } : materialized
   })
-  if (band?.start && (option !== 'fixed_weight' || displayMode !== 'per_set' || band.start >= band.planEnd)) return null
+  if (band?.start && (!perSet || band.start >= band.planEnd)) return null
   const locked = !!(readOnly || row.hasLogs)
   const weightControlCell = option === 'none' || (option === 'weight_range' && !weights.length)
   return (
     <div className="gcell weightcell" data-c="weight" style={band ? undefined : { width, padding: '3px 4px', display: 'flex', flexWrap: 'wrap', alignItems: 'center' }}>
-      <span className={`weight-controls${displayMode === 'per_set' ? ' is-per-set' : ''}${band ? ' set-line' : ''}`}>
+      <span className={`weight-controls${perSet ? ' is-per-set' : ''}${band ? ' set-line' : ''}`}>
         {band ? <span
           className={`set-controls${weightControlCell && selectedCell(0) ? ' plan-cell-selected' : ''}`}
           data-plan-cell={weightControlCell ? 'weight' : undefined}
@@ -441,12 +458,17 @@ export function EditableWeight({ band, emptyChoice, onWeightChoice, newRow, row,
                 }
                 setWeightMode(next)
               }} />
-            {option === 'fixed_weight' && (!locked || displayMode === 'per_set') && (
+            {(option === 'fixed_weight' || range) && (!locked || perSet) && (
               <button type="button" className="weight-mode-toggle" disabled={locked || !weights.length}
-                aria-pressed={displayMode === 'per_set'}
-                title={displayMode === 'per_set' ? S.editor.switchUniformWeight : S.editor.switchPerSetWeight}
+                aria-pressed={perSet}
+                title={perSet ? S.editor.switchUniformWeight : S.editor.switchPerSetWeight}
                 onClick={event => {
                   stop(event)
+                  if (range) {
+                    updateRange((current, count) => toggleRange(current, count,
+                      pair => isValidIntensity({ ...pair, mode: 'weight_range' })))
+                    return
+                  }
                   onWeightChoice?.(displayMode === 'per_set' ? 'uniform' : 'per_set')
                   setWeightMode(displayMode === 'per_set' ? 'fixed_weight' : 'per_set')
                 }}>
@@ -460,31 +482,9 @@ export function EditableWeight({ band, emptyChoice, onWeightChoice, newRow, row,
         <input disabled aria-label={S.editor.cardWeight} placeholder="kg" />}
       {!band && displayMode === 'bodyweight' && <span className="bodyweight-summary">{S.editor.eachSetBodyweight}</span>}
       {displayMode === 'weight_range' && range && (!band || weights.length > 0) && (
-        <span className="weight-range-inputs">
-          <GuardedInput
-            value={range.value} inputMode="decimal" placeholder="165"
-            className={invalidRange ? 'guard-invalid' : undefined}
-            data-guard-field="weight-range-low" data-input-invalid={invalidRange ? 'true' : undefined}
-            data-plan-cell="weight" data-plan-cell-key={cellKey(0)}
-            aria-label={S.editor.weightRangeLow} aria-invalid={invalidRange || undefined}
-            title={invalidRange ? INPUT_GUARD_REASONS.weightRange : undefined}
-            disabled={readOnly || row.hasLogs} filter={filterStrengthInput}
-            onFocus={() => selectCell(0)} onClick={(event) => { stop(event); selectCell(0) }}
-            onValue={(value) => updateRange('value', value)}
-          />
-          <span className="range-separator">–</span>
-          <GuardedInput
-            value={range.high} inputMode="decimal" placeholder="175"
-            className={invalidRange ? 'guard-invalid' : undefined}
-            data-guard-field="weight-range-high" data-input-invalid={invalidRange ? 'true' : undefined}
-            aria-label={S.editor.weightRangeHigh} aria-invalid={invalidRange || undefined}
-            title={invalidRange ? INPUT_GUARD_REASONS.weightRange : undefined}
-            disabled={readOnly || row.hasLogs} filter={filterStrengthInput}
-            onFocus={() => selectCell(0)} onClick={(event) => { stop(event); selectCell(0) }}
-            onValue={(value) => updateRange('high', value)}
-          />
-          <span className="intensity-unit">kg</span>
-        </span>
+        <RangeInputs mode="weight_range" range={range} band={band} disabled={locked}
+          selectCell={selectCell} cellKey={cellKey}
+          onEdit={(index, pair) => updateRange(current => editRange(current, index, pair))} />
       )}
       {displayed.map((box, index) => {
         const sourceIndex = displayMode === 'fixed_weight' ? 0 : index
@@ -577,7 +577,9 @@ export function SetTable({ templateMode, row, newRow = false, emptyChoice, onWei
   const count = row?.boxes.length ?? 0
   const prescribed = row?.opaqueSets?.length ?? count
   const { prescribed: logged, extra } = splitActualSets(actuals, prescribed)
-  const perSet = row && ((isSingleValueIntensity(displayedRowIntensity(row)) && inferredIntensityMode(row) === 'per_set')
+  const wide = row && !!(rowWeightRange(row)?.perSet || displayedRowIntensity(row)?.perSet)
+  const bandSize = wide ? 3 : 6
+  const perSet = wide || row && ((isSingleValueIntensity(displayedRowIntensity(row)) && inferredIntensityMode(row) === 'per_set')
     || cardWeightMode(row, emptyChoice) === 'per_set')
   const plannedColumns = actuals.length ? prescribed : count
   const columns = Math.max(1, perSet || highlightedSetIndex != null ? plannedColumns : 0, actuals.length ? prescribed + extra.length : 0)
@@ -587,10 +589,10 @@ export function SetTable({ templateMode, row, newRow = false, emptyChoice, onWei
     cellKey: (index?: number) => cellKey?.(field, index) ?? '',
     readOnly, highlightedSetIndex,
   })
-  return <div className="set-table">
-    {Array.from({ length: Math.ceil(columns / 6) }, (_, segment) => {
-      const start = segment * 6
-      const end = Math.min(start + 6, columns)
+  return <div className="set-table" data-wide={wide || undefined}>
+    {Array.from({ length: Math.ceil(columns / bandSize) }, (_, segment) => {
+      const start = segment * bandSize
+      const end = Math.min(start + bandSize, columns)
       const planEnd = Math.min(end, plannedColumns)
       const band = { start, end, planEnd, span: Math.max(1, planEnd - start) }
       return <div key={segment} className="set-band" style={actuals.length ? { gridTemplateColumns: `minmax(48px, 130px) repeat(${end - start}, min-content)` } : undefined}>
@@ -601,7 +603,7 @@ export function SetTable({ templateMode, row, newRow = false, emptyChoice, onWei
           })}
         </div>}
         {row && edit && <>
-          {(!row.hasLogs || cardIntensityOption(row)) && <EditableIntensity templateMode={templateMode} row={row} band={band} edit={edit} {...fieldProps('intensity')} />}
+          {(!row.hasLogs || row.mixedEfforts || cardIntensityOption(row)) && <EditableIntensity templateMode={templateMode} row={row} band={band} edit={edit} {...fieldProps('intensity')} />}
           {!templateMode && (!row.hasLogs || cardWeightMode(row, emptyChoice) !== 'none') && <EditableWeight row={row} band={band} edit={edit} newRow={newRow} emptyChoice={emptyChoice}
             onWeightChoice={onWeightChoice} {...fieldProps('weight')} />}
         </>}

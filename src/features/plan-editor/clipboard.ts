@@ -1,6 +1,7 @@
 import type { ClipboardDay, EditorClipboard } from './clipboardStore'
 import { absoluteDayIndex, orderRowsForDisplay, type GridSelectionItem, type RowDisplayTier } from './selectionModel'
 import { isRestDay, type Week } from './types'
+import { formatRange, parseRange } from './ranges'
 import { materializeIntensityRow } from './intensityModel'
 import type { ExerciseIndex } from './exerciseIndex'
 import type { DayCol, ExerciseRow, IntensityMode, LoadMode, RowIntensity } from './types'
@@ -9,7 +10,7 @@ import {
   displayedWeightMode,
   inferredIntensityMode,
   isSingleValueIntensity,
-  rowIntensity,
+  rowWeightRange,
   rowIntensityBoxes,
   rowPctAnchor,
   rowWeightBoxes,
@@ -26,34 +27,65 @@ function clipboardMode(raw: string): IntensityMode {
   return 'kg'
 }
 
+function clipboardCell(value: string) {
+  return /[\t\r\n"]/.test(value) ? '"' + value.replaceAll('"', '""') + '"' : value
+}
+
+// Preserve tabs and line breaks inside quoted cells copied from the editor.
+function clipboardRecords(text: string): string[][] {
+  const records: string[][] = []
+  let record: string[] = []
+  let cell = ''
+  let quoted = false
+  for (let i = 0; i <= text.length; i++) {
+    const ch = text[i]
+    if (ch === undefined || (!quoted && (ch === '\t' || ch === '\n'))) {
+      record.push(cell)
+      cell = ''
+      if (ch !== '\t') {
+        if (record.some(value => value.trim())) records.push(record)
+        record = []
+      }
+    } else if (quoted && ch === '"') {
+      if (text[i + 1] === '"') { cell += '"'; i++ }
+      else quoted = false
+    } else if (ch === '"' && !cell) quoted = true
+    else if (ch !== '\r' || quoted) cell += ch
+  }
+  return records
+}
+
 export function serializeRowsForClipboard(rows: ExerciseRow[]): string {
   const lines: string[] = [STABLE_ZH.clipboard.header]
   for (const row of rows) {
     const intensity = displayedRowIntensity(row)
-    const mode = row.mode === 'bodyweight' ? STABLE_ZH.clipboard.bodyweight : intensity?.mode ?? STABLE_ZH.clipboard.none
-    const intensityValue = intensity == null
+    const mixedModes = row.mixedEfforts?.map(e => e?.mode === 'pct' ? e.pctAnchor ?? 'one_rm' : e?.mode ?? '')
+    const mode = mixedModes ? 'sets:' + mixedModes.join('/') : intensity?.mode ?? (row.mode === 'bodyweight' ? STABLE_ZH.clipboard.bodyweight : STABLE_ZH.clipboard.none)
+    const intensityValue = row.mixedEfforts
+      ? row.mixedEfforts.map(e => e?.mode === 'rpe_range' ? formatRange(e, '-') : e?.value ?? '').join('/')
+      : intensity == null
       ? ''
       : isSingleValueIntensity(intensity)
         ? (inferredIntensityMode(row) === 'uniform'
           ? rowIntensityBoxes(row)[0]?.val ?? ''
           : rowIntensityBoxes(row).map((box) => box.empty ? '' : box.val).join('/'))
         : intensity.mode === 'rpe_range'
-        ? `${intensity.value}-${intensity.high}`
+        ? formatRange(intensity, '-')
         : intensity.value
     const displayWeightMode = displayedWeightMode(row)
     const weightMode = displayWeightMode === 'bodyweight' ? STABLE_ZH.clipboard.bodyweight
       : displayWeightMode === 'per_set' ? STABLE_ZH.clipboard.perSetWeight
         : displayWeightMode === 'weight_range' ? STABLE_ZH.clipboard.weightRange
           : STABLE_ZH.clipboard.fixedWeight
-    const wireIntensity = rowIntensity(row)
+    const range = rowWeightRange(row)
     const weights = displayWeightMode === 'bodyweight' ? STABLE_ZH.clipboard.everySetBodyweight
-      : displayWeightMode === 'weight_range' && wireIntensity?.mode === 'weight_range'
-        ? `${wireIntensity.value}-${wireIntensity.high}`
+      : range
+        ? formatRange(range, '-')
         : rowWeightBoxes(row).map((box) => (box.empty ? '' : box.val)).join('/')
     const pctAnchor = intensity?.mode === 'pct'
       ? rowPctAnchor(row) === 'top_set' ? STABLE_ZH.clipboard.topSet : rowPctAnchor(row) === 'e1rm' ? 'e1RM' : '1RM'
       : ''
-    lines.push([row.name, String(row.boxes.length), row.reps, mode, intensityValue, weightMode, weights, row.note, pctAnchor].join('\t'))
+    lines.push([row.name, String(row.boxes.length), row.reps, mode, intensityValue, weightMode, weights, row.note, pctAnchor].map(clipboardCell).join('\t'))
   }
   return lines.join('\n')
 }
@@ -70,17 +102,16 @@ export function formatTranslatedDaysPasteStatus(pasted: number, skipped: number)
 }
 
 export function parseClipboardRows(text: string, exerciseIndex?: ExerciseResolver | null): ExerciseRow[] | null {
-  const lines = text.replace(/\r/g, '').split('\n').map((line) => line.trimEnd()).filter((line) => line.trim() !== '')
+  const lines = clipboardRecords(text)
   if (lines.length === 0) return null
-  const headerCells = (lines.find((line) => !line.trimStart().startsWith('#')) ?? '').split('\t').map(normalizeImportHeader)
+  const headerCells = (lines.find(line => !line[0].trimStart().startsWith('#')) ?? []).map(normalizeImportHeader)
   const modernFormat = headerCells.includes(STABLE_ZH.clipboard.weightMode) && headerCells.includes(STABLE_ZH.clipboard.weight)
   const namedColumns = !modernFormat && headerCells.includes('动作') && headerCells.includes('次数')
   const pctAnchorIndex = headerCells.indexOf(STABLE_ZH.clipboard.pctAnchor)
 
   const rows: ExerciseRow[] = []
-  for (const [lineIndex, line] of lines.entries()) {
-    if (line.trimStart().startsWith('#')) continue
-    const rawCells = line.split('\t')
+  for (const [lineIndex, rawCells] of lines.entries()) {
+    if (rawCells[0].trimStart().startsWith('#')) continue
     if (namedColumns && rawCells.map(normalizeImportHeader).every((cell, i) => cell === headerCells[i])) continue
     const column = (name: string) => rawCells[headerCells.indexOf(name)] ?? ''
     const orderedCells = namedColumns
@@ -95,8 +126,9 @@ export function parseClipboardRows(text: string, exerciseIndex?: ExerciseResolve
     const modern = modernFormat
     const legacyPerSetRpe = modern && (cells[3] ?? '').replace(/\s/g, '').toLowerCase() === STABLE_ZH.clipboard.legacyPerSetRpe
     const legacyMode = clipboardMode(cells[3] ?? '')
-    const mode: IntensityMode = modern && legacyMode !== 'bodyweight' ? 'kg' : legacyMode
     const weightModeText = modern ? (cells[5] ?? '').trim() : ''
+    const mode: IntensityMode = modern && weightModeText === STABLE_ZH.clipboard.bodyweight
+      ? 'bodyweight' : modern && legacyMode !== 'bodyweight' ? 'kg' : legacyMode
     const weightRangeMode = weightModeText === STABLE_ZH.clipboard.weightRange || weightModeText === 'weight_range'
     const weightText = modern ? cells[6] ?? '' : legacyMode === 'kg' ? cells[4] ?? '' : ''
     const weightValues = mode === 'bodyweight' || weightRangeMode
@@ -104,12 +136,12 @@ export function parseClipboardRows(text: string, exerciseIndex?: ExerciseResolve
       : modern
         ? weightText.split('/').map((value) => value.trim())
         : weightText.split(/[\/,，、\s]+/).map((value) => value.trim()).filter(Boolean)
-    const intensityText = compact ? compact.rpe : weightRangeMode ? weightText
+    const intensityText = compact ? compact.rpe
       : modern ? cells[4] ?? ''
         : legacyMode === 'rpe' ? cells[4] ?? '' : ''
     const intensityValues = intensityText.split('/').map((value) => value.trim())
     const setCountRaw = parseInt(cells[1] ?? '', 10)
-    const inferredCount = Math.max(weightValues.length, intensityValues.length)
+    const inferredCount = Math.max(weightRangeMode ? weightText.split('/').length : weightValues.length, intensityValues.length)
     const setCount = Math.max(0, Math.min(12, Number.isFinite(setCountRaw) ? setCountRaw : inferredCount))
     const count = setCount || (inferredCount === 1 && weightValues[0] === '' && intensityValues[0] === '' ? 0 : inferredCount)
     const boxes = mode === 'bodyweight'
@@ -118,22 +150,24 @@ export function parseClipboardRows(text: string, exerciseIndex?: ExerciseResolve
     const resolved = exerciseIndex?.resolve(name) ?? null
     const custom = resolved?.created_by_coach_id != null
     const rawLoadMode = compact ? 'rpe' : legacyPerSetRpe ? 'rpe' : modern ? cells[3] ?? '' : legacyMode === 'rpe' ? 'rpe' : ''
-    const loadMode = weightRangeMode ? 'weight_range'
-      : ['pct', 'rpe', 'rir', 'weight_range', 'rpe_range', 'fixed_weight'].includes(rawLoadMode)
-      ? rawLoadMode as LoadMode
-      : null
-    const intensityParts = intensityText.split(/[-–—~]/).map((value) => value.trim())
-    const intensity: RowIntensity | null = loadMode == null
-      ? null
-      : {
-        mode: loadMode,
-        value: loadMode === 'fixed_weight' ? ''
-          : loadMode === 'pct' || loadMode === 'rpe' || loadMode === 'rir'
-            ? intensityValues[0] ?? ''
-            : intensityParts[0] ?? '',
-        high: intensityParts[1] ?? '',
-      }
+    const mixedEfforts: ExerciseRow['mixedEfforts'] = rawLoadMode.startsWith('sets:')
+      ? rawLoadMode.slice(5).split('/').slice(0, count).map((kind, i) => {
+        const value = intensityValues[i] ?? ''
+        if (kind === 'one_rm' || kind === 'e1rm' || kind === 'top_set') {
+          return { mode: 'pct', value, high: '', pctAnchor: kind }
+        }
+        if (kind === 'rpe_range') return { mode: kind, ...parseRange(value, 1) }
+        if (kind === 'rpe' || kind === 'rir') return { mode: kind, value, high: '' }
+        return null
+      }) : undefined
+    const loadMode = ['pct', 'rpe', 'rir', 'rpe_range', 'fixed_weight'].includes(rawLoadMode)
+      ? rawLoadMode as LoadMode : null
+    const weightRange = weightRangeMode ? parseRange(weightText, count)
+      : rawLoadMode === 'weight_range' ? parseRange(intensityText, count) : undefined
     const singleValue = loadMode === 'pct' || loadMode === 'rpe' || loadMode === 'rir'
+    const intensity: RowIntensity | null = loadMode == null ? null
+      : loadMode === 'rpe_range' ? { mode: loadMode, ...parseRange(intensityText, count) }
+      : { mode: loadMode, value: singleValue ? intensityValues[0] ?? '' : '', high: '' }
     const intensityMode = singleValue && (legacyPerSetRpe || intensityText.includes('/')) ? 'per_set' as const : 'uniform' as const
     const intensityBoxes = singleValue
       ? Array.from({ length: count }, (_, index) => {
@@ -162,7 +196,10 @@ export function parseClipboardRows(text: string, exerciseIndex?: ExerciseResolve
       aux: boxes.length === 0,
       reps: compact?.reps ?? ((cells[2] ?? '').trim() || '—'),
       mode,
-      ...(mode !== 'bodyweight' ? {
+      ...(weightRange ? { weightRange } : {}),
+      ...(mixedEfforts ? { mixedEfforts } : {}),
+      ...(mode === 'bodyweight' && (intensity || mixedEfforts) ? { bodyweightIntensity: true } : {}),
+      ...(mode !== 'bodyweight' || intensity || mixedEfforts ? {
         intensity,
         ...(pctAnchor ? { pctAnchor } : {}),
         ...(singleValue ? { intensityMode, intensityBoxes } : {}),
@@ -171,7 +208,7 @@ export function parseClipboardRows(text: string, exerciseIndex?: ExerciseResolve
           : 'uniform' as const,
       } : {}),
       boxes,
-      note: [(cells[modern ? 7 : 5] ?? '').trim(), compact?.percentage ? `${compact.percentage}%` : '',
+      note: [modern ? cells[7] ?? '' : (cells[5] ?? '').trim(), compact?.percentage ? `${compact.percentage}%` : '',
         resolved && resolved.name !== name ? splitExerciseSpecification(name).specification : ''].filter(Boolean).join(' · '),
     })
   }

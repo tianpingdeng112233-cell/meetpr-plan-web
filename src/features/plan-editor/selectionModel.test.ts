@@ -178,3 +178,13 @@ it('selects partial bricks, empty days and complete days independently, adding t
   expect(selectBrick(added, cells[0], ['a', 'b'], 'b', true)).toEqual([...hit.slice(1), { wnum: 3, dow: 0, rowIds: ['d'] }])
   expect(selectBrick([{ wnum: 1, dow: 0 }], cells[0], ['a', 'b'], 'a', true)).toEqual([hit[0]])
 })
+
+it('resolves both endpoints for the selected set', () => {
+  const week = week31()
+  const row = week.days[0].rows[0]
+  row.intensity = { mode: 'rpe_range', value: '7', high: '8', perSet: [{ value: '7', high: '8' }, { value: '8', high: '9' }] }
+  row.weightRange = { value: '180', high: '185', perSet: [{ value: '180', high: '185' }, { value: '190', high: '195' }] }
+  const cell = { weekNumber: 31, dow: 0, rowId: 'a1', setIndex: 1 }
+  expect(resolvePlanCell([week], { ...cell, field: 'intensity' })?.value).toBe('RPE 8–9')
+  expect(resolvePlanCell([week], { ...cell, field: 'weight' })?.value).toBe('190–195 kg')
+})
