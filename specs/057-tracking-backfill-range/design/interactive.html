@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>追踪页可交互稿</title>
+<meta name="claude:search" content="A clickable prototype of a strength coach's athlete tracking dashboard. Each chart card has its own start and end date pickers, defaulting to the last 30 days, and charts show logged training alongside lighter, hollow backfilled points. Switch between three sample athletes and tap points or bars for details. Similar to a fitness analytics or training log dashboard.">
+<meta name="color-scheme" content="light">
+<style>
+:root{
+  --txt:#0E1726;--sec:#3F4A5A;--mut:#6B7686;--faint:#98A0AC;
+  --line:#E7EAEE;--line-2:#EDEFF2;--ok:#10715A;--bad:#A81E17;
+  --page-bg:#F6F7F9;--card-bg:#fff;--card-border:#E6E8EC;
+  --card-shadow:0 12px 26px -22px rgba(14,23,38,.35);
+  --mono:"IBM Plex Mono","Noto Sans SC","PingFang SC",ui-monospace,monospace;
+  --sans:-apple-system,"PingFang SC","Noto Sans SC",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{overflow-x:hidden}
+body{margin:0;background:#E9EBEE;font-family:var(--sans);color:var(--txt);-webkit-tap-highlight-color:transparent}
+.note-bar{max-width:1280px;margin:14px auto 10px;padding:0 16px;font-size:12px;color:var(--mut);line-height:1.6}
+.note-bar b{color:var(--txt);font-size:14px;margin-right:8px}
+.frame{max-width:1280px;margin:0 auto 24px;background:var(--page-bg);border:1px solid #D9DCE1;border-radius:10px;overflow:hidden;display:grid;grid-template-columns:200px minmax(0,1fr)}
+.top{grid-column:1/-1;height:52px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:16px;padding:0 18px}
+.logo{font-weight:900;font-style:italic;letter-spacing:-.5px;font-size:18px}
+.crumb{font:12px var(--mono);color:var(--mut)}
+.search{flex:0 1 380px;height:30px;border:1px solid var(--line);border-radius:15px;color:var(--faint);font-size:12px;display:flex;align-items:center;padding:0 14px}
+.side{background:#FBFBFC;border-right:1px solid var(--line);padding:14px 8px;font-size:14px}
+.side .lbl{color:var(--faint);font-size:11px;padding:4px 10px 10px}
+.side a{display:flex;align-items:center;padding:9px 10px;border-radius:8px;color:var(--sec)}
+.side a.on{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.08);color:var(--txt);font-weight:700}
+.side a.on::before{content:"";width:6px;height:6px;border-radius:3px;background:#F5A623;margin-right:8px}
+.main{min-width:0}
+.page-top{min-height:48px;padding:8px 18px;display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line);background:#fff}
+.page-top .c{font:11px var(--mono);color:var(--mut);letter-spacing:.06em}
+.page-top select{height:30px;border:1px solid var(--line);border-radius:6px;padding:0 10px;font-size:13px;font-weight:600;background:#fff;color:var(--txt)}
+.list{padding:16px;display:grid;gap:12px}
+.card{border:1px solid var(--card-border);box-shadow:var(--card-shadow);border-radius:10px;background:var(--card-bg);overflow:hidden}
+.card-head{min-height:49px;padding:9px 12px;border-bottom:1px solid var(--line-2);display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.card-head h2{margin:0;font-size:13px;font-weight:700}
+.card-head p{margin:2px 0 0;color:var(--mut);font:10px var(--mono)}
+.range{margin-left:auto;display:flex;align-items:center;gap:6px;font:11px var(--mono);color:var(--faint)}
+.range input{height:28px;width:132px;border:1px solid var(--line);border-radius:6px;padding:0 7px;font:12px var(--mono);color:var(--sec);background:#fff;min-width:0}
+.range input:hover,.range input:focus{border-color:#B9C0CA;outline:none}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.fam{padding:10px 12px 8px;border-right:1px solid var(--line-2);min-width:0}
+.fam:last-child{border-right:0}
+.fh{display:flex;align-items:center;gap:6px;font-size:12px}
+.fh i{width:6px;height:6px;border-radius:3px;flex:0 0 6px}
+.fh b{margin-left:auto;font:600 12px var(--mono);white-space:nowrap}
+.fd{display:block;text-align:right;font:10px var(--mono);height:14px;color:var(--mut)}
+.fd.up{color:var(--ok)}.fd.down{color:var(--bad)}
+svg.chart{width:100%;height:auto;aspect-ratio:300/116;display:block;overflow:visible;touch-action:manipulation}
+svg text{fill:var(--faint);font:8px var(--mono)}
+svg text.val{fill:var(--sec);font:600 7.5px var(--mono)}
+svg text.val.b{fill:var(--faint);font-weight:500}
+.gl{stroke:var(--line);stroke-width:1}
+[data-tip]{cursor:pointer}
+.hit{fill:transparent}
+.empty{height:118px;display:grid;place-items:center;color:var(--faint);font-size:11px}
+.card-note{padding:0 12px 8px;color:var(--faint);font:9px var(--mono)}
+.drow{display:grid;grid-template-columns:48px minmax(0,1fr) 78px;align-items:center;gap:8px;font:10px var(--mono);color:var(--mut);margin:6px 0}
+.drow span:last-child{text-align:right}
+.dbar{height:12px;background:var(--line-2);border-radius:3px;overflow:hidden}
+.dbar>div{height:100%;border-radius:3px;opacity:.82}
+.body-empty{padding:28px 12px;display:grid;justify-items:center;gap:4px}
+.body-empty b{color:var(--mut);font-size:12px;font-weight:600}
+.body-empty span{color:var(--faint);font:10px var(--mono)}
+.tip{position:fixed;z-index:20;pointer-events:none;background:var(--txt);color:#fff;font:11px var(--mono);padding:5px 8px;border-radius:6px;white-space:nowrap;transform:translate(-50%,calc(-100% - 8px));display:none}
+.tip::after{content:"";position:absolute;left:50%;bottom:-4px;margin-left:-4px;border:4px solid transparent;border-bottom:0;border-top-color:var(--txt)}
+.try{max-width:1280px;margin:0 auto 40px;padding:12px 16px;border:1px dashed #C9CED6;border-radius:10px;background:#fff;font-size:12.5px;line-height:1.8;color:var(--sec)}
+.try b{color:var(--txt)}
+@media (max-width:760px){
+  .note-bar,.try{margin-left:16px;margin-right:16px;padding-left:0;padding-right:0}
+  .try{padding:12px}
+  .frame{grid-template-columns:1fr;margin:0 0 20px;border-radius:0;border-left:0;border-right:0}
+  .side,.search{display:none}
+  .top{padding:0 16px}
+  .page-top{padding:8px 16px}
+  .list{padding:12px 16px}
+  .grid3{grid-template-columns:1fr}
+  .fam{border-right:0;border-bottom:1px solid var(--line-2)}
+  .fam:last-child{border-bottom:0}
+  .range{margin-left:0;width:100%}
+  .range input{flex:1;width:auto}
+}
+</style>
+</head>
+<body>
+<div class="note-bar"><b>追踪页 · 可交互稿</b>今天按 2026/12/21 算。数据是造的，只为演示规则。</div>
+
+<div class="frame">
+  <div class="top"><span class="logo">MEETPR</span><span class="crumb">COACH / 追踪</span><div class="search">跳转学员、屏幕、动作…</div></div>
+  <nav class="side"><div class="lbl">工作区</div><a>总览</a><a>计划工作台</a><a>动作库</a><a class="on">追踪</a></nav>
+  <main class="main">
+    <div class="page-top"><span class="c">COACH / 追踪</span><span class="c">学员</span>
+      <select id="student">
+        <option value="A">学员 A</option>
+        <option value="B">学员 B</option>
+        <option value="C">学员 C</option>
+      </select>
+    </div>
+    <div class="list" id="list"></div>
+  </main>
+</div>
+
+<div class="try">
+  <b>可以试：</b>
+  ① 学员 A：教练把 10/19–12/12 两个周期补记了，12/14 起学员在 App 实练，12/16 那天是学员「整天完成」补上的。看空心点、浅色柱、平均 RPE 的空周。<br>
+  ② 改任意一张卡的起止日期，只有这张卡变；最早只能选到这个学员的第一条记录。<br>
+  ③ 切到学员 B（半年实练、九月中断两周）或学员 C（没有记录），各卡保持你选的范围；刷新页面范围还在。<br>
+  ④ 点或悬停图上的点和柱子看明细。
+</div>
+<div class="tip" id="tip"></div>
+
+<script>
+const TODAY='2026-12-21';
+const FAM=['squat','bench','deadlift'];
+const C={squat:'#276FBF',bench:'#18855B',deadlift:'#F5A623'};
+const NAME={squat:'深蹲',bench:'卧推',deadlift:'硬拉'};
+const L=30,R=290,T=16,B=84;
+
+// ---------- dates ----------
+const addDays=(iso,n)=>{const d=new Date(iso+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
+const weekStart=iso=>{const d=new Date(iso+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);return d.toISOString().slice(0,10)};
+const ms=iso=>Date.parse(iso+'T00:00:00Z');
+const md=iso=>`${+iso.slice(5,7)}/${+iso.slice(8,10)}`;
+const dow=iso=>new Date(iso+'T00:00:00Z').getUTCDay();
+const light=(hex,a)=>{const n=parseInt(hex.slice(1),16);const m=v=>Math.round(v+(255-v)*a);return `rgb(${m(n>>16)},${m(n>>8&255)},${m(n&255)})`};
+
+// ---------- fake data ----------
+const pct=(reps,rpe)=>1/(1+(reps+10-rpe)/30);
+const e1rmOf=s=>s.w/pct(s.reps,s.rpe??8);
+function rng(seed){return()=>{seed=seed*16807%2147483647;return(seed-1)/2147483646}}
+const DAY_PLAN={1:[['squat',5],['bench',5]],3:[['deadlift',4],['bench',4]],5:[['squat',4],['bench',5]],6:[['deadlift',3]]};
+function gen({from,to,base,gain,seed,backfillUntil,holdDays=[],breaks=[]}){
+  const r=rng(seed),out=[],total=(ms(to)-ms(from))/864e5;
+  for(let d=from;d<=to;d=addDays(d,1)){
+    if(breaks.some(([a,b])=>d>=a&&d<=b))continue;
+    const plan=DAY_PLAN[dow(d)];if(!plan)continue;
+    const t=(ms(d)-ms(from))/864e5/total;
+    const assumed=(backfillUntil&&d<=backfillUntil)||holdDays.includes(d);
+    for(const[f,n]of plan){
+      const e1=base[f]+gain[f]*t+(r()-.5)*2;
+      for(let i=0;i<n;i++){
+        const reps=[3,4,5,5,6][Math.floor(r()*5)],target=[7,7.5,8,8,8.5,9][Math.floor(r()*6)];
+        const w=Math.round(e1*pct(reps,target)/2.5)*2.5;
+        const rpe=assumed?target:Math.max(6,Math.min(10,Math.round((target+(r()-.5))*2)/2));
+        out.push({date:d,f,w,reps,rpe,assumed});
+      }
+    }
+  }
+  return out;
+}
+const STUDENTS={
+  A:gen({from:'2026-10-19',to:'2026-12-20',base:{squat:150,bench:97,deadlift:178},gain:{squat:17,bench:10,deadlift:16},seed:7,backfillUntil:'2026-12-12',holdDays:['2026-12-16']}),
+  B:gen({from:'2026-06-01',to:'2026-12-19',base:{squat:120,bench:72,deadlift:140},gain:{squat:25,bench:12,deadlift:30},seed:11,breaks:[['2026-09-14','2026-09-27']]}),
+  C:[],
+};
+
+// ---------- per-card range memory ----------
+const KEY='meetpr-tracking-ranges-v1';
+const DEFAULT={start:addDays(TODAY,-29),end:TODAY};
+let saved={};try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch(e){saved={}}
+const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(saved))}catch(e){}};
+const rangeFor=id=>saved[id]||DEFAULT;
+
+// ---------- aggregation ----------
+const within=(sets,{start,end})=>sets.filter(s=>s.date>=start&&s.date<=end);
+function weeksOf({start,end}){const w=[];for(let d=weekStart(start);d<=end;d=addDays(d,7))w.push(d);return w}
+function byWeek(sets){const m=new Map();for(const s of sets){const k=weekStart(s.date);(m.get(k)||m.set(k,[]).get(k)).push(s)}return m}
+const r1=v=>Math.round(v*10)/10;
+
+function e1rmPoints(sets,f,range){
+  const days=new Map();for(const s of within(sets,range).filter(s=>s.f===f)){(days.get(s.date)||days.set(s.date,[]).get(s.date)).push(s)}
+  const span=Math.max(1,ms(range.end)-ms(range.start));
+  let prevWeek;
+  return[...days.keys()].sort().map(d=>{
+    const list=days.get(d),real=list.filter(s=>!s.assumed),use=real.length?real:list,v=r1(Math.max(...use.map(e1rmOf)));
+    const wk=weekStart(d),gap=prevWeek&&(ms(wk)-ms(prevWeek))>7*864e5;prevWeek=wk;
+    return{x:(ms(d)-ms(range.start))/span,v,hollow:!real.length,gap,tip:`${md(d)}${real.length?'':' · 补记'} · ${v.toFixed(1)} kg`};
+  });
+}
+function weekly(sets,f,range){
+  const weeks=weeksOf(range),m=byWeek(within(sets,range).filter(s=>s.f===f));
+  return weeks.map(w=>({w,list:m.get(w)||[]}));
+}
+
+// ---------- charts ----------
+function scale(vals,pad=.12){const mn=Math.min(...vals),mx=Math.max(...vals),p=(mx-mn)*pad||1;return{mn:mn-p,mx:mx+p,y:v=>B-(v-(mn-p))/((mx+p)-(mn-p))*(B-T)}}
+function gridLines(s,fmt){return[0,.5,1].map(t=>{const v=s.mn+(s.mx-s.mn)*t,y=s.y(v);return`<line class="gl" x1="${L}" x2="${R}" y1="${y}" y2="${y}"/><text x="${L-4}" y="${y+3}" text-anchor="end">${fmt(v)}</text>`}).join('')}
+function xLabels(labels,xs){if(!labels.length)return'';const idx=labels.length<=7?labels.map((_,i)=>i):[0,Math.floor((labels.length-1)/2),labels.length-1];
+  return idx.map((i,k)=>`<text x="${xs[i]}" y="${B+16}" text-anchor="${labels.length>7?['start','middle','end'][k]:'middle'}">${labels[i]}</text>`).join('')}
+const empty='<div class="empty">暂无数据</div>';
+
+// points: {x(0..1) or cx, v, hollow, gap, tip}
+function lineChart(points,color,fmt,axis){
+  if(!points.length)return empty;
+  const s=scale(points.map(p=>p.v));
+  const xs=points.map(p=>p.cx??(points.length===1?(L+R)/2:L+p.x*(R-L)));
+  let g=gridLines(s,fmt);
+  const xy=points.map((p,i)=>[xs[i],s.y(p.v)]);
+  if(points.length>1)g+=`<path d="M${xy.map(p=>p.join(',')).join(' L')} L${xy.at(-1)[0]},${B} L${xy[0][0]},${B} Z" fill="${light(color,.9)}" opacity=".55"/>`;
+  for(let i=1;i<points.length;i++){const lt=points[i].hollow||points[i-1].hollow;
+    g+=`<line x1="${xy[i-1][0]}" y1="${xy[i-1][1]}" x2="${xy[i][0]}" y2="${xy[i][1]}" stroke="${lt?light(color,.55):color}" stroke-width="${lt?1.4:1.8}" ${points[i].gap?'stroke-dasharray="4 3"':''}/>`}
+  const labelEvery=points.length<=8?1:Math.ceil(points.length/8);
+  points.forEach((p,i)=>{const last=i===points.length-1;
+    g+=p.hollow?`<circle cx="${xy[i][0]}" cy="${xy[i][1]}" r="2.4" fill="#fff" stroke="${light(color,.45)}" stroke-width="1.2"/>`
+               :`<circle cx="${xy[i][0]}" cy="${xy[i][1]}" r="${last?3.5:2.2}" fill="${color}"/>`;
+    g+=`<circle class="hit" cx="${xy[i][0]}" cy="${xy[i][1]}" r="7" data-tip="${p.tip}"/>`;
+    if((points.length-1-i)%labelEvery===0)g+=`<text class="val${p.hollow?' b':''}" x="${xy[i][0]}" y="${xy[i][1]-6}" text-anchor="middle">${fmt(p.v)}</text>`;});
+  g+=axis;
+  return`<svg class="chart" viewBox="0 0 300 116">${g}</svg>`;
+}
+function slotX(n){const slot=(R-L)/n;return i=>L+slot*i+slot/2}
+function weekAxis(weeks){const cx=slotX(weeks.length);return xLabels(weeks.map(w=>md(w)+' 周'),weeks.map((_,i)=>cx(i)))}
+function dateAxis(range){const mid=addDays(range.start,Math.round((ms(range.end)-ms(range.start))/864e5/2));
+  return`<text x="${L}" y="${B+16}">${md(range.start)}</text><text x="${(L+R)/2}" y="${B+16}" text-anchor="middle">${md(mid)}</text><text x="${R}" y="${B+16}" text-anchor="end">${md(range.end)}</text>`}
+
+function barChart(rows,color){ // rows:{w,real,back}
+  if(!rows.some(r=>r.real+r.back>0))return empty;
+  const mx=Math.max(...rows.map(r=>r.real+r.back))*1.15,y=v=>B-v/mx*(B-T);
+  let g=[0,.5,1].map(t=>{const v=mx*t,yy=y(v);return`<line class="gl" x1="${L}" x2="${R}" y1="${yy}" y2="${yy}"/><text x="${L-4}" y="${yy+3}" text-anchor="end">${v.toFixed(1)}</text>`}).join('');
+  const n=rows.length,slot=(R-L)/n,bw=Math.min(slot*.62,40);
+  rows.forEach((r,i)=>{const x=L+slot*i+(slot-bw)/2,tot=r.real+r.back;if(!tot)return;
+    const tip=`${md(r.w)} 周 · ${tot.toFixed(1)} 吨${r.back&&r.real?`（实练 ${r.real.toFixed(1)} · 补记 ${r.back.toFixed(1)}）`:r.back?'（补记）':''}`;
+    if(r.real>0)g+=`<rect x="${x}" y="${y(r.real)}" width="${bw}" height="${B-y(r.real)}" rx="2" fill="${color}" opacity=".85"/>`;
+    if(r.back>0)g+=`<rect x="${x}" y="${y(tot)}" width="${bw}" height="${y(r.real)-y(tot)}" rx="2" fill="${light(color,.62)}"/>`;
+    g+=`<rect class="hit" x="${x}" y="${T}" width="${bw}" height="${B-T}" data-tip="${tip}"/>`;
+    if(n<=12||i===n-1)g+=`<text class="val" x="${x+bw/2}" y="${y(tot)-4}" text-anchor="middle">${tot.toFixed(1)}</text>`;});
+  g+=weekAxis(rows.map(r=>r.w));
+  return`<svg class="chart" viewBox="0 0 300 116">${g}</svg>`;
+}
+
+// ---------- cards ----------
+function famHead(f,val,detail,tone){return`<div class="fh"><i style="background:${C[f]}"></i>${NAME[f]}<b>${val??''}</b></div><span class="fd ${tone||''}">${detail??''}</span>`}
+const CARDS=[
+  {id:'e1rm',title:'e1RM 趋势',sub:'竞技主项估算',note:'虚线 = 中间隔了无记录周',fam(sets,f,range){
+    const pts=e1rmPoints(sets,f,range);const first=pts[0],last=pts.at(-1);const d=pts.length>1?last.v-first.v:null;
+    return famHead(f,last?`${last.v.toFixed(1)} kg`:'',d!=null?`较起点 ${d>0?'+':''}${d.toFixed(1)} kg`:'',d>0?'up':d<0?'down':'')+lineChart(pts,C[f],v=>Math.round(v),dateAxis(range));}},
+  {id:'volume',title:'容量趋势',sub:'每周训练容量（吨）',fam(sets,f,range){
+    const rows=weekly(sets,f,range).map(({w,list})=>({w,real:list.filter(s=>!s.assumed).reduce((a,s)=>a+s.w*s.reps,0)/1000,back:list.filter(s=>s.assumed).reduce((a,s)=>a+s.w*s.reps,0)/1000}));
+    const lastNon=[...rows].reverse().find(r=>r.real+r.back>0);
+    return famHead(f,lastNon?`${(lastNon.real+lastNon.back).toFixed(1)} 吨`:'')+barChart(rows,C[f]);}},
+  {id:'rpe',title:'平均 RPE 趋势',sub:'有 RPE 训练组的周均值',fam(sets,f,range){
+    const wk=weekly(sets,f,range),cx=slotX(wk.length);let prev=null;
+    const pts=wk.flatMap(({w,list},i)=>{const real=list.filter(s=>!s.assumed&&s.rpe!=null);if(!real.length)return[];
+      const v=r1(real.reduce((a,s)=>a+s.rpe,0)/real.length),gap=prev!=null&&i-prev>1;prev=i;return[{cx:cx(i),v,gap,tip:`${md(w)} 周 · RPE ${v.toFixed(1)} · ${real.length} 组`}]});
+    return famHead(f,pts.length?`RPE ${pts.at(-1).v.toFixed(1)}`:'')+(pts.length?lineChart(pts,C[f],v=>v.toFixed(1),weekAxis(wk.map(x=>x.w))):empty);}},
+  {id:'intensity',title:'强度趋势',sub:'Top set，占 e1RM %',fam(sets,f,range){
+    const wk=weekly(sets,f,range),cx=slotX(wk.length);let prev=null;
+    const pts=wk.flatMap(({w,list},i)=>{if(!list.length)return[];const real=list.filter(s=>!s.assumed),use=real.length?real:list;
+      const top=use.reduce((a,s)=>s.w>a.w?s:a),e1=Math.max(...use.map(e1rmOf)),v=r1(top.w/e1*100),gap=prev!=null&&i-prev>1;prev=i;
+      return[{cx:cx(i),v,gap,hollow:!real.length,tip:`${md(w)} 周${real.length?'':' · 补记'} · ${top.w} kg × ${top.reps} · ${v.toFixed(1)}%`}]});
+    return famHead(f,pts.length?`${pts.at(-1).v.toFixed(1)}%`:'')+(pts.length?lineChart(pts,C[f],v=>Math.round(v)+'%',weekAxis(wk.map(x=>x.w))):empty);}},
+  {id:'intensityDist',title:'强度分布',sub:'按已完成训练组强度占比',fam(sets,f,range){
+    const list=within(sets,range).filter(s=>s.f===f);if(!list.length)return famHead(f)+empty;
+    const e1=Math.max(...list.map(e1rmOf)),b=[['<70%',0],['70–80%',0],['80–90%',0],['≥90%',0]];
+    list.forEach(s=>{const p=s.w/e1*100;b[p<70?0:p<80?1:p<90?2:3][1]++});
+    return famHead(f)+b.map(([k,n])=>dist(k,n,list.length,f)).join('');}},
+  {id:'repsDist',title:'次数分布',sub:'按实际完成次数占比',fam(sets,f,range){
+    const list=within(sets,range).filter(s=>s.f===f);if(!list.length)return famHead(f)+empty;
+    const b=Array.from({length:8},(_,i)=>[i===7?'8+':String(i+1),0]);list.forEach(s=>b[Math.max(1,Math.min(8,s.reps))-1][1]++);
+    return famHead(f)+b.map(([k,n])=>dist(k+' 次',n,list.length,f)).join('');}},
+  {id:'share',title:'三项容量占比',sub:'总容量占比',fam(sets,f,range){
+    const list=within(sets,range),vol=g=>list.filter(s=>s.f===g).reduce((a,s)=>a+s.w*s.reps,0)/1000,tot=FAM.reduce((a,g)=>a+vol(g),0);
+    if(!tot)return famHead(f)+empty;const v=vol(f);
+    return famHead(f,`${(v/tot*100).toFixed(0)}%`)+dist('容量',Math.round(v*10),Math.round(tot*10),f,`${v.toFixed(1)} 吨`);}},
+];
+function dist(k,n,total,f,right){const p=total?n/total*100:0;return`<div class="drow"><span>${k}</span><div class="dbar"><div style="width:${p}%;background:${C[f]}"></div></div><span>${right??`${p.toFixed(0)}% · ${n} 组`}</span></div>`}
+
+function renderCard(card,sets){
+  const el=document.getElementById('card-'+card.id);
+  const first=sets.length?sets.reduce((a,s)=>s.date<a?s.date:a,sets[0].date):null;
+  const r=rangeFor(card.id),start=first&&r.start<first?first:r.start,range={start,end:r.end};
+  el.querySelector('.cells').innerHTML=FAM.map(f=>`<div class="fam">${card.fam(sets,f,range)}</div>`).join('');
+  const[a,b]=el.querySelectorAll('input');
+  a.value=range.start;b.value=range.end;
+  a.min=first||'';a.max=range.end;b.min=range.start;b.max=TODAY;
+}
+function build(){
+  const list=document.getElementById('list');
+  list.innerHTML=CARDS.map(c=>`<section class="card" id="card-${c.id}"><div class="card-head"><div><h2>${c.title}</h2><p>${c.sub}</p></div>
+    <div class="range"><input type="date" aria-label="${c.title}起始日期">–<input type="date" aria-label="${c.title}结束日期"></div></div>
+    <div class="grid3 cells"></div>${c.note?`<div class="card-note">${c.note}</div>`:''}</section>`).join('')+
+    `<section class="card"><div class="card-head"><div><h2>体重</h2><p>体重趋势</p></div></div><div class="body-empty"><b>暂无体态打卡数据</b><span>等待 wellness 数据源接入</span></div></section>`;
+  CARDS.forEach(c=>{
+    const[a,b]=document.querySelectorAll(`#card-${c.id} input`);
+    const onChange=()=>{let s=a.value||DEFAULT.start,e=b.value||DEFAULT.end;if(e>TODAY)e=TODAY;if(s>e)[s,e]=[e,s];saved[c.id]={start:s,end:e};persist();renderCard(c,current())};
+    a.addEventListener('change',onChange);b.addEventListener('change',onChange);
+  });
+}
+const sel=document.getElementById('student');
+const current=()=>STUDENTS[sel.value];
+const renderAll=()=>CARDS.forEach(c=>renderCard(c,current()));
+sel.addEventListener('change',renderAll);
+build();renderAll();
+
+// ---------- tooltip (hover + tap) ----------
+const tip=document.getElementById('tip');
+function show(t,x,y){tip.textContent=t;tip.style.left=x+'px';tip.style.top=y+'px';tip.style.display='block'}
+document.addEventListener('pointerover',e=>{const t=e.target.closest('[data-tip]');if(!t||e.pointerType==='touch')return;const r=t.getBoundingClientRect();show(t.dataset.tip,r.left+r.width/2,r.top)});
+document.addEventListener('pointerout',e=>{if(e.pointerType!=='touch'&&e.target.closest('[data-tip]'))tip.style.display='none'});
+document.addEventListener('click',e=>{const t=e.target.closest('[data-tip]');if(!t){tip.style.display='none';return}const r=t.getBoundingClientRect();show(t.dataset.tip,r.left+r.width/2,r.top)});
+window.addEventListener('scroll',()=>tip.style.display='none',{passive:true});
+</script>
+</body>
+</html>
