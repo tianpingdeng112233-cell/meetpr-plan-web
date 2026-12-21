@@ -36,6 +36,7 @@ interface Props {
   weeksCount?: number
   onPlanSettings?: () => void
   onNewPlan?: () => void | Promise<void>
+  onImportPlan?: () => void | Promise<void>
   onBackToBoard?: () => void | Promise<void>
   currentPlanStatus?: PlanStatus
   onDeleteCurrentDraft?: () => void | Promise<void>
@@ -149,7 +150,8 @@ export function TopBar(p: Props) {
         <hr />
         {p.onNewPlan && <button type="button" role="menuitem" className="plan-menu-new" disabled={p.studentEnded}
           onClick={() => { close(); p.onNewPlan?.() }}>{S.workspace.plan.newPlan}</button>}
-
+        {p.onImportPlan && <button type="button" role="menuitem" className="plan-menu-new" disabled={p.studentEnded}
+          onClick={() => { close(); p.onImportPlan?.() }}>↑ {S.sheetImport.title}</button>}
       </div>
       {!p.studentEnded && actions && menu === 'plan' && <div role="menu" data-plan-actions="" className="block-plan-menu plan-row-actions" style={{ top: Math.max(8, actions.top), left: Math.max(8, actions.left) }}>
         {editableAction && action(S.block.settingsMenu, callback(actions.option, 'settings'), false, p.saving)}

@@ -12,7 +12,8 @@ import { communicationDraftKey, type CommunicationDrafts } from '../chat/Communi
 import { registerReloadBlocker } from '../../reloadSafety'
 import type { ChatExerciseRefV1 } from '../../api/types'
 import type { ExerciseNoteHandle, PlanEditorProps } from '../plan-editor/PlanEditor'
-import type { ImportedPlan } from '../plan-editor/import/ImportPlanDialog'
+import { ImportPlanDialog, type ImportedPlan } from '../plan-editor/import/ImportPlanDialog'
+import { getImportStatus, type ImportStatus } from '../../api/planImports'
 import type { PlanAction } from '../plan-editor/components/TopBar'
 import { getAlertStates, getOverviewAlerts, markPlanViewed, postAlertStates, type AlertState, type OverviewAlerts, type TrainingAlert } from '../../api/overviewAlerts'
 import { TrainingAlertBanners, TrainingAlertToasts } from './TrainingAlertToasts'
@@ -316,7 +317,18 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const [bootAttempt, setBootAttempt] = useState(0)
   const [studentSwitching, setStudentSwitching] = useState(false)
   const [errorRetrying, setErrorRetrying] = useState(false)
-  const [newPlanOpen, setNewPlanOpen] = useState(false)
+  const [creationDialog, setCreationDialog] = useState<'manual' | 'import' | null>(null)
+  const [studentImport, setStudentImport] = useState<(ImportStatus & { studentId: string }) | null>(null)
+  useEffect(() => {
+    setStudentImport(prev => prev?.studentId === studentId ? prev : null)
+    if (!studentId) return
+    let live = true
+    void getImportStatus(studentId).then(status => {
+      if (live) setStudentImport(status.enabled === true ? { ...status, studentId } : null)
+    }).catch(() => { if (live) setStudentImport(null) })
+    return () => { live = false }
+  }, [studentId, vip.paidVersion, today])
+  const importStatus = studentImport?.studentId === studentId ? studentImport : null
   const selectedStudentRef = useRef(studentId)
   selectedStudentRef.current = studentId
   const [actionPlan, setActionPlan] = useState<PlanResponse | null>(null)
@@ -688,7 +700,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const closePlanDialogs = useCallback(() => {
     planDialogSession.current += 1
     setBackfillOpen(false); setDeleteOpen(false); setCompleteOpen(false)
-    setActionPlan(null); setNewPlanOpen(false); setSettingsTarget(null)
+    setActionPlan(null); setCreationDialog(null); setSettingsTarget(null)
   }, [])
 
   const loadStudent = useCallback(async (id: string, cat: Catalog, exercises: ExerciseResponse[] = exerciseList, resolvedTarget?: { plan: PlanWithChildren; token: number }) => {
@@ -995,12 +1007,14 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     }
   }
   const creation = useRef<PlanObservation>()
-  const newPlan = () => {
+  const openCreation = (kind: 'manual' | 'import') => {
     if (vip.enforced && blockPlan(vip.state)) return
-    if (!catalog || !studentId || students.find(student => student.id === studentId)?.bond_status === 'ended') return
+    if (!catalog || !studentId || studentEnded) return
     setNewPlanStart(undefined)
-    setNewPlanOpen(true)
+    setCreationDialog(kind)
   }
+  const newPlan = () => openCreation('manual')
+  const importPlan = importStatus && index ? () => openCreation('import') : undefined
   const createNewPlan = async (name: string, weeks: number, startDate: string, anchorWeekday: number, weekdays: number[]) => {
     if (!catalog || !studentId || students.find(student => student.id === studentId)?.bond_status === 'ended') throw new Error('PLAN_CONTEXT_MISSING')
     const generation = ++loadGeneration.current
@@ -1025,7 +1039,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       if (generation === loadGeneration.current && session === planDialogSession.current) operation?.created(created.id)
       if (!saveBlockWeekdays(created.id, weekdays)) await alert(S.block.patternFailed)
       updateStudentPlans(targetStudentId, prev => [created, ...prev.filter(plan => plan.id !== created.id)])
-      if (generation === loadGeneration.current && session === planDialogSession.current) setNewPlanOpen(false)
+      if (generation === loadGeneration.current && session === planDialogSession.current) setCreationDialog(null)
       try { await loadPlan(created.id, catalog, generation, weekdays, () => session === planDialogSession.current) }
       catch (error) {
         const fallback = S.workspace.plan.openPlanFailed
@@ -1060,7 +1074,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     catch (reason) {
       if (reason instanceof ApiException && reason.status >= 400 && reason.status < 500) throw reason
       if (stillCurrent()) {
-        setNewPlanOpen(false)
+        setCreationDialog(null)
         await alert(S.workspace.blocks.uncertain)
       }
       await recoverPlanMenu(studentId)
@@ -1070,7 +1084,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     updateStudentPlans(studentId, prev => [...drafts, ...prev.filter(plan => !drafts.some(d => d.id === plan.id))])
     if (stillCurrent()) {
       if (drafts[0]) operation?.created(drafts[0].id)
-      setNewPlanOpen(false)
+      setCreationDialog(null)
     }
     const failed: string[] = []
     for (const draft of drafts) {
@@ -1193,7 +1207,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     setPlanId(result.plan.id); localStorage.setItem(`${LAST_PLAN_PREFIX}${result.plan.trainee_id}`, result.plan.id)
     setLoaded({ plan: result.plan, weeks: result.weeks, weeksCount: result.weeks.length,
       serverWeeks: mapPlanToWeeks(result.plan, nextCatalog) })
-    setNewPlanOpen(false)
+    setCreationDialog(null)
   }
 
   const handleCreateExercise = async (input: CreateCustomExerciseInput) => {
@@ -1470,7 +1484,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     if (kind === 'plan_ending') {
       if (vip.enforced && blockPlan(vip.state)) return
       setNewPlanStart(endDate ? shiftISODate(endDate, 1) : undefined)
-      setNewPlanOpen(true)
+      setCreationDialog('manual')
     } else if (target) {
       setDayIntent({ token: sequence, planDayId: target.plan_day_id,
         ...(target.type === 'incomplete' ? { incompleteAlert: true } : {}),
@@ -1757,6 +1771,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         openSettingsRequest={settingsTarget === planId}
         onSettingsRequestHandled={() => setSettingsTarget(null)}
         onNewPlan={studentEnded ? undefined : newPlan}
+        onImportPlan={studentEnded ? undefined : importPlan}
         onDeleteCurrentDraft={!studentEnded && loaded?.plan.status === 'draft' ? () => { setDeleteError(''); setDeleteOpen(true) } : undefined}
         onMarkComplete={!studentEnded && loaded?.plan.status === 'published' ? () => { setCompleteError(''); setCompleteOpen(true) } : undefined}
         onBackfillHistory={!studentEnded && loaded && loaded.plan.status !== 'draft' && loaded.plan.start_date < todayISO()
@@ -1807,7 +1822,10 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
             ? <div style={{ color: 'var(--fg-tertiary)' }}>{S.common.loadingEllipsis}</div>
             : <>
                 <div style={{ color: 'var(--fg-secondary)', marginBottom: 14 }}>{S.workspace.plan.studentNoPlan(studentName)}</div>
-                <button disabled={studentEnded} onClick={newPlan} style={{ ...btn, pointerEvents: 'auto' }}>{S.workspace.plan.newPlan}</button>
+                <div style={{ display: 'grid', gridAutoFlow: 'column', gridAutoColumns: '1fr', gap: 10, pointerEvents: 'auto' }}>
+                  <button disabled={studentEnded} onClick={newPlan} style={btn}>{S.workspace.plan.newPlan}</button>
+                  {importPlan && <button disabled={studentEnded} onClick={importPlan} style={btn}>↑ {S.sheetImport.title}</button>}
+                </div>
               </>}
         </div>
       )}
@@ -1821,7 +1839,14 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         onConfirm={() => { void backfillHistory() }}
       />
       {blockNotice && <div role="status" className="coach-toast">{blockNotice}</div>}
-      <NewPlanDialog creation={creation} plans={plans} competitionDate={rosterDataByStudent[studentId]?.profile?.competition_date} onCreateGroup={createGroup} key={studentId + ':' + (newPlanStart ?? '')} initialStartDate={newPlanStart} open={!studentEnded && newPlanOpen} traineeId={studentId} exerciseIndex={index} onImported={acceptImportedPlan} studentName={studentName} onClose={() => setNewPlanOpen(false)} onCreate={createNewPlan} />
+      <NewPlanDialog creation={creation} plans={plans} competitionDate={rosterDataByStudent[studentId]?.profile?.competition_date}
+        onCreateGroup={createGroup} key={studentId + ':' + (newPlanStart ?? '')} initialStartDate={newPlanStart}
+        open={!studentEnded && creationDialog === 'manual'} traineeId={studentId} studentName={studentName}
+        onClose={() => setCreationDialog(null)} onCreate={createNewPlan} />
+      {!studentEnded && creationDialog === 'import' && importStatus && index && <ImportPlanDialog
+        key={'import:' + studentId} creation={creation} traineeId={studentId} studentName={studentName} exerciseIndex={index}
+        status={importStatus} onCreated={acceptImportedPlan} onClose={() => setCreationDialog(null)}
+        onRemainingChange={remaining => setStudentImport(prev => prev?.studentId === studentId ? { ...prev, remaining_today: remaining } : prev)} />}
       <DeletePlanDialog
         open={!studentEnded && deleteOpen && (actionPlan ?? loaded?.plan)?.status === 'draft'}
         name={(actionPlan ?? loaded?.plan)?.name ?? ''}

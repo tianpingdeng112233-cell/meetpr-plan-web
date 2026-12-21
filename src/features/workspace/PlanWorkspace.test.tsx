@@ -338,6 +338,7 @@ describe('PlanWorkspace editor remount', () => {
   let root: Root
 
   it.each(['free month', 'billing off', 'entitlement offline'] as const)('034 opens the historical plan and plays video in the existing workspace (%s)', async mode => {
+    vi.mocked(planImports.getImportStatus).mockRestore()
     const billingEnforced = mode === 'free month'
     api.realEditor = true
     const existing = { ...plan('旧备注'), name:'原有周期' }
@@ -359,7 +360,7 @@ describe('PlanWorkspace editor remount', () => {
     await act(async () => { root.render(<VipProvider><PlanWorkspace onLogout={vi.fn()} me={me}/></VipProvider>); await settle() })
     expect(host.querySelector('.vip-pill')?.textContent).toBe(billingEnforced ? '免费 · 剩 28 天' : undefined)
     expect(host.querySelector('.vip-banner, [data-video-marker] svg, .vip-video-label')).toBeNull()
-    expect(http.mock.calls.some(([url]) => String(url).includes('/plan-imports/status'))).toBe(false)
+    expect(http.mock.calls.filter(([url]) => String(url).includes('/plan-imports/status'))).toHaveLength(1)
     expect(host.textContent).toContain('原有周期')
     await act(async () => { host.querySelector<HTMLButtonElement>('[data-video-marker]')!.click(); await settle() })
     expect(api.getUploadUrl).toHaveBeenCalledWith('v1')
@@ -835,6 +836,7 @@ describe('PlanWorkspace editor remount', () => {
   })
 
   beforeEach(() => {
+    vi.spyOn(planImports, 'getImportStatus').mockResolvedValue({ enabled: false, daily_limit: 3, remaining_today: 0 })
     api.getPendingRevision.mockResolvedValue(null)
     api.putPendingRevision.mockImplementation(async (id, mirror) => ({ plan_id: id, version: 1, content_hash: mirror.contentHash, saved_at: new Date().toISOString() }))
     api.deletePendingRevision.mockResolvedValue(undefined)
@@ -1236,6 +1238,113 @@ describe('PlanWorkspace editor remount', () => {
     expect(api.batchDays).not.toHaveBeenCalled()
   })
 
+  const importAvailable = { enabled: true, daily_limit: 3, remaining_today: 1 }
+
+  it('054 refreshes an exhausted quota on the next day for the same student', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 21, 23, 59))
+    api.getStudentPlans.mockResolvedValue([])
+    vi.mocked(planImports.getImportStatus)
+      .mockResolvedValueOnce({ ...importAvailable, remaining_today: 0 })
+      .mockResolvedValueOnce({ ...importAvailable, remaining_today: 3 })
+    await act(async () => { root.render(<PlanWorkspace me={me} onLogout={vi.fn()} />); await settle() })
+    await act(async () => clickButton(host, '↑ 从表格导入'))
+    expect(host.textContent).toContain('今天还能为 学员 导入 0 次')
+    await act(async () => clickButton(host.querySelector('.import-dialog')!, '取消'))
+    vi.setSystemTime(new Date(2026, 11, 22, 0, 1))
+    await act(async () => clickButton(host, '↑ 从表格导入'))
+    expect(host.textContent).toContain('今天还能为 学员 导入 3 次')
+    expect(planImports.getImportStatus).toHaveBeenCalledTimes(2)
+  })
+
+  it('054 opens import directly from the cycle menu and reuses the updated quota on reopen', async () => {
+    api.realEditor = true
+    api.getPlan.mockResolvedValue(plan('原计划'))
+    vi.mocked(planImports.getImportStatus).mockResolvedValue(importAvailable)
+    vi.spyOn(planImports, 'outlineImport').mockResolvedValue({
+      import_id: 'sheet', sheet: 'Paste', truncated_rows: 0, header_region: null,
+      weeks: [{ index: 0, label: 'W1', start_date: null, training_days: 1, region: { r1: 1, r2: 1, c1: 1, c2: 2 } }],
+    })
+    await act(async () => { root.render(<PlanWorkspace me={me} onLogout={vi.fn()} />); await settle() })
+    const open = async () => {
+      act(() => host.querySelector<HTMLButtonElement>('[data-plan-menu-trigger]')!.click())
+      await act(async () => clickButton(document.querySelector('[role="menu"]')!, '↑ 从表格导入'))
+      expect(host.querySelector('[role="dialog"] h3')?.textContent).toBe('从表格导入')
+    }
+    await open()
+    expect(host.textContent).toContain('今天还能为 学员 导入 1 次')
+    const paste = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(paste, 'clipboardData', { value: { getData: (type: string) => type === 'text/plain' ? '深蹲\t100' : '' } })
+    act(() => { host.querySelector('.import-dialog textarea')!.dispatchEvent(paste) })
+    await act(async () => clickButton(host, '开始识别'))
+    await act(async () => clickButton(host, '换一个表格'))
+    await act(async () => clickButton(host.querySelector('.import-dialog')!, '取消'))
+    await open()
+    expect(host.textContent).toContain('今天还能为 学员 导入 0 次')
+    expect(host.querySelector<HTMLButtonElement>('.import-dialog .primary')?.disabled).toBe(true)
+    expect(vi.mocked(planImports.getImportStatus).mock.calls).toEqual([['student']])
+  })
+
+  it('054 places import beside new block in the empty state and opens the imported draft', async () => {
+    api.getStudentPlans.mockResolvedValue([])
+    vi.mocked(planImports.getImportStatus).mockResolvedValue(importAvailable)
+    const draft = studentPlan({ id: 'imported', studentId: 'student', name: '导入草稿' })
+    vi.spyOn(importDialog, 'ImportPlanDialog').mockImplementation(props =>
+      <button onClick={() => props.onCreated({ plan: draft, weeks: [], weekdays: [0], exercises: [] })}>创建草稿计划</button>)
+    await act(async () => { root.render(<PlanWorkspace me={me} onLogout={vi.fn()} />); await settle() })
+    const create = [...host.querySelectorAll('button')].find(b => b.textContent === '＋ 新建周期')!
+    expect(create.nextElementSibling?.textContent).toBe('↑ 从表格导入')
+    await act(async () => clickButton(host, '↑ 从表格导入'))
+    expect(host.querySelector('form[role="dialog"]')).toBeNull()
+    await act(async () => clickButton(host, '创建草稿计划'))
+    expect(api.captureEditorProps.mock.lastCall![0]).toMatchObject({ currentPlanId: 'imported', planStatus: 'draft' })
+    expect(host.textContent).not.toContain('创建草稿计划')
+  })
+
+  it.each(['disabled', 'offline'])('054 hides both import entries when status is %s', async reason => {
+    api.realEditor = true
+    api.getStudentPlans.mockResolvedValue([])
+    if (reason === 'offline') vi.mocked(planImports.getImportStatus).mockRejectedValue(new Error('offline'))
+    await act(async () => { root.render(<PlanWorkspace me={me} onLogout={vi.fn()} />); await settle() })
+    expect(host.textContent).toContain('＋ 新建周期')
+    expect(host.textContent).not.toContain('从表格导入')
+    act(() => host.querySelector<HTMLButtonElement>('[data-plan-menu-trigger]')!.click())
+    const menu = document.querySelector('[role="menu"]')!
+    expect(menu.textContent).toContain('＋ 新建周期')
+    expect(menu.textContent).not.toContain('从表格导入')
+    expect(planImports.getImportStatus).toHaveBeenCalledOnce()
+  })
+
+  it('054 never reuses an earlier student’s status during a switch or after a late response', async () => {
+    api.getStudentPlans.mockResolvedValue([])
+    api.refreshCoachStudents.mockResolvedValue(['student', 'b', 'c'].map(id => ({ id, display_name: id, status: 'active' })))
+    let resolveB!: (status: planImports.ImportStatus) => void
+    vi.mocked(planImports.getImportStatus).mockResolvedValueOnce(importAvailable)
+      .mockImplementationOnce(() => new Promise(resolve => { resolveB = resolve }))
+    await act(async () => { root.render(<PlanWorkspace me={me} onLogout={vi.fn()} />); await settle() })
+    expect(host.textContent).toContain('↑ 从表格导入')
+    await act(async () => { await api.captureEditorProps.mock.lastCall![0].onSwitchStudent('b') })
+    expect(host.textContent).not.toContain('从表格导入')
+    await act(async () => { await api.captureEditorProps.mock.lastCall![0].onSwitchStudent('c') })
+    await act(async () => resolveB(importAvailable))
+    expect(host.textContent).not.toContain('从表格导入')
+    expect(vi.mocked(planImports.getImportStatus).mock.calls).toEqual([['student'], ['b'], ['c']])
+  })
+
+  it.each(['＋ 新建周期', '↑ 从表格导入'])('054 sends expired VIPs to the plan gate from %s', async label => {
+    api.getStudentPlans.mockResolvedValue([])
+    vi.mocked(planImports.getImportStatus).mockResolvedValue(importAvailable)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
+      if (String(url).endsWith('/entitlement')) return Response.json({ billingEnforced: true, status: 'expired', daysLeft: 0, boundStudents: 1 })
+      if (String(url).endsWith('/tiers')) return Response.json({ tiers: [] })
+      throw Error(String(url))
+    })
+    await act(async () => { root.render(<VipProvider><PlanWorkspace me={me} onLogout={vi.fn()} /></VipProvider>); await settle() })
+    await act(async () => { clickButton(host, label); await settle() })
+    expect(host.querySelector('dialog.pm')?.textContent).toContain('开通后可继续新建和发布计划')
+    expect(host.querySelector('.block-plan-dialog, .import-dialog')).toBeNull()
+  })
+
   async function submitMondayPlan(): Promise<void> {
     await act(async () => {
       root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />)
@@ -1446,6 +1555,7 @@ describe('PlanWorkspace editor remount', () => {
   })
 
   it('opens an ended student from the wall in a read-only editor',async()=>{
+    vi.mocked(planImports.getImportStatus).mockResolvedValue(importAvailable)
     const history={...plan('历史计划','published'),id:'archive',trainee_id:'alumnus'}
     api.refreshCoachStudents.mockResolvedValue([{ id:'alumnus',display_name:'老学员',bond_status:'ended',ended_at:'2026-10-11',status:'active',evaluation:null }])
     api.getStudentPlans.mockResolvedValue([history])
@@ -1455,6 +1565,8 @@ describe('PlanWorkspace editor remount', () => {
     await act(async()=>host.querySelector<HTMLButtonElement>('.ended-head button')!.click())
     await act(async()=>{host.querySelector<HTMLButtonElement>('.erow')!.click();await settle()})
     expect(api.captureEditorProps.mock.lastCall![0]).toMatchObject({currentStudentId:'alumnus',readOnly:true,currentPlanId:'archive'})
+    expect(api.captureEditorProps.mock.lastCall![0].onNewPlan).toBeUndefined()
+    expect(api.captureEditorProps.mock.lastCall![0].onImportPlan).toBeUndefined()
   })
 
   it('049 measures a usable workspace and actual invite copy without sending the code', async () => {
@@ -1936,7 +2048,7 @@ describe('PlanWorkspace editor remount', () => {
     const created = { ...first, id: 'created-for-a' }
     let finish!: () => void | Promise<void>
     api.createPlan.mockImplementation(() => new Promise(resolve => { finish = () => resolve(created) }))
-    vi.spyOn(planImports, 'getImportStatus').mockResolvedValue({ enabled: true, daily_limit: 3, remaining_today: 3 })
+    vi.mocked(planImports.getImportStatus).mockResolvedValue(importAvailable)
     vi.spyOn(importDialog, 'ImportPlanDialog').mockImplementation(props => (
       <button onClick={() => { finish = () => props.onCreated({ plan: created, weeks: [], weekdays: [0], exercises: [] }) }}>开始导入</button>
     ))
@@ -1948,11 +2060,11 @@ describe('PlanWorkspace editor remount', () => {
         plan_day_id: 'day', plan_exercise_id: 'plan-exercise', exercise_id: 'exercise', set_index: 0, reason: 'failed' }],
     }] })
     await act(async () => { root.render(<PlanWorkspace me={me} onLogout={() => {}} />); await settle() })
-    await act(async () => { api.captureEditorProps.mock.lastCall![0].onNewPlan(); await settle() })
     if (method === 'import') {
-      await act(async () => { clickButton(host, '从表格导入'); await settle() })
+      await act(async () => { api.captureEditorProps.mock.lastCall![0].onImportPlan(); await settle() })
       act(() => clickButton(host, '开始导入'))
     } else {
+      await act(async () => { api.captureEditorProps.mock.lastCall![0].onNewPlan(); await settle() })
       await act(async () => { host.querySelector('form[role="dialog"]')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await settle() })
     }
     await act(async () => { clickButton(document.querySelector('.training-alert-stack')!, '查看'); await settle() })

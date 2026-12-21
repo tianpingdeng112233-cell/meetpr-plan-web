@@ -63,6 +63,21 @@ export function beginPlan(student_id: string | undefined, source: CoachSource, p
 
 export type PlanObservation = ReturnType<typeof beginPlan>
 
+export function usePlanCreation(traineeId: string | undefined, source: 'blank' | 'excel', creation?: React.MutableRefObject<PlanObservation>) {
+  const local = useRef<PlanObservation>()
+  const active = creation ?? local
+  useEffect(() => {
+    if (!traineeId) return
+    const session = beginPlan(traineeId, source)
+    active.current = session
+    return () => {
+      // The editor takes over a successfully created plan's observation.
+      if (!creation || !session?.planId) session?.close()
+    }
+  }, [traineeId, source, active, creation])
+  return active
+}
+
 // Object identity only. No clipboard content is read or retained. A paste
 // after reload, across accounts or from the OS has no proven origin.
 const copiedFrom = new WeakMap<object, { id: string; owner: ReturnType<typeof captureCoach> }>()

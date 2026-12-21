@@ -87,13 +87,42 @@ describe('plan editor context bar', () => {
 
   it('keeps ended students read-only while allowing plan switching', async () => {
     await act(async () => root.render(<TopBar studentName="王学员" planName="力量计划" published={false}
-      readOnly studentEnded statusText="" onPublish={vi.fn()} onNewPlan={vi.fn()} onPlanAction={vi.fn()}
+      readOnly studentEnded statusText="" onPublish={vi.fn()} onNewPlan={vi.fn()} onImportPlan={vi.fn()} onPlanAction={vi.fn()}
       plans={[{ id: 'plan', label: '力量计划', status: 'draft' }]} />))
     expect(buttonByText(host, '已解绑 · 只读').disabled).toBe(true)
     await act(async () => host.querySelector<HTMLButtonElement>('[data-plan-menu-trigger]')!.click())
     expect(buttonByText(document.body, '力量计划').disabled).toBe(false)
     expect(buttonByText(document.body, '＋ 新建周期').disabled).toBe(true)
+    expect(buttonByText(document.body, '↑ 从表格导入').disabled).toBe(true)
     expect(document.querySelector('[aria-label="力量计划 · 更多操作"]')).toBeNull()
+  })
+
+  it.each([
+    ['zh', '＋ 新建周期', '↑ 从表格导入'],
+    ['zh-Hant', '＋ 新建週期', '↑ 從表格匯入'],
+    ['en', '+ New block', '↑ Import from a sheet'],
+  ] as const)('offers sheet import immediately after new block and closes the menu on import in %s', async (locale, newLabel, importLabel) => {
+    setLocale(locale)
+    const onNewPlan = vi.fn(), onImportPlan = vi.fn()
+    await act(async () => root.render(<>
+      <style>{readFileSync('src/features/plan-editor/import/import.css', 'utf8')}</style>
+      <TopBar studentName="学员" planName="力量" published={false}
+        statusText="" onPublish={vi.fn()} onNewPlan={onNewPlan} onImportPlan={onImportPlan} />
+    </>))
+    act(() => host.querySelector<HTMLButtonElement>('[data-plan-menu-trigger]')!.click())
+    const menu = document.querySelector<HTMLElement>('[role="menu"]')!
+    const create = buttonByText(menu, newLabel)
+    const sheet = buttonByText(menu, importLabel)
+    expect(create.nextElementSibling).toBe(sheet)
+    expect(getComputedStyle(sheet).marginTop).toBe('4px')
+    expect(getComputedStyle(create).marginTop).not.toBe('4px')
+    expect(menu.lastElementChild).toBe(sheet)
+    expect(sheet.className).toBe(create.className)
+    expect(sheet.getAttribute('role')).toBe('menuitem')
+    act(() => sheet.click())
+    expect(onImportPlan).toHaveBeenCalledOnce()
+    expect(onNewPlan).not.toHaveBeenCalled()
+    expect(document.querySelector('[role="menu"]')).toBeNull()
   })
 
   it.each(['zh', 'en'] as const)('marks the whole current plan row and offers the new-plan action in %s', async locale => {
@@ -110,6 +139,7 @@ describe('plan editor context bar', () => {
     expect([...rows[0].querySelectorAll(':scope > button')].map(button => button.textContent)).toEqual(['Current', '⋯'])
     const create = buttonByText(menu, locale === 'zh' ? '＋ 新建周期' : '+ New block')
     expect(create.classList.contains('plan-menu-new')).toBe(true)
+    expect(menu.lastElementChild).toBe(create)
     await act(async () => create.click())
     expect(onNewPlan).toHaveBeenCalledOnce()
     expect(document.querySelector('[role="menu"]')).toBeNull()

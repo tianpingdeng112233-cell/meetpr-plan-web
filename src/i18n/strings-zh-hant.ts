@@ -815,7 +815,7 @@ const hantImport = {
     writeAs: "\u5BEB\u6210", value: "\u6578\u503C", leaveBlank: "\u7559\u7A7A",
     unresolvedGroups: (n: number) => `\u9084\u6709 ${n} \u7A2E\u5BEB\u6CD5\u6C92\u8655\u7406`,
     noIntensity: "\u4E0D\u8A2D\u5F37\u5EA6", noWeight: "\u4E0D\u8A2D\u91CD\u91CF", fixed: "\u5DF2\u8655\u7406",
-    manual: "\u624B\u52D5\u65B0\u5EFA", title: "\u5F9E\u8868\u683C\u532F\u5165", drop: "\u628A\u8A13\u7DF4\u8868\u62D6\u5230\u9019\u88E1\uFF0C\u6216 ", chooseFile: "\u9078\u64C7\u6A94\u6848",
+    title: "\u5F9E\u8868\u683C\u532F\u5165", drop: "\u628A\u8A13\u7DF4\u8868\u62D6\u5230\u9019\u88E1\uFF0C\u6216 ", chooseFile: "\u9078\u64C7\u6A94\u6848",
     formats: ".xlsx \u00B7 .xls \u00B7 .csv \u00B7 WPS \u8868\u683C \u00B7 \u4EFB\u4F55\u6559\u7DF4\u7684\u6392\u6CD5\u90FD\u53EF\u4EE5", orPaste: "\u6216\u8005\u76F4\u63A5\u8CBC\u4E0A", paste: "\u8CBC\u4E0A\u8868\u683C",
     pasteHint: "\u5728 WPS / Excel / \u91D1\u5C71\u6587\u4EF6 / Google Sheets \u88E1\u9078\u4E2D\u6574\u4EFD\u8AB2\u8868\uFF0C\u2318C \u8907\u88FD\uFF0C\u5728\u9019\u88E1 \u2318V \u8CBC\u4E0A",
     privacy: "\u8868\u683C\u5167\u5BB9\u5C07\u7531 AI \u8B58\u5225\uFF0C\u4E0D\u6703\u4E0A\u50B3\u6A94\u6848\u540D", remaining: (name: string, n: number) => `\u4ECA\u5929\u9084\u80FD\u70BA ${name} \u532F\u5165 ${n} \u6B21`,
@@ -1053,7 +1053,7 @@ const hantWorkspace = {
         generating: "\u751F\u6210\u4E2D\u2026", generate: "\u751F\u6210\u9080\u8ACB\u78BC", refresh: "\u6211\u5DF2\u7E6B\u7D50\u5B78\u54E1 \u00B7 \u91CD\u65B0\u6574\u7406",
     },
     dialogs: {
-        newPlan: "\u65B0\u8AB2\u8868", newPlanTitle: "\u65B0\u5EFA\u8AB2\u8868", createFailed: "\u5EFA\u7ACB\u5931\u6557\uFF0C\u8ACB\u7A0D\u5F8C\u91CD\u8A66", studentPrefix: "\u5B78\u54E1 \u00B7 ",
+        newPlan: "\u65B0\u8AB2\u8868", createFailed: "\u5EFA\u7ACB\u5931\u6557\uFF0C\u8ACB\u7A0D\u5F8C\u91CD\u8A66", studentPrefix: "\u5B78\u54E1 \u00B7 ",
         planName: "\u8AB2\u8868\u540D\u7A31", cycleLength: "\u9031\u671F\u9577\u5EA6\uFF081\u201352 \u9031\uFF09", dayOneWeekday: "Day 1 \u5F9E\u9031\u5E7E\u958B\u59CB",
         endsOn: (date: string, weeks: number) => `\u7D50\u675F\u65BC ${date}\uFF08\u5171 ${weeks} \u9031\uFF09`, creating: "\u5EFA\u7ACB\u4E2D\u2026", createPlan: "\u5EFA\u7ACB\u8AB2\u8868",
         rangeSummary: (weekday: string, start: string, weeks: number, end: string) => `Day 1 = ${weekday} \u00B7 ${start} \u2192 W${weeks} \u7D50\u675F\u65BC ${end}\uFF08\u5171 ${weeks} \u9031\uFF09`,

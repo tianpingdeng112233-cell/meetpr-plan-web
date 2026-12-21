@@ -1,7 +1,8 @@
 import { usePromptDialog } from '../../../components/PromptDialog'
-import type { PlanObservation } from '../planObservation'
+import { usePlanCreation, type PlanObservation } from '../planObservation'
+import { registerReloadBlocker } from '../../../reloadSafety'
 import { useVip } from '../../vip/context'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { outlineImport, recognizeImportWeeks, type AIWeekResult, type AIWeek, type ImportOutline, type ImportBlock, type ImportStatus } from '../../../api/planImports'
 import type { PlanWithChildren, PlanResponse, ExerciseResponse } from '../../../api/types'
 import type { ExerciseIndex } from '../exerciseIndex'
@@ -65,10 +66,12 @@ export interface ImportedPlan { plan: PlanWithChildren; weeks: Week[]; exercises
 export interface ImportPlanDialogProps {
   creation?: React.MutableRefObject<PlanObservation>
   traineeId: string; studentName: string; status: ImportStatus; exerciseIndex: ExerciseIndex
-  onCreated: (result: ImportedPlan) => void | Promise<void>; onClose: () => void; tabs?: ReactNode; onRemainingChange?: (remaining: number) => void
+  onCreated: (result: ImportedPlan) => void | Promise<void>; onClose: () => void; onRemainingChange?: (remaining: number) => void
 }
 export function ImportPlanDialog(p: ImportPlanDialogProps) {
   const { confirm, dialog } = usePromptDialog()
+  const creation = usePlanCreation(p.traineeId, 'excel', p.creation)
+  useEffect(() => registerReloadBlocker(() => true), [])
   const [sheets, setSheets] = useState<ImportSheet[]>([])
   const [filename, setFilename] = useState('')
   const [paste, setPaste] = useState('')
@@ -96,7 +99,7 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
   }
   const start = async () => {
     if (busy) return
-    const operation = p.creation?.current
+    const operation = creation.current
     operation?.import('click')
     if (!remaining) return
     setBusy(S.sheetImport.reading); setError('')
@@ -139,7 +142,7 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
     if (!outline || !block || busy) return
     setError(''); setBusy(S.sheetImport.progress(1, indexes.length))
     if (indexes.length) setInferredConfirmed(false)
-    const operation = p.creation?.current
+    const operation = creation.current
     const received: AIWeekResult[] = []
     try {
       // Four weeks per request leaves at least five of the backend's eight calls for corrections.
@@ -193,7 +196,7 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
   // six exercises affects six prescriptions but must never reveal the text.
   useEffect(() => {
     if (stage !== 'summary') return
-    const operation = p.creation?.current
+    const operation = creation.current
     if (!operation) return
     const incomplete = exercises.filter(e => e.unparsed?.some(item => item.field === 'reps') || !e.sets || !e.reps).length
     operation.import('shown', { unmatched: newNames.length, incomplete })
@@ -214,7 +217,7 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
   const creatingRef = useRef(false)
   const create = async () => {
     if (busy || creatingRef.current || unresolvedGroups || !exercises.length || unresolvedWeeks.length || failures.length || goodWeeks.length !== selected.length || !weekdayCountValid || !dateMatchesFirst || !firstDate) return
-    const operation = p.creation?.current
+    const operation = creation.current
     creatingRef.current = true; setBusy(S.editor.saving); setError('')
     try {
       const placed = placeAIWeekdays(applyTextFixes(goodWeeks, textFixes), days, first)
@@ -275,8 +278,16 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
     try { setSheets(pastedToSheets(text, html)) }
     catch (e) { setSheets([]); setError(importError(e)) }
   }
-  return <>{dialog}<div className="import-overlay" onMouseDown={() => { if (!busy) p.onClose() }}><section role="dialog" aria-modal="true" aria-label={S.workspace.dialogs.newPlanTitle} className="import-dialog" onKeyDown={e => { if (e.key === 'Escape' && !busy) p.onClose() }} onMouseDown={e => e.stopPropagation()}>
-    <div className="import-title"><h3>{stage === 'blocks' ? S.sheetImport.selectBlock(blocks.length) : stage === 'weeks' ? S.sheetImport.selectWeeks : stage === 'summary' ? S.sheetImport.done : S.workspace.dialogs.newPlanTitle}</h3>{!busy && stage === 'source' && p.tabs}</div>
+  const cancel = () => {
+    if (busy) return
+    creation.current?.close(true)
+    p.onClose()
+  }
+  const title = stage === 'blocks' ? S.sheetImport.selectBlock(blocks.length)
+    : stage === 'weeks' ? S.sheetImport.selectWeeks
+    : stage === 'summary' ? S.sheetImport.done : S.sheetImport.title
+  return <>{dialog}<div className="import-overlay" onMouseDown={cancel}><section role="dialog" aria-modal="true" aria-label={title} className="import-dialog" onKeyDown={e => { if (e.key === 'Escape') cancel() }} onMouseDown={e => e.stopPropagation()}>
+    <h3 className="import-title">{title}</h3>
     {busy && <p role="status">{busy}</p>}
     <fieldset disabled={!!busy} className="import-fields">
     {stage === 'source' && <>
@@ -290,7 +301,7 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
       onPaste={e => { e.preventDefault(); acceptPaste(e.clipboardData.getData('text/plain'), e.clipboardData.getData('text/html')) }} /></label>
     <div className="import-footnote"><span>ⓘ {S.sheetImport.privacy}</span><span>{S.sheetImport.remaining(p.studentName, remaining)}</span></div>
     {error && <p role="alert">{error}</p>}
-    <footer><button onClick={p.onClose}>{S.common.cancel}</button><button className="primary" onClick={() => void start()} disabled={!sheets.some(s => s.cells.length) || remaining === 0}>{remaining === 0 ? S.sheetImport.exhausted : S.sheetImport.start}</button></footer>
+    <footer><button onClick={cancel}>{S.common.cancel}</button><button className="primary" onClick={() => void start()} disabled={!sheets.some(s => s.cells.length) || remaining === 0}>{remaining === 0 ? S.sheetImport.exhausted : S.sheetImport.start}</button></footer>
     </>}
     {stage === 'blocks' && outline && <>
       <small>{S.sheetImport.blockHint}</small>
