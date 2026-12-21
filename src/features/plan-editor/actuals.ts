@@ -1,9 +1,10 @@
 import { S } from '../../i18n/strings'
 import { STABLE_ZH } from '../../i18n/stable-zh'
-import { intensityFromSet } from './mapping'
+import { rangeAt } from './ranges'
+import { intensityFromSet, weightBounds } from './mapping'
 import type { StudentSetLog } from '../../api/types'
 import type { ExerciseRow } from './types'
-import { displayedWeightMode, rowIntensity, rowIntensityBoxes, rowWeightBoxes } from './intensityModel'
+import { rowWeightRange, displayedWeightMode, rowIntensity, rowIntensityBoxes, rowWeightBoxes } from './intensityModel'
 import { isLegacyBodyweightSet } from './legacyBodyweight'
 
 /** SPEC-038 §1: intensity tolerances; weight uses the 2026-11-13 exact comparison. */
@@ -61,13 +62,18 @@ export function filledSetPrescription(row: ExerciseRow, set: ActualSet) {
   if (intensity?.mode === 'pct' && value) effort = `${value}%`
   if (intensity?.mode === 'rpe' && value) effort = `@${value}`
   if (intensity?.mode === 'rir' && value) effort = `RIR ${value}`
-  if (intensity?.mode === 'rpe_range') effort = `@${intensity.value}–${intensity.high}`
+  if (intensity?.mode === 'rpe_range') {
+    const pair = rangeAt(intensity, index)
+    effort = `@${pair.value}–${pair.high}`
+  }
   if (target && target.load_mode == null && target.intensity_mode === 'rpe' && !isLegacyBodyweightSet(target)) effort = `@${num(target.target_value)}`
 
   const bodyweight = target ? target.load_mode === 'bodyweight' || isLegacyBodyweightSet(target) : row.mode === 'bodyweight'
   const weight = target ? target.target_weight ?? (target.load_mode == null && target.intensity_mode === 'weight' ? target.target_value : null)
     : rowWeightBoxes(row)[index]?.val
-  const load = bodyweight ? S.common.bodyweight : intensity?.mode === 'weight_range' ? `${intensity.value}–${intensity.high}`
+  const range = target ? (target.load_mode === 'weight_range' ? weightBounds(target) : undefined) : rowWeightRange(row)
+  const bounds = range && rangeAt(range, index)
+  const load = bodyweight ? S.common.bodyweight : bounds ? `${bounds.value}–${bounds.high}`
     : String(num(weight) ?? num(set.weight_kg) ?? '—')
   const reps = target ? target.set_type === 'failed' ? S.editor.failureReps
     : target.target_reps_max != null && target.target_reps_max > target.target_reps ? `${target.target_reps}-${target.target_reps_max}`
@@ -98,8 +104,9 @@ export function actualWeightTone(row: ExerciseRow, position: number, set: Actual
     return weight == null ? 'na' : toTone(actual === weight)
   }
   if (displayedWeightMode(row) === 'bodyweight') return 'na'
-  const intensity = rowIntensity(row)
-  if (intensity?.mode === 'weight_range') {
+  const range = rowWeightRange(row)
+  if (range) {
+    const intensity = rangeAt(range, position)
     const low = num(intensity.value)
     const high = num(intensity.high)
     if (low == null || high == null) return 'na'
@@ -128,12 +135,13 @@ export function actualIntensityChip(
   e1rm: number | null,
 ): IntensityChip {
   if (set.actual_rir != null) return { text: `RIR ${set.actual_rir}`, tone: 'na' }
-  const intensity = rowIntensity(row)
+  const intensity = row.mixedEfforts ? row.mixedEfforts[position] : rowIntensity(row)
+  const explicitLoad = row.mode === 'bodyweight' || !!rowWeightRange(row)
   const rpe = actualRpe(set)
   const rpeText = rpe == null ? '—' : `@${rpe}`
   if (intensity?.mode === 'pct') {
     const actual = num(set.weight_kg)
-    if (e1rm != null && e1rm > 0 && actual != null) {
+    if (!explicitLoad && e1rm != null && e1rm > 0 && actual != null) {
       const actualPct = actual / e1rm * 100
       const targetBox = rowIntensityBoxes(row)[position]
       const target = targetBox && !targetBox.empty ? num(targetBox.val) : null
@@ -146,20 +154,23 @@ export function actualIntensityChip(
   }
   if (intensity?.mode === 'rpe') {
     const targetBox = rowIntensityBoxes(row)[position]
-    const target = targetBox && !targetBox.empty ? num(targetBox.val) : null
+    const target = row.mixedEfforts ? num(intensity.value) : targetBox && !targetBox.empty ? num(targetBox.val) : null
     return {
       text: rpeText,
       tone: rpe == null || target == null ? 'na' : toTone(Math.abs(rpe - target) <= RPE_TOLERANCE),
     }
   }
   if (intensity?.mode === 'rpe_range') {
-    const low = num(intensity.value)
-    const high = num(intensity.high)
+    const pair = rangeAt(intensity, position)
+    // Preserve 038 tolerance on existing effort-only rows. Dual intervals are inclusive.
+    const tolerance = explicitLoad || intensity.perSet ? 0 : RPE_TOLERANCE
+    const low = num(pair.value)
+    const high = num(pair.high)
     return {
       text: rpeText,
       tone: rpe == null || low == null || high == null
         ? 'na'
-        : toTone(rpe >= low - RPE_TOLERANCE && rpe <= high + RPE_TOLERANCE),
+        : toTone(rpe >= low - tolerance && rpe <= high + tolerance),
     }
   }
   return { text: rpeText, tone: 'na' }

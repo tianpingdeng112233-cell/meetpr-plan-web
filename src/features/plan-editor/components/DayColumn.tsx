@@ -14,6 +14,7 @@ import {
   INPUT_GUARD_REASONS,
 } from '../inputGuard'
 import { ActualLine, EditableIntensity, EditableWeight, GuardedInput, SetTable } from './SetTable'
+import { resizeRange } from '../ranges'
 import type { EmptyWeightChoice } from '../intensityModel'
 import type { ActualSet, StudentAddedExercise } from '../actuals'
 import { compactTonnage, summarizeDaySection, type DaySectionSummary } from '../weeklySummary'
@@ -316,6 +317,10 @@ function resizeRowSets(row: ExerciseRow, n: number): ExerciseRow {
   return {
     ...row,
     boxes: setBoxesLen(row.boxes, n),
+    mixedEfforts: row.mixedEfforts && Array.from({ length: n }, (_, i) =>
+      row.mixedEfforts![Math.min(i, row.mixedEfforts!.length - 1)] ?? null),
+    weightRange: row.weightRange && resizeRange(row.weightRange, n),
+    intensity: row.intensity && resizeRange(row.intensity, n),
     intensityBoxes: row.intensityBoxes ? setBoxesLen(row.intensityBoxes, n) : row.intensityBoxes,
     aux: n > 0 ? false : row.aux,
   }

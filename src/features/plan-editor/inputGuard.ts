@@ -1,5 +1,5 @@
 import { rowSetGridSignature, type ExerciseRow, type IntensityMode, type LoadMode, type RowIntensity } from './types'
-import { isSingleValueIntensity, rowIntensity, rowIntensityBoxes, rowWeightBoxes } from './intensityModel'
+import { isSingleValueIntensity, rowIntensity, rowWeightRange, rowIntensityBoxes, rowWeightBoxes } from './intensityModel'
 import { S } from '../../i18n/strings'
 import { STABLE_ZH } from '../../i18n/stable-zh'
 
@@ -141,6 +141,7 @@ export function getBoundRowInputIssue(row: ExerciseRow): BoundRowInputIssue | nu
   const missingSets = row.boxes.length === 0
 
   const intensity = rowIntensity(row)
+  const weightRange = rowWeightRange(row)
   const singleIntensity = isSingleValueIntensity(intensity) ? intensity : null
   const intensityBoxes = rowIntensityBoxes(row)
   const invalidIntensityIndexes = singleIntensity
@@ -148,15 +149,16 @@ export function getBoundRowInputIssue(row: ExerciseRow): BoundRowInputIssue | nu
       !box.empty && box.val.trim() !== '' && !isValidIntensityValue(singleIntensity.mode, box.val) ? [index] : []
     ))
     : []
-  const invalidRowIntensity = intensity != null && !singleIntensity && !isValidIntensity(intensity)
-  const invalidIntensity = invalidRowIntensity || invalidIntensityIndexes.length > 0
+  const invalidRowIntensity = intensity?.mode === 'rpe_range'
+    && (intensity.perSet ?? [intensity]).some(pair => !isValidIntensity({ ...pair, mode: 'rpe_range' }))
+  const invalidWeightRange = weightRange != null
+    && (weightRange.perSet ?? [weightRange]).some(pair => !isValidIntensity({ ...pair, mode: 'weight_range' }))
+  const invalidIntensity = invalidRowIntensity || invalidWeightRange || invalidIntensityIndexes.length > 0
   const weights = rowWeightBoxes(row)
   const invalidWeightIndexes = weights.flatMap((box, index) => (
     !box.empty && box.val.trim() !== '' && !isValidWeight(box.val) ? [index] : []
   ))
-  const rowIntensityPresent = intensity != null && !singleIntensity && intensity.mode !== 'fixed_weight'
-    && intensity.value.trim() !== ''
-    && (intensity.mode !== 'weight_range' && intensity.mode !== 'rpe_range' || intensity.high.trim() !== '')
+  const rowIntensityPresent = intensity?.mode === 'rpe_range' && !invalidRowIntensity
   // A row selector cannot represent different load modes within one exercise.
   // Reconciliation writes unchanged source sets verbatim, so check their own prescriptions.
   const stored = row.opaqueSets
@@ -170,12 +172,12 @@ export function getBoundRowInputIssue(row: ExerciseRow): BoundRowInputIssue | nu
       if (set.load_mode === 'rpe') return !isValidIntensityValue('rpe', set.target_rpe ?? '')
       if (set.load_mode == null && set.target_value == null) return true
     }
-    const hasIntensity = singleIntensity
+    const hasIntensity = row.mixedEfforts ? !!row.mixedEfforts[index] : singleIntensity
       ? !!intensityBoxes[index] && !intensityBoxes[index].empty && intensityBoxes[index].val.trim() !== ''
       : rowIntensityPresent
-    const hasWeight = !!weights[index] && !weights[index].empty && weights[index].val.trim() !== ''
-    const noLoad = row.mode === 'bodyweight' || row.weightMode === 'free_weight'
-    return noLoad ? intensity != null && !hasIntensity : !hasIntensity && !hasWeight
+    const hasWeight = !!weightRange || !!weights[index] && !weights[index].empty && weights[index].val.trim() !== ''
+    if (row.mode === 'bodyweight') return false
+    return row.weightMode === 'free_weight' ? intensity != null && !hasIntensity : !hasIntensity && !hasWeight
   })
   const hasIncomplete = missingReps || missingSets || incompleteSet
   const allInvalidStrengthIndexes = [...new Set([...invalidWeightIndexes, ...invalidIntensityIndexes])]
@@ -184,10 +186,8 @@ export function getBoundRowInputIssue(row: ExerciseRow): BoundRowInputIssue | nu
 
   const reasons: InputGuardReason[] = []
   if (invalidReps) reasons.push(INPUT_GUARD_REASONS.reps)
-  if (invalidIntensity && intensity) {
-    const reason = intensityReason(intensity.mode)
-    if (reason) reasons.push(reason)
-  }
+  if (invalidRowIntensity) reasons.push(INPUT_GUARD_REASONS.rpeRange)
+  if (invalidWeightRange) reasons.push(INPUT_GUARD_REASONS.weightRange)
   if (invalidIntensityIndexes.length > 0 && singleIntensity) {
     const reason = intensityReason(singleIntensity.mode)
     if (reason) reasons.push(reason)

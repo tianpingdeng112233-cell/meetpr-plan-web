@@ -230,3 +230,14 @@ describe('056 Q10 sheet-import completion', () => {
     }
   })
 })
+
+it('validates every interval independently, even if the other target is complete', () => {
+  const good = { value: '7', high: '8' }
+  const bad = { value: '8', high: '7' }
+  const issue = getBoundRowInputIssue(row({
+    intensity: { mode: 'rpe_range', ...good, perSet: [good, bad] },
+    weightRange: { ...good, perSet: [good, { value: '190', high: '' }] },
+    boxes: [{ val: '', empty: true }, { val: '', empty: true }],
+  }))
+  expect(issue?.reasons).toEqual([INPUT_GUARD_REASONS.rpeRange, INPUT_GUARD_REASONS.weightRange])
+})

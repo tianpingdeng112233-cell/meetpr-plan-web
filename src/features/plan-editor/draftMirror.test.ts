@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { rowSetGridSignature } from './types'
 import type { ExerciseRow, Week } from './types'
 import {
-  clearDraftMirrorIfHash, createDraftMirror, createDraftMirrorWriter, DRAFT_MIRROR_PREFIX, DRAFT_MIRROR_VERSION,
+  parseDraftMirror, clearDraftMirrorIfHash, createDraftMirror, createDraftMirrorWriter, DRAFT_MIRROR_PREFIX, DRAFT_MIRROR_VERSION,
   draftContentHash, draftMirrorStorageKey, editorMirrorContent, loadDraftMirror, saveDraftMirror,
   type DraftMirrorContent,
 } from './draftMirror'
@@ -328,4 +329,20 @@ describe('incremental editor snapshot hash', () => {
     expect(draftContentHash(editorMirrorContent(weeks, '2026-01-01', 4))).toBe(plain(weeks, '2026-01-01', 4))
     expect(draftContentHash(editorMirrorContent(weeks, '2026-01-01', 3))).toBe(first)
   })
+})
+
+it('restores split targets across JSONB key reordering without hiding real edits', () => {
+  const data = content()
+  const row = data.weeks[0].days[0].rows[0]
+  row.intensity = { mode: 'rpe_range', value: '8', high: '9', perSet: [{ value: '8', high: '9' }] }
+  row.weightRange = { value: '190', high: '195', perSet: [{ value: '190', high: '195' }] }
+  const signature = rowSetGridSignature(row)
+  const mirror = createDraftMirror('p', data)
+  const restored = JSON.parse(JSON.stringify(mirror, (_, v) => v && typeof v === 'object' && !Array.isArray(v)
+    ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v))
+  expect(parseDraftMirror(restored, 'p')?.contentHash).toBe(mirror.contentHash)
+  const recovered = restored.content.weeks[0].days[0].rows[0]
+  expect(rowSetGridSignature(recovered)).toBe(signature)
+  recovered.weightRange.perSet[0].high = '197.5'
+  expect(parseDraftMirror(restored, 'p')).toBeNull()
 })

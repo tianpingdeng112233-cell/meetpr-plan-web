@@ -41,6 +41,7 @@ describe('request 429 retry', () => {
     await vi.runAllTimersAsync()
     await expect(p).resolves.toEqual({ id: 'set-1' })
     expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(fetchMock.mock.calls.every(([, init]) => init.headers['X-MeetPR-Targets'] === '2')).toBe(true)
   })
 
   it('stops a rate-limited message from retrying after suspension clears its session', async () => {

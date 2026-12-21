@@ -1,3 +1,4 @@
+import { canonicalRange } from './ranges'
 import { STABLE_ZH } from '../../i18n/stable-zh'
 import type { IntensityModeWire, LoadModeWire, PctAnchorWire, SetType } from '../../api/types'
 
@@ -10,11 +11,18 @@ export type WeightMode = 'uniform' | 'per_set' | 'free_weight'
 export type DisplayWeightMode = 'fixed_weight' | 'per_set' | 'weight_range' | 'bodyweight' | 'free_weight'
 export type IntensityValueMode = 'uniform' | 'per_set'
 
-/** Row-level intensity. Single-value modes use `value`; ranges use both fields. */
-export interface RowIntensity {
-  mode: LoadMode
+export interface Bounds {
   value: string
   high: string
+}
+
+export interface TargetRange extends Bounds {
+  /** Uniform until explicitly split. Each pair belongs to one set. */
+  perSet?: Bounds[]
+}
+
+export interface RowIntensity extends TargetRange {
+  mode: LoadMode
 }
 
 /** One per-set strength box: a value or an empty slot. */
@@ -107,6 +115,9 @@ export interface ExerciseRow {
   legacyWeightSource?: boolean
   /** Row-level spec-034 intensity. Omitted only for legacy rows/mirrors. */
   intensity?: RowIntensity | null
+  weightRange?: TargetRange
+  /** Imported sets may have different intensity types or references. Keep each until explicitly replaced. */
+  mixedEfforts?: (RowIntensity & { pctAnchor?: PctAnchor } | null)[]
   /** Percentage reference. Missing on legacy rows means the default 1RM anchor. */
   pctAnchor?: PctAnchor
   /** Presentation for pct/rpe/rir values; wire-only ranges stay row-level. */
@@ -130,23 +141,29 @@ export interface ExerciseRow {
   note: string
 }
 
+export function canonicalEfforts(efforts: ExerciseRow['mixedEfforts']) {
+  return efforts?.map(e => e && ({ mode: e.mode, ...canonicalRange(e), pctAnchor: e.pctAnchor }))
+}
+
 /** Stable comparison of the set fields the grid can actually edit. */
 export function rowSetGridSignature(row: Pick<
   ExerciseRow,
   'reps' | 'mode' | 'bodyweightIntensity' | 'legacyWeightSource' | 'intensity' | 'pctAnchor'
-  | 'intensityMode' | 'intensityBoxes' | 'weightMode' | 'boxes'
+  | 'weightRange' | 'mixedEfforts' | 'intensityMode' | 'intensityBoxes' | 'weightMode' | 'boxes'
 >): string {
   return JSON.stringify({
     reps: row.reps,
     mode: row.mode,
     ...(row.bodyweightIntensity ? { bodyweightIntensity: true } : {}),
     legacyWeightSource: row.legacyWeightSource ?? false,
-    intensity: row.intensity ?? null,
+    intensity: row.intensity ? { mode: row.intensity.mode, ...canonicalRange(row.intensity) } : null,
+    weightRange: row.weightRange && canonicalRange(row.weightRange),
+    mixedEfforts: canonicalEfforts(row.mixedEfforts),
     pctAnchor: row.pctAnchor ?? null,
     intensityMode: row.intensityMode ?? null,
-    intensityBoxes: row.intensityBoxes ?? null,
+    intensityBoxes: row.intensityBoxes?.map(({ val, empty }) => ({ val, empty })) ?? null,
     weightMode: row.weightMode ?? null,
-    boxes: row.boxes,
+    boxes: row.boxes.map(({ val, empty }) => ({ val, empty })),
   })
 }
 
@@ -229,7 +246,7 @@ export function isContentfulUnbound(row: ExerciseRow): boolean {
   return row.name.trim() !== ''
     || row.boxes.some((b) => !b.empty && b.val !== '')
     || row.intensityBoxes?.some((b) => !b.empty && b.val !== '') === true
-    || !!row.intensity
+    || !!row.intensity || !!row.weightRange
 }
 
 /** Compatibility export used by issue discovery and reconciliation. */

@@ -21,7 +21,7 @@ import { groupActualsByExercise, groupStudentAddedByDay, type ActualSet, type St
 import { getStudentSetLogs } from '../../api/coach'
 import { getPlan, shiftPlan, undoPlanShift } from '../../api/plans'
 import {
-  type EmptyWeightChoice, freeWeightEnabled, materializeIntensityRow, isSingleValueIntensity, rowIntensity, rowIntensityBoxes, rowWeightBoxes,
+  rowWeightRange, type EmptyWeightChoice, freeWeightEnabled, materializeIntensityRow, isSingleValueIntensity, rowIntensity, rowIntensityBoxes, rowWeightBoxes,
 } from './intensityModel'
 import { ACCOUNT_SUSPENDED_EVENT, ApiException } from '../../api/client'
 import { clearDayDeletionIntent, loadDayDeletionIntent, saveDayDeletionIntent, type ExplicitDayDeletion } from './dayDeletionIntent'
@@ -432,7 +432,7 @@ function focusNameEnd(input: HTMLInputElement) {
 }
 
 function rowTabStops(row: Element, origin?: HTMLElement) {
-  // Six-set bands interleave intensity and weight in the DOM. Read each field
+  // Set bands interleave intensity and weight in the DOM. Read each field
   // across all bands before advancing, including both ends of a range.
   return ['name', 'sets', 'reps', 'int', 'weight'].flatMap(field =>
     [...row.querySelectorAll<HTMLElement>(`[data-c="${field}"] :is(input, select, button)`)]
@@ -1698,7 +1698,7 @@ export function PlanEditor(props: PlanEditorProps) {
       || (!row.autoLoadMode && (row.mode === 'bodyweight' || row.weightMode === 'free_weight'))
       || row.aux || !row.exerciseId
       || row.boxes.length === 0 || !isValidReps(row.reps)
-      || rowWeightBoxes(row).some(box => !box.empty && box.val.trim() !== '')) return row
+      || row.weightRange || rowWeightBoxes(row).some(box => !box.empty && box.val.trim() !== '')) return row
     const intensity = rowIntensity(row)
     if (intensity && !isSingleValueIntensity(intensity)) return row
     const bodyweight = !intensity && props.exerciseIndex?.equipmentById(row.exerciseId).includes('bodyweight')
@@ -2242,8 +2242,11 @@ export function PlanEditor(props: PlanEditorProps) {
     const source = resolved
       ? (fillsIntensity ? rowIntensityBoxes(resolved.row) : rowWeightBoxes(resolved.row))[cellSelection.setIndex]
       : undefined
-    if (fillsIntensity && (!resolved || !isSingleValueIntensity(rowIntensity(resolved.row)))) return false
-    if (!resolved || !source || resolved.row.hasLogs || resolved.row.mode === 'bodyweight') return false
+    if (!resolved || !source || resolved.row.hasLogs) return false
+    const range = fillsIntensity ? rowIntensity(resolved.row) : rowWeightRange(resolved.row)
+    const pairs = range?.perSet
+    if (fillsIntensity ? !pairs && !isSingleValueIntensity(rowIntensity(resolved.row))
+      : resolved.row.mode === 'bodyweight' || (range && !pairs)) return false
     const sourceIndex = cellSelection.setIndex
     setWeeksWithHistory((current) => current.map((week) => {
       if (week.num !== cellSelection.weekNumber) return week
@@ -2255,6 +2258,13 @@ export function PlanEditor(props: PlanEditorProps) {
             ...day,
             rows: day.rows.map((row) => row.id !== cellSelection.rowId ? row : (() => {
               const materialized = materializeIntensityRow(row)
+              if (pairs) {
+                const perSet = pairs.map((pair, i) => i > sourceIndex ? { ...pairs[sourceIndex] } : pair)
+                if (fillsIntensity && materialized.intensity) {
+                  return { ...materialized, intensity: { ...materialized.intensity, perSet } }
+                }
+                if (materialized.weightRange) return { ...materialized, weightRange: { ...materialized.weightRange, perSet } }
+              }
               if (fillsIntensity) {
                 const intensity = rowIntensity(materialized)
                 if (!isSingleValueIntensity(intensity)) return materialized

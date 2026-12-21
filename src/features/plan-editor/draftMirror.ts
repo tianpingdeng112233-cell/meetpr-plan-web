@@ -1,3 +1,5 @@
+import { canonicalEfforts } from './types'
+import { canonicalRange, isTargetRange } from './ranges'
 import type { Week } from './types'
 import { isRestDay } from './types'
 
@@ -42,8 +44,7 @@ function isIntensity(value: unknown): boolean {
     isRecord(value)
     && typeof value.mode === 'string'
     && LOAD_MODES.has(value.mode)
-    && typeof value.value === 'string'
-    && typeof value.high === 'string'
+    && isTargetRange(value)
   )
 }
 
@@ -79,6 +80,8 @@ function isWeek(value: unknown): value is Week {
       && (row.intensity === undefined || isIntensity(row.intensity))
       && (row.pctAnchor === undefined || row.pctAnchor === 'one_rm' || row.pctAnchor === 'e1rm' || row.pctAnchor === 'top_set')
       && (row.intensityMode === undefined || row.intensityMode === 'uniform' || row.intensityMode === 'per_set')
+      && (row.mixedEfforts === undefined || (Array.isArray(row.mixedEfforts) && row.mixedEfforts.every(isIntensity)))
+      && (row.weightRange === undefined || isTargetRange(row.weightRange))
       && (row.intensityBoxes === undefined || (
         Array.isArray(row.intensityBoxes)
         && row.intensityBoxes.every((box) => isRecord(box) && typeof box.val === 'string' && typeof box.empty === 'boolean')
@@ -114,7 +117,7 @@ function canonicalWeek(week: Week, preserveEmptyDays: boolean) {
       ...(day.dayType ? { dayType: day.dayType } : {}),
       rest: preserveEmptyDays && !day.rest ? false : isRestDay(day),
       rows: day.rows.map((row) => {
-        const explicitPctAnchor = row.mode !== 'bodyweight'
+        const explicitPctAnchor = (row.mode !== 'bodyweight' || row.bodyweightIntensity)
           && row.intensity?.mode === 'pct'
           && (row.pctAnchor === 'e1rm' || row.pctAnchor === 'top_set')
           ? row.pctAnchor
@@ -131,13 +134,14 @@ function canonicalWeek(week: Week, preserveEmptyDays: boolean) {
           mode: row.mode,
           intensity: row.intensity == null ? row.intensity : {
             mode: row.intensity.mode,
-            value: row.intensity.value,
-            high: row.intensity.high,
+            ...canonicalRange(row.intensity),
           },
           ...(explicitPctAnchor ? { pctAnchor: explicitPctAnchor } : {}),
           intensityMode: row.intensityMode,
           intensityBoxes: row.intensityBoxes?.map((box) => ({ val: box.val, empty: box.empty })),
           weightMode: row.weightMode,
+          weightRange: row.weightRange && canonicalRange(row.weightRange),
+          mixedEfforts: canonicalEfforts(row.mixedEfforts),
           ...(row.bodyweightIntensity ? { bodyweightIntensity: true } : {}),
           ...(row.weightModeSelected ? { weightModeSelected: true } : {}),
           ...(row.autoLoadMode ? { autoLoadMode: true } : {}),

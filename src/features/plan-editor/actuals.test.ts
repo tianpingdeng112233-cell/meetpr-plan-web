@@ -8,6 +8,7 @@ import { mapExercise } from './mapping'
 import type { ExerciseRow, RowIntensity } from './types'
 import {
   actualIntensityChip,
+  filledSetPrescription,
   actualRpe,
   actualWeightTone,
   formatActualWeight,
@@ -213,4 +214,19 @@ describe('025 nullable actual weight', () => {
     expect(recentSessionSummary({ rep_prs: [], by_set_count: {}, e1rm: null, one_rm_reference: null,
       recent_sessions: [{ date: '2026-11-10', sets: [history] }] })).toContain('—')
   })
+})
+
+it('compares the logged set with its own two ranges and shows both for system fills', () => {
+  const r = row({
+    intensity: { mode: 'rpe_range', value: '5', high: '6',
+      perSet: [{ value: '5', high: '6' }, { value: '8', high: '9' }] },
+    weightRange: { value: '180', high: '185', perSet: [{ value: '180', high: '185' }, { value: '190', high: '195' }] },
+  })
+  const actual = set({ set_index: 1, weight_kg: '195', rpe: '9' })
+  expect(filledSetPrescription(r, actual)).toEqual({ load: '190–195', effort: '@8–9', reps: '5' })
+  expect(actualWeightTone(r, 1, actual)).toBe('ok')
+  expect(actualIntensityChip(r, 1, actual, null).tone).toBe('ok')
+  expect(actualIntensityChip(r, 1, { ...actual, rpe: '9.5' }, null).tone).toBe('off')
+  const pct = { ...r, intensity: { mode: 'pct' as const, value: '80', high: '' } }
+  expect(actualIntensityChip(pct, 1, actual, 300).tone).toBe('na')
 })

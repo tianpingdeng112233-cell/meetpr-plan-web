@@ -203,6 +203,12 @@
 }
 .block-cell .set-line :is(.intensity-range-inputs,.weight-range-inputs) { grid-column: 2 / -1; display: flex; gap: 3px; align-items: center; }
 .block-cell .set-line :is(.intensity-range-inputs,.weight-range-inputs) input { width: 48px; }
+.block-cell .set-table[data-wide] .set-line { grid-template-columns: 130px repeat(3, 99px); }
+.block-cell .set-line [data-per-set] { grid-column: auto; gap: 0; }
+.block-cell .set-line [data-per-set] .range-separator { flex: none; width: 9px; text-align: center; }
+.block-cell .set-line [data-per-set] input { width: 45px; }
+.block-cell .set-table[data-wide] .set-band:has(.actual-line) .set-line { grid-template-columns: subgrid; }
+.block-cell .set-table[data-wide] .set-band:has(.actual-line) .set-numbers > span + span { min-width: 99px; }
 .block-cell .set-table:has(.actual-line) { overflow-x: auto; }
 /* Exclude the input’s intrinsic width when sizing tracks, then fill the resolved track. */
 .block-cell .set-band:has(.actual-line) .set-line > input { width: 0; min-width: 100%; box-sizing: border-box; }

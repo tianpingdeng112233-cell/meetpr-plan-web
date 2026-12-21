@@ -17,7 +17,8 @@ import {
 } from '../../api/plans'
 import { ApiException } from '../../api/client'
 import { addDays, mapExercise, resizeWeeksForCount, syncPlanScheduleToWeeks, type Catalog } from './mapping'
-import { isLegacyRpeRow, rowIntensity, rowIntensityBoxes, rowWeightBoxes } from './intensityModel'
+import { rangeAt } from './ranges'
+import { isLegacyRpeRow, rowIntensity, rowWeightRange, rowIntensityBoxes, rowWeightBoxes } from './intensityModel'
 import { S } from '../../i18n/strings'
 import { STABLE_ZH } from '../../i18n/stable-zh'
 import { isLegacyBodyweightSet } from './legacyBodyweight'
@@ -96,6 +97,10 @@ function numNullable(v: string | number | null | undefined): string | null {
   return v == null || v === '' ? null : numStr(v)
 }
 
+function hasPctReference(set: Pick<CreatePlanSetBody, 'load_mode' | 'target_pct'>) {
+  return set.load_mode === 'pct' || (set.load_mode !== 'free_weight' && set.target_pct != null)
+}
+
 function canonicalPctAnchor(anchor: PlanExerciseResponse['sets'][number]['pct_anchor']): 'e1rm' | 'top_set' | null {
   return anchor === 'e1rm' || anchor === 'top_set' ? anchor : null
 }
@@ -114,7 +119,7 @@ function parseReps(reps: string): { reps: number; repsMax: number | null; amrap:
 }
 
 function stripBodyweightMarker(note: string | null | undefined): string | null {
-  return note?.replace(/(^|\s)(自重|bodyweight)(?=\s|$)/gi, ' ').trim() || null
+  return note?.replace(STABLE_ZH.patterns.bodyweight, '$1').trim() || null
 }
 
 /** Legacy bodyweight provenance can change protocol without losing set detail. */
@@ -122,8 +127,7 @@ function formalizeBodyweight(set: OpaqueSetSpec | CreatePlanSetBody) {
   if (!isLegacyBodyweightSet(set)) return set
   return {
     ...set, load_mode: 'bodyweight' as const, intensity_mode: undefined, target_value: undefined,
-    target_weight: null, target_pct: null, pct_anchor: null, target_rpe: null, rir_target: null,
-    rpe_low: null, rpe_high: null, weight_low: null, weight_high: null,
+    target_weight: null, weight_low: null, weight_high: null,
     coach_note: stripBodyweightMarker(set.coach_note),
   }
 }
@@ -142,7 +146,7 @@ function opaqueSetToDesired(source: OpaqueSetSpec): CreatePlanSetBody {
     ...(set.load_mode != null || numNullable(set.target_weight) != null ? {
       load_mode: set.load_mode,
       target_pct: set.target_pct,
-      ...(set.load_mode === 'pct' ? { pct_anchor: canonicalPctAnchor(set.pct_anchor) } : {}),
+      ...(hasPctReference(set) ? { pct_anchor: canonicalPctAnchor(set.pct_anchor) } : {}),
       target_rpe: set.target_rpe,
       rir_target: numNullable(set.rir_target),
       rpe_low: set.rpe_low,
@@ -153,7 +157,7 @@ function opaqueSetToDesired(source: OpaqueSetSpec): CreatePlanSetBody {
     } : {}),
     set_type: set.set_type,
     rest_seconds: set.rest_seconds,
-    coach_note: set.load_mode === 'bodyweight' ? stripBodyweightMarker(set.coach_note) : set.coach_note,
+    coach_note: set.coach_note,
   }
 }
 
@@ -186,6 +190,7 @@ export function rowToDesired(row: ExerciseRow): DesiredExercise | null {
     sets = sourceSets.map(opaqueSetToDesired)
   } else {
     const intensity = rowIntensity(row)
+    const range = rowWeightRange(row)
     const weights = rowWeightBoxes(row)
     const legacyRpeValues = isLegacyRpeRow(row) ? rowIntensityBoxes(row) : null
     const intensityValues = rowIntensityBoxes(row)
@@ -200,8 +205,11 @@ export function rowToDesired(row: ExerciseRow): DesiredExercise | null {
           set_type: setTypeAt(i),
         }
       }
-      const setIntensity = intensity
-      const setIntensityValue = intensityValues[i] && !intensityValues[i].empty
+      const setIntensity = row.mixedEfforts ? row.mixedEfforts[i] : intensity
+      const anchor = row.mixedEfforts ? row.mixedEfforts[i]?.pctAnchor : row.pctAnchor
+      const bounds = range && rangeAt(range, i)
+      const rpe = setIntensity?.mode === 'rpe_range' ? rangeAt(setIntensity, i) : null
+      const setIntensityValue = row.mixedEfforts ? setIntensity?.value ?? '' : intensityValues[i] && !intensityValues[i].empty
         ? intensityValues[i].val
         : ''
       const targetWeight = weights[i] && !weights[i].empty ? numNullable(weights[i].val) : null
@@ -210,18 +218,19 @@ export function rowToDesired(row: ExerciseRow): DesiredExercise | null {
         target_reps: reps,
         target_reps_max: repsMax,
         load_mode: row.mode === 'bodyweight' ? 'bodyweight'
-          : row.weightMode === 'free_weight' ? 'free_weight' : setIntensity?.mode ?? null,
+          : row.weightMode === 'free_weight' ? 'free_weight' : bounds ? 'weight_range' : setIntensity?.mode ?? null,
         target_pct: setIntensity?.mode === 'pct' ? numNullable(setIntensityValue) : null,
-        ...(setIntensity?.mode === 'pct' && row.mode !== 'bodyweight' && row.weightMode !== 'free_weight' ? {
-          pct_anchor: row.pctAnchor === 'e1rm' || row.pctAnchor === 'top_set' ? row.pctAnchor : null,
+        ...(setIntensity?.mode === 'pct' && row.weightMode !== 'free_weight'
+          && (setIntensityValue !== '' || (!bounds && row.mode !== 'bodyweight')) ? {
+          pct_anchor: canonicalPctAnchor(anchor),
         } : {}),
         target_rpe: setIntensity?.mode === 'rpe' ? numNullable(setIntensityValue) : null,
         rir_target: setIntensity?.mode === 'rir' ? numNullable(setIntensityValue) : null,
-        rpe_low: setIntensity?.mode === 'rpe_range' ? numNullable(setIntensity.value) : null,
-        rpe_high: setIntensity?.mode === 'rpe_range' ? numNullable(setIntensity.high) : null,
-        weight_low: setIntensity?.mode === 'weight_range' ? numNullable(setIntensity.value) : null,
-        weight_high: setIntensity?.mode === 'weight_range' ? numNullable(setIntensity.high) : null,
-        target_weight: targetWeight,
+        rpe_low: numNullable(rpe?.value),
+        rpe_high: numNullable(rpe?.high),
+        weight_low: numNullable(bounds?.value),
+        weight_high: numNullable(bounds?.high),
+        target_weight: bounds ? null : targetWeight,
         set_type: setTypeAt(i),
       }
     })
@@ -231,7 +240,7 @@ export function rowToDesired(row: ExerciseRow): DesiredExercise | null {
     sets = sets.map((set, index) => {
       const oldNote = sourceSets[index]?.coach_note ?? null
       const source = sourceSets[index]
-      const coachNote = source && (source.load_mode === 'bodyweight' || isLegacyBodyweightSet(source))
+      const coachNote = source && isLegacyBodyweightSet(source)
         ? stripBodyweightMarker(oldNote) : oldNote
       return {
         ...set,
@@ -269,10 +278,9 @@ function canonicalSet(source: CreatePlanSetBody | PlanExerciseResponse['sets'][n
       numNullable(set.target_pct), numNullable(set.target_rpe), numNullable(set.rir_target),
       numNullable(set.rpe_low), numNullable(set.rpe_high),
       numNullable(set.weight_low), numNullable(set.weight_high),
-      set.load_mode === 'pct' ? canonicalPctAnchor(set.pct_anchor) : null,
+      hasPctReference(set) ? canonicalPctAnchor(set.pct_anchor) : null,
       numNullable(set.target_weight) ?? legacyWeight,
-      set.set_type, set.rest_seconds ?? null, set.load_mode === 'bodyweight'
-        ? stripBodyweightMarker(set.coach_note) : (set.coach_note ?? null),
+      set.set_type, set.rest_seconds ?? null, set.coach_note ?? null,
     ]
   }
   return [
@@ -657,7 +665,7 @@ function workToBatchDay(work: DayWork): BatchPlanDayBody {
         ...(set.load_mode !== undefined ? {
           load_mode: set.load_mode,
           target_pct: set.target_pct ?? null,
-          ...(set.load_mode === 'pct' ? { pct_anchor: set.pct_anchor ?? null } : {}),
+          ...(hasPctReference(set) ? { pct_anchor: set.pct_anchor ?? null } : {}),
           target_rpe: set.target_rpe ?? null,
           rir_target: set.rir_target ?? null,
           rpe_low: set.rpe_low ?? null,

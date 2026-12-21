@@ -628,6 +628,8 @@ const hantEditor = {
     freeWeightShort: "\u81EA\u9078",
     freeWeightHint: "\u5B78\u54E1\u81EA\u5DF1\u6311\u91CD\u91CF\uFF0C\u8A18\u9304\u6642\u586B",
     eachSetBodyweight: "\u6BCF\u7D44 BW",
+    rpeRangeLow: "RPE \u5340\u9593\u4E0B\u9650",
+    rpeRangeHigh: "RPE \u5340\u9593\u4E0A\u9650",
     weightRangeLow: "\u91CD\u91CF\u5340\u9593\u4E0B\u9650",
     weightRangeHigh: "\u91CD\u91CF\u5340\u9593\u4E0A\u9650",
     enterSets: "\u586B\u7D44\u6578\u2192",
