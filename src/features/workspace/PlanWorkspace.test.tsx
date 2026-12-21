@@ -394,10 +394,16 @@ describe('PlanWorkspace editor remount', () => {
     expect(api.postCoachFeedback).not.toHaveBeenCalled()
   })
 
-  it('020 historical viewed video outside the plan stays selected and exits to the original history level', async () => {
+  it.each([true, false])('020 historical video outside the plan preserves the thread and exits to history (listed=%s)', async listed => {
     api.realEditor = true
     api.getPlan.mockResolvedValue(plan('history'))
-    api.getStudentVideos.mockResolvedValue([{ ...video('old', '旧计划深蹲', '2026-01-05'), plan_exercise_id: 'old-block-exercise' }])
+    api.getStudentVideos.mockResolvedValue(listed ? [{ ...video('old', '旧计划深蹲', '2026-01-05'), plan_exercise_id: 'old-block-exercise' }] : [])
+    let reads = 0
+    api.getStudentFeedback.mockResolvedValue([{
+      id: 'earlier', student_id: 'student', coach_id: 'coach', day_date: null, plan_exercise_id: null,
+      video_id: 'old', posted_at: '2025-12-20T12:00:00Z', read_at: null,
+      get text() { reads++; return '上次反馈' },
+    }])
     const session = { date: '2025-12-20', prescribed: { sets: 1, reps: 5 }, sets: [{ set_index: 0, weight_kg: '100', reps: 5, rpe: '8', completed: true, failed: false, assumed: false, has_video: true, video_id: 'old' }] }
     api.getExerciseStats.mockResolvedValue({ recent_sessions: [session], filtered_sessions: [session], rep_prs: [], by_set_count: {} })
     await act(async () => { root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle() })
@@ -408,7 +414,15 @@ describe('PlanWorkspace editor remount', () => {
     expect(host.querySelector('[data-feedback-mode]')).not.toBeNull()
     expect(host.querySelector('[data-feedback-video="old"]')?.classList.contains('selected')).toBe(true)
     expect(host.querySelector('.communication-video-list')).not.toBeNull()
-    expect(host.querySelector('.communication-composer textarea')).not.toBeNull()
+    const input = host.querySelector<HTMLTextAreaElement>('.communication-composer textarea')!
+    expect(host.querySelector('[data-feedback-id="earlier"] button:enabled')).not.toBeNull()
+    reads = 0
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, '追评')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(input.value).toBe('追评')
+    expect(reads).toBe(0)
     expect(host.querySelector('.video-highlight')).toBeNull()
     await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="取消视频引用"]')!.click(); clickButton(host, '历史'); await settle() })
     expect(host.querySelector('.history-breadcrumbs')?.textContent).toBe(before)
@@ -534,6 +548,43 @@ describe('PlanWorkspace editor remount', () => {
     expect(api.reconcilePlan).not.toHaveBeenCalled()
   })
 
+  it('keeps feedback history out of unrelated roster updates and draft keystrokes', async () => {
+    api.realEditor = true
+    api.getPlan.mockResolvedValue(plan('沟通'))
+    api.listConversations.mockResolvedValue([chatConversation(0)])
+    api.refreshCoachStudents.mockResolvedValue([
+      { id: 'student', display_name: '甲', status: 'active' },
+      { id: 'other', display_name: '乙', status: 'active' },
+    ])
+    let finishRoster!: (items: StudentVideo[]) => void
+    const background = new Promise<StudentVideo[]>(resolve => { finishRoster = resolve })
+    api.getStudentVideos.mockImplementation(async id => id === 'other' ? background : [video('v1', '深蹲')])
+    // Count reads at the API boundary instead of asserting wall time on CI.
+    let reads = 0
+    api.getStudentFeedback.mockResolvedValue(Array.from({ length: 50 }, (_, i) => ({
+      id: 'f' + i, student_id: 'student', coach_id: 'coach', day_date: null,
+      plan_exercise_id: 'plan-exercise', video_id: 'v1', posted_at: '2026-01-07T12:00:00Z', read_at: null,
+      get text() { reads++; return '历史反馈' + i },
+    })))
+    await act(async () => { root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle() })
+    const last = host.querySelector('[data-feedback-id="f49"]')!
+    expect(last.textContent).toContain('历史反馈49')
+    expect(api.getStudentVideos).toHaveBeenCalledWith('other')
+    reads = 0
+    await act(async () => { finishRoster([video('v2', '硬拉')]); await settle() })
+    expect.soft(reads).toBe(0)
+    reads = 0
+    const input = host.querySelector<HTMLTextAreaElement>('.communication-composer textarea')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, '草稿')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(input.value).toBe('草稿')
+    expect.soft(reads).toBe(0)
+    await act(async () => { last.querySelector('button')!.click(); await settle() })
+    expect(host.querySelector('.communication-reply')?.textContent).toContain('深蹲')
+  })
+
   it('048 keeps the draft and video reference when dropped below the player, then focuses the composer', async () => {
     api.realEditor = true
     api.getPlan.mockResolvedValue(plan('布局'))
@@ -561,7 +612,12 @@ describe('PlanWorkspace editor remount', () => {
       const point = (type: string, x: number, y: number) => act(() => {
         grip!.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: y }))
       })
+      // Gesture feedback must stay local. An inherited cursor on <html> invalidates every row.
+      const rootClass = document.documentElement.className
+      const rootStyle = document.documentElement.style.cssText
       point('pointerdown', 820, 608)
+      expect.soft(document.documentElement.style.cssText).toBe(rootStyle)
+      expect.soft(document.documentElement.className).toBe(rootClass)
       point('pointermove', 480, 599)
       await act(async () => { await new Promise<void>(done => requestAnimationFrame(() => done())) })
       expect(grip!.setPointerCapture).toHaveBeenCalledOnce()

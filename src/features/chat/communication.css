@@ -72,7 +72,7 @@
   cursor: ew-resize; touch-action: none;
 }
 .communication-rail-divider:is(:hover, :active) { border-left: 2px solid #94a3b8; }
-.reply-layout-gesture, .reply-layout-gesture * { cursor: var(--reply-gesture-cursor) !important; user-select: none !important; }
+.communication-rail-divider, .reply-box-edge { user-select: none; }
 
 .reply-box-frame { position: relative; display: flex; flex-direction: column; min-height: 0; flex: 0 0 auto; background: var(--card-bg); }
 .reply-box-frame[data-dock="rail-top"] { order: -1; }

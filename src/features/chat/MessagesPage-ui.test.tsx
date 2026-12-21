@@ -142,6 +142,38 @@ describe('MessagesPage', () => {
   let host: HTMLDivElement
   let root: Root
 
+  it('does not regroup old feedback or allocate a clock per message on a parent update', async () => {
+    const messages = Array.from({ length: 50 }, (_, i) => message({ id: 'm' + i, seq: i + 1, client_id: 'c' + i }))
+    chatApi.getMessages.mockResolvedValue({ messages, meta: { other_last_read: null, has_more: false } })
+    let reads = 0
+    const timeline = [{ id: 'f', get created_at() { reads++; return '2026-07-21T10:00:00Z' }, content: '上次反馈' }]
+    await act(async () => { root.render(<Harness timeline={timeline} />); await settle() })
+    const clocks = vi.spyOn(Intl, 'DateTimeFormat')
+    reads = 0
+    await act(async () => { root.render(<Harness timeline={timeline} />); await settle() })
+    expect(host.querySelector('.chat-day-group')?.textContent).toContain('上次反馈')
+    expect(host.querySelectorAll('.chat-thread time')).toHaveLength(50)
+    expect.soft(reads).toBe(0)
+    expect(clocks.mock.calls.length).toBeLessThan(5)
+  })
+
+  it('updates message time and day together after the local time zone changes', async () => {
+    chatApi.getMessages.mockResolvedValue({
+      messages: [message({ created_at: '2020-01-01T22:01:00Z' })],
+      meta: { other_last_read: null, has_more: false },
+    })
+    try {
+      vi.stubEnv('TZ', 'Asia/Shanghai')
+      await act(async () => { root.render(<Harness />); await settle() })
+      expect.soft(host.querySelector('.chat-thread time')?.textContent).toBe('06:01')
+      const label = host.querySelector('.chat-day-label')?.textContent
+      vi.stubEnv('TZ', 'UTC')
+      await act(async () => { root.render(<Harness />); await settle() })
+      expect(host.querySelector('.chat-thread time')?.textContent).toBe('22:01')
+      expect(host.querySelector('.chat-day-label')?.textContent).not.toBe(label)
+    } finally { vi.unstubAllEnvs() }
+  })
+
   it('renders a removed message in its timeline position using local copy', async () => {
     chatApi.getMessages.mockResolvedValue({ messages: [message({ removed: true, body: 'server placeholder' })],
       meta: { other_last_read: null, has_more: false } })

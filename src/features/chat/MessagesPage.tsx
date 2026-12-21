@@ -5,6 +5,7 @@ import type { ChatExerciseRefV1 } from '../../api/types'
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -771,7 +772,16 @@ function ConversationThread({
 
   const receipt = messages ? readReceiptFor(messages, me.id, snapshot.other_last_read) : null
   const pendingItems = chatOutbox.itemsFor(conversation.id)
-  const messageGroups = groupMessagesByDay([...(error ? [] : messages ?? []), ...(timeline ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at) || ('seq' in a && 'seq' in b ? a.seq - b.seq : 0)), now)
+  const locale = resolveLocale()
+  // Share one clock for the whole thread, including set cards. A system time
+  // zone change must also invalidate the cached day labels.
+  const clock = messageClock()
+  const timeZone = clock.resolvedOptions().timeZone
+  const messageGroups = useMemo(() => {
+    const ordered = [...(error ? [] : messages ?? []), ...(timeline ?? [])]
+    ordered.sort((a, b) => a.created_at.localeCompare(b.created_at) || ('seq' in a && 'seq' in b ? a.seq - b.seq : 0))
+    return groupMessagesByDay(ordered, now)
+  }, [error, messages, timeline, now, locale, timeZone])
   const todayKey = localDayKey(now)
   const lastMessageGroupIsToday = messageGroups.at(-1)?.key === todayKey
   const pendingSharesLastMessageGroup = !error && lastMessageGroupIsToday
@@ -790,6 +800,7 @@ function ConversationThread({
           exerciseCard={renderExerciseCard(message)}
           videoCapsule={renderVideoCapsule?.(message)}
           message={message}
+          sentAt={chatClockTime(message.created_at, clock)}
           mine={message.sender_id === me.id}
           senderLabel={studentName}
           receipt={receipt?.messageId === message.id ? receipt.status : null}
@@ -946,10 +957,11 @@ function ChatComposer({ conversationId, initialDraft, disabled, onDraftChange, c
   </form>
 }
 
-function ChatBubble({ exerciseCard, videoCapsule, message, mine, senderLabel, receipt, imageUnavailable, onImageError, onPlayVideo }: {
+function ChatBubble({ exerciseCard, videoCapsule, message, sentAt, mine, senderLabel, receipt, imageUnavailable, onImageError, onPlayVideo }: {
   exerciseCard?: React.ReactNode
   videoCapsule?: React.ReactNode
   message: ChatMessage
+  sentAt: string
   mine: boolean
   senderLabel: string
   receipt: string | null
@@ -961,10 +973,10 @@ function ChatBubble({ exerciseCard, videoCapsule, message, mine, senderLabel, re
   return <div className={`chat-message${mine ? ' mine' : ''}`}>
     <div className="chat-message-meta">
       <span>{mine ? S.chat.me : senderLabel}</span>
-      <time>{chatClockTime(message.created_at)}</time>
+      <time>{sentAt}</time>
     </div>
     <div className={`chat-bubble${mine && !message.removed ? ' mine' : ''}${hasSetRef || exerciseCard ? ' set-ref-bubble' : ''}`}>
-      {message.removed ? <RemovedContent/> : exerciseCard || videoCapsule || renderMessageBody(message, onImageError, imageUnavailable, onPlayVideo)}
+      {message.removed ? <RemovedContent/> : exerciseCard || videoCapsule || renderMessageBody(message, onImageError, imageUnavailable, onPlayVideo, sentAt)}
     </div>
     {/* No set-ref guard needed: a receipt only ever attaches to a message this
         coach sent, and §3 lets only the student send a set card (a coach who
@@ -994,14 +1006,15 @@ function chatDayLabel(iso: string, now: number): string {
   return S.chat.dayLabel(pad(date.getMonth() + 1), pad(date.getDate()), S.common.weekdaysSundayFirstShort[date.getDay()])
 }
 
-function chatClockTime(iso: string): string {
+function messageClock() {
+  return new Intl.DateTimeFormat(resolveLocale() === 'en' ? 'en-US' : 'zh-CN', {
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  })
+}
+
+function chatClockTime(iso: string, clock: Intl.DateTimeFormat): string {
   const date = new Date(iso)
-  if (!Number.isFinite(date.getTime())) return ''
-  return new Intl.DateTimeFormat(resolveLocale() !== 'en' ? 'zh-CN' : 'en-US', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).format(date)
+  return Number.isFinite(date.getTime()) ? clock.format(date) : ''
 }
 
 function groupMessagesByDay(messages: (ChatMessage | TimelineSupplement)[], now: number): {
@@ -1024,6 +1037,7 @@ export function renderMessageBody(
   onImageError?: () => void,
   imageUnavailable = false,
   onPlayVideo?: () => void,
+  sentAt?: string,
 ) {
   switch (message.kind) {
     case 'text': {
@@ -1032,7 +1046,7 @@ export function renderMessageBody(
         ? <SetRefCard
             parsed={parsed}
             hasVideo={message.video_url !== null}
-            sentAt={chatClockTime(message.created_at)}
+            sentAt={sentAt ?? chatClockTime(message.created_at, messageClock())}
             onPlayVideo={onPlayVideo}
           />
         : <p>{message.body}</p>

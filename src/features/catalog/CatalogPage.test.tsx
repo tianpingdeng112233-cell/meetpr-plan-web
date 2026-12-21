@@ -77,6 +77,25 @@ describe('CatalogPage', () => {
     setLocale('zh')
   })
 
+  it('keeps the full list keyboard accessible without redrawing distant rows on detail selection', () => {
+    let reads = 0
+    const items = Array.from({ length: 256 }, (_, i) => ({
+      ...exercise('动作' + String(i).padStart(3, '0'), {}),
+      get name_en() { reads++; return 'Exercise ' + i },
+    }))
+    act(() => root.render(<CatalogPage exerciseList={items} catalog={null} index={null} currentCoachId="coach-1"
+      onCreateExercise={vi.fn()} onUpdateExercise={vi.fn()} onDeleteExercise={vi.fn()} onUseExercise={vi.fn()} />))
+    const rows = host.querySelectorAll<HTMLElement>('.catalog-row')
+    expect(rows).toHaveLength(256)
+    const last = rows[255]
+    expect(last.tabIndex).toBe(0)
+    reads = 0
+    act(() => last.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' })))
+    expect(host.querySelector('.catalog-drawer h2')?.textContent).toBe('动作255')
+    expect(host.querySelector('.catalog-row.selected')).toBe(last)
+    expect(reads).toBeLessThan(100)
+  })
+
   it('keeps the coach alias visible in English after adoption and renaming', () => {
     setLocale('en')
     const adopted = { ...exercises[4], adopted: true, name: 'My press', name_en: 'Competition Bench Press' }

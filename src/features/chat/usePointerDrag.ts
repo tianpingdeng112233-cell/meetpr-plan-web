@@ -20,9 +20,10 @@ export function usePointerDrag(enabled = true) {
     const point = (e: { clientX: number; clientY: number }) => ({ x: e.clientX, y: e.clientY })
     target.setPointerCapture(id)
     const gesture = start(point(event))
-    const root = document.documentElement
-    root.style.setProperty('--reply-gesture-cursor', cursor)
-    root.classList.add('reply-layout-gesture')
+    // Pointer capture keeps the handle as the target even outside its bounds.
+    // Changing inherited styles at the document root restyles the whole workbench.
+    const previousCursor = target.style.cursor
+    target.style.cursor = cursor
     let frame = 0
     let latest = point(event)
     function move(e: PointerEvent) {
@@ -41,8 +42,7 @@ export function usePointerDrag(enabled = true) {
       target.removeEventListener('lostpointercapture', cancel)
       window.removeEventListener('blur', blur)
       if (target.hasPointerCapture?.(id)) target.releasePointerCapture(id)
-      root.classList.remove('reply-layout-gesture')
-      root.style.removeProperty('--reply-gesture-cursor')
+      target.style.cursor = previousCursor
       stop.current = null
     }
     function finish(e: PointerEvent) {
