@@ -6,7 +6,8 @@ import type { FeedbackEntry } from '../plan-editor/feedbackModel'
 import { fmt, S, resolveLocale } from '../../i18n/strings'
 import type { CoachFeedbackResponse } from '../../api/types'
 import { CommunicationComposer, type CommunicationDrafts } from './CommunicationComposer'
-import type { Dispatch, SetStateAction } from 'react'
+import { useMemo, type Dispatch, type SetStateAction } from 'react'
+import { useEditorEvent } from '../plan-editor/useEditorEvent'
 import { videoReference } from './VideoQueue'
 
 export interface CommunicationContext {
@@ -25,15 +26,25 @@ interface Props extends MessagesPageProps, CommunicationContext {
 }
 
 export function EditorChat({ communicationVisible = true, entries, active, feedbackItems, onCancelVideo, onFeedbackSent, onOpenEntry, readOnly, communicationDrafts, setCommunicationDrafts, ...messages }: Props) {
-  const timeline = [...feedbackItems].sort((a, b) => a.posted_at.localeCompare(b.posted_at)).map(item => {
-    const entry = entries.find(entry => entry.video.id === item.video_id)
-    const label = entry ? videoReference(entry) : `${item.day_date ?? ''} · ${item.video_id || item.plan_exercise_id ? S.block.feedback : S.block.legacyDayFeedback}`
-    return { id: `feedback:${item.id}`, created_at: item.posted_at, content: <article className="chat-message mine communication-feedback" data-feedback-id={item.id}>
-      <div className="chat-message-meta">{S.chat.me} · {new Date(item.posted_at).toLocaleString(resolveLocale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
-      <div className={item.removed ? 'chat-bubble' : 'chat-bubble mine'}>{item.removed ? <RemovedContent/> : <><button type="button" disabled={!entry} onClick={() => entry && onOpenEntry(entry)}>{label}</button><p>{item.text}</p></>}</div>
-      <small className="chat-send-state">{item.read_at ? S.block.feedbackRead : S.block.feedbackUnread}</small>
-    </article> }
-  })
+  const openEntry = useEditorEvent(onOpenEntry)
+  const locale = resolveLocale()
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  // Roster hydration and draft changes must not rebuild the entire feedback history.
+  const timeline = useMemo(() => {
+    if (!feedbackItems.length) return []
+    const byVideo = new Map(entries.map(entry => [entry.video.id, entry]))
+    const clock = new Intl.DateTimeFormat(locale, { timeZone, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+    return [...feedbackItems].sort((a, b) => a.posted_at.localeCompare(b.posted_at)).map(item => {
+      const entry = item.video_id ? byVideo.get(item.video_id) : undefined
+      const label = entry ? videoReference(entry) : `${item.day_date ?? ''} · ${item.video_id || item.plan_exercise_id ? S.block.feedback : S.block.legacyDayFeedback}`
+      const date = new Date(item.posted_at)
+      return { id: `feedback:${item.id}`, created_at: item.posted_at, content: <article className="chat-message mine communication-feedback" data-feedback-id={item.id}>
+        <div className="chat-message-meta">{S.chat.me} · {Number.isFinite(date.getTime()) ? clock.format(date) : S.chat.unknownDate}</div>
+        <div className={item.removed ? 'chat-bubble' : 'chat-bubble mine'}>{item.removed ? <RemovedContent/> : <><button type="button" disabled={!entry} onClick={() => entry && openEntry(entry)}>{label}</button><p>{item.text}</p></>}</div>
+        <small className="chat-send-state">{item.read_at ? S.block.feedbackRead : S.block.feedbackUnread}</small>
+      </article> }
+    })
+  }, [entries, feedbackItems, locale, timeZone, openEntry])
   return <div className="editor-communication">
     <MessagesPage key={messages.selectedStudentId} {...messages} floating visible={communicationVisible} timeline={timeline}
       renderComposer={(conversation, disabled) => <ReplyBoxFrame visible={communicationVisible}>

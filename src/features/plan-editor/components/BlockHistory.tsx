@@ -6,7 +6,7 @@ import '../../chat/communication.css'
 import type { CommunicationContext } from '../../chat/EditorChat'
 import type { PreparedAnnotation } from '../../chat/CommunicationComposer'
 import { VideoQueue, videoDate } from '../../chat/VideoQueue'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { getExerciseStats } from '../../../api/coach'
 import type { CoachFeedbackResponse, ExerciseHistorySet, ExerciseStatsDetail, StudentVideo } from '../../../api/types'
 import { fmt, S } from '../../../i18n/strings'
@@ -160,8 +160,11 @@ export function BlockHistory({ templates, templateRequest, initialTemplates, ren
     const video = videos?.find(video => video.id === set.video_id) ?? { id: set.video_id, set_log_id: null, plan_exercise_id: null, content_type: 'video/mp4', size_bytes: 0, filename: '', created_at: session.date, logged_at: session.date, exercise_name: row?.name, name_en: row?.nameEn, set_index: set.set_index, weight_kg: set.weight_kg, reps: set.reps, rpe: set.rpe }
     onFeedbackChange?.({ videoId: video.id, historicalVideo: video, pinnedVideoId: video.viewed_at != null ? video.id : null, playerOpen: true, includeViewed: feedback?.includeViewed ?? false })
   }}>▶</button> : null
-  const queueEntries = feedback?.historicalVideo && !entries.some(entry => entry.video.id === feedback.historicalVideo!.id)
-    ? [...entries, { video: feedback.historicalVideo, inPlan: false }] : entries
+  const historicalVideo = feedback?.historicalVideo
+  const queueEntries = useMemo(() => {
+    if (!historicalVideo || entries.some(entry => entry.video.id === historicalVideo.id)) return entries
+    return [...entries, { video: historicalVideo, inPlan: false }]
+  }, [entries, historicalVideo])
   const activeEntry = queueEntries.find(entry => entry.video.id === feedback?.videoId)
   const activeVideo = activeEntry?.video
   const visibleEntries = queueEntries.filter(entry => feedback?.includeViewed || entry.video.viewed_at == null || entry.video.id === feedback?.pinnedVideoId)
