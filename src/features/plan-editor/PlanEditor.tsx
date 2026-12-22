@@ -67,6 +67,8 @@ import {
   isoDate,
   mdLabel,
   recommendedDateForDay,
+  coachDateForDay,
+  removedAthleteMoves,
   projectWeekSchedule,
   relabelWeeksForStartDate,
   syncPlanScheduleToWeeks,
@@ -1046,7 +1048,9 @@ export function PlanEditor(props: PlanEditorProps) {
       } else notify(planOverlapMessage(caught) ?? S.editor.shiftFailed)
       throw caught
     }
-    applyScheduleUpdate((snapshot) => applyShiftedDaysToWeeks(snapshot, startDate, response.shifted_days))
+    applyScheduleUpdate((snapshot) => applyShiftedDaysToWeeks(
+      snapshot, startDate, response.shifted_days, response.skipped_completed_day_ids,
+    ))
     setTotalShiftDays(response.total_shift_days)
     setLatestShift({
       batch_id: response.batch_id,
@@ -1558,7 +1562,7 @@ export function PlanEditor(props: PlanEditorProps) {
         const targetDay = sourceWeek?.days.find((candidate) => candidate.dow === currentTarget!.dow)
         if (sourceWeek && sourceDay && targetDay && !dayMoveDisabledReason(sourceDay, false)) {
           const confirmed = (!sourceDay.shiftBadge && !targetDay.shiftBadge)
-            || await ask(S.editor.shiftedDayMoveConfirm, S.common.move, { danger: true })
+            || await confirmDateMove()
           if (confirmed) {
             const swapped = !isRestDay(targetDay)
             const displayedMovedWeek = moveDayInWeek(sourceWeek, day.dow, currentTarget.dow)
@@ -2627,6 +2631,10 @@ export function PlanEditor(props: PlanEditorProps) {
     [applyStartDate],
   )
 
+  const confirmDateMove = () => ask(S.editor.shiftedDayMoveConfirm, S.common.move, { danger: true })
+  const movesAdjustedDay = (next: Week[]) => weeks.some((week, index) =>
+    next[index] && next[index] !== week && removedAthleteMoves(week, next[index].days).length > 0)
+
   const applyPlanSettings = async (_name: string, count: number, start: string, _anchor: number, pattern: number[]) => {
     if (readOnly || saving || publishing.current) throw new Error('SETTINGS_BUSY')
     if (count < latestWeeks.current.length) {
@@ -2638,13 +2646,16 @@ export function PlanEditor(props: PlanEditorProps) {
     // Validate against the final calendar before issuing any metadata requests.
     const startDelta = currentPlanStart.current ? ((addDays(start, 0).getDay() - addDays(currentPlanStart.current, 0).getDay()) + 7) % 7 : 0
     const previousPattern = blockWeekdays.map(day => (day + startDelta) % 7)
-    const preview = resizeWeeksForCount(relabelWeeksForStartDate(latestWeeks.current, start), count, start)
+    const sameStart = start === currentPlanStart.current
+    const preview = resizeWeeksForCount(sameStart ? latestWeeks.current : relabelWeeksForStartDate(latestWeeks.current, start), count, start)
     const schedule = props.restDaysEnabled ? {
       originalWeekCount: latestWeeks.current.length,
       hasStudentRecords: (day: DayCol) => !!(day.serverDayId && studentAddedByDay.get(day.serverDayId)?.length),
     } : undefined
     const applyPattern = (source: Week[]) => changeBlockPattern(source, pattern, start, previousPattern, extraWeekdays, schedule)
-    if (!applyPattern(preview)) throw new Error('PATTERN_CONFLICT')
+    const proposed = applyPattern(preview)
+    if (!proposed) throw new Error('PATTERN_CONFLICT')
+    if (sameStart && movesAdjustedDay(proposed) && !await confirmDateMove()) return
     if (start !== currentPlanStart.current) await handleChangeStartDate(start)
     if (count !== latestWeeks.current.length) {
       if (calendarLocked || !props.onChangePlanWeeks) throw new Error('CALENDAR_LOCKED')
@@ -3348,12 +3359,12 @@ export function PlanEditor(props: PlanEditorProps) {
   const shiftControlForDay = (week: Week, day: DayCol) => {
     const dayOrdinal = shiftOrdinal(week, day)
     if (dayOrdinal == null || !planStartDate) return undefined
-    const anchorDate = recommendedDateForDay(planStartDate, week.num, day)
+    const anchorDate = coachDateForDay(planStartDate, week.num, day)
     const trainingDays = weeks.flatMap((candidateWeek) => candidateWeek.days
-      .filter((candidateDay) => !!candidateDay.serverDayId)
+      .filter((candidateDay) => !!candidateDay.serverDayId && isBlockTrainingDay(candidateDay))
       .map((candidateDay) => ({
         day: candidateDay,
-        date: recommendedDateForDay(planStartDate, candidateWeek.num, candidateDay),
+        date: coachDateForDay(planStartDate, candidateWeek.num, candidateDay),
       })))
     const affectedDays = trainingDays.filter(({ day: candidateDay, date }) => (
       candidateDay.completedAt == null && date >= anchorDate
@@ -3663,15 +3674,17 @@ export function PlanEditor(props: PlanEditorProps) {
                 setEditingDay(null)
               }}
               onFill={fillBlock}
-              onWeekday={(dx, weekday) => {
+              onWeekday={async (dx, weekday) => {
                 if (!planStartDate || readOnly) return
+                const next = changeBlockWeekday(weeks, dx, weekday, planStartDate, blockWeekdays, extraWeekdays, showRestDays)
+                if (movesAdjustedDay(next) && (!await confirmDateMove() || latestWeeks.current !== weeks)) return
                 const column = buildBlockGrid(weeks, planStartDate, blockWeekdays, extraWeekdays, showRestDays).columns[dx]
                 const nextPattern = blockWeekdays.map((value, index) => index === column.patternIndex ? weekday : value)
                 const extras = column.patternIndex === null ? [...new Set([...extraWeekdays, weekday])].filter(day => !nextPattern.includes(day)) : extraWeekdays
                 if (!saveBlockWeekdays(props.currentPlanId, nextPattern) || !saveBlockExtraWeekdays(props.currentPlanId, extras)) { void alert(S.block.patternFailed); return }
                 setColumnWeekdays(Object.fromEntries(nextPattern.map((value, index) => [index, value])))
                 setExtraWeekdays(extras)
-                setWeeksWithHistory(prev => changeBlockWeekday(prev, dx, weekday, planStartDate, blockWeekdays, extraWeekdays, showRestDays))
+                setWeeksWithHistory(next)
                 closeBlockEditor()
               }}
               onContext={(event, week, day) => {
@@ -3691,14 +3704,15 @@ export function PlanEditor(props: PlanEditorProps) {
                         feedbackMarker={feedbackDayMarker(day)}
                         key={day.dow}
                         weekNumber={wk.num}
-                        blockView={{ dx: dayNumber - 1, date: planStartDate ? recommendedDateForDay(planStartDate, wk.num, day) : '',
+                        blockView={{ dx: dayNumber - 1, date: planStartDate ? coachDateForDay(planStartDate, wk.num, day) : '',
                           minDate: planStartDate ? isoDate(addDays(planStartDate, (wk.num - 1) * 7)) : undefined,
                           maxDate: planStartDate ? isoDate(addDays(planStartDate, wk.num * 7 - 1)) : undefined,
                           onClose: closeBlockEditor,
-                          onDate: date => {
+                          onDate: async date => {
                             if (!planStartDate) return
                             const next = changeBlockDate(weeks, { weekNumber: wk.num, dx }, date, planStartDate, blockWeekdays, extraWeekdays, showRestDays)
                             if (next === weeks) { notify(S.editor.blockDateUnavailable); return }
+                            if (day.shiftBadge?.coachDate && (!await confirmDateMove() || latestWeeks.current !== weeks)) return
                             const moved = next.find(week => week.num === wk.num)?.days.find(candidate => candidate.rows === day.rows)
                             const column = buildBlockGrid(weeks, planStartDate, blockWeekdays, extraWeekdays, showRestDays).columns[dx]
                             if (column.patternIndex === null) {

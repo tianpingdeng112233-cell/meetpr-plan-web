@@ -16,6 +16,7 @@ import {
   rowWeightBoxes,
 } from './intensityModel'
 import { S } from '../../i18n/strings'
+import { coachScheduleForWeek } from './mapping'
 import { normalizeImportHeader, normalizeTraditionalInput, parseTaiwanSetShorthand, splitExerciseSpecification, STABLE_ZH } from '../../i18n/stable-zh'
 
 type ExerciseResolver = Pick<ExerciseIndex, 'resolve'>
@@ -252,9 +253,10 @@ export function encodeGridClipboard(
 ): { content: EditorClipboard; sources: GridSelectionItem[] } | null {
   const sources: GridSelectionItem[] = []
   const lines: string[] = []
+  const coachWeeks = weeks.map(coachScheduleForWeek)
   const days: ClipboardDay[] = [...items].sort((a, b) => absoluteDayIndex(a) - absoluteDayIndex(b)).flatMap(item => {
     const { wnum, dow, rowIds } = item
-    const week = weeks.find(w => w.num === wnum)
+    const week = coachWeeks.find(w => w.num === wnum)
     const day = week?.days.find(d => d.dow === dow)
     if (!week || !day) return []
     const candidates = rowIds ? orderRowsForDisplay(day.rows, tier).filter(row => rowIds.includes(row.id)) : day.rows

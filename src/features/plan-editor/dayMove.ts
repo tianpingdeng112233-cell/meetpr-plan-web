@@ -1,6 +1,6 @@
 import type { DayCol, Week } from './types'
 import { isRestDay } from './types'
-import { addDays, dowLabel, mdLabel } from './mapping'
+import { addDays, dowLabel, mdLabel, withEditedDays } from './mapping'
 import { S } from '../../i18n/strings'
 
 export const DAY_MOVE_STATUS_LOCKED_HINT = S.editor.completedPlanMoveLocked
@@ -51,10 +51,7 @@ export function moveDayInWeek(week: Week, fromDow: number, toDow: number): Week 
     releasedSortOrders: [],
   })
 
-  return {
-    ...week,
-    days: week.days.map((day) => (
-      day.dow === fromDow ? nextSource : day.dow === toDow ? nextTarget : day
-    )),
-  }
+  return withEditedDays(week, week.days.map((day) => (
+    day.dow === fromDow ? nextSource : day.dow === toDow ? nextTarget : day
+  )))
 }
