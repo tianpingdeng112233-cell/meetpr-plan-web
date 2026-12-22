@@ -297,51 +297,106 @@ exit 0
 - **Spec** 独立审查发现的三项问题为旧计费锁响应、隐藏封面的焦点和读屏名称。均补红测后修复，连同画线方向键提示已通过定向复审。未发现剩余卡 2 行为偏差。
 - **未验** 按本次要求未启动浏览器或监听端口。对照了参照图，停靠验证用了模拟几何尺寸。尚未实测真浏览器画面、全屏和自动播放、HEVC/MOV 解码、OSS 续签与跨域、真实文件合成、系统分享、Windows 下载落盘或线上账号。卡 1 的 Chrome 验收不覆盖卡 2。
 
-## 任务卡 3：放不了时说明原因并给指引
+## 任务卡 3：放不了时只写原因，给下载
 
-David 2026-12-22 原话：「请说明原因，并且给予指引，不要就留个转发在那」。取代卡 2「转发」一节里「浏览器放不了时」的文案与布局；直接转发原片、不经过合成、右上角不再出现第二个「转发」照旧。
+David 2026-12-22 先要求「请说明原因，并且给予指引，不要就留个转发在那」，看过带步骤的文案后改为：「就给原因就行了 让教练自己下载 简单一点」。以后一句为准。取代卡 2「转发」一节里「浏览器放不了时」那一条；正常播放时右上角的「转发」不变。
 
-### 先判断真实原因，不靠猜
+### 做成什么样
 
-进入放不了状态时，用已有依赖 `mediabunny` 的 `UrlSource` 从视频地址读视频轨编码（只读元数据，走 Range，不下载整片；动态 import，不进首屏包）。读取期间先显示标题，最多等 4 秒；关闭或切换视频要取消。链接过期按现有续签方法重取一次。
+放不了时（识别方式不变），播放器画面区域居中只有三样，自上而下：
 
-- 编码是 `hevc` → 原因 A。
-- 其他编码、没有视频轨、读不出来、超时 → 原因 B。
+1. `这个浏览器放不了这段视频`
+2. `学员发的是手机原片，格式多为 HEVC，这个浏览器解不了。`
+3. 「下载」按钮
 
-### 内容（播放器画面区域内，左对齐，数字序号，窄窗 361 宽内完整可见，内容超高时区域内滚动）
-
-标题：**这段视频在这个浏览器里放不了**
-
-原因 A：`学员手机录的是 HEVC（H.265）格式，这个浏览器解不了。视频没有坏。`
-原因 B：`这个浏览器认不出这段视频的格式，也可能是文件不完整。`
-
-小标题「现在想看」：
-
-1. 只在原因 A 显示，按浏览器给一条：
-   - Google Chrome：`打开 Chrome 的「设置 › 系统」，开启「使用图形加速功能（如果可用）」，再重启 Chrome`
-   - 其他浏览器（Edge、Firefox、Safari、360、QQ 等）：`用最新版 Chrome 打开这个页面`
-2. 两种原因都有：A 写 `还是放不了，就转发到微信，在手机上看`，B 写 `转发到微信，在手机上试试`。这一条下面紧跟「转发」按钮。
-
-小标题「以后不再遇到」（只在原因 A 显示）：
-   - 原片是 `video/quicktime` 或 `.mov`：`让学员在 iPhone 的「设置 › 相机 › 格式」里选「兼容性最佳」`
-   - 其他：`让学员在手机相机的视频设置里，把编码改成 H.264`
-   下面一个次要按钮「发给学员」：把下面这句放进当前学员的聊天输入框草稿并聚焦，不自动发送；草稿已有文字时另起一行追加，不覆盖；只读或不能聊天时不显示这个按钮。
-   - iPhone：`麻烦在 iPhone 的「设置 › 相机 › 格式」里选「兼容性最佳」，以后发来的视频我这边就能直接看了。`
-   - 其他：`麻烦在手机相机的视频设置里，把编码改成 H.264，以后发来的视频我这边就能直接看了。`
-
-原因 B 的「现在想看」再加一条：`还不行，就让学员重新发一次`。
-
-浏览器判断优先用 `navigator.userAgentData.brands` 里的 `Google Chrome`，没有时看 UA：含 `Chrome/` 且不含 `Edg/`、`OPR/`、`QQBrowser`、`360`、`MetaSr`、`LBBROWSER`、`Quark` 才算 Chrome。拿不准一律按「其他浏览器」。
-
-英文、繁体同步（繁体走 `npm run gen:zh-hant`）。iPhone 英文设置名为 Settings › Camera › Formats › Most Compatible；Chrome 英文项为 Use graphics acceleration when available。
-
-### 事实依据（已核对，不要改写成别的说法）
-
-- Windows 版 Chrome 107 起默认支持 HEVC，靠显卡解码，不用装扩展：<https://github.com/StaZhu/enable-chromium-hevc-hardware-decoding>
-- Edge 放 HEVC 要装微软商店的 HEVC 扩展，所以指引统一给 Chrome：<https://learn.microsoft.com/en-us/troubleshoot/microsoft-edge/development/video-playback-issues>
-- iPhone「设置 › 相机 › 格式 › 兼容性最佳」之后录的是 H.264：<https://support.apple.com/zh-cn/116944>
-- 「使用图形加速功能（如果可用）」取自本机 Chrome 中文语言包。
+- 不做编码检测，不写步骤，不加别的按钮。右上角的「?」和「转发」在此状态下不显示。
+- 「下载」直接把原片存到电脑：先用现有消息续签拿新链接，取片后用 `forwardBrowser.download` 保存。不弹转发确认窗，不走系统分享，不合成字标。下载中显示进度百分比并禁用，失败变成「重试」。关闭或切换视频时取消。文件名沿用现在原片转发的规则：`<学员名>-<YYYY-MM-DD>.<mp4|mov>`。
+- 取片复用现有的 `fetchSource`（含 300 MB 上限和换链接重试），不另写一份。卡 2 给 `ForwardControl` 加的 `original` 模式如果因此没有别处使用，就删掉，让 `ForwardControl` 只管转发。
+- 三语齐全（繁体走 `npm run gen:zh-hant`），用不到的词条删掉。英文：`This browser can’t play this video` / `The athlete sent the original phone recording, usually HEVC, which this browser can’t decode.` / `Download`。
 
 ### 测试 seam、验收与交付
 
-沿用卡 2 的测试文件，先红后绿。覆盖：两种原因的判定（含超时与读取失败落到 B）；Chrome 与非 Chrome 的第 1 条；`.mov` 与 `.mp4` 的学员指引；「发给学员」写入草稿、追加不覆盖、不自动发送、只读不显示；关闭时取消读取；画面里只有一个「转发」。其余同卡 2：只跑相关文件、`--minWorkers=1 --maxWorkers=2`、不跑全量、不 commit。结果追加到文件末尾「卡 3 实装记录」。
+沿用卡 2 的测试文件，先红后绿。覆盖：两种放不了的识别都显示这三样且没有「转发」；下载取新链接、存原片、不合成、不调用系统分享、不弹确认窗；失败重试；关闭时取消；正常播放时仍是「转发」且没有「下载」。只跑相关文件、`--minWorkers=1 --maxWorkers=2`、不跑全量、不 commit。结果追加到文件末尾「卡 3 实装记录」。
+
+## 卡 3 实装记录
+
+2026-12-22，基线 `fix/chat-standalone-video` @ `4744e54`。保留开工时已有的任务卡修改，只在末尾追加记录。未 commit、push。
+
+- `VideoWorkbench.tsx` 和 `src/index.css` 沿用两种识别条件，放不了时居中显示标题、原因和下载按钮，隐藏帮助和转发。正常播放仍可转发。
+- `ForwardControl.tsx` 删除 `original` 模式。独立的 `ChatVideoDownload` 先取消息新链接，再复用 `fetchSource` 的 300 MB 限制与过期重试，用 `forwardBrowser.download` 保存原片。文件名保留清理后的学员名、本地发送日期和 MOV / MP4 扩展名。下载时禁用并显示百分比，失败可重试，关闭或切换时中止，迟到的结果不保存。
+- `strings-chat.ts` 按卡更新简中、英文，运行 `npm run gen:zh-hant` 生成 `strings-zh-hant.ts`。改动的测试为 `MessagesPage-ui.test.tsx` 和 `video-forward-ui.test.tsx`。
+
+### 先红后绿
+
+原始输出保存在本机临时目录 `/private/tmp/chat-card3.IgGS2f/`。首轮 `01-red.log` 摘录如下，同一筛选实装后 2 项通过（`01-green.log`）。
+
+```text
+- Expected
++ Received
+
+  Array [
+-   "这个浏览器放不了这段视频",
+-   "学员发的是手机原片，格式多为 HEVC，这个浏览器解不了。",
+-   "下载",
++   "这个浏览器放不了这段视频，转发到微信后可以看",
++   "?转发",
+  ]
+Tests  2 failed | 100 skipped (102)
+```
+
+下载测试初版误把播放器自身识别为确认窗，改为只查转发确认窗。实现下载前再次运行（`03-red.log`），续签次数和进度等断言失败。实现后同一筛选通过（`03-green.log`），包括不合成、不分享、不弹确认窗、失败重试、关闭和切换取消。
+
+```text
+→ expected "spy" to be called 2 times, but got 1 times
+→ expected undefined to be true // Object.is equality
+Tests  7 failed | 98 skipped (105)
+Tests  7 passed | 98 skipped (105)
+```
+
+最终验证见 `related.log`、`tsc.log`。
+
+```text
+npm test -- src/features/chat/MessagesPage-ui.test.tsx src/features/workspace/video-forward-ui.test.tsx src/features/workspace/VideoWorkbench-ui.test.tsx src/features/chat/EditorChat.test.tsx src/features/workspace/PlanWorkspace.test.tsx src/i18n/zh-hant-generated.test.ts --minWorkers=1 --maxWorkers=2
+Test Files  6 passed (6)
+Tests  344 passed (344)
+npx tsc --noEmit
+tsc exit 0
+git diff --check
+exit 0
+```
+
+未发现与卡 3 不一致之处。按要求未跑全量，未启动浏览器或监听端口。媒体事件、续签和保存使用模拟，未实测浏览器排版、真实原片解码、OSS 或下载落盘。
+
+## 任务卡 4：放不了时「下载」放右上角
+
+David 2026-12-22 原话：「这种情况右上角改成下载」。取代卡 3 的按钮位置，其余不变。
+
+- 放不了时，播放器画面右上角原来「转发」的位置换成「下载」：同一个容器、位置、尺寸和半透明胶囊样式（`.forward-controls` / `.forward-button`），图标换成向下箭头落到横线的下载图标，线条粗细与转发图标一致。进行中沿用转发按钮的圆环加百分比，失败显示「重试」。
+- 旁边的「?」是转发到微信的说明，此状态不显示。
+- 画面中间只留两行原因文字，不再有按钮。整个播放器里只有一个「下载」。
+- 取链接失败时中间的「重试」不变。正常播放时右上角仍是「?」和「转发」。
+- 下载行为、文件名、取消与卡 3 相同。
+
+先红后绿，改卡 3 自己新增的断言即可。只跑相关文件、`--minWorkers=1 --maxWorkers=2`、`npx tsc --noEmit`，不跑全量、不 commit。结果追加到文件末尾「卡 4 实装记录」，三五行。
+
+## 卡 4 实装记录
+
+- 无法解码时，右上角只显示「下载」，复用转发胶囊与进度圆环，失败显示「重试」。中央仅留两行原因，取链接失败和正常播放保持原样。
+- MessagesPage 定向测试先红后绿（4 失败 → 4 通过），覆盖按钮位置、唯一性、进度圆环和失败重试。
+- MessagesPage、VideoWorkbench、video-forward、EditorChat、PlanWorkspace 共 5 个相关测试文件，336 项通过（`--minWorkers=1 --maxWorkers=2`）。`npx tsc --noEmit` 退出 0。未启动浏览器，未实测排版。
+
+## 收货（卡 2–4，真实 Chrome + 本机后端）
+
+有显卡解码与无显卡解码各跑一遍，全部通过，页面无脚本报错。学员号上 5 条聊天视频：竖屏、横屏、62 MB HEVC 原片、只有声音能解的 MPEG-4、HEVC 4:4:4。
+
+| 场景 | 结果 |
+| --- | --- |
+| 点封面打开反馈模式同一个竖窗，标题「聊天视频 · 12/22 16:01」，序号与左右切换 | 通过 |
+| 和训练组视频互相让位，打开聊天视频时退出回复状态 | 通过 |
+| 播放期间只请求聊天消息接口，没有打点、已看、反馈、RPE 请求 | 通过 |
+| 转发普通视频 | 成片 720×1280 H.264，只带字标，`苏晴-2026-12-22.mp4` |
+| 画线 | 进聊天输入框，发送后是一条聊天图片，没有打点请求 |
+| 放不了 | 中间两行原因，右上角「下载」与「转发」同位置同尺寸（83×40），没有「转发」和「?」 |
+| 放不了时下载 | 存下原片，大小一致，`苏晴-2026-12-22.mov`，不弹确认窗 |
+
+全量 155 个文件 2475 项通过，`npx tsc --noEmit` 通过。未验：Windows 实机、线上真实教练账号、OSS 对 HEVC `.mov` 出封面。

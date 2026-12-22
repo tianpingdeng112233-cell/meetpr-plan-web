@@ -1001,6 +1001,21 @@ describe('MessagesPage', () => {
       expect(player()?.src).toBe(fresh)
     })
 
+    function expectDownloadNotice() {
+      const notice = dialog()!.querySelector('[role="alert"]')!
+      expect([...notice.children].map(child => child.textContent)).toEqual([
+        '这个浏览器放不了这段视频',
+        '学员发的是手机原片，格式多为 HEVC，这个浏览器解不了。',
+      ])
+      expect(notice.querySelector('button')).toBeNull()
+      const downloads = [...dialog()!.querySelectorAll('button')].filter(button => button.textContent === '下载')
+      expect(downloads).toHaveLength(1)
+      expect(downloads[0].matches('.forward-controls > .forward-button')).toBe(true)
+      expect(downloads[0].querySelector('svg')).toBeTruthy()
+      expect(action('转发')).toBeUndefined()
+      expect(dialog()?.querySelector('.forward-help')).toBeNull()
+    }
+
     it('播放出错只续签一次并恢复进度，成功播放后可再次续签', async () => {
       await openClip()
       for (const [time, url] of [[12.5, 'https://new.example/next'], [24, fresh]] as const) {
@@ -1016,10 +1031,7 @@ describe('MessagesPage', () => {
       await mediaEvent('error')
       expect(chatApi.getMessages).toHaveBeenCalledTimes(4)
       expect(player()).toBeNull()
-      expect(dialog()?.textContent).toContain('这个浏览器放不了这段视频，转发到微信后可以看')
-      expect(action('下载')).toBeUndefined()
-      expect(dialog()?.querySelectorAll('.forward-button')).toHaveLength(1)
-      expect(dialog()?.querySelector('[role="alert"] .forward-button')?.textContent).toBe('转发')
+      expectDownloadNotice()
     })
 
     it('中途续签失败后手动重试，即使签回同一地址也能从原位置播放', async () => {
@@ -1036,14 +1048,13 @@ describe('MessagesPage', () => {
       expect(player()?.currentTime).toBe(8)
     })
 
-    it('只有声音没有画面时立即停止并提示转发', async () => {
+    it('只有声音没有画面时立即停止并提示下载', async () => {
       await openClip()
       expect(player()?.videoWidth).toBe(0)
       await mediaEvent('loadedmetadata')
       expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled()
       expect(player()).toBeNull()
-      expect(dialog()?.textContent).toContain('这个浏览器放不了这段视频，转发到微信后可以看')
-      expect(action('转发')).toBeDefined()
+      expectDownloadNotice()
       expect(chatApi.getMessages).toHaveBeenCalledTimes(2)
     })
 
@@ -1062,6 +1073,7 @@ describe('MessagesPage', () => {
       chatApi.getMessages.mockResolvedValueOnce(page(clip({ created_at })))
       await openClip()
       expect(dialog()?.querySelector('.forward-help')).toBeTruthy()
+      expect(action('下载')).toBeUndefined()
       chatApi.getMessages.mockResolvedValueOnce(page(clip({ video_url: 'https://fresh.test/forward' })))
         .mockResolvedValueOnce(page(clip({ video_url: 'https://fresh.test/retry' })))
       await act(async () => action('转发')!.click())
@@ -1075,7 +1087,7 @@ describe('MessagesPage', () => {
       expect(save.mock.calls[0][0]).toMatchObject({ name: '王晨曦-2026-07-22.mp4', type: 'video/mp4', size: output.size })
     })
 
-    it.each([['video/quicktime', 'mov'], ['video/mp4', 'mp4']])('解不了码时无需编码器，确认后直接转发 %s 原片', async (type, ext) => {
+    it.each([['video/quicktime', 'mov'], ['video/mp4', 'mp4']])('解不了码时无需编码器或确认，直接下载 %s 原片', async (type, ext) => {
       const source = new Blob(['clip'], { type })
       const fetchSource = vi.spyOn(forwardBrowser, 'fetchSource').mockResolvedValue(source)
       const compose = vi.spyOn(forwardBrowser, 'compose')
@@ -1084,15 +1096,55 @@ describe('MessagesPage', () => {
       await openClip()
       await mediaEvent('loadedmetadata')
       chatApi.getMessages.mockResolvedValueOnce(page(clip({ video_url: 'https://fresh.test/raw' })))
-      expect(action('转发')).toBeDefined()
-      await act(async () => action('转发')!.click())
-      expect(save).not.toHaveBeenCalled()
-      await act(async () => action('确认并转发')!.click())
+      const share = vi.spyOn(forwardBrowser, 'share').mockResolvedValue()
+      await act(async () => action('下载')!.click())
+      expect(document.querySelector('.forward-dialog')).toBeNull()
+      expect(share).not.toHaveBeenCalled()
       expect(chatApi.getMessages).toHaveBeenLastCalledWith('conversation', { mode: 'before', seq: 2, limit: 1 })
       expect(fetchSource.mock.calls[0][0]).toBe('https://fresh.test/raw')
       expect(compose).not.toHaveBeenCalled()
       expect(save).toHaveBeenCalledOnce()
       expect(save.mock.calls[0][0]).toMatchObject({ name: `王晨曦-2026-12-22.${ext}`, type, size: source.size })
+    })
+
+    it('下载失败后重试会重新续签并保存原片', async () => {
+      const fetchSource = vi.spyOn(forwardBrowser, 'fetchSource')
+        .mockRejectedValueOnce(Error('offline')).mockResolvedValueOnce(new Blob(['clip']))
+      const save = vi.spyOn(forwardBrowser, 'download').mockImplementation(() => {})
+      await openClip()
+      await mediaEvent('loadedmetadata')
+      await act(async () => action('下载')!.click())
+      expect(save).not.toHaveBeenCalled()
+      chatApi.getMessages.mockResolvedValueOnce(page(clip({ video_url: 'https://fresh.test/retry' })))
+      expect(action('重试')?.matches('.forward-controls > .forward-button.failed')).toBe(true)
+      await act(async () => action('重试')!.click())
+      expect(fetchSource.mock.calls[1][0]).toBe('https://fresh.test/retry')
+      expect(save).toHaveBeenCalledOnce()
+      expect(action('下载')?.disabled).toBe(false)
+    })
+
+    it.each(['关闭', '切换'])('%s时取消进行中的原片下载，迟到的结果不落盘', async mode => {
+      let finish!: (blob: Blob) => void
+      const fetchSource = vi.spyOn(forwardBrowser, 'fetchSource').mockImplementation((_url, _renew, _signal, progress) => {
+        progress(0.37)
+        return new Promise(resolve => { finish = resolve })
+      })
+      const save = vi.spyOn(forwardBrowser, 'download').mockImplementation(() => {})
+      const next = clip({ id: 'next', video_id: 'next', seq: 2, video_url: fresh })
+      chatApi.getMessages.mockResolvedValueOnce(page(clip(), next))
+      await openClip()
+      await mediaEvent('loadedmetadata')
+      await act(async () => action('下载')!.click())
+      expect(action('37%')?.disabled).toBe(true)
+      expect(action('37%')?.querySelector('.forward-ring')).toBeTruthy()
+      const signal = fetchSource.mock.calls[0][2]
+      expect(signal.aborted).toBe(false)
+      chatApi.getMessages.mockResolvedValueOnce(page(next))
+      const selector = mode === '关闭' ? 'header button' : '.video-switch-arrow.next'
+      await act(async () => dialog()!.querySelector<HTMLButtonElement>(selector)!.click())
+      expect(signal.aborted).toBe(true)
+      await act(async () => finish(new Blob(['late'])))
+      expect(save).not.toHaveBeenCalled()
     })
 
     it.each([true, false])('计费开关为 %s 时按开关处理 video_locked', async enforced => {

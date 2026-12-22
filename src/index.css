@@ -3565,7 +3565,11 @@ textarea {
 .chat-video-cover:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
 .chat-video-notice { display: grid; justify-items: center; gap: 16px; padding: 0 52px; text-align: center; }
-.chat-video-notice .forward-controls { position: static; }
+.chat-video-notice p { margin: 0; line-height: 1.5; }
+.chat-video-notice p:first-child { color: white; font-weight: 600; }
+.history-player .chat-video-notice button {
+  padding: 9px 18px; border: 1px solid #ffffff61; border-radius: 20px; background: transparent; color: white;
+}
 .chat-bubble.set-ref-bubble,
 .chat-bubble.mine.set-ref-bubble {
   max-width: min(470px, 94%);

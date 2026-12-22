@@ -2,7 +2,7 @@ import { captureCoach, type CoachTracker } from '../../analytics/coach'
 import { observeFeedback } from './coachOperation'
 import { useVideoStart } from './useVideoStart'
 import { isContentBlocked } from '../../api/errors'
-import { ForwardControl } from '../video-forward/ForwardControl'
+import { ChatVideoDownload, ForwardControl } from '../video-forward/ForwardControl'
 import type { ForwardDependencies } from '../video-forward/browser'
 import type { PreparedAnnotation } from '../chat/CommunicationComposer'
 import { createPortal } from 'react-dom'
@@ -1038,13 +1038,18 @@ export function VideoWorkbench({
                   ) : renewChatUrl && (unsupported || playbackError) ? (
                     <div className="chat-video-notice" role="alert">
                       <p>{unsupported ? S.chat.videoUnsupported : playbackError}</p>
-                      {unsupported
-                        ? <ForwardControl video={active} url="" student={embedded.studentName ?? ''} hidden={false}
-                            deps={forwardDeps} renewChatUrl={renewChatUrl} original />
-                        : <button type="button" onClick={() => void loadChatVideo(resumeAt.current)}>{S.common.retry}</button>}
+                      {unsupported ? (
+                        <p>{S.chat.videoUnsupportedReason}</p>
+                      ) : (
+                        <button type="button" onClick={() => void loadChatVideo(resumeAt.current)}>{S.common.retry}</button>
+                      )}
                     </div>
                   ) : (
                     <div className="video-loading">{playbackError || S.video.gettingLink}</div>
+                  )}
+                  {unsupported && renewChatUrl && (
+                    <ChatVideoDownload key={active.id} student={embedded.studentName ?? ''} createdAt={active.created_at}
+                      renewChatUrl={renewChatUrl} deps={forwardDeps} />
                   )}
                   {!unsupported && !active.video_locked && <ForwardControl
                     key={JSON.stringify([studentId, active.id, active.exercise_name, active.weight_kg, active.reps, active.rpe, embedded.studentName, active.created_at])}

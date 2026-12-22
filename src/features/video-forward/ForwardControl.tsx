@@ -53,6 +53,56 @@ function fileName(video: ForwardVideo, student: string) {
     .join('-').replace(/[/\\:*?"<>|]/g, '-') + '.mp4'
 }
 
+function chatFileName(student: string, createdAt: string, type: string) {
+  const mov = /^video\/(quicktime|mov)(;|$)/i.test(type)
+  return (student.replace(/[/\\:*?"<>|\u0000-\u001f]/g, '').trim() || S.chat.unnamedStudent)
+    + '-' + localDate(new Date(createdAt)) + (mov ? '.mov' : '.mp4')
+}
+
+function TransferProgress({ percent }: { percent: number }) {
+  return <><span className="forward-ring" style={{ background: `conic-gradient(white ${percent}%, #ffffff38 0)` }} />{percent}%</>
+}
+
+export function ChatVideoDownload({ student, createdAt, renewChatUrl, deps = forwardBrowser }: {
+  student: string; createdAt: string; renewChatUrl: () => Promise<string>; deps?: ForwardDependencies
+}) {
+  const [state, setState] = useState<'idle' | 'failed' | number>('idle')
+  const job = useRef<AbortController>()
+  useLayoutEffect(() => () => job.current?.abort(), [])
+
+  async function download() {
+    if (job.current) return
+    job.current = new AbortController()
+    const { signal } = job.current
+    setState(0)
+    try {
+      const url = await renewChatUrl()
+      signal.throwIfAborted()
+      const blob = await deps.fetchSource(url, renewChatUrl, signal, fraction => {
+        if (!signal.aborted) setState(Math.round(100 * fraction))
+      })
+      signal.throwIfAborted()
+      deps.download(new File([blob], chatFileName(student, createdAt, blob.type), { type: blob.type }))
+      setState('idle')
+    } catch {
+      if (!signal.aborted) setState('failed')
+    } finally {
+      job.current = undefined
+    }
+  }
+
+  const busy = typeof state === 'number'
+  return <div className="forward-controls">
+    <button type="button" className={'forward-button ' + (busy ? 'busy' : state)}
+      aria-live="polite" disabled={busy} onClick={download}>
+      {busy ? <TransferProgress percent={state} /> : <>
+        <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M8 2v8m-3.5-3.5L8 10l3.5-3.5M2.5 13.5h11" />
+        </svg>{state === 'failed' ? S.common.retry : S.chat.download}</>}
+    </button>
+  </div>
+}
+
 function ConsentDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
   const title = useId()
   const description = useId()
@@ -84,9 +134,8 @@ function ConsentDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfir
 
 type WechatHint = { coachKey: string | null; phase: 'panel' | 'linger' | 'find' }
 
-export function ForwardControl({ video, url, student, hidden, deps = forwardBrowser, renewChatUrl, original = false }: {
+export function ForwardControl({ video, url, student, hidden, deps = forwardBrowser, renewChatUrl }: {
   renewChatUrl?: () => Promise<string>
-  original?: boolean
   video: ForwardVideo; url: string; student: string; hidden: boolean; deps?: ForwardDependencies
 }) {
   const [supported, setSupported] = useState(false)
@@ -98,7 +147,7 @@ export function ForwardControl({ video, url, student, hidden, deps = forwardBrow
   const job = useRef<AbortController>()
   const fetching = useRef<Promise<Blob> | null>(null)
   const cached = useRef<File | null>(null)
-  const fetchPercent = original ? 100 : 40
+  const fetchPercent = 40
   const fetchFraction = useRef(0)
   const busy = useRef(false)
   useEffect(() => {
@@ -119,9 +168,8 @@ export function ForwardControl({ video, url, student, hidden, deps = forwardBrow
   }, [])
   useEffect(() => {
     const { signal } = job.current!
-    if (original) return
     void probeForwardSupport().then(ok => { if (!signal.aborted) setSupported(ok) })
-  }, [original])
+  }, [])
 
   function source() {
     if (!fetching.current) {
@@ -159,16 +207,12 @@ export function ForwardControl({ video, url, student, hidden, deps = forwardBrow
         const blob = await source()
         signal.throwIfAborted()
         setPercent(fetchPercent)
-        const output = original ? blob : await deps.compose(blob, video, signal, fraction => {
-          if (!signal.aborted) setPercent(40 + Math.round(60 * fraction))
+        const output = await deps.compose(blob, video, signal, fraction => {
+          if (!signal.aborted) setPercent(fetchPercent + Math.round((100 - fetchPercent) * fraction))
         })
         signal.throwIfAborted()
-        const mov = original && /^video\/(quicktime|mov)(;|$)/i.test(blob.type)
-        const name = renewChatUrl
-          ? (student.replace(/[/\\:*?"<>|\u0000-\u001f]/g, '').trim() || S.chat.unnamedStudent)
-            + '-' + localDate(new Date(video.created_at)) + (mov ? '.mov' : '.mp4')
-          : fileName(video, student)
-        file = new File([output], name, { type: original ? blob.type : 'video/mp4' })
+        const name = renewChatUrl ? chatFileName(student, video.created_at, 'video/mp4') : fileName(video, student)
+        file = new File([output], name, { type: 'video/mp4' })
         cached.current = file
         fetching.current = null
       }
@@ -214,7 +258,7 @@ export function ForwardControl({ video, url, student, hidden, deps = forwardBrow
     setAsking(false)
     button.current?.focus()
   }, [])
-  if ((!original && (!url || !supported)) || hidden) return null
+  if (!url || !supported || hidden) return null
   const prefetch = () => { if (!cached.current && !busy.current) void source() }
   const dialogHost = document.fullscreenElement ?? button.current?.closest('.history-player')
   const downloaded = toast === 'downloaded'
@@ -231,7 +275,7 @@ export function ForwardControl({ video, url, student, hidden, deps = forwardBrow
           if (hasConsent()) void forward()
           else { prefetch(); setAsking(true) }
         }}>
-        {state === 'busy' ? <><span className="forward-ring" style={{ background: `conic-gradient(white ${percent}%, #ffffff38 0)` }} />{percent}%</> : <>
+        {state === 'busy' ? <TransferProgress percent={percent} /> : <>
           <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
             <path d="M9 2.5h4.5V7m0-4.5-6 6M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3" />
           </svg>{state === 'failed' ? S.common.retry : S.video.forward}</>}
