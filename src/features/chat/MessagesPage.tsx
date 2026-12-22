@@ -1,5 +1,6 @@
 import { useBlockedChatDraft } from './useBlockedChatDraft'
 import { RemovedContent } from './RemovedContent'
+import { StandaloneVideo } from './StandaloneVideo'
 import { ExerciseRefCard, parseExerciseRefMessage } from './exerciseRef'
 import type { ChatExerciseRefV1 } from '../../api/types'
 import {
@@ -976,7 +977,7 @@ function ChatBubble({ exerciseCard, videoCapsule, message, sentAt, mine, senderL
       <time>{sentAt}</time>
     </div>
     <div className={`chat-bubble${mine && !message.removed ? ' mine' : ''}${hasSetRef || exerciseCard ? ' set-ref-bubble' : ''}`}>
-      {message.removed ? <RemovedContent/> : exerciseCard || videoCapsule || renderMessageBody(message, onImageError, imageUnavailable, onPlayVideo, sentAt)}
+      {message.removed ? <RemovedContent/> : exerciseCard || videoCapsule || renderMessageBody(message, onImageError, imageUnavailable, onPlayVideo, sentAt, senderLabel)}
     </div>
     {/* No set-ref guard needed: a receipt only ever attaches to a message this
         coach sent, and §3 lets only the student send a set card (a coach who
@@ -1038,9 +1039,13 @@ export function renderMessageBody(
   imageUnavailable = false,
   onPlayVideo?: () => void,
   sentAt?: string,
+  studentName: string = S.chat.unnamedStudent,
 ) {
   switch (message.kind) {
     case 'text': {
+      if (message.video_id && message.set_ref == null && message.exercise_ref == null) {
+        return <StandaloneVideo message={message} studentName={studentName} />
+      }
       const parsed = parseSetRefMessage(message)
       return parsed
         ? <SetRefCard

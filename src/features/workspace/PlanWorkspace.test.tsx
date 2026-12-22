@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { acknowledge, answerPrompt, promptDialog, promptText } from '../../test/prompt'
 import * as planImports from '../../api/planImports'
 import * as importDialog from '../plan-editor/import/ImportPlanDialog'
@@ -2962,6 +2963,50 @@ describe('PlanWorkspace editor remount', () => {
     }
     else if (state === 'deleted') expect(host.querySelector('.block-cell.is-editing')).not.toBeNull()
     else expect(card.textContent).toContain('原动作已不在计划中')
+  })
+
+  it('独立视频大窗隔离编辑器快捷键，不进待看队列，Esc 只关大窗', async () => {
+    api.realEditor = true
+    api.getPlan.mockResolvedValue(plan('独立视频'))
+    api.listConversations.mockResolvedValue([chatConversation(0)])
+    api.getMessages.mockResolvedValue({
+      messages: [{ ...chatMessage, body: '[视频]', video_id: 'clip', video_url: 'https://example.test/clip' }],
+      meta: { other_last_read: null, has_more: false },
+    })
+    await act(async () => { root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle() })
+    await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="展开侧栏"]')?.click(); await settle() })
+    openBlockDay(host)
+    const weight = () => host.querySelector<HTMLInputElement>('[data-c="weight"] input')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(weight(), '125')
+      weight().dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const cover = host.querySelector<HTMLButtonElement>('.editor-communication [aria-label="播放视频"]')!
+    const style = document.createElement('style')
+    style.textContent = readFileSync('src/features/plan-editor/components/block-history.css', 'utf8')
+      + readFileSync('src/index.css', 'utf8')
+    host.append(style)
+    const css = getComputedStyle(cover)
+    expect([css.width, css.height, css.borderRadius, css.backgroundColor, css.color])
+      .toEqual(['132px', '176px', '8px', 'rgb(17, 24, 39)', 'rgb(255, 255, 255)'])
+    await act(async () => { cover.click(); await settle() })
+    const modal = document.querySelector<HTMLDialogElement>('dialog[open]')!
+    expect(modal.querySelector('video')?.src).toBe('https://example.test/clip')
+    expect(getComputedStyle(modal.querySelector('video')!).objectFit).toBe('contain')
+    const press = async (key: string, metaKey = false) => {
+      const event = new KeyboardEvent('keydown', { key, metaKey, bubbles: true, cancelable: true })
+      await act(async () => { modal.dispatchEvent(event); await settle() })
+      return event.defaultPrevented
+    }
+    for (const key of [' ', 'ArrowDown', 'ArrowRight']) expect(await press(key)).toBe(false)
+    for (const key of ['z', 's', 'k']) await press(key, true)
+    expect(host.querySelector('[aria-label="搜索命令"], [data-feedback-video], .history-player')).toBeNull()
+    expect(api.reconcilePlan).not.toHaveBeenCalled()
+    expect(api.markVideoViewed).not.toHaveBeenCalled()
+    await press('Escape')
+    expect(document.querySelector('dialog[open]')).toBeNull()
+    expect(document.activeElement).toBe(cover)
+    expect(weight().value).toBe('125')
   })
 
   it.each([true, false])('013 chat capsule plays its video only when owned by the current athlete: %s', async (owned) => {

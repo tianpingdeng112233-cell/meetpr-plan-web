@@ -360,6 +360,9 @@ export interface ChatMessage {
   image_expires_in: number | null
   exercise_ref?: unknown | null
   set_ref: unknown | null
+  video_id?: string | null
+  poster_url?: string | null
+  video_locked?: boolean
   video_url: string | null
   video_expires_in: number | null
   client_id: string

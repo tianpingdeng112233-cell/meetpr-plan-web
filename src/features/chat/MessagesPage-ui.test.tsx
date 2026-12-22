@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiException } from '../../api/client'
 import type { AuthUser, ChatConversation, ChatMessage, ChatReadState } from '../../api/types'
 import { installLocalStorageMock } from '../../test/localStorageMock'
+import { forwardBrowser } from '../video-forward/browser'
+import { VipContext } from '../vip/context'
+import { vipGateEvent } from '../../api/vipGate'
 
 const chatApi = vi.hoisted(() => ({
   getMessages: vi.fn(),
@@ -65,6 +68,11 @@ const setCardMessage = (overrides: Partial<ChatMessage> = {}) => message({
   body: setRefFirstLine(setRef),
   ...overrides,
 })
+const clip = (overrides: Partial<ChatMessage> = {}) => message({
+  body: '[视频]', video_id: 'clip-1', exercise_ref: null, poster_url: 'https://old.example/poster.jpg',
+  video_url: 'https://old.example/clip.mp4', ...overrides,
+})
+const page = (...messages: ChatMessage[]) => ({ messages, meta: { other_last_read: null, has_more: false } })
 
 function Harness({
   visible = true, timeline,
@@ -887,6 +895,246 @@ describe('MessagesPage', () => {
     await act(async () => { open.click(); await settle() })
     expect(chatApi.openConversation).toHaveBeenCalledWith('student')
     expect(chatApi.getMessages).toHaveBeenCalledWith('conversation', { mode: 'latest', limit: 50 })
+  })
+
+  describe('独立视频', () => {
+    const cover = () => host.querySelector<HTMLButtonElement>('.chat-bubble button[aria-label="播放视频"]')!
+    const dialog = () => document.querySelector<HTMLDialogElement>('dialog[open]')
+    const player = () => dialog()?.querySelector('video')
+    const fresh = 'https://new.example/clip.mp4'
+    const openClip = async () => {
+      await act(async () => { root.render(<Harness />); await settle() })
+      await act(async () => { cover().click(); await settle() })
+    }
+    const mediaEvent = async (name: string) => {
+      await act(async () => { player()!.dispatchEvent(new Event(name)); await settle() })
+    }
+    const action = (text: string) => [...dialog()!.querySelectorAll('button')].find(button => button.textContent === text)
+
+    beforeEach(() => {
+      vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+      chatApi.getMessages.mockResolvedValue(page(clip({ video_url: fresh })))
+    })
+
+    it('播放按钮保留在无链接、无封面和坏封面消息上，名单仍显示原预览', async () => {
+      chatApi.getMessages.mockResolvedValue(page(clip({ video_url: null }), clip({ id: 'second', seq: 2, poster_url: null })))
+      const chat = conversation()
+      chat.last_message!.preview = '[视频]'
+      await act(async () => { root.render(<Harness initial={[chat]} />); await settle() })
+      expect(host.querySelector('.chat-row')?.textContent).toContain('[视频]')
+      expect(host.querySelector('.chat-thread')?.textContent).not.toContain('[视频]')
+      const buttons = host.querySelectorAll<HTMLButtonElement>('.chat-bubble button[aria-label="播放视频"]')
+      expect(buttons).toHaveLength(2)
+      const poster = buttons[0].querySelector('img')!
+      expect(poster.src).toBe('https://old.example/poster.jpg')
+      act(() => { poster.dispatchEvent(new Event('error')) })
+      for (const button of buttons) {
+        expect(button.querySelector('img')).toBeNull()
+        expect(button.textContent).toContain('▶')
+        expect(button.tabIndex).toBe(0)
+      }
+    })
+
+    it('每次打开都只播新取的链接，Esc、× 和遮罩关闭后焦点回封面', async () => {
+      chatApi.getMessages.mockResolvedValueOnce(page(clip()))
+      await act(async () => { root.render(<Harness />); await settle() })
+      for (const close of ['Escape', '×', 'backdrop']) {
+        let finish!: (value: unknown) => void
+        chatApi.getMessages.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+        await act(async () => { cover().click(); await settle() })
+        expect(chatApi.getMessages).toHaveBeenLastCalledWith('conversation', { mode: 'before', seq: 2, limit: 1 })
+        expect(dialog()?.textContent).toContain('正在获取播放链接…')
+        expect(player()).toBeNull()
+        await act(async () => { finish(page(clip({ video_url: fresh }))); await settle() })
+        expect(player()?.src).toBe(fresh)
+        expect(player()?.controls).toBe(true)
+        expect(player()?.autoplay).toBe(true)
+        act(() => {
+          if (close === 'Escape') window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+          else if (close === '×') dialog()!.querySelector<HTMLButtonElement>('[aria-label="关闭播放"]')!.click()
+          else dialog()!.click()
+        })
+        expect(dialog()).toBeNull()
+        expect(document.activeElement).toBe(cover())
+      }
+    })
+
+    it('打开时拒绝错误序号、空链接和网络错误，手动重试成功后播放', async () => {
+      chatApi.getMessages.mockResolvedValueOnce(page(clip()))
+        .mockResolvedValueOnce(page(clip({ seq: 2 })))
+        .mockResolvedValueOnce(page(clip({ video_url: null })))
+        .mockRejectedValueOnce(new Error('offline'))
+      await openClip()
+      for (let attempts = 0; attempts < 3; attempts++) {
+        expect(player()).toBeNull()
+        expect(dialog()?.textContent).toContain('视频加载失败')
+        await act(async () => { action('重试')!.click(); await settle() })
+      }
+      expect(player()?.src).toBe(fresh)
+    })
+
+    it('播放出错只续签一次并恢复进度，成功播放后可再次续签', async () => {
+      await openClip()
+      for (const [time, url] of [[12.5, 'https://new.example/next'], [24, fresh]] as const) {
+        player()!.currentTime = time
+        chatApi.getMessages.mockResolvedValueOnce(page(clip({ video_url: url })))
+        await mediaEvent('error')
+        expect(player()?.src).toBe(url)
+        Object.defineProperty(player()!, 'videoWidth', { value: 720 })
+        await mediaEvent('loadedmetadata')
+        expect(player()?.currentTime).toBe(time)
+        if (time === 12.5) await mediaEvent('playing')
+      }
+      await mediaEvent('error')
+      expect(chatApi.getMessages).toHaveBeenCalledTimes(4)
+      expect(player()).toBeNull()
+      expect(dialog()?.textContent).toContain('这个浏览器放不了这段视频，下载后可以看')
+      expect(action('下载')).toBeDefined()
+      const downloads = Array.from(dialog()!.querySelectorAll('button')).filter(button => button.textContent === '下载')
+      expect(downloads).toEqual([dialog()?.querySelector('[role="alert"] p + button')])
+    })
+
+    it('中途续签失败后手动重试，即使签回同一地址也能从原位置播放', async () => {
+      await openClip()
+      const original = player()!
+      original.currentTime = 8
+      chatApi.getMessages.mockRejectedValueOnce(new Error('offline'))
+      await mediaEvent('error')
+      expect(dialog()?.textContent).toContain('视频加载失败')
+      await act(async () => { action('重试')!.click(); await settle() })
+      expect(player()?.src).toBe(fresh)
+      Object.defineProperty(player()!, 'videoWidth', { value: 1280 })
+      await mediaEvent('loadedmetadata')
+      expect(player()?.currentTime).toBe(8)
+    })
+
+    it('只有声音没有画面时立即停止并提示下载', async () => {
+      await openClip()
+      expect(player()?.videoWidth).toBe(0)
+      await mediaEvent('loadedmetadata')
+      expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled()
+      expect(player()).toBeNull()
+      expect(dialog()?.textContent).toContain('这个浏览器放不了这段视频，下载后可以看')
+      expect(action('下载')).toBeDefined()
+      expect(chatApi.getMessages).toHaveBeenCalledTimes(2)
+    })
+
+    it.each([['video/quicktime', 'mov'], ['video/mp4', 'mp4']])('重新取链接下载 %s 原片，使用学员名和消息的本地时间', async (type, extension) => {
+      const save = vi.spyOn(forwardBrowser, 'download').mockImplementation(() => {})
+      const fetchFile = vi.fn().mockResolvedValue({ ok: true, blob: async () => new Blob(['clip'], { type }) })
+      vi.stubGlobal('fetch', fetchFile)
+      const chat = conversation(0, { other_party: { id: 'student', display_name: '王/晨:曦*' } })
+      chatApi.getMessages.mockResolvedValueOnce(page(clip({ created_at: '2026-02-03T04:05:00' })))
+      await act(async () => { root.render(<Harness initial={[chat]} />); await settle() })
+      await act(async () => { cover().click(); await settle() })
+      if (extension === 'mov') await mediaEvent('loadedmetadata')
+      chatApi.getMessages.mockResolvedValueOnce(page(clip({ video_url: 'https://new.example/download' })))
+      expect(action('下载')).toBeDefined()
+      await act(async () => { action('下载')!.click(); await settle() })
+      expect(chatApi.getMessages).toHaveBeenCalledTimes(3)
+      expect(fetchFile).toHaveBeenCalledWith('https://new.example/download', { signal: expect.any(AbortSignal) })
+      expect(save).toHaveBeenCalledOnce()
+      expect(save.mock.calls[0][0]).toMatchObject({ name: `王晨曦-0203-0405.${extension}`, type, size: 4 })
+    })
+
+    it('下载中禁用，失败可重试，关闭时取消并丢弃迟到的文件', async () => {
+      const save = vi.spyOn(forwardBrowser, 'download').mockImplementation(() => {})
+      let finish!: (response: unknown) => void
+      const fetchFile = vi.fn().mockImplementation(() => new Promise(resolve => { finish = resolve }))
+      vi.stubGlobal('fetch', fetchFile)
+      await openClip()
+      await act(async () => { action('下载')!.click(); await settle() })
+      expect(action('下载中…')?.disabled).toBe(true)
+      await act(async () => { finish({ ok: false }); await settle() })
+      expect(dialog()?.textContent).toContain('下载失败，请重试')
+      await act(async () => { action('下载')!.click(); await settle() })
+      expect(fetchFile).toHaveBeenCalledTimes(2)
+      expect(dialog()?.textContent).not.toContain('下载失败')
+      act(() => dialog()!.click())
+      expect(fetchFile.mock.calls[1][1].signal.aborted).toBe(true)
+      await act(async () => { finish({ ok: true, blob: async () => new Blob(['late']) }); await settle() })
+      expect(save).not.toHaveBeenCalled()
+    })
+
+    it.each([true, false])('计费开关为 %s 时按开关处理 video_locked', async enforced => {
+      const gate = vi.fn()
+      window.addEventListener(vipGateEvent, gate)
+      try {
+        chatApi.getMessages.mockResolvedValueOnce(page(clip({ video_locked: true, video_url: null, poster_url: null })))
+        const vip = { enforced, state: null, open: vi.fn(), refresh: vi.fn(), paidVersion: 0, overviewVersion: 0 }
+        await act(async () => { root.render(<VipContext.Provider value={vip}><Harness /></VipContext.Provider>); await settle() })
+        const button = host.querySelector<HTMLButtonElement>('.chat-bubble button')!
+        await act(async () => { button.click(); await settle() })
+        if (enforced) {
+          expect(button.textContent).toContain('VIP')
+          expect(gate).toHaveBeenCalledWith(expect.objectContaining({ detail: { action: 'video' } }))
+          expect(dialog()).toBeNull()
+          expect(chatApi.getMessages).toHaveBeenCalledTimes(1)
+        } else {
+          expect(button.textContent).toContain('▶')
+          expect(gate).not.toHaveBeenCalled()
+          expect(player()?.src).toBe(fresh)
+        }
+      } finally {
+        window.removeEventListener(vipGateEvent, gate)
+      }
+    })
+
+    it('续签才发现计费锁时收起大窗，封面同步显示 VIP 并拦截再次播放', async () => {
+      const vip = { enforced: true, state: null, open: vi.fn(), refresh: vi.fn(), paidVersion: 0, overviewVersion: 0 }
+      chatApi.getMessages.mockResolvedValueOnce(page(clip()))
+        .mockResolvedValueOnce(page(clip({ video_locked: true, video_url: null })))
+      await act(async () => { root.render(<VipContext.Provider value={vip}><Harness /></VipContext.Provider>); await settle() })
+      const button = cover()
+      await act(async () => { button.click(); await settle() })
+      expect(dialog()).toBeNull()
+      expect(button.textContent).toContain('VIP')
+      await act(async () => { button.click(); await settle() })
+      expect(chatApi.getMessages).toHaveBeenCalledTimes(2)
+      expect(dialog()).toBeNull()
+    })
+
+    it.each([true, false])('切换会话（切换学员=%s）暂停原视频，迟到的下载链接不再请求文件', async switchStudent => {
+      const other = conversation(0, { id: 'second', other_party: { id: 'student-2', display_name: '乙' } })
+      const students = [conversation(0), other].map(chat => ({ ...chat.other_party, status: 'active' as const, evaluation: null }))
+      const fetchFile = vi.fn()
+      vi.stubGlobal('fetch', fetchFile)
+      await act(async () => {
+        root.render(<Harness initial={[conversation(0), other]} students={switchStudent ? students : undefined} />)
+        await settle()
+      })
+      await act(async () => { cover().click(); await settle() })
+      const video = player()!
+      let finish!: (response: unknown) => void
+      chatApi.getMessages.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+      await act(async () => { action('下载')!.click(); await settle() })
+      await act(async () => { host.querySelectorAll<HTMLButtonElement>('.chat-row')[1].click(); await settle() })
+      expect(host.firstElementChild?.getAttribute('data-selected-student')).toBe(switchStudent ? 'student-2' : 'student')
+      expect(dialog()).toBeNull()
+      expect(vi.mocked(video.pause).mock.contexts).toContain(video)
+      await act(async () => { finish(page(clip())); await settle() })
+      expect(fetchFile).not.toHaveBeenCalled()
+    })
+
+    it('组卡、动作留言、普通文字、图片、被移除的消息各自保留原显示', async () => {
+      chatApi.getMessages.mockResolvedValue(page(
+        setCardMessage({ video_id: 'set-video', video_url: fresh }),
+        message({ id: 'note', seq: 2, ...exerciseFixture }),
+        message({ id: 'text', seq: 3, body: '[视频]' }),
+        message({ id: 'photo', seq: 4, kind: 'image', image_url: 'https://example.test/photo.jpg' }),
+        clip({ id: 'removed', seq: 5, removed: true }),
+        clip({ id: 'unknown', seq: 6, exercise_ref: { v: 2 }, body: '新版动作留言' }),
+      ))
+      await act(async () => { root.render(<Harness />); await settle() })
+      const bubbles = host.querySelectorAll('.chat-bubble')
+      expect(bubbles[0].querySelector('.set-ref-play')).not.toBeNull()
+      expect(bubbles[1].querySelector('.exercise-ref-card')?.textContent).toContain('暂停卧推')
+      expect(bubbles[2].textContent).toBe('[视频]')
+      expect(bubbles[3].querySelector('img')?.src).toBe('https://example.test/photo.jpg')
+      expect(bubbles[4].textContent).toBe('该内容已被移除')
+      expect(bubbles[5].textContent).toBe('新版动作留言')
+      expect(cover()).toBeNull()
+    })
   })
 
   it('图片加载失败后用 before_seq=seq+1 单条续签并更新 URL', async () => {

@@ -23,6 +23,9 @@ export const zhChat = {
   chatImage: '聊天图片', imageUnavailable: '图片暂不可用', unsupportedMessage: '当前版本暂不支持的消息类型',
   studentNote: '学员留言', exerciseMissing: '原动作已不在计划中', setRefLogged: '学员记录的一组', setRefPlanned: '学员今天的计划', trainingShare: '训练分享', trainingPlan: '训练计划',
   setNumber: (n: number) => `第 ${n} 组`, playVideo: '播放视频',
+  videoUnsupported: '这个浏览器放不了这段视频，下载后可以看', download: '下载',
+  downloading: '下载中…', downloadFailed: '下载失败，请重试',
+  videoLocked: 'VIP · 视频已锁定',
 } as const
 
 export const enChat = {
@@ -45,4 +48,7 @@ export const enChat = {
   dayLabel: (month, day, weekday) => `${weekday}, ${month} ${day}`, chatImage: 'Chat image', imageUnavailable: 'Image unavailable',
   unsupportedMessage: 'This message type is not supported in the current version', studentNote: 'Athlete note', exerciseMissing: 'The original exercise is no longer in the plan', setRefLogged: 'A set logged by the athlete',
   setRefPlanned: "The athlete's plan for today", trainingShare: 'Training share', trainingPlan: 'Training plan', setNumber: (n) => `Set ${n}`, playVideo: 'Play video',
+  videoUnsupported: 'This browser can’t play this video. Download it to watch it.', download: 'Download',
+  downloading: 'Downloading…', downloadFailed: 'Download failed. Try again.',
+  videoLocked: 'VIP · Video locked',
 } satisfies Translations<typeof zhChat>
