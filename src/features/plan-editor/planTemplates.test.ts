@@ -151,3 +151,26 @@ it('058 carries top-set percentages and drops with RPE through editing and place
   lift.backoffs![1].intensity = strength('rir')
   expect(templateContent(weeks).weeks[0].days[0].exercises[0]).toMatchObject({ needs_review: true })
 })
+
+it('060 templates keep lifts, rekey internal references twice and flag omitted sources', () => {
+  const weeks = blockWeeks([[0],[0]])
+  const pct = {intensity:{mode:'pct' as const,value:'75',high:''}, intensityBoxes:[{val:'75',empty:false}]}
+  weeks[0].days[0].rows = [blockRow('sq',{...pct,rowKey:'a',pctLift:'squat'})]
+  weeks[1].days[0].rows = [blockRow('pause',{...pct,rowKey:'b',pctAnchor:'top_set',reference:{rowKey:'a',setNumber:1}})]
+  const saved = templateContent(weeks)
+  const first = saved.weeks[0].days[0].exercises[0]
+  expect(first.sets[0].pct_lift).toBe('squat')
+  expect(first.row_key).toBeTruthy()
+  expect(first.row_key).not.toBe('a')
+  expect(saved.weeks[1].days[0].exercises[0].sets[0].ref_row_key).toBe(first.row_key)
+  const placed = placeTemplate(saved, weeks, 1, {rowPrefix:'new'}).weeks
+  const source = placed[0].days[0].rows[0]
+  expect(source.rowKey).not.toBe(first.row_key)
+  expect(rowToDesired(placed[1].days[0].rows[0])?.sets[0].ref_row_key).toBe(source.rowKey)
+  const cropped = templateContent(weeks.slice(1))
+  const omitted = cropped.weeks[0].days[0].exercises[0]
+  expect(omitted.needs_review).toBe(true)
+  expect(omitted.sets[0].ref_row_key).toBeUndefined()
+  const isolated = placeTemplate(cropped, weeks, 1, {rowPrefix:'isolated'}).weeks[0].days[0].rows[0]
+  expect(isolated.reference).toBeNull()
+})

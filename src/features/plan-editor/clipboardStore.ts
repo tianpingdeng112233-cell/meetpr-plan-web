@@ -3,7 +3,7 @@ import type { DayCol, ExerciseRow } from './types'
 
 export interface ClipboardDay { offset: number; partial?: boolean; rows: ExerciseRow[]; dayType?: DayCol['dayType'] }
 
-export type EditorClipboard = { text: string } & (
+export type EditorClipboard = { text: string; scope?: string } & (
   | { kind: 'row' | 'day'; rows: ExerciseRow[]; dayType?: DayCol['dayType'] }
   | { kind: 'days'; days: ClipboardDay[] }
 )
@@ -43,7 +43,7 @@ function parseClipboard(raw: string | null): EditorClipboard | null {
     const content = value.content
     if (typeof content.text !== 'string') return null
     if ((content.kind === 'row' || content.kind === 'day') && isRows(content.rows)) {
-      return { kind: content.kind, text: content.text, rows: content.rows, ...(content.dayType === 'rest' || content.dayType === 'training' ? { dayType: content.dayType } : {}) }
+      return { ...(typeof content.scope === 'string' ? {scope: content.scope} : {}), kind: content.kind, text: content.text, rows: content.rows, ...(content.dayType === 'rest' || content.dayType === 'training' ? { dayType: content.dayType } : {}) }
     }
     if (content.kind === 'days' && Array.isArray(content.days)
       && content.days.every(day => isRecord(day) && Number.isInteger(day.offset)

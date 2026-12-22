@@ -402,7 +402,7 @@ export function mapExercise(ex: Omit<PlanExerciseResponse, 'sets' | 'plan_day_id
   if (sets.length === 0) {
     // notes-only accessory
     return {
-      id: ex.id, serverRowId: ex.id, serverSortOrder: ex.sort_order,
+      id: ex.id, ...(ex.row_key ? { rowKey: ex.row_key } : {}), serverRowId: ex.id, serverSortOrder: ex.sort_order,
       hasLogs: ex.has_logs ?? false, conflictMessage: null,
       ...(planTarget(ex.target) ? { planTarget: ex.target! } : {}), exerciseId: ex.exercise_id, name, ...(entry?.nameEn ? { nameEn: entry.nameEn } : {}), ku: !custom, custom, isMain: ex.is_main_lift,
       aux: true, reps: '—', mode: 'kg', intensity: null, weightMode: 'uniform', boxes: [], note: ex.notes ?? '',
@@ -419,7 +419,7 @@ export function mapExercise(ex: Omit<PlanExerciseResponse, 'sets' | 'plan_day_id
   }
   const [first, ...backoffs] = groups.map(mapSegment)
   return withOpaqueSets({
-    id: ex.id, serverRowId: ex.id, serverSortOrder: ex.sort_order,
+    id: ex.id, ...(ex.row_key ? { rowKey: ex.row_key } : {}), serverRowId: ex.id, serverSortOrder: ex.sort_order,
     hasLogs: ex.has_logs ?? false, conflictMessage: null,
     ...(planTarget(ex.target) ? { planTarget: ex.target! } : {}), exerciseId: ex.exercise_id, name, ...(entry?.nameEn ? { nameEn: entry.nameEn } : {}), ku: !custom, custom, isMain: ex.is_main_lift,
     aux: false, ...first, ...(backoffs.length ? { backoffs } : {}),
@@ -434,7 +434,7 @@ function segmentKind(set: OpaqueSetSpec) {
   const weight = bodyweight ? 'bodyweight' : set.top_set_drop_kg != null ? 'drop'
     : set.load_mode === 'free_weight' || set.load_mode === 'weight_range' ? set.load_mode
     : set.target_weight != null || (legacy && set.intensity_mode === 'weight') ? 'kg' : 'none'
-  return JSON.stringify([set.target_reps, set.target_reps_max, set.set_type === 'failed',
+  return JSON.stringify([set.ref_row_key ?? null, set.ref_set_number ?? null, set.pct_lift ?? null, set.target_reps, set.target_reps_max, set.set_type === 'failed',
     effort === 'pct' ? set.pct_anchor ?? 'one_rm' : effort === 'fixed_weight' ? null : effort, weight])
 }
 
@@ -477,6 +477,10 @@ function mapSegment(sets: OpaqueSetSpec[]): ExerciseSegment {
     ? `${baseReps}-${repsMax}`
     : hasAmrap ? `${baseReps}+` : String(baseReps)
   return {
+    ...(sets[0].ref_row_key && sets[0].ref_set_number ? {
+      reference: { rowKey: sets[0].ref_row_key, setNumber: sets[0].ref_set_number },
+    } : {}),
+    ...(sets[0].pct_lift ? { pctLift: sets[0].pct_lift } : {}),
     ...(drop ? { topSetDrop: true } : {}),
     reps,
     // `mode: rpe` is provenance only: reconcile keeps load_mode=null until an

@@ -1,6 +1,6 @@
 import { canonicalRange } from './ranges'
 import { STABLE_ZH } from '../../i18n/stable-zh'
-import type { IntensityModeWire, LoadModeWire, PctAnchorWire, SetType } from '../../api/types'
+import type { LiftFamily, SetReferenceFields, IntensityModeWire, LoadModeWire, PctAnchorWire, SetType } from '../../api/types'
 
 export type IntensityMode = 'kg' | 'rpe' | 'bodyweight'
 
@@ -32,7 +32,7 @@ export interface SetBox {
 }
 
 /** Lossless server-set provenance for fields the row grid cannot display. */
-export interface OpaqueSetSpec {
+export interface OpaqueSetSpec extends SetReferenceFields {
   set_number: number
   target_reps: number
   target_reps_max: number | null
@@ -72,6 +72,9 @@ export function snapshotOpaqueSets(sets: readonly OpaqueSetSpec[]): OpaqueSetSpe
     load_mode: set.load_mode,
     target_pct: set.target_pct,
     pct_anchor: set.pct_anchor,
+    ...(set.ref_row_key != null ? { ref_row_key: set.ref_row_key } : {}),
+    ...(set.ref_set_number != null ? { ref_set_number: set.ref_set_number } : {}),
+    ...(set.pct_lift != null ? { pct_lift: set.pct_lift } : {}),
     target_rpe: set.target_rpe,
     rir_target: set.rir_target,
     rpe_low: set.rpe_low,
@@ -90,6 +93,7 @@ export type ImportDoubt = 'new_exercise' | 'note_fallback' | 'inferred' | 'no_da
 
 /** One exercise line inside a day. */
 export interface ExerciseRow extends ExerciseSegment {
+  rowKey?: string
   importDoubts?: ImportDoubt[]
   id: string
   /** Persisted plan_exercise identity. UI-only/new/imported rows have no server identity yet. */
@@ -119,7 +123,12 @@ export interface ExerciseRow extends ExerciseSegment {
 }
 
 /** The first prescription lives on the row for compatibility with old drafts. */
+export interface SetReference { rowKey: string; setNumber: number }
+
 export interface ExerciseSegment {
+  // undefined preserves automatic legacy targets. null is an unfinished explicit choice.
+  reference?: SetReference | null
+  pctLift?: LiftFamily | null
   /** In this mode boxes hold deductions, never absolute weights. */
   topSetDrop?: boolean
   reps: string       // target reps, e.g. "5" / "8+" / "—"
@@ -161,16 +170,16 @@ export interface ExerciseSegment {
  * inherit optional effort or weight fields from the preceding prescription. */
 export function segmentRow(row: ExerciseRow, segment: ExerciseSegment): ExerciseRow {
   return {
-    id: row.id, exerciseId: row.exerciseId, name: row.name, ku: row.ku, custom: row.custom,
+    id: row.id, rowKey: row.rowKey, exerciseId: row.exerciseId, name: row.name, ku: row.ku, custom: row.custom,
     serverRowId: row.serverRowId, serverSortOrder: row.serverSortOrder, hasLogs: row.hasLogs,
     conflictMessage: null, isMain: row.isMain, aux: false, note: row.note, ...segment,
   }
 }
 
 export function prescriptionOf(row: ExerciseRow): ExerciseSegment {
-  const { reps, mode, legacyWeightSource, intensity, weightRange, mixedEfforts, pctAnchor,
+  const { reference, pctLift, reps, mode, legacyWeightSource, intensity, weightRange, mixedEfforts, pctAnchor,
     intensityMode, intensityBoxes, weightMode, weightModeSelected, autoLoadMode, bodyweightIntensity, boxes, topSetDrop } = row
-  return { reps, mode, legacyWeightSource, intensity, weightRange, mixedEfforts, pctAnchor,
+  return { reference, pctLift, reps, mode, legacyWeightSource, intensity, weightRange, mixedEfforts, pctAnchor,
     intensityMode, intensityBoxes, weightMode, weightModeSelected, autoLoadMode, bodyweightIntensity, boxes, topSetDrop }
 }
 
@@ -187,7 +196,7 @@ export function editSegment(row: ExerciseRow, index: number, update: (part: Exer
 // If the first prescription is independent, it already precedes every later
 // reference. Otherwise the first one itself needs an earlier matching exercise.
 export function missingTopSet(day: DayCol, row: ExerciseRow): boolean {
-  if (!row.exerciseId || !(row.topSetDrop || (row.intensity?.mode === 'pct' && row.pctAnchor === 'top_set'))) return false
+  if (row.reference !== undefined || !row.exerciseId || !(row.topSetDrop || (row.intensity?.mode === 'pct' && row.pctAnchor === 'top_set'))) return false
   for (const other of day.rows) {
     if (other.id === row.id) break
     if (other.exerciseId && (other.exerciseId === row.exerciseId
@@ -207,6 +216,7 @@ export function rowSetGridSignature(row: ExerciseSegment & Pick<ExerciseRow, 'ba
 
 export function canonicalSegment(row: ExerciseSegment) {
   return {
+    reference: row.reference, pctLift: row.pctLift,
     ...(row.topSetDrop ? { topSetDrop: true } : {}),
     reps: row.reps,
     mode: row.mode,

@@ -10,6 +10,7 @@ type ModeProps = { card: true; value: CardWeightOption; onChange: (mode: CardWei
   | { card?: false; value: DisplayWeightMode; onChange: (mode: DisplayWeightMode) => void }
 
 export function WeightModeSelect(props: ModeProps & {
+  disableDrop?: boolean
   disabled: boolean
   title?: string
   templateMode?: boolean
@@ -32,6 +33,7 @@ export function WeightModeSelect(props: ModeProps & {
     ...(props.card ? [{ value: 'top_set_drop' as const, label: S.editor.dropWeight }] : []),
     ...(freeWeightEnabled() ? [{ value: 'free_weight' as const, label: props.card ? S.editor.cardFreeWeight : S.editor.freeWeight, hint: S.editor.freeWeightHint }] : []),
   ]
+  const unavailable = (value: string) => value === 'top_set_drop' && !!props.disableDrop
   const options = props.templateMode
     ? allOptions.filter(o => o.value === 'none' || o.value === 'top_set_drop')
     : allOptions
@@ -67,14 +69,14 @@ export function WeightModeSelect(props: ModeProps & {
         if (['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); open() }
       }}
       onChange={event => choose(event.currentTarget.value as DisplayWeightMode | CardWeightOption)}>
-      {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+      {options.map(option => <option disabled={unavailable(option.value)} key={option.value} value={option.value}>{option.label}</option>)}
     </select>
     {position && createPortal(<div ref={popup} id={id} data-popover="" role="listbox" aria-label={S.editor.weightMode}
       style={{ position: 'fixed', ...position, zIndex: 1000, width: 240, padding: 4, background: 'var(--card-bg)', color: 'var(--txt)', border: '1px solid var(--bd)', borderRadius: 'var(--r-sm)', boxShadow: '0 4px 16px #0002' }}
       onClick={event => event.stopPropagation()}
       onKeyDown={event => {
         event.stopPropagation()
-        const buttons = [...popup.current!.querySelectorAll<HTMLButtonElement>('[role="option"]')]
+        const buttons = [...popup.current!.querySelectorAll<HTMLButtonElement>('[role="option"]:enabled')]
         const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
         if (event.key === 'Escape') { event.preventDefault(); close() }
         else if (event.key === 'Tab') setPosition(null)
@@ -85,8 +87,8 @@ export function WeightModeSelect(props: ModeProps & {
           buttons[next].focus()
         }
       }}>
-      {options.map(option => <button key={option.value} type="button" role="option" aria-selected={value === option.value}
-        style={{ display: 'block', width: '100%', padding: '7px 10px', border: 0, borderRadius: 'var(--r-sm)', textAlign: 'left', fontSize: 12, color: 'inherit', background: value === option.value ? 'var(--tint)' : 'transparent' }}
+      {options.map(option => <button disabled={unavailable(option.value)} key={option.value} type="button" role="option" aria-selected={value === option.value}
+        style={{ opacity: unavailable(option.value) ? .4 : 1, display: 'block', width: '100%', padding: '7px 10px', border: 0, borderRadius: 'var(--r-sm)', textAlign: 'left', fontSize: 12, color: 'inherit', background: value === option.value ? 'var(--tint)' : 'transparent' }}
         onClick={() => { choose(option.value); close() }}>
         {option.label}
         {option.hint && <small style={{ display: 'block', marginTop: 3, fontSize: 10, color: 'var(--mut)' }}>{option.hint}</small>}

@@ -22,6 +22,7 @@ function board() {
   weeks[2].days[0].rows.push(blockRow('replace', { isMain: false }), blockRow('tail', { isMain: false }))
   weeks[2].days[1].rows.push(blockRow('press'))
   weeks[2].days[2].rows.push(blockRow('fly'), blockRow('pull'))
+  for (const week of weeks) for (const day of week.days) for (const row of day.rows) row.rowKey = 'key-' + row.id
   return weeks
 }
 function render(weeks = board(), student = 'A') {
@@ -352,4 +353,21 @@ it('keeps position when cutting onto the original block and moves overlapping wh
   expect(saved[2].days.slice(0, 3).map(d => d.rows.map(r => r.name))).toEqual([
     [], ['w3-0-0', 'replace', 'tail'], ['w3-1-0', 'press'],
   ])
+})
+
+it('060 drops external references across students even with matching row keys, keeps lifts', async () => {
+  const source = board()
+  Object.assign(source[0].days[0].rows[1], {topSetDrop:true,reference:{rowKey:'key-w1-0-0',setNumber:1},
+    backoffs:[{mode:'kg',boxes:[{val:'',empty:true}],reps:'3',intensity:{mode:'pct',value:'80',high:''},pctLift:'squat'}]})
+  render(source)
+  click(brick('good morning'))
+  await key('c')
+  const save = render(board(),'B')
+  click(brick('tail'))
+  await key('v')
+  const saved = await save()
+  const copy = saved[2].days[0].rows.at(-1)!
+  expect(copy.rowKey).not.toBe('key-good morning')
+  expect(copy.reference).toBeNull()
+  expect(copy.backoffs?.[0].pctLift).toBe('squat')
 })

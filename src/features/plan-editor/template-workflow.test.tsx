@@ -103,20 +103,25 @@ it('opens empty days without changing them and uses the 041 card with template-o
   expect(host.querySelectorAll('.block-empty')).toHaveLength(6)
   const card = openBlockDay(host,1,2)
   const choices = card.querySelector<HTMLSelectElement>('[data-c=int] select')!
-  expect([...choices.options].map(o=>o.textContent)).toEqual(['不设强度','%1RM','RPE'])
-  expect(card.querySelector('[data-c=weight],textarea')).toBeNull()
+  expect([...choices.options].map(o=>o.textContent)).toEqual(['不设强度','%1RM','%参照组','RPE'])
+  expect(choices.querySelector('option[value=top_set]:disabled')).not.toBeNull()
+  expect(card.querySelector('[data-c=weight] option[value=top_set_drop]:disabled')).not.toBeNull()
+  expect(card.querySelector('[data-c=weight] option[value=fixed_weight],textarea')).toBeNull()
   expect(card.querySelector('.import-doubt-label')).not.toBeNull()
   await act(async () => { choices.value='one_rm'; choices.dispatchEvent(new Event('change',{bubbles:true})) })
   expect(card.querySelector('.import-doubt-label')).not.toBeNull()
   await act(async () => inputValue(card.querySelector<HTMLInputElement>('[data-guard-field=intensity]')!, '80'))
   expect(card.querySelector('.import-doubt-label')).toBeNull()
+  const lift = card.querySelector<HTMLSelectElement>('.lift-select')!
+  expect([...lift.options].map(o => o.textContent)).toEqual(['选主项','深蹲','卧推','硬拉'])
+  await act(async () => { lift.value='bench'; lift.dispatchEvent(new Event('change',{bubbles:true})) })
   const perSet = card.querySelector<HTMLButtonElement>('.intensity-mode-toggle')!
   await act(async () => perSet.click())
   expect(perSet.getAttribute('aria-pressed')).toBe('true')
   await act(async () => perSet.click())
   expect(perSet.getAttribute('aria-pressed')).toBe('false')
   await act(async () => button('完成').click())
-  expect(update.mock.calls[0][1].content.weeks[0].days[0].exercises[0]).toMatchObject({needs_review:false,sets:[{load_mode:'pct',target_pct:80}]})
+  expect(update.mock.calls[0][1].content.weeks[0].days[0].exercises[0]).toMatchObject({needs_review:false,sets:[{load_mode:'pct',target_pct:80,pct_lift:'bench'}]})
 })
 
 it('saves selected training days, opens the overview and restores a deleted template only once across tab changes', async () => {

@@ -1,7 +1,8 @@
 import type { CreatePlanSetBody, TemplateContent, TemplateExercise, TemplateSet } from '../../api/types'
 import { S } from '../../i18n/strings'
 import { blockDayDeletionLocked, isBlockTrainingDay } from './blockGridModel'
-import { prescriptionRows } from './types'
+import { copyTargets, mapRows, remapReferences, withRowKeys } from './references'
+import { editSegment, prescriptionRows } from './types'
 import { isValidDrop, isValidIntensityValue, isValidReps } from './inputGuard'
 import { activeImportDoubts } from './import/doubts'
 import { addDays, DOW_LABELS, mapExercise, planDayDowLabel, planDayDateLabel, resizeWeeksForCount, withEditedDays, type Catalog } from './mapping'
@@ -37,6 +38,9 @@ function templateSet(set: CreatePlanSetBody) {
   const drop = set.top_set_drop_kg
   const result: TemplateSet = {
     ...(supported && load === 'pct' && set.pct_anchor === 'top_set' ? { pct_anchor: 'top_set' } : {}),
+    ...(supported && load === 'pct' && set.pct_lift ? { pct_lift: set.pct_lift } : {}),
+    ...((drop != null || (supported && set.pct_anchor === 'top_set')) && set.ref_row_key && set.ref_set_number
+      ? { ref_row_key: set.ref_row_key, ref_set_number: set.ref_set_number } : {}),
     ...(drop != null ? { top_set_drop_kg: drop } : {}),
     set_number: set.set_number, target_reps: set.target_reps, target_reps_max: set.target_reps_max ?? null,
     set_type: set.set_type, load_mode: drop != null ? 'free_weight' : supported ? load : weightOnly,
@@ -53,8 +57,10 @@ function templateExercise(row: ExerciseRow, sort_order: number, preserveReview: 
   )) throw new Error(S.block.templateIncomplete)
   const sets = desired.sets.map(templateSet)
   return {
+    ...(row.rowKey ? { row_key: row.rowKey } : {}),
     exercise_id: desired.exercise_id, sort_order, is_main_lift: row.isMain, ...(row.planTarget ? {target: row.planTarget} : {}),
-    needs_review: sets.some(s => s.needsReview) || (preserveReview && activeImportDoubts(row.importDoubts).length > 0),
+    needs_review: prescriptionRows(row).some(part => part.reference === null || part.pctLift === null)
+      || sets.some(s => s.needsReview) || (preserveReview && activeImportDoubts(row.importDoubts).length > 0),
     sets: sets.map(s => s.result),
   }
 }
@@ -65,8 +71,17 @@ export function hasTemplateExercises(day: DayCol) {
 
 export function templateContent(weeks: Week[], start?: string | null, preserveReview = false): TemplateContent {
   const first = startWeekday(start)
+  const rows = weeks.flatMap(w => w.days.filter(hasTemplateExercises).flatMap(d => d.rows))
+  const keys = new Set(rows.map(r => r.rowKey))
+  // Templates without links keep their original compact wire format.
+  const linked = rows.some(row => prescriptionRows(row).some(part => part.reference !== undefined || part.pctLift === null))
+  const copy = copyTargets(rows)
+  const prepare = (row: ExerciseRow) => {
+    if (!linked) return { ...row, rowKey: undefined }
+    return preserveReview ? remapReferences(row, key => keys.has(key) ? key : null) : copy(row)
+  }
   return { weeks: weeks.map(week => ({ days: week.days.filter(hasTemplateExercises).map(day => ({
-    day_of_week: (first + day.dow) % 7 + 1, exercises: day.rows.map((row,i) => templateExercise(row,i,preserveReview)),
+    day_of_week: (first + day.dow) % 7 + 1, exercises: day.rows.map((row,i) => templateExercise(prepare(row),i,preserveReview)),
   })).sort((a,b) => a.day_of_week - b.day_of_week) })) }
 }
 
@@ -90,12 +105,21 @@ export function templatePlacement(weeks: Week[], count: number, start: number, h
 }
 
 function copyExercise(ex: TemplateExercise, id: string, catalog: Pick<Catalog, 'get'>, blankMode: 'free_weight' | null): ExerciseRow {
-  const row = mapExercise({ ...ex, id, target: ex.target ?? null, notes: null,
+  let row = mapExercise({ ...ex, id, target: ex.target ?? null, notes: null,
     sets: ex.sets.map(set => ({ ...set, load_mode: set.load_mode ?? (ex.needs_review ? null : blankMode),
       top_set_drop_kg: set.top_set_drop_kg?.toString() ?? null,
       target_pct: set.target_pct?.toString() ?? null,
       target_rpe: set.target_rpe?.toString() ?? null, rest_seconds: null, coach_note: null })),
   }, catalog)
+  // Templates carry one review flag. A cropped link has no wire pair,
+  // so keep a keyed, flagged relative segment in the explicit picker state.
+  if (ex.row_key && ex.needs_review) {
+    for (const [i, part] of prescriptionRows(row).entries()) {
+      if ((part.topSetDrop || part.pctAnchor === 'top_set') && !part.reference) {
+        row = editSegment(row, i, current => ({ ...current, reference: null }))
+      }
+    }
+  }
   return { ...row, serverRowId: null, serverSortOrder: null, ...(ex.needs_review ? {importDoubts: ['inferred']} : {}) }
 }
 
@@ -108,6 +132,9 @@ export function placeTemplate(content: TemplateContent, weeks: Week[], start: nu
     const source = content.weeks[week.num - start]
     return source ? copyTemplateWeek(source, week, options.startDate ?? monday, options.rowPrefix, catalog, 'free_weight') : week
   })
+  const span = next.slice(start - 1, placement.end)
+  const copy = copyTargets(span.flatMap(w => w.days.flatMap(d => d.rows)))
+  next.splice(start - 1, span.length, ...mapRows(span, copy))
   return { ...placement, weeks: next }
 }
 
@@ -129,12 +156,12 @@ function copyTemplateWeek(source: TemplateContent['weeks'][number], week: Week, 
 }
 
 export function templateEditorWeeks(content: TemplateContent, catalog: Pick<Catalog, 'get'>) {
-  return resizeWeeksForCount([], content.weeks.length, monday).map((week, index) => {
+  return withRowKeys(resizeWeeksForCount([], content.weeks.length, monday).map((week, index) => {
     const copy = copyTemplateWeek(content.weeks[index], week, monday, 'template', catalog, null)
     return { ...copy, isCurrent: false, range: '',
       days: copy.days.map(day => ({...day, dowLabel: DOW_LABELS[day.dow], dateLabel: ''})),
     }
-  })
+  }))
 }
 
 export function editTemplateWeek(weeks: Week[], weekNumber: number, action: 'copy' | 'insert' | 'delete', prefix: string) {
@@ -143,8 +170,9 @@ export function editTemplateWeek(weeks: Week[], weekNumber: number, action: 'cop
   if (action === 'delete') next.splice(weekNumber - 1, 1)
   else {
     const source = weeks[weekNumber - 1]
+    const copy = copyTargets(source.days.flatMap(day => day.rows))
     const days = source.days.map(day => action === 'copy'
-      ? {...day, rows: day.rows.map((row,i) => ({...row, id: `${prefix}-${day.dow}-${i}`}))}
+      ? {...day, rows: day.rows.map((row,i) => ({...copy(row), id: `${prefix}-${day.dow}-${i}`}))}
       : {dow: day.dow, dowLabel: day.dowLabel, dateLabel: '', rest: true, rows: []})
     next.splice(weekNumber, 0, {...source, days})
   }
