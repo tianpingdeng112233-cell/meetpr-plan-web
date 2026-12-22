@@ -13,7 +13,8 @@ it('3 applies a trimmed label to the right day and its unreadable rows, leaving 
   const a = week(0, [0, 1, 3, null])
   const b = week(1, [0, null, 2], ' DAY4 周末 ')
   b.unreadable = [1, 2].map(day_index => ({ day_index, weekday: day_index === 1 ? 0 : null,
-    source_cells: [], reason: 'OTHER', detail: {} }))
+    source_cells: [], parsed: { name: null, sets: null, reps: null, note: '', family_guess: null,
+      flags: [], intensity_kind: null, intensity_values: [], weight_values: [] }, reason: 'OTHER', detail: {} }))
   const weeks = [a, b]
   const [q] = weekdayQuestions(weeks)
   expect(q.options).toEqual([5, 6, 4])

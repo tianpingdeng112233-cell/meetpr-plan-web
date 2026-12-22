@@ -190,3 +190,27 @@ it('anchors empty-week review controls to each week in both layouts and confirms
   await act(async () => host.querySelector<HTMLButtonElement>('[data-import-week="1"] button')!.click())
   expect(host.querySelector('[data-import-week]')).toBeNull()
 })
+
+it('059-16 restores left-blank rows with notes, counts each once and clears only the reviewed tag', async () => {
+  const weeks = blockWeeks([[0]], 2)
+  const [unbound, incomplete] = weeks[0].days[0].rows
+  Object.assign(unbound, { exerciseId: null, name: 'DAY2 · 没读到', note: 'DAY2 周三', importDoubts: ['left_blank'] })
+  Object.assign(incomplete, { reps: '', importDoubts: ['left_blank'] })
+  saveDraftMirror('blank-import', { weeks, weeksCount: 1, planStartDate: '2026-10-19' })
+  await render(blockWeeks([[]]), { currentPlanId: 'blank-import', planUpdatedAt: '2026-10-19T00:00:00Z' })
+  await click('恢复')
+  expect(host.textContent).toContain('2 处待核对')
+  await click('! 2 处待核对')
+  const tags = () => [...host.querySelectorAll('.import-row-review .import-doubt-label')].map(tag => tag.textContent)
+  expect(tags()).toEqual(['先空着', '先空着'])
+  const note = host.querySelector<HTMLTextAreaElement>(`[data-rowid="${unbound.id}"] [data-c=note] textarea`)!
+  expect(note.value).toBe('DAY2 周三')
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(note, 'checked')
+    note.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  expect(tags()).toEqual(['先空着'])
+  await click('确认')
+  expect(tags()).toEqual([])
+  expect(host.textContent).toContain('2 处待核对')
+})
