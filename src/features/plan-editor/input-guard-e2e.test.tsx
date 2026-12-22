@@ -9,7 +9,7 @@ import type { DayCol, ExerciseRow, Week } from './types'
 
 function row(partial: Partial<ExerciseRow>): ExerciseRow {
   return {
-    id: 'row', serverRowId: null, serverSortOrder: null, hasLogs: false, conflictMessage: null,
+    id: 'row', rowKey: 'source-key', serverRowId: null, serverSortOrder: null, hasLogs: false, conflictMessage: null,
     exerciseId: 'exercise', name: '深蹲', ku: true, custom: false, isMain: true,
     aux: false, reps: '5', mode: 'kg', intensity: null, weightMode: 'per_set',
     boxes: [{ val: '170', empty: false }], note: '',

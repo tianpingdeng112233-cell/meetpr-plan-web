@@ -50,6 +50,10 @@ function isIntensity(value: unknown): boolean {
 
 export function validPrescription(row: unknown): boolean {
   return isRecord(row)
+    && (row.rowKey === undefined || typeof row.rowKey === 'string')
+    && (row.reference == null || (isRecord(row.reference) && typeof row.reference.rowKey === 'string'
+      && Number.isInteger(row.reference.setNumber) && Number(row.reference.setNumber) > 0))
+    && (row.pctLift == null || row.pctLift === 'squat' || row.pctLift === 'bench' || row.pctLift === 'deadlift')
     && (row.topSetDrop === undefined || typeof row.topSetDrop === 'boolean')
     && typeof row.reps === 'string'
     && (row.mode === 'kg' || row.mode === 'rpe' || row.mode === 'bodyweight')
@@ -138,6 +142,8 @@ function canonicalWeek(week: Week, preserveEmptyDays: boolean) {
           isMain: row.isMain,
           aux: row.aux,
           ...(row.topSetDrop ? { topSetDrop: true } : {}),
+          reference: row.reference,
+          pctLift: row.pctLift,
           backoffs: row.backoffs?.map(canonicalSegment),
           reps: row.reps,
           mode: row.mode,

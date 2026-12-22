@@ -72,7 +72,7 @@ describe('pct anchor merged selector', () => {
 
     const intensityType = host.querySelector<HTMLSelectElement>('[aria-label="强度类型"]')!
     expect([...intensityType.options].map((option) => option.textContent)).toEqual([
-      '不设强度', '%1RM', '%e1RM', '%顶组', 'RPE', 'RIR', 'RPE 区间',
+      '不设强度', '%1RM', '%e1RM', '%参照组', 'RPE', 'RIR', 'RPE 区间',
     ])
     expect(intensityType.value).toBe('e1rm')
 
@@ -110,7 +110,7 @@ describe('pct anchor merged selector', () => {
 
     expect(host.querySelector('[aria-label="百分比锚点"]')).toBeNull()
     expect([...host.querySelectorAll<HTMLSelectElement>('[aria-label="强度类型"]:disabled')].map(select => select.selectedOptions[0].textContent))
-      .toEqual(['%1RM', '%e1RM', '%顶组'])
+      .toEqual(['%1RM', '%e1RM', '%参照组'])
   })
 
   it('shows a locked anchor in the disabled merged selector', () => {

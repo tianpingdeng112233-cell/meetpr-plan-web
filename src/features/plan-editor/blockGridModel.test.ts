@@ -324,7 +324,7 @@ it('reserves enough complete week columns including their 10px gutters', () => {
 })
 
 it.each([
-  [345, 1310, 888, 5],
+  [345, 1310, 944, 5],
   [480, 1310, 816, 4],
   [540, 1200, 766, 4],
 ])('sizes the by-day card from its left edge %i to the scrollport right edge %i', (left, right, width, columns) => {
@@ -338,7 +338,7 @@ describe('by-day card horizontal fit', () => {
   it('scrolls right past an extra earlier week so the card reaches full width', () => {
     // Chat rail collapsed: W9 and W10 both show left of the card, leaving only 766.
     expect(byDayCardFit({ ...view, viewportRight: 1636, cardLeft: 856, previousLeft: 514, scrollLeft: 2826 }))
-      .toEqual({ width: 888, scrollBy: 122 })
+      .toEqual({ width: 944, scrollBy: 178 })
   })
   it('keeps the previous week fully visible and narrows the card instead', () => {
     // Chat rail open: the previous week is 8px from the sticky label, so only 8px is gained.
@@ -361,6 +361,19 @@ describe('by-day card horizontal fit', () => {
       .toEqual({ width: 816, scrollBy: 50 })
   })
   it('uses the card itself as the anchor in the first week', () => {
-    expect(byDayCardFit({ ...view, viewportRight: 1636, cardLeft: 262, scrollLeft: 0 })).toEqual({ width: 888, scrollBy: 0 })
+    expect(byDayCardFit({ ...view, viewportRight: 1636, cardLeft: 262, scrollLeft: 0 })).toEqual({ width: 944, scrollBy: 0 })
   })
+})
+
+it('060 fill shifts last-week links and keeps the copied day linked to its own new rows', () => {
+  const weeks = fixture([[0],[0],[],[]])
+  weeks[0].days[0].rows = [{...row('sq'), rowKey:'a'}]
+  weeks[1].days[0].rows = [{...row('sq'), rowKey:'b', reference:{rowKey:'a',setNumber:1}},
+    {...row('pause'),rowKey:'c', reference:{rowKey:'b',setNumber:1}}]
+  const filled = fillBlockDays(weeks,{weekNumber:2,dx:0},4)
+  const [third,fourth] = filled.slice(2).map(w => w.days[0].rows)
+  expect(third[0].rowKey).not.toBe('b')
+  expect(third[0].reference?.rowKey).toBe('b')
+  expect(fourth[0].reference?.rowKey).toBe(third[0].rowKey)
+  expect(fourth[1].reference?.rowKey).toBe(fourth[0].rowKey)
 })

@@ -346,3 +346,20 @@ it('restores split targets across JSONB key reordering without hiding real edits
   recovered.weightRange.perSet[0].high = '197.5'
   expect(parseDraftMirror(restored, 'p')).toBeNull()
 })
+
+it('060 ignores identity hydration but recovers changes to a reference or lift', () => {
+  const value = content()
+  const item = value.weeks[0].days[0].rows[0]
+  const legacy = draftContentHash(value)
+  item.rowKey = 'key'
+  expect(draftContentHash(value)).toBe(legacy)
+  item.reference = {rowKey:'earlier',setNumber:2}
+  const referenced = draftContentHash(value)
+  expect(referenced).not.toBe(legacy)
+  item.reference = null
+  expect(draftContentHash(value)).not.toBe(legacy)
+  delete item.reference
+  item.pctLift = 'bench'
+  expect(draftContentHash(value)).not.toBe(legacy)
+  expect(parseDraftMirror(createDraftMirror('p',value))?.content.weeks[0].days[0].rows[0].pctLift).toBe('bench')
+})

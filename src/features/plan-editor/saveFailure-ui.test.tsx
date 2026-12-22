@@ -66,6 +66,24 @@ describe('PlanEditor save failure reasons', () => {
     return onSave
   }
 
+  it('060 surfaces the refresh instruction on 409 and preserves the edited draft for retry', async () => {
+    const save = vi.fn().mockRejectedValueOnce(new ApiException(409,'PLAN_TARGETS_REQUIRE_UPDATE'))
+      .mockImplementation(async (weeks:Week[]) => ({weeks,changedDays:1,degradedRows:0,skippedRows:0}))
+    await act(async () => root.render(<PlanEditor initialWeeks={weeks()} weeksCount={1}
+      studentName="学员" planName="计划" onSave={save}/>))
+    await act(async () => host.querySelector<HTMLElement>('[data-block-week="1"]')!.click())
+    const note = host.querySelector<HTMLTextAreaElement>('textarea')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(note,'keep me')
+      note.dispatchEvent(new Event('input',{bubbles:true}))
+    })
+    const submit = () => act(async () => { window.dispatchEvent(new KeyboardEvent('keydown',{key:'s',metaKey:true})) })
+    await submit()
+    expect(host.textContent).toContain('页面有新版本，请刷新后再改')
+    await submit()
+    expect(save.mock.lastCall![0][0].days[0].rows[0].note).toBe('keep me')
+  })
+
   it.each([
     ['zh', 'auto', '重试保存'],
     ['zh', 'manual', '重试保存'],

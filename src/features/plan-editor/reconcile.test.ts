@@ -1262,7 +1262,7 @@ describe('reconcilePlan — batch payload and errors', () => {
       upsert_days: [{
         week_number: 1, day_of_week: 1, sort_order: 0,
         exercises: [{
-          exercise_id: 'change-ex', is_main_lift: false, sort_order: 0, notes: null,
+          row_key: expect.stringMatching(/^[a-f0-9-]{36}$/), exercise_id: 'change-ex', is_main_lift: false, sort_order: 0, notes: null,
           sets: [{
             set_number: 1, target_reps: 5, target_reps_max: null, load_mode: null,
             target_pct: null, target_rpe: null, rir_target: null, rpe_low: null, rpe_high: null,
@@ -1775,4 +1775,54 @@ it('058 sends numeric drops in a single batch exercise and recognizes response-o
   }
   vi.mocked(plans.getPlan).mockResolvedValue(saved)
   expect((await reconcilePlan('p', first.weeks)).changedDays).toBe(0)
+})
+
+it('060 adopts a content match before recreating the day and rewrites its dependants', async () => {
+  const base = {...serverExercise('old','sq',0), row_key:'server-key'}
+  vi.mocked(plans.getPlan).mockResolvedValue(serverPlan([serverDay([base])]))
+  mockBatchEcho()
+  const source = boundRow('source',null,'sq','100',{rowKey:'local'})
+  const target = boundRow('target',null,'pause','',{rowKey:'mine',
+    intensity:{mode:'pct',value:'92',high:''}, pctAnchor:'top_set', reference:{rowKey:'local',setNumber:1}})
+  const result = await reconcilePlan('p',[weekWithMondayRows([source,target])])
+  const sent = vi.mocked(plans.batchDays).mock.lastCall![1].upsert_days[0].exercises
+  expect(sent).toMatchObject([{row_key:'server-key'}, {row_key:'mine',sets:[{ref_row_key:'server-key', ref_set_number:1}]}])
+  expect(result.weeks[0].days[0].rows[1].reference?.rowKey).toBe('server-key')
+  expect(target.reference?.rowKey).toBe('local')
+  vi.mocked(plans.getPlan).mockResolvedValue(serverPlan(serverDaysFromBatch(vi.mocked(plans.batchDays).mock.lastCall![1].upsert_days)))
+  expect((await reconcilePlan('p',result.weeks)).changedDays).toBe(0)
+})
+
+it('060 preserves the identity of otherwise identical lifts when their order changes', async () => {
+  vi.clearAllMocks()
+  const baseline = ['a','b'].map((key,i) => ({...serverExercise(key,'sumo',i), row_key:key}))
+  vi.mocked(plans.getPlan).mockResolvedValue(serverPlan([serverDay(baseline)]))
+  mockBatchEcho()
+  const rows = baseline.map(ex => boundRow(ex.id,ex.id,'sumo','100'))
+  const hydrated = await reconcilePlan('p',[weekWithMondayRows(rows)])
+  expect(hydrated.changedDays).toBe(0)
+  expect(plans.batchDays).not.toHaveBeenCalled()
+  const reversed = [...hydrated.weeks[0].days[0].rows].reverse()
+  await reconcilePlan('p',[weekWithMondayRows(reversed)])
+  expect(plans.batchDays).toHaveBeenCalledOnce()
+  expect(vi.mocked(plans.batchDays).mock.lastCall![1].upsert_days[0].exercises.map(row => row.row_key)).toEqual(['b','a'])
+})
+
+it('060 saves and rereads the middle sumo set as the source of the beltless deadlift', async () => {
+  vi.clearAllMocks()
+  vi.mocked(plans.getPlan).mockResolvedValue(serverPlan([]))
+  mockBatchEcho()
+  const relative = {intensity:{mode:'pct' as const,value:'92',high:''}, pctAnchor:'top_set' as const}
+  const rows = [
+    boundRow('first',null,'sumo','190',{rowKey:'one', reps:'2'}),
+    boundRow('second',null,'sumo','',{...relative,rowKey:'two', reference:{rowKey:'one',setNumber:1}}),
+    boundRow('last',null,'beltless','',{...relative,rowKey:'three',reps:'6',reference:{rowKey:'two',setNumber:1},
+      boxes:[{val:'',empty:true},{val:'',empty:true}]}),
+  ]
+  await reconcilePlan('p',[weekWithMondayRows(rows)])
+  const saved = await vi.mocked(plans.batchDays).mock.results[0].value
+  const reread = mapPlanToWeeks(saved, new Map())
+  expect(reread[0].days[0].rows[2].reference).toEqual({rowKey:'two',setNumber:1})
+  vi.mocked(plans.getPlan).mockResolvedValue(saved)
+  expect((await reconcilePlan('p',reread)).changedDays).toBe(0)
 })

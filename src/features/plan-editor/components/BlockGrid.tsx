@@ -1,9 +1,11 @@
+import { ReferenceContext, highlightReferences } from './ReferenceGrid'
+import { needsTarget, type RowLocations } from '../references'
 import { rowSetCount } from '../weeklySummary'
 import { shorthand } from '../prescriptionShorthand'
 import { activeImportDoubts } from '../import/doubts'
 import { actualShorthand, actualShorthandParts } from '../actualShorthand'
 import { actualWeightTone, filledSetPrescription, splitActualSets, type ActualSet, type StudentAddedExercise } from '../actuals'
-import { Fragment, memo, useMemo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, memo, useContext, useMemo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { blockFillTargets, projectBlockGrid, DAY_CARD_INSET, DAY_CARD_MAX_HEIGHT, DAY_CARD_WIDTH, byDayCardFit, isBlockOccupiedDay, dayCardLeft, blockEditColumns, buildBlockGrid, blockTargetDay, blockInsertDates, type DayProgress, type BlockLayout, type BlockAddress } from '../blockGridModel'
 import { missingTopSet, isRestDay, type DayCol, type ExerciseRow, type Week } from '../types'
 import { addDays, isoDate, recommendedDateForDay, DOW_LABELS, mdLabel } from '../mapping'
@@ -148,12 +150,26 @@ interface BrickProps {
   onDrag: (event: React.MouseEvent, weekNumber: number, day: DayCol, row: ExerciseRow) => void
 }
 
-const BlockBrick = memo(function BlockBrick({ row, weekNumber, day, actuals, readOnly, dragLocked,
+const BlockBrick = memo(function BlockBrick(props: BrickProps) {
+  const {row} = props
+  return row.reference !== undefined || row.pctLift === null
+    || row.backoffs?.some(s => s.reference !== undefined || s.pctLift === null)
+    ? <LinkedBrick {...props} /> : <BrickContent {...props} />
+})
+
+function LinkedBrick(props: BrickProps) {
+  const grid = useContext(ReferenceContext)
+  return <BrickContent {...props} locations={grid?.locations}/>
+}
+
+function BrickContent({ locations, row, weekNumber, day, actuals, readOnly, dragLocked,
   cut, target, selected, aux, sectionStart, highlighted, flashing, videoHighlighted, dragging, drop, video, videoCount,
-  pending, onOpenVideo, onSelectRow, onDrag }: BrickProps) {
+  pending, onOpenVideo, onSelectRow, onDrag }: BrickProps & {locations?: RowLocations}) {
   const name = fmt.exerciseName({ name: row.name, name_en: row.nameEn, custom: row.custom }) || S.common.unnamed
   const missingTop = missingTopSet(day, row)
-  const prescription = useMemo(() => shorthand(row), [row])
+  const missingTarget = locations && needsTarget(row, locations)
+  const keys = [row, ...row.backoffs ?? []].map(s => s.reference?.rowKey)
+  const prescription = useMemo(() => shorthand(row, locations), [row, locations])
   const actual = !!actuals?.length
   const recorded = useMemo(() => {
     if (!actuals?.length) return null
@@ -170,7 +186,7 @@ const BlockBrick = memo(function BlockBrick({ row, weekNumber, day, actuals, rea
   // On unlogged rows the overview toggle changes only the outer text color.
   // Reuse the prescription subtree, including its single interactive video badge.
   const labelAndSummary = useMemo(() => <>
-    <span>{missingTop && <b className="missing-top" title={S.editor.missingTopSet}>!</b>}{name}</span><div className="block-brick-summary">
+    <span>{(missingTop || missingTarget) && <b className="missing-top" title={missingTop ? S.editor.missingTopSet : undefined}>!</b>}{name}</span><div className="block-brick-summary">
       <code>{actual && recorded ? recorded.filled ? <FilledShorthand row={row} sets={actuals} />
         : <>{recorded.parts.setsAndEffort}{recorded.parts.weight != null && <> · <span className={recorded.weightOff ? 'actual-weight-off' : undefined}>{recorded.parts.weight}</span></>}</>
         : summary}</code>
@@ -178,9 +194,12 @@ const BlockBrick = memo(function BlockBrick({ row, weekNumber, day, actuals, rea
         {video && <VideoBadge first={video} total={videoCount} pending={pending} onOpen={onOpenVideo} />}
       </span>
     </div>
-  </>, [missingTop, name, actual, recorded, actuals, row, summary, video, videoCount, pending, onOpenVideo])
+  </>, [missingTop, missingTarget, name, actual, recorded, actuals, row, summary, video, videoCount, pending, onOpenVideo])
   return <div className={`block-brick${row.backoffs?.length && !actual ? ' multi-prescription' : ''}${highlighted ? ' exercise-note-highlight' : ''}${flashing ? ' exercise-note-flash' : ''}${dragging ? ' brick-dragging' : ''}${drop ? ` brick-drop-${drop}` : ''}${actual ? ' actual-display' : ''}${videoHighlighted ? ' video-highlight' : ''}${cut ? ' cut ants' : target ? ' paste-target' : selected ? ' row-sel' : ''}${aux ? ' aux' : ''}${sectionStart ? ' section-start' : ''}`}
     data-drag-disabled={readOnly || dragLocked} onMouseDown={event => onDrag(event, weekNumber, day, row)}
+    data-row-key={row.rowKey} data-missing-target={missingTarget || undefined}
+    onMouseEnter={event => highlightReferences(event.currentTarget, keys, true)}
+    onMouseLeave={event => highlightReferences(event.currentTarget, keys, false)}
     data-rowid={row.id} data-import-doubt={activeImportDoubts(row.importDoubts).length ? 'true' : undefined}
     data-locked={row.hasLogs} role="button" tabIndex={0} title={hint || `${name} ${summary}${row.hasLogs ? ' ✓' : ''}`} data-hint={hint || undefined}
     onDragStart={event => event.preventDefault()}
@@ -188,7 +207,7 @@ const BlockBrick = memo(function BlockBrick({ row, weekNumber, day, actuals, rea
     onClick={event => { event.stopPropagation(); onSelectRow(weekNumber, day, row.id, { toggle: event.metaKey || event.ctrlKey, range: event.shiftKey }) }}>
     {labelAndSummary}
   </div>
-})
+}
 
 type DayBrickProps = Pick<Props, 'readOnly' | 'actualsForRow' | 'rowTier' | 'videoGroups' | 'highlightedExerciseId' | 'flashingExerciseId' | 'onOpenVideo'> & {
   weekNumber: number

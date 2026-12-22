@@ -1,3 +1,4 @@
+import { ExerciseIndex } from './exerciseIndex'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -40,8 +41,8 @@ it('keeps English day-card options and per-set toggles compact', async () => {
   try {
     const card = await open(4)
     const labels = card.querySelectorAll('.set-controls :is(option,button)')
-    expect([...labels].some(el => el.textContent === 'Top set −kg')).toBe(true)
-    expect([...labels].filter(el => el.textContent !== 'Top set −kg' && (el.textContent ?? '').length > (el.tagName === 'OPTION' ? 9 : 6))
+    expect([...labels].some(el => el.textContent === 'Set −kg')).toBe(true)
+    expect([...labels].filter(el => el.textContent !== 'Set −kg' && (el.textContent ?? '').length > (el.tagName === 'OPTION' ? 9 : 6))
       .map(el => el.textContent)).toEqual([])
   } finally {
     setLocale(previousLocale)
@@ -255,7 +256,8 @@ it('058 clears percentage in both directions, validates per-set drops and keeps 
   const drops = () => card.querySelectorAll<HTMLInputElement>('[data-guard-field=weight]')
   change(weight, 'top_set_drop')
   expect(effort.value).toBe('')
-  expect(weight.selectedOptions[0].textContent).toBe('顶组 −kg')
+  await blockKey('Enter')
+  expect(weight.selectedOptions[0].textContent).toBe('参照组 −kg')
   change(drops()[0], '10')
   change(effort, 'rpe')
   change(card.querySelectorAll<HTMLInputElement>('[data-guard-field=intensity]')[1], '7')
@@ -269,7 +271,7 @@ it('058 clears percentage in both directions, validates per-set drops and keeps 
   change(drops()[2], '20')
   expect(host.textContent).not.toContain('处待核对')
   await blockKey('Escape')
-  expect(host.querySelector('.block-brick code')!.textContent).toBe('1×3 @8\n3×5 @7 顶组−10/15/20')
+  expect(host.querySelector('.block-brick code')!.textContent).toBe('1×3 @8\n3×5 @7 −10/15/20 第 1 组')
   const reopened = openBlockDay(host)
   const select = reopened.querySelectorAll<HTMLSelectElement>('[data-c=int] select')[1]
   change(select, 'e1rm')
@@ -394,4 +396,155 @@ it('058 retains a template review flag until a back-off with stripped RIR is fil
   change(backoff.querySelector<HTMLInputElement>('[data-guard-field=intensity]')!, '7')
   await act(async () => { await vi.advanceTimersByTimeAsync(900) })
   expect(update.mock.calls[1][1].content.weeks[0].days[0].exercises[0].needs_review).toBe(false)
+})
+
+it('060 disables empty choices, highlights the nearest row, navigates and returns focus after picking', async () => {
+  const weeks = blockWeeks([[0],[0]],3)
+  const [a,b,c] = weeks[1].days[0].rows
+  c.boxes = [{val:'',empty:true}]
+  const last = weeks[0].days[0].rows[2]
+  Object.assign(last, {exerciseId:c.exerciseId,hasLogs:true,serverRowId:'logged'})
+  Object.assign(b,{boxes:[...b.boxes,...b.boxes]})
+  api.logs.mockResolvedValue([{plan_exercise_id:'logged',set_index:0,weight_kg:'155.0',completed:true,reps:3}])
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={2} planStartDate="2026-10-19" studentId="test" studentName="A" planName="Block"/>))
+  const card = openBlockDay(host,2)
+  const rows = card.querySelectorAll('.exrow')
+  expect(rows[0].querySelector('option[value=top_set]:disabled')).toBeTruthy()
+  expect(rows[0].querySelector('option[value=top_set_drop]:disabled')).toBeTruthy()
+  change(rows[2].querySelector<HTMLSelectElement>('[data-c=int] select')!, 'top_set')
+  const button = () => rows[2].querySelector<HTMLButtonElement>('.set-reference')!
+  expect(button().textContent).toContain(b.name+' · 第 2 组')
+  expect(host.querySelector('.block-brick .pick-numbers button')?.textContent).toBe('155')
+  await blockKey('ArrowLeft')
+  expect(button().textContent).toContain('第 1 组')
+  await blockKey('ArrowUp')
+  expect(button().textContent).toContain(a.name)
+  await blockKey('ArrowUp')
+  expect(button().textContent).toContain('W1·D1')
+  await blockKey('ArrowDown')
+  await blockKey('Enter')
+  expect(button().textContent).toContain(a.name)
+  expect(document.activeElement).toBe(rows[2].querySelector('[data-guard-field=intensity]'))
+  act(() => button().click())
+  await blockKey('ArrowDown')
+  await blockKey('Escape')
+  expect(button().textContent).toContain(a.name)
+  act(() => button().click())
+  act(() => rows[1].querySelector<HTMLButtonElement>('.pick-numbers button')!.click())
+  expect(button().textContent).toContain(b.name+' · 第 1 组')
+  act(() => button().click())
+  act(() => rows[1].querySelector<HTMLElement>('.pick-hit')!.click())
+  expect(button().textContent).toContain(b.name+' · 第 2 组')
+  act(() => button().click())
+  act(() => document.body.click())
+  expect(host.querySelector('.pick-numbers')).toBeNull()
+  act(() => button().click())
+  act(() => host.querySelector<HTMLButtonElement>('.pick-previous .pick-numbers button')!.click())
+  expect(button().textContent).toContain('W1·D1')
+  act(() => button().click())
+  act(() => rows[1].querySelector<HTMLElement>('.pick-hit')!.click())
+  change(rows[2].querySelector<HTMLInputElement>('[data-guard-field=intensity]')!,'92')
+  await blockKey('Escape')
+  expect(host.querySelector('[data-rowid="'+c.id+'"] code')?.textContent).toContain('92% '+b.name+' 第 2 组')
+})
+
+it('060 legacy percentage is quiet, new lift choice follows the number and uses the overview', async () => {
+  const weeks = blockWeeks([[0]])
+  Object.assign(weeks[0].days[0].rows[0],{intensity:{mode:'pct',value:'75',high:''},pctAnchor:'one_rm'})
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="A" planName="Block"
+    exerciseStatsOverview={{exercises:[],last_trained_at:null,recent_4w:{trained_days:0,total_planned_days:0,completion_rate:0},one_rm:{squat:'200.00',bench:null,deadlift:'211'},
+      e1rm:{squat:{value:'206.0',computed_at:''},bench:null,deadlift:null}}}/>))
+  const card = openBlockDay(host)
+  expect(host.textContent).not.toContain('处待核对')
+  const lift = card.querySelector<HTMLSelectElement>('[aria-label="按哪个主项算"]')!
+  expect([...lift.options].map(o => o.textContent)).toEqual(['选主项','深蹲 · 1RM 200 · e1RM 206','卧推 · 1RM — · e1RM —','硬拉 · 1RM 211 · e1RM —'])
+  change(card.querySelector<HTMLSelectElement>('[data-c=int] select')!, 'e1rm')
+  expect(host.textContent).toContain('1 处待核对')
+  const input = card.querySelector<HTMLInputElement>('[data-guard-field=intensity]')!
+  act(() => { input.focus(); input.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true})) })
+  expect(document.activeElement).toBe(lift)
+  change(lift,'squat')
+  expect(host.textContent).not.toContain('处待核对')
+  await blockKey('Escape')
+  expect(host.querySelector('.block-brick code')?.textContent).toContain('75%深蹲e1RM')
+})
+
+it('060 keeps a reference on the same segment when earlier counts change, flags removed sets and supports undo', async () => {
+  const weeks = blockWeeks([[0]],2)
+  const [a,b] = weeks[0].days[0].rows
+  a.rowKey = 'base'
+  a.backoffs = [{mode:'kg',reps:'2',boxes:[...a.boxes,...a.boxes]}, {mode:'kg',reps:'5',boxes:[...a.boxes]}]
+  Object.assign(b, {rowKey:'dependent',topSetDrop:true,reference:{rowKey:'base',setNumber:3}})
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="A" planName="Block"/>))
+  const card = openBlockDay(host)
+  const counts = card.querySelectorAll<HTMLInputElement>('[data-c=sets] input')
+  const label = () => card.querySelector('.set-reference')?.textContent
+  change(counts[0],'2')
+  expect(label()).toContain('第 4 组')
+  change(counts[1],'1')
+  expect(label()).toBe('重选参照组')
+  expect(host.textContent).toContain('1 处待核对')
+  await blockKey('z',{metaKey:true})
+  expect(label()).toContain('第 4 组')
+  expect(host.textContent).not.toContain('处待核对')
+})
+
+it('060 starts multi-set back-offs, cancels outside, accepts a locked source, and permits publication after deletion', async () => {
+  const weeks = blockWeeks([[0]],3)
+  const [a,b,c] = weeks[0].days[0].rows
+  a.hasLogs = true
+  a.rowKey = 'locked'
+  b.rowKey = 'chosen'
+  b.boxes.push({...b.boxes[0]})
+  c.rowKey = 'third'
+  Object.assign(c,{intensity:{mode:'pct',value:'92',high:''},pctAnchor:'top_set',reference:{rowKey:b.rowKey,setNumber:1}})
+  const publish = vi.fn()
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="A" planName="Block"
+    onSave={async weeks => ({weeks,changedDays:1,skippedRows:0,degradedRows:0})} onPublish={publish}/>))
+  const card = openBlockDay(host)
+  const rows = card.querySelectorAll('.exrow')
+  act(() => rows[1].querySelector<HTMLButtonElement>('.add-backoff')!.click())
+  expect(rows[1].querySelector('.set-reference.live')?.textContent).toContain('第 2 组')
+  await blockKey('Enter')
+  act(() => rows[1].querySelector<HTMLButtonElement>('.rowdel')!.click())
+  const ref = rows[2].querySelector<HTMLButtonElement>('.set-reference')!
+  expect(ref.textContent).toContain('重选参照组')
+  expect(host.textContent).toContain('1 处待核对')
+  act(() => ref.click())
+  act(() => document.body.dispatchEvent(new MouseEvent('mousedown',{bubbles:true})))
+  expect(ref.textContent).toContain('重选参照组')
+  act(() => ref.click())
+  act(() => rows[0].querySelector<HTMLButtonElement>('.pick-numbers button')!.click())
+  expect(ref.textContent).toContain(a.name)
+  expect(host.textContent).not.toContain('处待核对')
+  await blockKey('z',{metaKey:true})
+  expect(host.textContent).toContain('1 处待核对')
+  await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === '发布给学员')!.click())
+  expect(publish).toHaveBeenCalledOnce()
+})
+
+it('060 warns on editing a legacy variation percentage, but competition lifts remain fixed', async () => {
+  const weeks = blockWeeks([[0]],3)
+  const [variation, competition, accessory] = weeks[0].days[0].rows
+  for (const row of [variation,competition,accessory]) {
+    row.intensity = {mode:'pct',value:'75',high:''}
+    row.pctAnchor = 'one_rm'
+  }
+  const index = new ExerciseIndex([variation,competition,accessory].map(row => ({
+    id:row.exerciseId!, name:row.name, name_en:null, main_lift_family:'squat',
+    is_competition_lift:row===competition, exercise_type:row===competition ? 'main_lift' : row===accessory ? 'accessory' : 'main_lift_variation',
+    muscle_groups:[],equipment:[],movement_pattern:[],competition_stance:null,created_by_coach_id:null,created_at:'',
+  })))
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="A" planName="Block" exerciseIndex={index}/>))
+  const card = openBlockDay(host)
+  const lifts = card.querySelectorAll<HTMLSelectElement>('.lift-select')
+  expect(lifts).toHaveLength(2)
+  expect(lifts[1].disabled).toBe(true)
+  expect(lifts[1].value).toBe('squat')
+  const values = card.querySelectorAll<HTMLInputElement>('[data-guard-field=intensity]')
+  change(values[1],'80')
+  change(values[2],'80')
+  expect(host.textContent).not.toContain('处待核对')
+  change(values[0],'80')
+  expect(host.textContent).toContain('1 处待核对')
 })

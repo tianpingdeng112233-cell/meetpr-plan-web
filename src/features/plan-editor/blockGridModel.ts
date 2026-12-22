@@ -1,3 +1,4 @@
+import { copyToWeeks, copyTargets } from './references'
 import { rowSetCount } from './weeklySummary'
 import type { ActualSet, StudentAddedExercise } from './actuals'
 import type { DayCol, ExerciseRow, Week } from './types'
@@ -42,7 +43,7 @@ export function blockDayProgress(
   return labels
 }
 
-export const DAY_CARD_WIDTH = 888
+export const DAY_CARD_WIDTH = 944
 export const DAY_CARD_MAX_HEIGHT = 700
 export const DAY_CARD_INSET = 14
 
@@ -220,16 +221,16 @@ export function blockTargetDay(grid: BlockGrid, address: BlockAddress, start?: s
 }
 
 let copySerial = 0
-export function cloneBlockRows(rows: readonly ExerciseRow[]): ExerciseRow[] {
+export function cloneBlockRows(rows: readonly ExerciseRow[], copy = copyTargets(rows)): ExerciseRow[] {
   return rows.map(row => ({
-    ...structuredClone(row), id: `block-${Date.now()}-${++copySerial}`,
+    ...structuredClone(copy(row)), id: `block-${Date.now()}-${++copySerial}`,
     serverRowId: null, serverSortOrder: null, hasLogs: false, conflictMessage: null,
   }))
 }
 
 /** Preserve logged slots and released sort orders, as required by mixed-day reconciliation. */
-export function replaceBlockDay(day: DayCol, source: readonly ExerciseRow[]): DayCol {
-  const copies = cloneBlockRows(source)
+export function replaceBlockDay(day: DayCol, source: readonly ExerciseRow[], copy = copyTargets(source)): DayCol {
+  const copies = cloneBlockRows(source, copy)
   let index = 0
   const released = new Set(day.releasedSortOrders ?? [])
   const rows = day.rows.flatMap(row => {
@@ -267,7 +268,8 @@ export function fillBlockDaysFromSource(weeks: Week[], sourceDay: DayCol, target
   const grid = buildBlockGrid(weeks, start, weekdays, extraWeekdays, showRestDays)
   return targets.reduce((result, target) => {
     const day = blockTargetDay(grid, target, start)
-    return day && (sourceDay.dayType !== 'rest' || !blockDayDeletionLocked(day)) ? writeDay(result, target.weekNumber, { ...replaceBlockDay(day, sourceDay.rows), dayType: sourceDay.dayType, rest: sourceDay.dayType === 'rest' || !isBlockTrainingDay(sourceDay) }) : result
+    const copy = copyToWeeks(sourceDay.rows, result, () => target.weekNumber)
+    return day && (sourceDay.dayType !== 'rest' || !blockDayDeletionLocked(day)) ? writeDay(result, target.weekNumber, { ...replaceBlockDay(day, sourceDay.rows, copy), dayType: sourceDay.dayType, rest: sourceDay.dayType === 'rest' || !isBlockTrainingDay(sourceDay) }) : result
   }, weeks)
 }
 
@@ -275,7 +277,7 @@ export function pasteBlockRows(weeks: Week[], target: BlockAddress, rows: Exerci
   tier: (row: ExerciseRow) => 'main' | 'aux' = row => row.isMain ? 'main' : 'aux'): Week[] {
   const day = blockTargetDay(buildBlockGrid(weeks, start), target, start)
   if (!day || !rows.length) return weeks
-  const inserted = cloneBlockRows(rows)
+  const inserted = cloneBlockRows(rows, copyToWeeks(rows, weeks, () => target.weekNumber))
   const ordered = (['main', 'aux'] as const).flatMap(section => [
     ...day.rows.filter(row => tier(row) === section), ...inserted.filter(row => tier(row) === section),
   ])

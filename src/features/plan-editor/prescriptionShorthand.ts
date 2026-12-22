@@ -1,5 +1,6 @@
 import { STABLE_ZH } from '../../i18n/stable-zh'
-import { S } from '../../i18n/strings'
+import { resolveReference, type RowLocations } from './references'
+import { fmt, S } from '../../i18n/strings'
 import { formatRange } from './ranges'
 import { rowWeightRange, displayedRowIntensity, rowIntensityBoxes, rowWeightBoxes } from './intensityModel'
 import { prescriptionRows, type ExerciseRow, type PctAnchor } from './types'
@@ -19,7 +20,10 @@ export function effortSummary(row: ExerciseRow): string {
   const values = rowIntensityBoxes(row).map(box => box.empty ? '—' : box.val)
   const value = (new Set(values).size === 1 ? values[0] : values.join('/')) || intensity?.value
   switch (intensity?.mode) {
-    case 'pct': return `${value}${percent(row.pctAnchor)}`
+    case 'pct':
+      if (row.reference !== undefined && row.pctAnchor === 'top_set') return value + '%'
+      if (row.pctLift) return value + '%' + S.common.liftFamily[row.pctLift] + (row.pctAnchor === 'e1rm' ? 'e1RM' : '1RM')
+      return `${value}${percent(row.pctAnchor)}`
     case 'rpe': return `@${value}`
     case 'rir': return `${value} RIR`
     case 'rpe_range': return '@' + formatRange(intensity)
@@ -27,8 +31,18 @@ export function effortSummary(row: ExerciseRow): string {
   }
 }
 
-export function shorthand(row: ExerciseRow): string {
-  return prescriptionRows(row).map(segmentShorthand).join('\n')
+export function shorthand(row: ExerciseRow, locations?: RowLocations, label?: (target:ExerciseRow) => string): string {
+  let offset = 0
+  return prescriptionRows(row).map(part => {
+    const target = locations && resolveReference(locations, row, offset, part.reference)
+    offset += part.boxes.length
+    const text = segmentShorthand(part)
+    if (!target || !part.reference) return text
+    const self = target.row.rowKey === row.rowKey
+    const name = self ? '' : label?.(target.row) ?? fmt.exerciseName({ name: target.row.name, name_en: target.row.nameEn, custom: target.row.custom })
+    const group = self || target.count > 1 ? S.editor.referenceNumber(part.reference.setNumber) : ''
+    return [text, name, group].filter(Boolean).join(' ')
+  }).join('\n')
 }
 
 function segmentShorthand(row: ExerciseRow): string {
@@ -50,7 +64,7 @@ function segmentShorthand(row: ExerciseRow): string {
   return [
     `${row.boxes.length || '—'}×${row.reps === STABLE_ZH.failureReps ? S.editor.failureReps : row.reps}`,
     load,
-    row.topSetDrop ? S.editor.dropShort + weight : weight ? `· ${weight}` : '',
+    row.topSetDrop ? (row.reference === undefined ? S.editor.dropShort : '−') + weight : weight ? `· ${weight}` : '',
   ]
     .filter(Boolean)
     .join(' ')

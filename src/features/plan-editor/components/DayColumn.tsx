@@ -1,6 +1,8 @@
+import { ReferenceContext, useReference } from './ReferenceGrid'
+import { needsTarget } from '../references'
 import { planOverlapMessage } from '../planOverlap'
 import { activeImportDoubts } from '../import/doubts'
-import { Fragment, memo, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, memo, useContext, useLayoutEffect, useRef, useState } from 'react'
 import { useEditorEventRef } from '../useEditorEvent'
 import type { StudentVideo } from '../../../api/types'
 import { VideoBadge } from './VideoMarker'
@@ -775,6 +777,10 @@ const EditorExerciseRow = memo(function EditorExerciseRow({
   const [choices, setChoices] = useState<EmptyWeightChoice[]>([])
   const locked = readOnly || row.hasLogs
   const parts = blockView ? prescriptionRows(row) : [row]
+  const grid = useContext(ReferenceContext)
+  const missingTarget = grid && needsTarget(row, grid.locations)
+  const addPicker = useReference({...row, reference:undefined}, parts.length,
+    update => edit(current => editSegment(current, parts.length, update)))
   const opaque = hasOpaqueSetSettings(row)
   const sourceSets = row.opaqueSets
   let nextSet = 0
@@ -791,6 +797,7 @@ const EditorExerciseRow = memo(function EditorExerciseRow({
   return (
     <div
           data-rowid={row.id} data-import-doubt={activeImportDoubts(row.importDoubts).length ? "true" : undefined}
+      data-row-key={row.rowKey} data-missing-target={missingTarget || undefined}
       data-missing-top={missingTop || undefined}
       data-alert-set-index={highlightedSetIndex}
       data-card-locked={blockView && (readOnly || row.hasLogs) || undefined}
@@ -859,7 +866,7 @@ const EditorExerciseRow = memo(function EditorExerciseRow({
                     onBlur={() => events.current.onNameBlur(row.id)}
                     style={{ ...baseInput, flex: 1, minWidth: 0, color: 'var(--txt)', fontWeight: aux ? 500 : 'var(--day-name-weight, 500)' }}
                   />
-                  {missingTop ? <span className="row-mark missing-top" title={S.editor.missingTopSet}>!</span>
+                  {missingTop || missingTarget ? <span className="row-mark missing-top" title={missingTop ? S.editor.missingTopSet : undefined}>!</span>
                       : row.ku && <span className="row-mark bound">✓</span>}
                   {row.custom && <span className="row-mark custom">{S.editor.customMark}</span>}
                   {opaque && (
@@ -921,7 +928,7 @@ const EditorExerciseRow = memo(function EditorExerciseRow({
 
                 </RowGroup>
               </RowGroup>
-              {blockView ? <SetTable templateMode={templateMode} row={row} edit={edit} newRow={emptyChoice === 'new' && !row.name && !row.exerciseId}
+              {blockView ? <SetTable segment={segmentIndex} templateMode={templateMode} row={row} edit={edit} newRow={emptyChoice === 'new' && !row.name && !row.exerciseId}
                 emptyChoice={segmentIndex ? choices[segmentIndex] : emptyChoice}
                 onWeightChoice={choice => {
                   if (!segmentIndex) events.current.onWeightChoice?.(row.id, choice)
@@ -979,10 +986,16 @@ const EditorExerciseRow = memo(function EditorExerciseRow({
             </RowGroup>
           })}
           {blockView && !locked && <button type="button" className="add-backoff"
-            onClick={() => edit(current => ({ ...current, backoffs: [...(current.backoffs ?? []), {
-              reps: '5', mode: 'kg', boxes: setBoxesLen([], 3), weightMode: 'uniform',
-              intensity: { mode: 'pct', value: '', high: '' }, pctAnchor: 'top_set',
-            }] }))}>{S.editor.addBackoff}</button>}
+            onClick={event => {
+              event.stopPropagation()
+              const direct = nextSet === 1 && !!row.rowKey
+              edit(current => ({ ...current, backoffs: [...(current.backoffs ?? []), {
+                reps: '5', mode: 'kg', boxes: setBoxesLen([], 3), weightMode: 'uniform',
+                intensity: { mode: 'pct', value: '', high: '' }, pctAnchor: 'top_set',
+                reference: direct ? { rowKey:row.rowKey!, setNumber:1 } : null,
+              }] }))
+              addPicker.pick('intensity', direct)
+            }}>{S.editor.addBackoff}</button>}
         </RowGroup>
         <div className="gcell note-cell" data-c="note" data-note={blockView ? row.note : undefined} style={{ width: colW.note }}>
           {templateMode ? null : blockView ? <textarea value={row.note} rows={2} onClick={stop} aria-label={S.editor.blockNote}
