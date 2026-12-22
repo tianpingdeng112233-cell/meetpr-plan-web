@@ -386,3 +386,21 @@ it('058 merges legacy and formal RPE values without losing either when editing r
   expect(shorthand(row)).toBe('2×5 @8/7')
   expect(rowToDesired({ ...row, reps: '4' })!.sets.map(s => s.target_rpe)).toEqual(['8', '7'])
 })
+
+it('060 preserves different reference sets and lifts across opaque and edited segments', () => {
+  const pct = {load_mode: 'pct', target_pct: '92', pct_anchor: 'top_set', ref_row_key: 'source'} as const
+  const ex = {...exercise('variation', [
+    set('a', {...pct, ref_set_number: 1}),
+    set('b', {...pct, ref_set_number: 2}),
+    set('c', {load_mode:'pct', target_pct:'75', pct_lift:'squat'}),
+    set('d', {load_mode:'free_weight', top_set_drop_kg:'10', ref_row_key:'source', ref_set_number:3}),
+  ]), row_key:'mine'}
+  const [row] = mapPlanToWeeks(plan([ex]), new Map())[0].days[0].rows
+  expect(row.backoffs).toHaveLength(3)
+  for (const input of [row, {...row, reps:'7'}]) {
+    expect(rowToDesired(input)).toMatchObject({row_key:'mine', sets:[
+      {ref_row_key:'source',ref_set_number:1}, {ref_row_key:'source',ref_set_number:2},
+      {pct_lift:'squat'}, {ref_row_key:'source',ref_set_number:3,top_set_drop_kg:10},
+    ]})
+  }
+})

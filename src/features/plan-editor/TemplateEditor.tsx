@@ -111,7 +111,11 @@ export function TemplateEditor({ template, isNew, catalog, index, student, onDon
         return true
       } catch (e) {
         conflict.current = e instanceof ApiException && e.status === 409 && e.code === 'template_conflict'
-        if (alive.current) {setState('failed'); setMessage(e instanceof Error ? e.message : S.block.templateFailed)}
+        if (alive.current) {
+          setState('failed')
+          setMessage(e instanceof ApiException && e.code === 'PLAN_TARGETS_REQUIRE_UPDATE' ? S.editor.targetsUpdate
+            : e instanceof Error ? e.message : S.block.templateFailed)
+        }
         return false
       }
     }
@@ -138,7 +142,7 @@ export function TemplateEditor({ template, isNew, catalog, index, student, onDon
       <span className="template-badge">{S.block.templates}</span>
       <input ref={nameField} maxLength={60} aria-label={S.block.templateName} value={draft.name} disabled={leaving}
         onChange={e => setDraft({...draft,name:e.target.value})}/><small>{S.common.countWeeks(draft.weeks.length)}</small>
-      <div className="template-sync" role="status">{state === 'failed' ? <button title={message} onClick={() => void flush(true)}>{S.block.templateRetry}</button>
+      <div className="template-sync" role="status">{state === 'failed' ? <button title={message} onClick={() => void flush(true)}>{message === S.editor.targetsUpdate ? message : S.block.templateRetry}</button>
         : state === 'incomplete' ? message : state === 'saved' ? S.block.templateSynced : S.block.templateSaving}</div>
       <button className="template-primary" disabled={leaving} onClick={finish}>{S.common.done}</button>
     </header>

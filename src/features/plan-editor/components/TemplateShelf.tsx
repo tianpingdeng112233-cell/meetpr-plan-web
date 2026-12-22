@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { planTemplates } from '../../../api/planTemplates'
 import type { PlanTemplate, PlanTemplateSummary } from '../../../api/types'
 import { S } from '../../../i18n/strings'
+import { locateRows } from '../references'
 import { shorthand } from '../prescriptionShorthand'
 import { templateEditorWeeks, hasTemplateExercises, templateContent, templateTrainingDays, type WeekRange } from '../planTemplates'
 import type { BlockLayout } from '../blockGridModel'
@@ -52,12 +53,13 @@ function Overview({ template, layout, exerciseName, close, edit, pick, rail }: {
     return () => { observer?.disconnect(); window.removeEventListener('resize', update) }
   }, [rail])
   const weeks = useMemo(() => templateEditorWeeks(template.content, new Map()), [template.content])
+  const locations = useMemo(() => locateRows(weeks), [weeks])
   const trainingDays = templateTrainingDays(template.content)
   const active = S.common.weekdaysMondayFirst.map((_,d) => trainingDays.some(week => week[d]))
   const byDay = layout === 'by-day'
   const dayCell = (w: number, d: number) => <div className="template-overview-day" key={`${w}-${d}`}>
     {weeks[w].days[d].rows.map(row => {
-      const display = shorthand(row)
+      const display = shorthand(row, locations, target => exerciseName(target.exerciseId!))
       const name = exerciseName(row.exerciseId!)
       return <div className="template-overview-row" key={row.id}><span title={name}>{name}</span><code title={display}>{display}</code></div>
     })}

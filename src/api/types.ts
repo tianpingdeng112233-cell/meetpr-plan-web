@@ -427,7 +427,13 @@ export interface ShiftPlanResponse {
   total_shift_days: number
 }
 
-export interface PlanSetResponse {
+export interface SetReferenceFields {
+  ref_row_key?: string | null
+  ref_set_number?: number | null
+  pct_lift?: LiftFamily | null
+}
+
+export interface PlanSetResponse extends SetReferenceFields {
   id: string
   plan_exercise_id: string
   set_number: number
@@ -452,6 +458,7 @@ export interface PlanSetResponse {
   created_at: string
 }
 export interface PlanExerciseResponse {
+  row_key?: string
   id: string
   plan_day_id: string
   exercise_id: string
@@ -572,13 +579,14 @@ export interface CreatePlanBody {
   kind?: 'regular'
 }
 export interface CreatePlanExerciseBody {
+  row_key?: string
   target?: string
   exercise_id: string
   is_main_lift: boolean
   sort_order: number
   notes?: string | null
 }
-export interface CreatePlanSetBody {
+export interface CreatePlanSetBody extends SetReferenceFields {
   top_set_drop_kg?: number | null
   set_number: number
   target_reps: number
@@ -601,7 +609,7 @@ export interface CreatePlanSetBody {
   coach_note?: string | null
 }
 
-export interface BatchPlanSetBody {
+export interface BatchPlanSetBody extends SetReferenceFields {
   top_set_drop_kg?: number | null
   set_number: number
   target_reps: number
@@ -623,6 +631,7 @@ export interface BatchPlanSetBody {
   coach_note: string | null
 }
 export interface BatchPlanExerciseBody {
+  row_key?: string
   target?: string
   exercise_id: string
   is_main_lift: boolean
@@ -666,7 +675,7 @@ export interface PlanHandoffResponse {
 }
 
 /** Coach-owned prescriptions use calendar weekdays (Monday = 1). */
-export interface TemplateSet {
+export interface TemplateSet extends SetReferenceFields {
   pct_anchor?: 'top_set' | null
   top_set_drop_kg?: number | null
   set_number: number
@@ -678,6 +687,7 @@ export interface TemplateSet {
   target_rpe: number | null
 }
 export interface TemplateExercise {
+  row_key?: string
   exercise_id: string
   sort_order: number
   is_main_lift: boolean

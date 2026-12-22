@@ -64,7 +64,7 @@ it('encodes exercise history and sends only valid dependent sets/reps filters', 
   const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response('{}', { status: 200 })))
   vi.stubGlobal('fetch', fetchMock)
   await getExerciseStats('student', 'sumo / dl', { sets: 4, reps: 3 })
-  expect(fetchMock.mock.calls[0][1].headers['X-MeetPR-Targets']).toBe('2')
+  expect(fetchMock.mock.calls[0][1].headers['X-MeetPR-Targets']).toBe('3')
   expect(fetchMock.mock.calls[0][0]).toBe('/api/coach/students/student/exercise-stats?exercise_id=sumo%20%2F%20dl&sets=4&reps=3')
   await getExerciseStats('student', 'sumo', { reps: 3 })
   expect(fetchMock.mock.calls[1][0]).toBe('/api/coach/students/student/exercise-stats?exercise_id=sumo')

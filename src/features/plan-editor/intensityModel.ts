@@ -168,6 +168,9 @@ export function selectCardIntensity(row: ExerciseRow, option: CardIntensityOptio
   const mode = isAnchor ? 'pct' : option
   // Templates offer explicit anchors even for a previously free-weight set.
   // Ordinary free-weight prescriptions use the unanchored 'pct' option.
+  const keepDrop = row.topSetDrop && mode !== 'pct' && mode !== 'rpe_range'
+  row = { ...row, reference: anchor === 'top_set' ? row.reference ?? null : keepDrop ? row.reference : undefined,
+    pctLift: anchor && anchor !== 'top_set' ? row.pctLift ?? null : undefined }
   const current = materializeIntensityRow(anchor && row.weightMode === 'free_weight'
     ? { ...row, weightMode: 'uniform' } : row)
   if (anchor && rowIntensity(current)?.mode === 'pct') return { ...current, pctAnchor: anchor }

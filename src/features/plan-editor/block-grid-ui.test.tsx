@@ -250,7 +250,7 @@ it('keeps the edit header compact and opens the date picker only on demand', asy
 })
 
 
-it.each(['en', 'zh-Hant'] as const)('keeps both translated selectors on matching 88px tracks in %s', locale => {
+it.each(['en', 'zh-Hant'] as const)('keeps both translated selectors on matching 98px tracks in %s', locale => {
   setLocale(locale)
   const style = document.createElement('style')
   style.textContent = readFileSync('src/features/plan-editor/components/block-grid.css', 'utf8')
@@ -261,8 +261,8 @@ it.each(['en', 'zh-Hant'] as const)('keeps both translated selectors on matching
     for (const selector of ['.intensity-controls', '.weight-controls']) {
       const controls = cell(1,0).querySelector<HTMLElement>(selector)!
       expect(getComputedStyle(controls).display).toBe('grid')
-      expect(getComputedStyle(controls).gridTemplateColumns).toBe('130px repeat(6, 48px)')
-      expect(getComputedStyle(controls.querySelector('select')!).width).toBe('88px')
+      expect(getComputedStyle(controls).gridTemplateColumns).toBe('144px repeat(6, 48px)')
+      expect(getComputedStyle(controls.querySelector('select')!).width).toBe('98px')
     }
     const weightMode = cell(1,0).querySelector<HTMLSelectElement>('.weight-controls select')!
     expect(weightMode.selectedOptions[0].textContent).toBe(locale === 'en' ? 'Weight' : '重量')
@@ -1122,8 +1122,8 @@ it('121 shows group progress and distinguishes system-filled prescriptions from 
 })
 
 it.each([
-  { visibleWidth: 1680, visibleHeight: 1000, left: 120, right: 325, expectedX: 120, expectedWidth: 888, expectedHeight: 700 },
-  { visibleWidth: 1440, visibleHeight: 860, left: 1100, right: 1305, expectedX: 417, expectedWidth: 888, expectedHeight: 700 },
+  { visibleWidth: 1680, visibleHeight: 1000, left: 120, right: 325, expectedX: 120, expectedWidth: 944, expectedHeight: 700 },
+  { visibleWidth: 1440, visibleHeight: 860, left: 1100, right: 1305, expectedX: 361, expectedWidth: 944, expectedHeight: 700 },
   { visibleWidth: 820, visibleHeight: 580, left: 450, right: 655, expectedX: 14, expectedWidth: 792, expectedHeight: 552 },
 ])('places the last-week editor inside its measured $visibleWidth×$visibleHeight scrollport', async bounds => {
   const { visibleWidth, visibleHeight, left, right, expectedX, expectedWidth, expectedHeight } = bounds
@@ -1156,4 +1156,31 @@ it('updates the note height mirror without starting a marquee while selecting te
   })
   expect(note.closest('[data-note]')?.getAttribute('data-note')).toBe(value)
   expect(host.querySelector('.block-marquee')).toBeNull()
+})
+
+it('060 wraps referenced shorthand and puts the source next to the percentage or drop', () => {
+  const weeks = fixture(1)
+  const [source, pct, drop, plain] = weeks[0].days[0].rows
+  for (const row of [source, pct, drop, plain]) {
+    row.boxes = Array.from({ length: 5 }, () => ({ val: row === drop ? '10' : '110', empty: false }))
+  }
+  source.rowKey = 'box'
+  source.name = '箱式深蹲'
+  pct.intensity = { mode: 'pct', value: '95', high: '' }
+  pct.pctAnchor = 'top_set'
+  pct.reference = drop.reference = { rowKey: 'box', setNumber: 5 }
+  drop.topSetDrop = true
+  const style = document.createElement('style')
+  style.textContent = readFileSync('src/features/plan-editor/components/block-grid.css', 'utf8')
+  document.head.append(style)
+  try {
+    act(() => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="A" planName="Block" />))
+    const code = cell(1, 0).querySelectorAll('code')
+    expect(code[1].textContent).toBe('5×3 95% 箱式深蹲 第 5 组 · 110')
+    expect(code[2].textContent).toBe('5×3 −10 箱式深蹲 第 5 组')
+    expect(code[3].textContent).toBe('5×3 · 110')
+    expect(getComputedStyle(code[1]).whiteSpace).toBe('pre-wrap')
+    expect(getComputedStyle(code[2]).textOverflow).not.toBe('ellipsis')
+    expect(getComputedStyle(code[3]).whiteSpace).toBe('nowrap')
+  } finally { style.remove() }
 })

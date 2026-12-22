@@ -16,6 +16,8 @@ import type { ChatExerciseRefV1 } from '../../api/types'
 import { clearEditedDoubts, activeImportDoubts, countImportDoubts, withoutImportDoubts } from './import/doubts'
 import { useCallback, useEffect, useMemo, useRef, useState, useImperativeHandle, useLayoutEffect, type Ref } from 'react'
 import type { ColKey, ColWidths, Week, DayCol, ExerciseRow } from './types'
+import { ReferenceGrid } from './components/ReferenceGrid'
+import { liftChoice, copyToWeeks, copyTargets, newRowKey, withRowKeys, locateRows, needsTarget, followSetEdits } from './references'
 import { prescriptionRows, missingTopSet, editSegment, COL_DEFAULTS, COL_MIN, isContentfulUnbound, isRestDay } from './types'
 import { isValidReps, isValidIntensityValue, getBoundRowInputIssue, type BoundRowInputIssue } from './inputGuard'
 import { groupActualsByExercise, groupStudentAddedByDay, type ActualSet, type StudentAddedExercise } from './actuals'
@@ -290,7 +292,7 @@ function savedClock(iso: string): string {
 
 export interface IssueRow {
   rowId: string
-  kind: 'unbound' | 'noSets' | 'importDoubt' | 'missingTopSet'
+  kind: 'unbound' | 'noSets' | 'importDoubt' | 'missingTopSet' | 'target'
 }
 
 interface DetailedIssueRow extends IssueRow {
@@ -331,8 +333,12 @@ function exerciseIssues(wk: Week): DetailedIssueRow[] {
   return issues
 }
 
-function findDetailedIssueRows(wks: Week[], issuesForWeek = exerciseIssues): DetailedIssueRow[] {
+function findDetailedIssueRows(wks: Week[], issuesForWeek = exerciseIssues, locations = locateRows(wks)): DetailedIssueRow[] {
   const issues = wks.flatMap(issuesForWeek)
+  const listed = new Set(issues.map(issue => issue.rowId))
+  for (const {row} of locations.values()) {
+    if (!listed.has(row.id) && needsTarget(row, locations)) issues.push({rowId:row.id,kind:'target'})
+  }
   for (const week of wks) if (activeImportDoubts(week.importDoubts).length && !week.days.some(day => day.rows.length)) issues.push({ rowId: `import-week-${week.num}`, kind: 'importDoubt' })
   return issues
 }
@@ -347,7 +353,7 @@ interface DayClipboard { rows: ExerciseRow[]; dayType?: DayCol['dayType'] }
 interface DayPlacementSource extends DayClipboard { offset: number; unused?: boolean }
 
 function cloneDayClipboard(day: DayCol): DayClipboard {
-  return { rows: cloneRows(day.rows, 'clip'), dayType: day.dayType }
+  return { rows: cloneRows(day.rows, 'clip', row => row), dayType: day.dayType }
 }
 
 function dayDisplay(week: Week, day: DayCol): string {
@@ -399,8 +405,8 @@ function convergeRowSelection(
 
 /** Whole-day paste keeps immutable rows in place, replaces only editable slots,
  * and appends overflow at the visible tail. */
-export function replaceUnlockedRows(day: DayCol, sourceRows: ExerciseRow[], prefix = 'paste'): DayCol {
-  const replacements = cloneRows(sourceRows, prefix)
+export function replaceUnlockedRows(day: DayCol, sourceRows: ExerciseRow[], prefix = 'paste', copy = copyTargets(sourceRows)): DayCol {
+  const replacements = cloneRows(sourceRows, prefix, copy)
   const unlocked = day.rows.filter((row) => !row.hasLogs)
   const replacementCount = Math.min(replacements.length, unlocked.length)
   for (let index = 0; index < replacementCount; index++) {
@@ -444,7 +450,7 @@ function rowTabStops(row: Element, origin?: HTMLElement) {
   const parts = [...row.querySelectorAll('.prescription-part')]
   return (parts.length ? parts : [row]).flatMap(part => ['name', 'sets', 'reps', 'int', 'weight'].flatMap(field =>
     [...part.querySelectorAll<HTMLElement>(`[data-c="${field}"] :is(input, select, button)`)]
-      .filter(control => control === origin
+      .filter(control => control === origin || control.matches('[data-target-control]:enabled')
         || (field !== 'name' && control instanceof HTMLInputElement && !control.disabled))))
 }
 
@@ -482,7 +488,7 @@ export function PlanEditor(props: PlanEditorProps) {
     }
     return row.isMain ? 'main' : 'aux'
   }, [props.exerciseIndex])
-  const [weeks, setWeeks] = useState<Week[]>(initialWeeks)
+  const [weeks, setWeeks] = useState<Week[]>(() => withRowKeys(initialWeeks))
   const [prescribedWeeks, setPrescribedWeeks] = useState(props.initialServerWeeks ?? initialWeeks)
   useLayoutEffect(() => {props.onTemplateChange?.(weeks)}, [weeks, props.onTemplateChange])
   const mutation = useRef(0)
@@ -493,6 +499,7 @@ export function PlanEditor(props: PlanEditorProps) {
     days: week.days.map(day => ({ ...day, rows: orderRowsForDisplay(day.rows, rowTier) })),
   })), [rowTier])
   const displayWeeks = useMemo(() => weeks.map(sortedWeek), [weeks, sortedWeek])
+  const locations = useMemo(() => locateRows(displayWeeks), [displayWeeks])
   const latestDisplayWeeks = useRef(displayWeeks)
   latestDisplayWeeks.current = displayWeeks
   const mirrorPlanId = props.currentPlanId
@@ -633,7 +640,7 @@ export function PlanEditor(props: PlanEditorProps) {
           if (remote && remoteSavedAt > validTreeSavedAt) {
             const { content } = remote
             measured.current?.recover()
-            setWeeks(content.weeks)
+            setWeeks(withRowKeys(content.weeks))
             const metadataChanged = content.planStartDate !== persistedPlanStart.current
               || content.weeksCount !== initialServerMirrorContent.weeksCount
             currentPlanStart.current = content.planStartDate
@@ -957,6 +964,10 @@ export function PlanEditor(props: PlanEditorProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
   const weeksRef = useRef<HTMLDivElement>(null)
+  const referenceGrid = useMemo(() => ({
+    locations, index:props.exerciseIndex, stats:props.exerciseStatsOverview, template:props.templateMode,
+    actuals:actualsForRow, root:weeksRef,
+  }), [locations, props.exerciseIndex, props.exerciseStatsOverview, props.templateMode, actualsForRow])
   const dragRef = useRef<{ dow: number; col: ColKey; startX: number; startW: number; el: HTMLElement } | null>(null)
   const panRef = useRef<{ x: number; y: number; sl: number; st: number } | null>(null)
   const historyRef = useRef<Week[][]>([])
@@ -1107,7 +1118,7 @@ export function PlanEditor(props: PlanEditorProps) {
     setWeeks((prev) => {
       const updated = typeof update === 'function' ? update(prev) : update
       if (updated === prev) return prev
-      const next = props.templateMode ? updated : clearEditedDoubts(prev, updated)
+      const next = withRowKeys(props.templateMode ? updated : clearEditedDoubts(prev, updated))
       historyRef.current = [...historyRef.current.slice(-49), prev]
       historyStartRef.current = [...historyStartRef.current.slice(-49), startSnapshot]
       historyDeletedDaysRef.current = [...historyDeletedDaysRef.current.slice(-49), deletedDaysRef.current]
@@ -1717,6 +1728,19 @@ export function PlanEditor(props: PlanEditorProps) {
       : { ...row, mode: 'kg', weightMode: 'free_weight', autoLoadMode: true }
   }
 
+  function normalizeLift(row: ExerciseRow, previous: ExerciseRow) {
+    const choice = liftChoice(props.exerciseIndex, row)
+    for (const [i, part] of prescriptionRows(row).entries()) {
+      if (choice !== 'select' && part.pctLift !== undefined) {
+        row = editSegment(row, i, current => ({ ...current, pctLift: undefined }))
+      } else if (choice === 'select' && row.exerciseId !== previous.exerciseId && part.pctLift === undefined
+        && part.pctAnchor !== 'top_set' && rowIntensity(part)?.mode === 'pct' && part.weightMode !== 'free_weight') {
+        row = editSegment(row, i, current => ({ ...current, pctLift: null }))
+      }
+    }
+    return row
+  }
+
   const bindRowAt = (
     target: { wnum: number; dow: number; rowId: string },
     exerciseId: string,
@@ -1733,7 +1757,7 @@ export function PlanEditor(props: PlanEditorProps) {
       ...wk,
       days: wk.days.map((d) => d.dow !== target.dow ? d : {
         ...d, rows: d.rows.map((r) => r.id === target.rowId && !r.hasLogs
-          ? classifyEditedRow({ ...r, ...(r.exerciseId !== exerciseId ? {planTarget:undefined} : {}), exerciseId, name, nameEn, ku: !custom, custom, isMain: tier ? tier !== 'accessory' : r.isMain })
+          ? normalizeLift(classifyEditedRow({ ...r, ...(r.exerciseId !== exerciseId ? {planTarget:undefined} : {}), exerciseId, name, nameEn, ku: !custom, custom, isMain: tier ? tier !== 'accessory' : r.isMain }), r)
           : r),
       }),
     }))
@@ -1762,26 +1786,32 @@ export function PlanEditor(props: PlanEditorProps) {
   }
   const editRow = (wnum: number, dow: number, rowId: string, updater: (r: ExerciseRow) => ExerciseRow) => {
     if (measured.current) observation.row.current = rowId
-    setWeeksWithHistory((prev) => prev.map((wk) => wk.num !== wnum ? wk : {
-      ...wk,
-      days: wk.days.map((d) => d.dow !== dow ? d : {
-        ...d,
-        rows: d.rows.map((r) => {
-          if (r.id !== rowId || r.hasLogs) return r
-          const edited = updater(materializeIntensityRow(r))
-          const next = edited.backoffs !== r.backoffs || edited.note !== r.note ? edited : classifyEditedRow(edited)
-          // Templates carry a single review flag per exercise, without a set index.
-          if (props.templateMode && next.importDoubts?.length && prescriptionRows(next).every(part => {
-            const mode = rowIntensity(part)?.mode
-            return (mode === 'pct' || mode === 'rpe') && part.boxes.length > 0
-              && rowIntensityBoxes(part).every(b => !b.empty && isValidIntensityValue(mode, b.val))
-          })) {
-            return {...next,importDoubts:undefined}
-          }
-          return next
+    setWeeksWithHistory(prev => {
+      const find = (weeks: Week[]) => weeks.find(w => w.num === wnum)?.days.find(d => d.dow === dow)?.rows.find(r => r.id === rowId)
+      const before = find(prev)
+      const updated = prev.map((wk) => wk.num !== wnum ? wk : {
+        ...wk,
+        days: wk.days.map((d) => d.dow !== dow ? d : {
+          ...d,
+          rows: d.rows.map((r) => {
+            if (r.id !== rowId || r.hasLogs) return r
+            const edited = normalizeLift(updater(materializeIntensityRow(r)), r)
+            const next = edited.backoffs !== r.backoffs || edited.note !== r.note ? edited : classifyEditedRow(edited)
+            // Templates carry a single review flag per exercise, without a set index.
+            if (props.templateMode && next.importDoubts?.length && prescriptionRows(next).every(part => {
+              const mode = rowIntensity(part)?.mode
+              return (mode === 'pct' || mode === 'rpe') && part.boxes.length > 0
+                && rowIntensityBoxes(part).every(b => !b.empty && isValidIntensityValue(mode, b.val))
+            })) {
+              return {...next,importDoubts:undefined}
+            }
+            return next
+          }),
         }),
-      }),
-    }))
+      })
+      const after = find(updated)
+      return before && after ? followSetEdits(before, after, updated) : updated
+    })
   }
   const deleteRow = (wnum: number, dow: number, rowId: string) => {
     setWeeksWithHistory((prev) => prev.map((wk) => wk.num !== wnum ? wk : {
@@ -1979,12 +2009,15 @@ export function PlanEditor(props: PlanEditorProps) {
   useLayoutEffect(() => () => { pasteRequest.current++ },
     [props.currentPlanId, props.studentId, props.embedded?.active, previousActive, readOnly, daySelection, rowSelection])
 
+  const [sessionKey] = useState(newRowKey)
+  const clipboardScope = JSON.stringify([props.studentId, props.currentPlanId ?? sessionKey, props.templateMode])
   const copyGrid = (moving: boolean, items = gridItems) => {
     pasteRequest.current++
     setCut(null)
     const encoded = encodeGridClipboard(weeks, items, moving, rowTier, showRestDays)
     if (!encoded) return
     const { content } = encoded
+    content.scope = clipboardScope
     clipboardStore.write(content)
     copied(content)
     if (!moving) showToast({ kind: 'copy' })
@@ -1996,9 +2029,9 @@ export function PlanEditor(props: PlanEditorProps) {
     try { void navigator.clipboard?.writeText(content.text).catch(() => {}) } catch { /* internal clipboard still works */ }
   }
 
-  const pasteDay = useCallback((day: DayCol, source: DayClipboard, prefix = 'paste'): DayCol => {
+  const pasteDay = useCallback((day: DayCol, source: DayClipboard, prefix: string, copy: (row: ExerciseRow) => ExerciseRow): DayCol => {
     if (blockDayDeletionLocked(day) && source.dayType === 'rest' && day.dayType !== 'rest') return day
-    const replaced = replaceUnlockedRows(day, source.rows, prefix)
+    const replaced = replaceUnlockedRows(day, source.rows, prefix, copy)
     return { ...replaced, dayType: source.dayType ?? (props.restDaysEnabled ? 'training' : undefined), rest: source.dayType === 'rest' }
   }, [props.restDaysEnabled])
 
@@ -2046,15 +2079,16 @@ export function PlanEditor(props: PlanEditorProps) {
     setWeeksWithHistory(prev => {
       const resized = requiredWeeks > prev.length ? resizeWeeksForCount(prev, requiredWeeks, currentPlanStart.current ?? isoDate(new Date())) : prev
       const cleared = deleted.reduce((result, day) => deleteBlockDay(result, day.weekNumber, day.dow), resized)
+      const copy = copyToWeeks(replacements.flatMap(p => p.source.rows), prev.map(sortedWeek), () => anchor.wnum)
       return applyPlanDayPlacements(cleared, replacements, (day, source) => source.unused
         ? { ...replaceUnlockedRows(day, []), rest: day.rest }
-        : pasteDay(day, source, `paste-day-${source.offset}`))
+        : pasteDay(day, source, `paste-day-${source.offset}`, copy))
     }, deleted)
     setRowSelection(singleRowSelection(null))
     setCellSelection(null)
     notify(resultText(inRange.length, skipped, requiredWeeks))
     onPlaced()
-  }, [ask, pasteDay, props.restDaysEnabled, notify, resolveDeletion, setWeeksWithHistory, weeks])
+  }, [ask, pasteDay, sortedWeek, props.restDaysEnabled, notify, resolveDeletion, setWeeksWithHistory, weeks])
 
   const pasteGrid = async () => {
     if (!sel || readOnly || pastePrompt) return
@@ -2111,12 +2145,19 @@ export function PlanEditor(props: PlanEditorProps) {
       }) : []
       const cleared = applyPlanDayPlacements(resized, removals, removeCutRows)
       const selection: GridSelectionItem[] = []
+      const destinations = new Map(placements.flatMap(({ source, target }) =>
+        source.rows.map(row => [row, target.wnum] as const)))
+      const batch = [...destinations.keys()]
+      const copy = removals.length ? (row: ExerciseRow) => row
+        : !external && clipboard?.scope === clipboardScope
+          ? copyToWeeks(batch, current.map(sortedWeek), row => destinations.get(row)!)
+          : copyTargets(batch)
       const next = applyPlanDayPlacements(cleared, placements, (day, source, target) => {
         if (!source.partial) {
           selection.push(target)
-          return pasteDay(day, source, `paste-day-${source.offset}`)
+          return pasteDay(day, source, `paste-day-${source.offset}`, copy)
         }
-        const inserted = cloneRows(source.rows, `paste-row-${source.offset}`)
+        const inserted = cloneRows(source.rows, `paste-row-${source.offset}`, copy)
         selection.push({ ...target, rowIds: inserted.map(row => row.id) })
         const targetId = source.offset === 0 ? selectedRow?.rowId : undefined
         return pasteBricks(day, inserted, targetId, rowTier)
@@ -2315,7 +2356,8 @@ export function PlanEditor(props: PlanEditorProps) {
     const saveShortcut = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && !e.altKey && !e.shiftKey
     if (props.embedded ? !props.embedded.active || saveShortcut : previousActive && !saveShortcut) return false
     const target = e.target instanceof HTMLElement ? e.target : null
-    if (props.templateMode && e.key !== 'Escape' && !(!editable && (e.metaKey || e.ctrlKey) && ['z','y'].includes(e.key.toLowerCase()))) return false
+    if (target?.closest('[data-target-control]') && e.key !== 'Tab' && e.key !== 'Escape') return false
+    if (props.templateMode && e.key !== 'Tab' && e.key !== 'Escape' && !(!editable && (e.metaKey || e.ctrlKey) && ['z','y'].includes(e.key.toLowerCase()))) return false
     if (target?.closest('.block-history,[role="dialog"],[role="menu"],.block-topbar')) return false
     const gridInput = !!target?.closest('[data-plan-cell-key]')
 
@@ -2768,6 +2810,7 @@ export function PlanEditor(props: PlanEditorProps) {
     applyReconciledWeeks(res.weeks, sameContent, res.planWeeks ?? res.weeks.length)
   }
   const applySaveFailure = (error: unknown): string | null => {
+    if (error instanceof ApiException && error.code === 'PLAN_TARGETS_REQUIRE_UPDATE') return S.editor.targetsUpdate
     if (error instanceof ApiException && error.code === 'PLAN_NOT_DRAFT') return S.editor.alreadyPublishedAlert
     if (error instanceof ApiException && error.code === 'PARTIAL_PUBLICATION_UNAVAILABLE') return S.editor.partialPublicationUnavailable
     const overlap = planOverlapMessage(error)
@@ -2985,7 +3028,7 @@ export function PlanEditor(props: PlanEditorProps) {
   // ---- ⚠ 待核对 chip: cycle through problem rows --------------------------------------------
   const issueCursor = useRef(0)
   const [issuesForWeek] = useState(() => perWeek(exerciseIssues))
-  const issues = useMemo(() => findDetailedIssueRows(weeks, issuesForWeek), [weeks, issuesForWeek])
+  const issues = useMemo(() => findDetailedIssueRows(displayWeeks, issuesForWeek, locations), [displayWeeks, issuesForWeek, locations])
   useEffect(() => {
     if (!observation.pending.current) return
     observation.changed({
@@ -3001,13 +3044,14 @@ export function PlanEditor(props: PlanEditorProps) {
     const reasons = [...new Set(inputIssues.flatMap((i) => i.inputIssue?.reasons ?? []))]
     const parts = []
     if (issues.some(i => i.kind === 'missingTopSet')) parts.push(S.editor.missingTopSet)
+    if (issues.some(i => i.kind === 'target')) parts.push(S.editor.pickSet + ' / ' + S.editor.pickLift)
     if (unbound) parts.push(S.editor.unboundIssue(unbound))
     if (incomplete) parts.push(S.editor.incompleteIssue(incomplete, published))
     if (invalid) parts.push(S.editor.invalidIssue(invalid, reasons.join(' / ')))
     return S.editor.issueHint(parts.join('；'))
   })()
   const jumpToNextIssue = () => {
-    const cur = findIssueRows(latestWeeks.current)
+    const cur = findIssueRows(latestDisplayWeeks.current)
     if (!cur.length) return
     const issue = cur[issueCursor.current++ % cur.length]
     if (issue.rowId.startsWith('import-week-')) {
@@ -3306,6 +3350,8 @@ export function PlanEditor(props: PlanEditorProps) {
       const overlap = planOverlapMessage(e)
       if (overlap) {
         await alert(overlap)
+      } else if (code === 'PLAN_TARGETS_REQUIRE_UPDATE') {
+        await alert(S.editor.targetsUpdate)
       } else if (code === 'PLAN_PUBLISH_INCOMPLETE') {
         const n = Number(detail.empty_exercise_count ?? 0) || S.editor.several
         await alert(S.editor.publishEmptyExercises(n))
@@ -3627,6 +3673,7 @@ export function PlanEditor(props: PlanEditorProps) {
           {previousEditor}
           <div ref={weeksRef} {...templatePlacement.pickEvents} data-current-cycle={props.previousCycle ? '' : undefined}>
             {props.previousCycle && <header className="cycle-bar"><CycleHeading name={props.planName} start={planStartDate} count={weeks.length} status={props.planStatus} /></header>}
+            <ReferenceGrid data={referenceGrid}>
             <BlockGrid templateMode={props.templateMode} templateRange={templatePlacement.range} templateDrop={templatePlacement.highlighted}
               weekControl={props.templateMode ? templateWeekControl : templatePlacement.weekControl} todayIntent={props.todayIntent} crossCycleFill={props.embedded?.crossCycleFill} incomingFill={incomingFill} comparisonRows={comparisonRows} showDayMenu={!!props.onEditTemplate && !readOnly} showRestDays={showRestDays} layout={blockLayout} onLayout={setBlockLayout} onConfirmWeekImport={num => setWeeksWithHistory(prev => prev.map(week => week.num === num ? { ...week, importDoubts: undefined } : week))} weeks={props.embedded ? weeks.slice(-props.embedded.shown) : weeks} startDate={planStartDate} weekdays={blockWeekdays} extraWeekdays={extraWeekdays} editing={editingDay}
               canCopyWeekToNext={canCopyWeekToNext} onCopyWeekToNext={copyWeekToNext}
@@ -3772,6 +3819,7 @@ export function PlanEditor(props: PlanEditorProps) {
                       />
               )}
             />
+            </ReferenceGrid>
             {props.templateMode && <button className="template-add-week" disabled={weeks.length >= 52} onClick={() => modifyTemplateWeek(weeks.length,'insert')}>＋ {S.block.templateAddWeek}</button>}
           </div>
           </CycleComparison>

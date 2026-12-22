@@ -89,6 +89,7 @@ it('shows extension on a published plan with history, preserving locked days and
   vi.useFakeTimers()
   const weeks = blockWeeks([[0],[0],[0],[0]])
   weeks[0].days[0].rows[0].hasLogs = true
+  weeks[0].days[0].rows[0].rowKey = 'logged'
   weeks[0].days[0].serverDayId = 'logged-day'
   weeks[0].days[0].shiftedToDate = '2026-10-20'
   const onSave = vi.fn(async (saved: Week[]) => ({ weeks: structuredClone(saved), changedDays: 3, degradedRows: 0, skippedRows: 0,

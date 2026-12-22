@@ -51,6 +51,10 @@ function isIntensity(value: unknown): boolean {
 
 export function validPrescription(row: unknown): boolean {
   return isRecord(row)
+    && (row.rowKey === undefined || typeof row.rowKey === 'string')
+    && (row.reference == null || (isRecord(row.reference) && typeof row.reference.rowKey === 'string'
+      && Number.isInteger(row.reference.setNumber) && Number(row.reference.setNumber) > 0))
+    && (row.pctLift == null || row.pctLift === 'squat' || row.pctLift === 'bench' || row.pctLift === 'deadlift')
     && (row.topSetDrop === undefined || typeof row.topSetDrop === 'boolean')
     && typeof row.reps === 'string'
     && (row.mode === 'kg' || row.mode === 'rpe' || row.mode === 'bodyweight')
@@ -139,6 +143,8 @@ function canonicalWeek(week: Week, preserveEmptyDays: boolean) {
           isMain: row.isMain,
           aux: row.aux,
           ...(row.topSetDrop ? { topSetDrop: true } : {}),
+          reference: row.reference,
+          pctLift: row.pctLift,
           backoffs: row.backoffs?.map(canonicalSegment),
           reps: row.reps,
           mode: row.mode,
@@ -323,6 +329,19 @@ function normalizeContent(content: DraftMirrorContent, preserveEmptyDays = true)
         rest: preserveEmptyDays && !day.rest ? false : isRestDay(day),
         rows: day.rows.map((row) => {
           const { target: _retiredTarget, ...normalized } = row as ExerciseRowWithLegacyTarget
+          // Early v3 mirrors included three nulls per set. Compact their
+          // opaque provenance without touching the editable hash projection.
+          if (normalized.opaqueSets?.some(set =>
+            set.ref_row_key === null || set.ref_set_number === null || set.pct_lift === null
+          )) {
+            normalized.opaqueSets = normalized.opaqueSets.map(set => {
+              const copy = { ...set }
+              if (copy.ref_row_key === null) delete copy.ref_row_key
+              if (copy.ref_set_number === null) delete copy.ref_set_number
+              if (copy.pct_lift === null) delete copy.pct_lift
+              return copy
+            })
+          }
           return normalized
         }),
       })),

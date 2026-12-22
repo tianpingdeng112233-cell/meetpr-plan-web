@@ -290,7 +290,7 @@ it('fits the open card as the scrollport resizes, scrolling only when the minimu
   viewportWidth = 1466
   weekLeft = 608
   act(() => resize())
-  expect(cell.style.width).toBe('888px')
+  expect(cell.style.width).toBe('944px')
   expect(cell.style.gridColumn).toBe('3 / 6')
   expect(scroller.scrollLeft).toBe(0)
 })

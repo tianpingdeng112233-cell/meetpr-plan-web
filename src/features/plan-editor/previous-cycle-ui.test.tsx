@@ -512,6 +512,8 @@ it.each(['reject-overwrite', 'escape', 'blur', 'outside', 'layout', 'unmount'] a
 it('030-C targets the hovered column, skips logged days and preserves target dates and IDs', async () => {
   const old = previous(), current = blockWeeks([[0,2], [0,2], [0,2]])
   old.weeks[4].days[0].rows[0].name = '复制源'
+  current[0].days[2].rows[0].rowKey = 'locked'
+  current[1].days[2].rows[0].rowKey = 'completed'
   current[0].days[2].rows[0].hasLogs = true
   current[0].days[2].serverDayId = 'logged-day'
   current[1].days[2].completedAt = '2026-11-24T10:00:00Z'

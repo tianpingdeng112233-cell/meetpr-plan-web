@@ -1,3 +1,4 @@
+import { copyTargets, newRowKey } from './references'
 import type { ClipboardDay, EditorClipboard } from './clipboardStore'
 import { absoluteDayIndex, orderRowsForDisplay, type GridSelectionItem, type RowDisplayTier } from './selectionModel'
 import { prescriptionOf, prescriptionRows, isRestDay, type Week } from './types'
@@ -56,7 +57,7 @@ function clipboardRecords(text: string): string[][] {
   return records
 }
 
-export function serializeRowsForClipboard(rows: ExerciseRow[]): string {
+export function serializeRowsForClipboard(rows: ExerciseRow[], batch = rows): string {
   const lines: string[] = [STABLE_ZH.clipboard.header]
   for (const source of rows) for (const [index, row] of prescriptionRows(source).entries()) {
     const intensity = displayedRowIntensity(row)
@@ -88,7 +89,14 @@ export function serializeRowsForClipboard(rows: ExerciseRow[]): string {
     const pctAnchor = intensity?.mode === 'pct'
       ? rowPctAnchor(row) === 'top_set' ? STABLE_ZH.clipboard.topSet : rowPctAnchor(row) === 'e1rm' ? 'e1RM' : '1RM'
       : ''
-    lines.push([row.name, String(row.boxes.length), row.reps, mode, intensityValue, weightMode, weights, index ? '' : row.note, pctAnchor, ...(index ? ['backoff'] : [])].map(clipboardCell).join('\t'))
+    // Plain text carries only relative row ordinals, never plan UUIDs.
+    const link = row.reference
+    const extra = row.reference !== undefined || row.pctLift !== undefined
+      ? [index ? 'backoff' : '', row.pctLift ?? (row.pctLift === null ? 'pick' : ''),
+        link ? String(batch.findIndex(r => r.rowKey === link.rowKey) + 1) : row.reference === null ? '0' : '',
+        link ? String(link.setNumber) : '']
+      : index ? ['backoff'] : []
+    lines.push([row.name, String(row.boxes.length), row.reps, mode, intensityValue, weightMode, weights, index ? '' : row.note, pctAnchor, ...extra].map(clipboardCell).join('\t'))
   }
   return lines.join('\n')
 }
@@ -113,6 +121,11 @@ export function parseClipboardRows(text: string, exerciseIndex?: ExerciseResolve
   const pctAnchorIndex = headerCells.indexOf(STABLE_ZH.clipboard.pctAnchor)
 
   const rows: ExerciseRow[] = []
+  const keys = new Map<number, string>()
+  const keyAt = (n: number) => {
+    if (!keys.has(n)) keys.set(n, newRowKey())
+    return keys.get(n)!
+  }
   for (const [lineIndex, rawCells] of lines.entries()) {
     if (rawCells[0].trimStart().startsWith('#')) continue
     if (namedColumns && rawCells.map(normalizeImportHeader).every((cell, i) => cell === headerCells[i])) continue
@@ -185,7 +198,17 @@ export function parseClipboardRows(text: string, exerciseIndex?: ExerciseResolve
         : pctAnchorText === STABLE_ZH.clipboard.topSet || pctAnchorText === 'top_set' ? 'top_set' as const
           : 'one_rm' as const
       : undefined
+    const lift = cells[10]
+    const refIndex = Number(cells[11])
+    const number = Number(cells[12])
     const parsed: ExerciseRow = {
+      rowKey: keyAt(rows.length + 1),
+      ...(modern && pctAnchor && pctAnchor !== 'top_set' && (lift === 'bench' || lift === 'squat' || lift === 'deadlift' || lift === 'pick')
+        ? {pctLift: lift === 'pick' ? null : lift} : {}),
+      ...(modern && (drop || pctAnchor === 'top_set') && cells[11] ? {
+        reference: Number.isInteger(refIndex) && refIndex > 0 && Number.isInteger(number) && number > 0
+          ? {rowKey: keyAt(refIndex), setNumber: number} : null,
+      } : {}),
       id: `paste-${lineIndex}-${Date.now()}-${Math.round(performance.now())}`,
       serverRowId: null,
       serverSortOrder: null,
@@ -243,8 +266,8 @@ function cloneRow(row: ExerciseRow, prefix: string, index: number): ExerciseRow 
   }
 }
 
-export function cloneRows(rows: ExerciseRow[], prefix: string): ExerciseRow[] {
-  return rows.map((row, index) => cloneRow(row, prefix, index))
+export function cloneRows(rows: ExerciseRow[], prefix: string, copy = copyTargets(rows)): ExerciseRow[] {
+  return rows.map((row, index) => cloneRow(copy(row), prefix, index))
 }
 
 /** Source identities stay in the mounted editor. Only the detached copy can cross plans. */
@@ -252,7 +275,7 @@ export function encodeGridClipboard(
   weeks: Week[], items: GridSelectionItem[], cut: boolean, tier?: (row: ExerciseRow) => RowDisplayTier, showRestDays = false,
 ): { content: EditorClipboard; sources: GridSelectionItem[] } | null {
   const sources: GridSelectionItem[] = []
-  const lines: string[] = []
+  const headings: string[] = []
   const coachWeeks = weeks.map(coachScheduleForWeek)
   const days: ClipboardDay[] = [...items].sort((a, b) => absoluteDayIndex(a) - absoluteDayIndex(b)).flatMap(item => {
     const { wnum, dow, rowIds } = item
@@ -263,12 +286,14 @@ export function encodeGridClipboard(
     const rows = cut ? candidates.filter(row => !row.hasLogs) : candidates
     if (!rows.length && (rowIds || candidates.length)) return []
     sources.push(rowIds || rows.length !== candidates.length ? { wnum, dow, rowIds: rows.map(row => row.id) } : { wnum, dow })
-    lines.push(`# W${week.num2} ${day.dowLabel} ${day.dateLabel}\n${serializeRowsForClipboard(rows)}`)
+    headings.push(`# W${week.num2} ${day.dowLabel} ${day.dateLabel}`)
     const offset = absoluteDayIndex(item) - absoluteDayIndex(sources[0])
     const dayType = showRestDays && isRestDay(day) ? 'rest' : day.dayType
-    return [{ offset, rows: cloneRows(rows, `clip-${offset}`), ...(rowIds ? { partial: true } : { dayType }) }]
+    return [{ offset, rows: cloneRows(rows, `clip-${offset}`, row => row), ...(rowIds ? { partial: true } : { dayType }) }]
   })
   if (!days.length) return null
+  const batch = days.flatMap(day => day.rows)
+  const lines = days.map((day, i) => headings[i] + '\n' + serializeRowsForClipboard(day.rows, batch))
   if (days.length > 1) return { sources, content: { kind: 'days', days, text: lines.join('\n') } }
   const { rows, dayType, partial } = days[0]
   return { sources, content: { kind: partial ? 'row' : 'day', rows, dayType, text: serializeRowsForClipboard(rows) } }

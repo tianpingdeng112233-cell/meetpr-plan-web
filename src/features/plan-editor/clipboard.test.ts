@@ -307,3 +307,14 @@ it('058 keeps distinct identical back-offs and per-set drops in grid and text co
   content.rows[0].backoffs![0].boxes[0].val = '20'
   expect(part.boxes[0].val).toBe('5')
 })
+
+it('060 text clipboard relinks only included sets and preserves the chosen lift', () => {
+  const pct = {intensity:{mode:'pct' as const,value:'75',high:''}, intensityBoxes:[{val:'75',empty:false}]}
+  const a = blockRow('a',{...pct,rowKey:'first',pctLift:'bench'})
+  const b = blockRow('b',{...pct,rowKey:'second',pctAnchor:'top_set',reference:{rowKey:'first',setNumber:1}})
+  const [source,target] = parseClipboardRows(serializeRowsForClipboard([a,b]))!
+  expect(source.pctLift).toBe('bench')
+  expect(source.rowKey).toBeTruthy()
+  expect(target.reference).toEqual({rowKey:source.rowKey,setNumber:1})
+  expect(parseClipboardRows(serializeRowsForClipboard([b]))![0].reference).toBeNull()
+})

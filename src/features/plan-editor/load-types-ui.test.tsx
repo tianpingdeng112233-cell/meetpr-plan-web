@@ -75,7 +75,7 @@ describe('056 editor load types', () => {
   it.each(['', 'false'])('keeps free weight hidden and reps-only rows incomplete with gate %s', (gate) => {
     vi.stubEnv('VITE_FREE_WEIGHT_ENABLED', gate)
     render([emptyRow()]); openBlockDay(host)
-    expect([...weight().options].map(option => option.textContent)).toEqual(['不设重量', '重量', '重量区间', '自重', '顶组 −kg'])
+    expect([...weight().options].map(option => option.textContent)).toEqual(['不设重量', '重量', '重量区间', '自重', '参照组 −kg'])
     act(() => change(reps(), '15'))
     expect(weight().value).toBe('none')
     expect(host.textContent).toContain('1 处待核对')
@@ -85,7 +85,7 @@ describe('056 editor load types', () => {
     vi.stubEnv('VITE_FREE_WEIGHT_ENABLED', 'true'); vi.useFakeTimers()
     render([emptyRow('raise', { reps: '15', boxes: Array.from({ length: 3 }, () => ({ val: '10', empty: false })) })])
     openBlockDay(host)
-    expect([...weight().options].map(option => option.textContent)).toEqual(['不设重量', '重量', '重量区间', '自重', '顶组 −kg', '自选重量'])
+    expect([...weight().options].map(option => option.textContent)).toEqual(['不设重量', '重量', '重量区间', '自重', '参照组 −kg', '自选重量'])
     act(() => change(weight(), 'free_weight'))
     act(() => change(host.querySelector<HTMLSelectElement>('[aria-label="强度类型"]')!, 'rpe'))
     act(() => change(host.querySelector<HTMLInputElement>('[aria-label="统一强度值"]')!, '8'))

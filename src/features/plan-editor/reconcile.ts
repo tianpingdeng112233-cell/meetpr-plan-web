@@ -1,3 +1,4 @@
+import { mapRows, remapReferences, withRowKeys } from './references'
 import { planTarget } from './mapping'
 import { planOverlapMessage } from './planOverlap'
 // Save write-back for draft and published plans.
@@ -24,6 +25,7 @@ import { STABLE_ZH } from '../../i18n/stable-zh'
 import { isLegacyBodyweightSet } from './legacyBodyweight'
 
 interface DesiredExercise {
+  row_key?: string
   target?: string
   exercise_id: string
   is_main_lift: boolean
@@ -132,10 +134,18 @@ function formalizeBodyweight(set: OpaqueSetSpec | CreatePlanSetBody) {
   }
 }
 
+function referenceFields(set: OpaqueSetSpec | CreatePlanSetBody) {
+  return {
+    ...(set.ref_row_key && set.ref_set_number ? { ref_row_key: set.ref_row_key, ref_set_number: set.ref_set_number } : {}),
+    ...(set.pct_lift ? { pct_lift: set.pct_lift } : {}),
+  }
+}
+
 function opaqueSetToDesired(source: OpaqueSetSpec): CreatePlanSetBody {
   const set = formalizeBodyweight(source)
   const noLoad = set.load_mode === 'bodyweight' || set.load_mode === 'free_weight'
   return {
+    ...referenceFields(set),
     set_number: set.set_number,
     target_reps: set.target_reps,
     target_reps_max: set.target_reps_max,
@@ -211,6 +221,10 @@ function segmentSets(row: ExerciseRow): CreatePlanSetBody[] {
       target_reps_max: repsMax,
       load_mode: row.mode === 'bodyweight' ? 'bodyweight'
         : row.topSetDrop || row.weightMode === 'free_weight' ? 'free_weight' : bounds ? 'weight_range' : setIntensity?.mode ?? null,
+      ...(row.reference && (row.topSetDrop || (setIntensity?.mode === 'pct' && anchor === 'top_set'))
+        ? { ref_row_key: row.reference.rowKey, ref_set_number: row.reference.setNumber } : {}),
+      ...(row.pctLift && setIntensity?.mode === 'pct' && anchor !== 'top_set' && setIntensityValue !== ''
+        ? { pct_lift: row.pctLift } : {}),
       target_pct: setIntensity?.mode === 'pct' ? numNullable(setIntensityValue) : null,
       ...(setIntensity?.mode === 'pct' && row.weightMode !== 'free_weight'
         && (setIntensityValue !== '' || (!bounds && row.mode !== 'bodyweight')) ? {
@@ -257,6 +271,7 @@ export function rowToDesired(row: ExerciseRow): DesiredExercise | null {
     })
   }
   return {
+    ...(row.rowKey ? { row_key: row.rowKey } : {}),
     ...(row.planTarget ? { target: row.planTarget } : {}),
     exercise_id: row.exerciseId,
     is_main_lift: row.isMain,
@@ -287,6 +302,7 @@ function canonicalSet(source: CreatePlanSetBody | PlanExerciseResponse['sets'][n
       numNullable(set.weight_low), numNullable(set.weight_high),
       hasPctReference(set) ? canonicalPctAnchor(set.pct_anchor) : null,
       numNullable(set.target_weight) ?? legacyWeight,
+      set.ref_row_key ?? null, set.ref_set_number ?? null, set.pct_lift ?? null,
       numNullable(set.top_set_drop_kg), set.set_type, set.rest_seconds ?? null, setCoachNote(set),
     ]
   }
@@ -384,8 +400,8 @@ function claimBaseline(entries: DesiredEntry[], baseline: PlanExerciseResponse[]
   const claims = new Map<string, PlanExerciseResponse>()
 
   for (const entry of entries) {
-    if (!entry.row.serverRowId) continue
-    const match = byId.get(entry.row.serverRowId)
+    const match = (entry.row.serverRowId && byId.get(entry.row.serverRowId))
+      || (entry.row.rowKey && baseline.find(ex => ex.row_key === entry.row.rowKey))
     if (!match || claimedIds.has(match.id)) continue
     claims.set(entry.row.id, match)
     claimedIds.add(match.id)
@@ -401,6 +417,33 @@ function claimBaseline(entries: DesiredEntry[], baseline: PlanExerciseResponse[]
     claimedIds.add(match.id)
   }
   return claims
+}
+
+// Claim before diffing any days. A dependent can live in a different batch,
+// and a chain of references may become matchable one link at a time.
+function prepareIdentities(weeks: Week[], server: PlanWithChildren): Week[] {
+  let result = withRowKeys(cloneWeeks(weeks))
+  const serverKeys = new Set(server.days.flatMap(day => day.exercises.map(ex => ex.row_key)))
+  if (!server.days.some(day => day.exercises.some(ex => ex.row_key))) return result
+  for (;;) {
+    const renamed = new Map<string, string>()
+    const occupied = new Set(result.flatMap(w => w.days.flatMap(d => d.rows.map(r => r.rowKey))))
+    for (const original of server.days) {
+      const day = dayAt(result, original.week_number, original.day_of_week - 1)
+      if (!day) continue
+      const entries = desiredEntries(day, () => {}, () => {}, true)
+      const claims = claimBaseline(entries, original.exercises)
+      for (const { row } of entries) {
+        const key = claims.get(row.id)?.row_key
+        if (key && !occupied.has(key) && !serverKeys.has(row.rowKey)) renamed.set(row.rowKey!, key)
+      }
+    }
+    if (!renamed.size) return result
+    result = mapRows(result, row => {
+      const next = remapReferences(row, key => renamed.get(key) ?? key)
+      return { ...next, rowKey: renamed.get(row.rowKey!) ?? row.rowKey }
+    })
+  }
 }
 
 function bindClaim(row: ExerciseRow, claim: PlanExerciseResponse): void {
@@ -435,7 +478,7 @@ function stringList(value: unknown): string[] {
 function merge409(
   localWeeks: Week[], fresh: PlanWithChildren, error: ApiException, options: ReconcileOptions,
 ): ReconcileConflict {
-  const merged = cloneWeeks(localWeeks)
+  const merged = prepareIdentities(localWeeks, fresh)
   const freshByKey = new Map(fresh.days.map((day) => [`${day.week_number}:${day.day_of_week}`, day]))
   // Snapshot pre-refetch lock state BEFORE any hasLogs refresh below: only rows that
   // just became frozen are server-wins candidates; rows locked before this save keep
@@ -642,6 +685,7 @@ function planMixedWork(work: DayWork) {
 
 async function postExercise(dayId: string, entry: DesiredEntry, sortOrder: number): Promise<string> {
   const created = await createExercise(dayId, {
+    row_key: entry.row.rowKey,
     exercise_id: entry.desired.exercise_id,
     is_main_lift: entry.desired.is_main_lift,
     sort_order: sortOrder,
@@ -658,12 +702,14 @@ function workToBatchDay(work: DayWork): BatchPlanDayBody {
     day_of_week: work.dow + 1,
     sort_order: 0,
     exercises: work.entries.map((entry, sortOrder) => ({
+      row_key: entry.row.rowKey,
       exercise_id: entry.desired.exercise_id,
       is_main_lift: entry.desired.is_main_lift,
       sort_order: sortOrder,
       ...(entry.desired.target ? { target: entry.desired.target } : {}),
       notes: entry.desired.notes,
       sets: entry.desired.sets.map((set) => ({
+        ...referenceFields(set),
         set_number: set.set_number,
         target_reps: set.target_reps,
         target_reps_max: set.target_reps_max ?? null,
@@ -757,7 +803,7 @@ async function reconcileFromBaseline(
   planId: string, weeks: Week[], server: PlanWithChildren, onProgress: SaveProgress | undefined,
   options: ReconcileOptions, prelude: BatchPrelude = {},
 ): Promise<SaveResult> {
-  const resultWeeks = cloneWeeks(weeks)
+  const resultWeeks = prepareIdentities(weeks, server)
   const origByKey = new Map<string, PlanDayResponse>()
   for (const day of server.days) origByKey.set(`${day.week_number}:${day.day_of_week}`, day)
 
@@ -802,9 +848,13 @@ async function reconcileFromBaseline(
         const originalCanon = original ? canonServer(original.exercises) : EMPTY
         const desiredCanon = entries.length ? canonDesired(entries.map((entry) => entry.desired)) : EMPTY
         const explicitEmpty = server.rest_days_enabled && !!day?.dayType && !entries.length
+        // Hydration has already claimed server keys. Equal prescriptions may
+        // still have traded places, changing which lift a later row points to.
+        const keysMoved = original && [...original.exercises].sort((a,b) => a.sort_order - b.sort_order)
+          .some((ex, i) => ex.row_key && ex.row_key !== entries[i]?.row.rowKey)
         const resetDate = resetSlots.has(dow)
         // Swapping identical prescriptions can still change the schedule.
-        if (originalCanon === desiredCanon && !(explicitEmpty && !original) && !resetDate) {
+        if (!keysMoved && originalCanon === desiredCanon && !(explicitEmpty && !original) && !resetDate) {
           if (typeChanged) dayTypes.push({ day_id: original!.id, is_rest: desiredRest })
           if (original) {
             const claims = claimBaseline(entries, original.exercises)
@@ -959,7 +1009,7 @@ async function reconcileFromBaseline(
       onProgress?.(++done, progressTotal)
     }
   } catch (error) {
-    if (error instanceof ApiException && error.status === 409) {
+    if (error instanceof ApiException && error.status === 409 && error.code !== 'PLAN_TARGETS_REQUIRE_UPDATE') {
       const fresh = await getPlan(planId).catch(refreshError => {
         // A failed refresh must not hide the actionable overlap response.
         throw planOverlapMessage(error) ? error : refreshError
