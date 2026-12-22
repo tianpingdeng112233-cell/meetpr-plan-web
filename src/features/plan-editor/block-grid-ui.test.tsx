@@ -1157,3 +1157,30 @@ it('updates the note height mirror without starting a marquee while selecting te
   expect(note.closest('[data-note]')?.getAttribute('data-note')).toBe(value)
   expect(host.querySelector('.block-marquee')).toBeNull()
 })
+
+it('060 wraps referenced shorthand and puts the source next to the percentage or drop', () => {
+  const weeks = fixture(1)
+  const [source, pct, drop, plain] = weeks[0].days[0].rows
+  for (const row of [source, pct, drop, plain]) {
+    row.boxes = Array.from({ length: 5 }, () => ({ val: row === drop ? '10' : '110', empty: false }))
+  }
+  source.rowKey = 'box'
+  source.name = '箱式深蹲'
+  pct.intensity = { mode: 'pct', value: '95', high: '' }
+  pct.pctAnchor = 'top_set'
+  pct.reference = drop.reference = { rowKey: 'box', setNumber: 5 }
+  drop.topSetDrop = true
+  const style = document.createElement('style')
+  style.textContent = readFileSync('src/features/plan-editor/components/block-grid.css', 'utf8')
+  document.head.append(style)
+  try {
+    act(() => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="A" planName="Block" />))
+    const code = cell(1, 0).querySelectorAll('code')
+    expect(code[1].textContent).toBe('5×3 95% 箱式深蹲 第 5 组 · 110')
+    expect(code[2].textContent).toBe('5×3 −10 箱式深蹲 第 5 组')
+    expect(code[3].textContent).toBe('5×3 · 110')
+    expect(getComputedStyle(code[1]).whiteSpace).toBe('pre-wrap')
+    expect(getComputedStyle(code[2]).textOverflow).not.toBe('ellipsis')
+    expect(getComputedStyle(code[3]).whiteSpace).toBe('nowrap')
+  } finally { style.remove() }
+})

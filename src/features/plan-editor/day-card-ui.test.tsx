@@ -548,3 +548,103 @@ it('060 warns on editing a legacy variation percentage, but competition lifts re
   change(values[0],'80')
   expect(host.textContent).toContain('1 处待核对')
 })
+
+async function openReferenceCard(count: number, sourcePatch: Partial<ExerciseRow> = {}) {
+  const weeks = blockWeeks([[0], [0]], 2)
+  const previous = weeks[0].days[0].rows[1]
+  const [source, edited] = weeks[1].days[0].rows
+  previous.exerciseId = edited.exerciseId
+  Object.assign(source, sourcePatch)
+  for (const row of [previous, source]) {
+    row.boxes = Array.from({ length: count }, () => ({ val: '110', empty: false }))
+  }
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={2} studentName="A" planName="Block" />))
+  const card = openBlockDay(host, 2)
+  const select = card.querySelectorAll<HTMLSelectElement>('[data-c=int] select')[1]
+  return { card, start: () => change(select, 'top_set') }
+}
+
+it.each(['Enter', 'Escape'])('060 restores both scroll axes after visiting the previous day with %s', async key => {
+  const { card, start } = await openReferenceCard(5)
+  const scroller = card.closest<HTMLElement>('.scroller')!
+  const day = card.querySelector<HTMLElement>('.daygrid')!
+  scroller.scrollLeft = 32
+  scroller.scrollTop = 310
+  day.scrollTop = 45
+  start()
+  const previous = host.querySelector<HTMLElement>('.pick-previous button[data-number="5"]')!
+  previous.scrollIntoView = () => {
+    scroller.scrollLeft = 704
+    scroller.scrollTop = 12
+    day.scrollTop = 100
+  }
+  await blockKey('ArrowUp')
+  expect([scroller.scrollLeft, scroller.scrollTop]).toEqual([704, 12])
+  await blockKey(key)
+  expect([scroller.scrollLeft, scroller.scrollTop, day.scrollTop]).toEqual([32, 310, 45])
+  const writes = vi.spyOn(scroller, 'scrollLeft', 'set')
+  act(() => card.querySelector<HTMLButtonElement>('.set-reference')!.click())
+  await blockKey('Escape')
+  expect(writes).not.toHaveBeenCalled()
+})
+
+it.each([false, true])('060 fits eight numbers in free space without covering controls (linked=%s)', async linked => {
+  const { card, start } = await openReferenceCard(8, linked ? {
+    intensity: { mode: 'pct', value: '95', high: '' }, pctAnchor: 'top_set',
+  } : {})
+  const source = card.querySelector('.prescription-part')!
+  const weight = source.querySelector<HTMLElement>('[data-guard-field=weight]')!
+  const reference = source.querySelector<HTMLElement>('.set-reference')
+  expect(!!reference).toBe(linked)
+  // jsdom has no layout. Supply the right edges of the editable controls and
+  // note area, keeping the input at 400 even when the link extends to 600.
+  const rect = HTMLElement.prototype.getBoundingClientRect
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const right = this === weight ? 400 : this === reference ? 600 : this.matches('.pick-numbers') ? 810 : 0
+    return right ? new DOMRect(0, 0, right, 26) : rect.call(this)
+  })
+  start()
+  const numbers = source.querySelector<HTMLElement>('.pick-numbers')!
+  expect(numbers.children).toHaveLength(8)
+  const available = parseFloat(getComputedStyle(numbers).maxWidth)
+  expect(available).toBeGreaterThanOrEqual(linked ? 190 : 8 * 32 + 7 * 3)
+  expect(available).toBeLessThan(810 - (linked ? 600 : 400))
+})
+
+it('060 reveals the highlighted set inside long strips on open, arrow navigation and reopening the previous day', async () => {
+  const { card, start } = await openReferenceCard(15)
+  const scroller = card.closest<HTMLElement>('.scroller')!
+  scroller.scrollLeft = 75
+  scroller.scrollTop = 250
+  const rect = HTMLElement.prototype.getBoundingClientRect
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.matches('.pick-numbers')) return new DOMRect(8, 0, 100, 30)
+    if (this.matches('.pick-numbers button')) {
+      const left = 8 + (Number(this.dataset.number) - 1) * 25 - this.parentElement!.scrollLeft
+      return new DOMRect(left, 0, 22, 30)
+    }
+    return rect.call(this)
+  })
+  const visible = (selector: string, n: number) => {
+    const strip = host.querySelector<HTMLElement>(selector + ' .pick-numbers')!
+    const selected = strip.querySelector<HTMLButtonElement>('[aria-pressed=true]')!
+    expect(selected.dataset.number).toBe(String(n))
+    expect(selected.getBoundingClientRect().left).toBeGreaterThanOrEqual(strip.getBoundingClientRect().left)
+    expect(selected.getBoundingClientRect().right).toBeLessThanOrEqual(strip.getBoundingClientRect().right)
+  }
+  start()
+  visible('.prescription-part', 15)
+  expect([scroller.scrollLeft, scroller.scrollTop]).toEqual([75, 250])
+  await blockKey('ArrowUp')
+  visible('.pick-previous', 15)
+  for (let n = 14; n >= 1; n--) {
+    await blockKey('ArrowLeft')
+    visible('.pick-previous', n)
+  }
+  for (let n = 2; n <= 9; n++) await blockKey('ArrowRight')
+  visible('.pick-previous', 9)
+  await blockKey('Enter')
+  act(() => card.querySelector<HTMLButtonElement>('.set-reference')!.click())
+  visible('.pick-previous', 9)
+  expect([scroller.scrollLeft, scroller.scrollTop]).toEqual([75, 250])
+})

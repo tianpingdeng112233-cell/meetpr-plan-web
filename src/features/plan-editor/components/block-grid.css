@@ -45,6 +45,7 @@
 .block-brick.multi-prescription code { white-space: pre; }
 .block-brick.multi-prescription > span { align-self: flex-start; }
 .block-brick code { flex: 0 1 auto; min-width: 0; max-width: 100%; margin-left: auto; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/22px var(--font-mono); }
+.block-brick[data-has-reference] code { white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; text-overflow: clip; }
 /* Wrap the whole summary below the name; only its text may shrink or wrap.
    End alignment keeps the status beside the last line of actual shorthand. */
 .block-brick-summary { display: flex; flex: 0 1 auto; flex-wrap: nowrap; align-items: flex-end; gap: 5px; min-width: 0; max-width: 100%; margin-left: auto; }
@@ -548,12 +549,12 @@
 .prescription-part + .prescription-part .pick-hit { top: 2px; }
 .pick-hit:hover, .pick-hit.current { border-color: var(--ink); background: #d9e4ef8c; }
 .pick-numbers {
-  display: flex; gap: 3px; position: absolute; z-index: 13; max-width: var(--note-width, 100%);
+  display: flex; gap: 3px; position: absolute; z-index: 13; width: max-content;
   right: calc(-6px - var(--note-width)); top: 9px; overflow-x: auto; scrollbar-width: thin;
 }
 .prescription-part + .prescription-part .pick-numbers { top: 14px; }
 .pick-numbers button {
-  min-width: 32px; height: 30px; border: 1px solid #9db3c9; border-radius: 7px; padding: 0 6px;
+  width: 32px; min-width: 22px; height: 30px; border: 1px solid #9db3c9; border-radius: 7px; padding: 0 2px;
   background: var(--card-bg); color: var(--txt); font: 600 13px var(--font-mono); cursor: pointer;
 }
 .pick-numbers button:hover { border-color: var(--ink); background: #eaeff5; }
@@ -565,5 +566,5 @@
 .block-brick.pick-previous:has([aria-pressed="true"]) { outline: 1px solid var(--ink); }
 .block-brick.pick-previous .block-brick-summary { visibility: hidden; }
 .block-brick.pick-previous[data-hint]::after { display: none; }
-.block-brick.pick-previous .pick-numbers { top: 1px; right: 7px; max-width: 68%; background: #eaeff5; }
-.block-brick.pick-previous .pick-numbers button { height: 20px; min-width: 34px; border-radius: 5px; font-size: 11.5px; padding: 0 4px; }
+.block-brick.pick-previous .pick-numbers { top: 1px; right: 7px; gap: 2px; max-width: calc(100% - 68px); background: #eaeff5; }
+.block-brick.pick-previous .pick-numbers button { height: 20px; flex: none; width: auto; min-width: 18px; border-radius: 5px; font-size: 11.5px; }

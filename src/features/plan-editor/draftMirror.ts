@@ -328,6 +328,19 @@ function normalizeContent(content: DraftMirrorContent, preserveEmptyDays = true)
         rest: preserveEmptyDays && !day.rest ? false : isRestDay(day),
         rows: day.rows.map((row) => {
           const { target: _retiredTarget, ...normalized } = row as ExerciseRowWithLegacyTarget
+          // Early v3 mirrors included three nulls per set. Compact their
+          // opaque provenance without touching the editable hash projection.
+          if (normalized.opaqueSets?.some(set =>
+            set.ref_row_key === null || set.ref_set_number === null || set.pct_lift === null
+          )) {
+            normalized.opaqueSets = normalized.opaqueSets.map(set => {
+              const copy = { ...set }
+              if (copy.ref_row_key === null) delete copy.ref_row_key
+              if (copy.ref_set_number === null) delete copy.ref_set_number
+              if (copy.pct_lift === null) delete copy.pct_lift
+              return copy
+            })
+          }
           return normalized
         }),
       })),

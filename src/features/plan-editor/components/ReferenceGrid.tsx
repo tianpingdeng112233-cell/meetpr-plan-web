@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState, type ReactNode, type RefObject } from 'react'
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { ExerciseStatsOverview, LiftFamily } from '../../../api/types'
 import { fmt, S } from '../../../i18n/strings'
@@ -70,6 +70,23 @@ export function ReferenceGrid({data, children}: {data: GridData; children: React
     focusValue(root.current, state)
   }, [root])
 
+  // Keyboard navigation can move the day, the outer grid and its scroll
+  // ancestors. Capture once per pick, even if a save refreshes locations.
+  useLayoutEffect(() => {
+    if (!picker) return
+    const part = partElement(root.current, picker.source, picker.segment)
+    const positions: { element: HTMLElement; left: number; top: number }[] = []
+    for (let element = part?.parentElement; element; element = element.parentElement) {
+      positions.push({ element, left: element.scrollLeft, top: element.scrollTop })
+    }
+    return () => {
+      for (const { element, left, top } of positions) {
+        if (element.scrollLeft !== left) element.scrollLeft = left
+        if (element.scrollTop !== top) element.scrollTop = top
+      }
+    }
+  }, [picker?.source, picker?.segment, root])
+
   useLayoutEffect(() => {
     if (!picker) return
     const grid = root.current?.querySelector('.block-grid')
@@ -139,6 +156,32 @@ export function ReferenceGrid({data, children}: {data: GridData; children: React
   </ReferenceContext.Provider>
 }
 
+// The note's right edge stays fixed. Use the blank part of the prescription
+// too, stopping before any value, reference, lift or logged set.
+function sizeNumbers(host: HTMLElement, strip: HTMLElement) {
+  const table = host.querySelector<HTMLElement>('.set-table')
+  if (!table) return
+  const bounds = table.getBoundingClientRect()
+  let end = bounds.left
+  for (const field of table.querySelectorAll('input,select,button,small,.actual-chip,.set-numbers > span')) {
+    end = Math.max(end, field.getBoundingClientRect().right)
+  }
+  // Logged sets can overflow their own horizontally scrolling table.
+  if (table.scrollWidth > table.clientWidth && table.querySelector('.actual-line')) end = bounds.right
+  strip.style.maxWidth = Math.max(0, Math.floor(strip.getBoundingClientRect().right - end - 8)) + 'px'
+}
+
+// Keep initial selection local: scrollIntoView here would also move the
+// editor to a previous training day that may be entirely off screen.
+function revealNumber(strip: HTMLElement) {
+  const button = strip.querySelector('[aria-pressed="true"]')
+  if (!button) return
+  const bounds = strip.getBoundingClientRect()
+  const rect = button.getBoundingClientRect()
+  if (rect.left < bounds.left) strip.scrollLeft -= Math.ceil(bounds.left - rect.left)
+  else if (rect.right > bounds.right) strip.scrollLeft += Math.ceil(rect.right - bounds.right)
+}
+
 function PickTarget({choice, index, current, hover, choose}: {
   choice: Candidate; index: number; current: number
   hover: (n:number) => void; choose: (n:number) => void
@@ -164,12 +207,28 @@ function PickTarget({choice, index, current, hover, choose}: {
       host.removeEventListener('click', click, true)
     }
   }, [host, previous, choose, hover, last])
+  const numbers = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const strip = numbers.current
+    if (!host || !strip) return
+    if (!previous) sizeNumbers(host, strip)
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      if (!previous) sizeNumbers(host, strip)
+      revealNumber(strip)
+    })
+    observer.observe(host)
+    return () => observer.disconnect()
+  }, [host, previous])
+  useLayoutEffect(() => {
+    if (current && numbers.current) revealNumber(numbers.current)
+  }, [host, current])
   if (!host) return null
   const logs = previous ? actuals(row) : null
   return createPortal(<>
     {!previous && <div className={'pick-hit' + (current ? ' current' : '')}
       onMouseEnter={() => hover(last)} onClick={e => {e.stopPropagation(); choose(last)}} />}
-    <div className="pick-numbers" data-candidate={index}>
+    <div ref={numbers} className="pick-numbers" data-candidate={index}>
       {Array.from({length:last-first+1}, (_,i) => {
         const n = first + i
         const weight = logs?.find(set => set.set_index === n-1)?.weight_kg

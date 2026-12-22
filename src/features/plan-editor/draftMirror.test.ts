@@ -1,3 +1,4 @@
+import { mapExercise } from './mapping'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { rowSetGridSignature } from './types'
 import type { ExerciseRow, Week } from './types'
@@ -362,4 +363,47 @@ it('060 ignores identity hydration but recovers changes to a reference or lift',
   item.pctLift = 'bench'
   expect(draftContentHash(value)).not.toBe(legacy)
   expect(parseDraftMirror(createDraftMirror('p',value))?.content.weeks[0].days[0].rows[0].pctLift).toBe('bench')
+})
+
+it('060 omits absent targets from snapshots and recovers old local and remote mirrors with the same hash', () => {
+  const legacy = content()
+  const exercise = {
+    id: 'ex', exercise_id: 'squat', is_main_lift: true, sort_order: 0, target: null, notes: null, has_logs: false,
+    sets: [1, 2, 3].map(set_number => ({
+      set_number, target_reps: set_number === 3 ? 3 : 5, target_reps_max: null, set_type: 'working' as const,
+      intensity_mode: 'weight' as const, target_value: '100', rest_seconds: 90, coach_note: 'keep',
+    })),
+  }
+  legacy.weeks[0].days[0].rows = [mapExercise(exercise, new Map())]
+  const old = createDraftMirror('p', editorMirrorContent(legacy.weeks, legacy.planStartDate))
+  const empty = { ref_row_key: null, ref_set_number: null, pct_lift: null }
+  const fresh = content()
+  const mapped = mapExercise({ ...exercise, row_key: 'stable', sets: exercise.sets.map(set => ({ ...set, ...empty })) }, new Map())
+  fresh.weeks[0].days[0].rows = [mapped]
+  const mirror = createDraftMirror('p', editorMirrorContent(fresh.weeks, fresh.planStartDate))
+  expect(mirror.contentHash).toBe(old.contentHash)
+  expect(JSON.stringify(mapped)).not.toMatch(/"(ref_row_key|ref_set_number|pct_lift|reference|pctLift)":/)
+  const compact = JSON.parse(JSON.stringify(mirror))
+  expect(compact.content.weeks[0].days[0].rows[0].rowKey).toBe('stable')
+  delete compact.content.weeks[0].days[0].rows[0].rowKey
+  expect(compact.content).toEqual(JSON.parse(JSON.stringify(old.content)))
+
+  const inflated = JSON.parse(JSON.stringify(mirror))
+  for (const set of inflated.content.weeks[0].days[0].rows[0].opaqueSets) Object.assign(set, empty)
+  const storage = new MemoryStorage()
+  for (const snapshot of [old, inflated, mirror]) {
+    storage.setItem(draftMirrorStorageKey('p'), JSON.stringify(snapshot))
+    const local = loadDraftMirror('p', storage)
+    const remote = parseDraftMirror(snapshot, 'p')
+    for (const restored of [local, remote]) {
+      expect(restored?.contentHash).toBe(old.contentHash)
+      expect(JSON.stringify(restored)).not.toMatch(/"(ref_row_key|ref_set_number|pct_lift|reference|pctLift)":/)
+    }
+  }
+  // Never strip an already-normalized note a second time.
+  const savedSet = inflated.content.weeks[0].days[0].rows[0].opaqueSets[0]
+  savedSet.top_set_drop_kg = 10
+  savedSet.coach_note = '顶组 -10 kg'
+  const recovered = parseDraftMirror(inflated, 'p')
+  expect(recovered?.content.weeks[0].days[0].rows[0].opaqueSets?.[0].coach_note).toBe('顶组 -10 kg')
 })

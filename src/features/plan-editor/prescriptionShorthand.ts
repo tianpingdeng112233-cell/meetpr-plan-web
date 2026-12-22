@@ -36,16 +36,15 @@ export function shorthand(row: ExerciseRow, locations?: RowLocations, label?: (t
   return prescriptionRows(row).map(part => {
     const target = locations && resolveReference(locations, row, offset, part.reference)
     offset += part.boxes.length
-    const text = segmentShorthand(part)
-    if (!target || !part.reference) return text
+    if (!target || !part.reference) return segmentShorthand(part)
     const self = target.row.rowKey === row.rowKey
     const name = self ? '' : label?.(target.row) ?? fmt.exerciseName({ name: target.row.name, name_en: target.row.nameEn, custom: target.row.custom })
     const group = self || target.count > 1 ? S.editor.referenceNumber(part.reference.setNumber) : ''
-    return [text, name, group].filter(Boolean).join(' ')
+    return segmentShorthand(part, [name, group].filter(Boolean).join(' '))
   }).join('\n')
 }
 
-function segmentShorthand(row: ExerciseRow): string {
+function segmentShorthand(row: ExerciseRow, source = ''): string {
   const load = effortSummary(row)
   const weights = rowWeightBoxes(row).map((box) => (box.empty ? '—' : box.val))
   const range = rowWeightRange(row)
@@ -64,7 +63,9 @@ function segmentShorthand(row: ExerciseRow): string {
   return [
     `${row.boxes.length || '—'}×${row.reps === STABLE_ZH.failureReps ? S.editor.failureReps : row.reps}`,
     load,
+    !row.topSetDrop && source,
     row.topSetDrop ? (row.reference === undefined ? S.editor.dropShort : '−') + weight : weight ? `· ${weight}` : '',
+    row.topSetDrop && source,
   ]
     .filter(Boolean)
     .join(' ')

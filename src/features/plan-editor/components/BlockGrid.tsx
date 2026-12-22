@@ -197,6 +197,7 @@ function BrickContent({ locations, row, weekNumber, day, actuals, readOnly, drag
   </>, [missingTop, missingTarget, name, actual, recorded, actuals, row, summary, video, videoCount, pending, onOpenVideo])
   return <div className={`block-brick${row.backoffs?.length && !actual ? ' multi-prescription' : ''}${highlighted ? ' exercise-note-highlight' : ''}${flashing ? ' exercise-note-flash' : ''}${dragging ? ' brick-dragging' : ''}${drop ? ` brick-drop-${drop}` : ''}${actual ? ' actual-display' : ''}${videoHighlighted ? ' video-highlight' : ''}${cut ? ' cut ants' : target ? ' paste-target' : selected ? ' row-sel' : ''}${aux ? ' aux' : ''}${sectionStart ? ' section-start' : ''}`}
     data-drag-disabled={readOnly || dragLocked} onMouseDown={event => onDrag(event, weekNumber, day, row)}
+    data-has-reference={!actual && keys.some(Boolean) || undefined}
     data-row-key={row.rowKey} data-missing-target={missingTarget || undefined}
     onMouseEnter={event => highlightReferences(event.currentTarget, keys, true)}
     onMouseLeave={event => highlightReferences(event.currentTarget, keys, false)}
