@@ -1,7 +1,7 @@
 import { rowSetCount } from './weeklySummary'
 import type { ActualSet, StudentAddedExercise } from './actuals'
 import type { DayCol, ExerciseRow, Week } from './types'
-import { addDays, dowLabel, mdLabel, recommendedDateForDay, isoDate } from './mapping'
+import { addDays, coachDateForDay, dowLabel, mdLabel, isoDate, withEditedDays } from './mapping'
 
 export interface BlockCell { weekNumber: number; dx: number; dayNumber: number | null; day: DayCol | null }
 export interface BlockColumn { dx: number; weekday: number; patternIndex: number | null }
@@ -121,7 +121,7 @@ export function buildBlockGrid(weeks: readonly Week[], startDate?: string | null
     const occupied = week.days.filter(isBlockOccupiedDay)
     for (const day of occupied) {
       if (!startDate) { weekdays.set(day, day.dow); continue }
-      const date = recommendedDateForDay(startDate, week.num, day)
+      const date = coachDateForDay(startDate, week.num, day)
       dates.set(day, date)
       weekdays.set(day, (addDays(date, 0).getDay() + 6) % 7)
     }
@@ -180,6 +180,19 @@ export function buildBlockGrid(weeks: readonly Week[], startDate?: string | null
         patternIndex: copy === 0 ? columns.find(column => column.weekday === weekday)?.patternIndex ?? null : null }))
     }).flat()
     columns.splice(0, columns.length, ...calendar)
+  } else {
+    // A saved pattern or the other weeks' votes may omit a shifted coach date.
+    // Keep the exception visible without changing the editable pattern.
+    days.forEach((week, index) => {
+      for (const day of week) {
+        if (!day.shiftBadge?.coachDate) continue
+        const weekday = weekdayOf(day, index)
+        const count = week.filter(candidate => weekdayOf(candidate, index) === weekday).length
+        for (let n = columns.filter(column => column.weekday === weekday).length; n < count; n++) {
+          columns.push({ dx: 0, weekday, patternIndex: null })
+        }
+      }
+    })
   }
   // Saved patterns and ordinal votes can be out of calendar order. Normalize
   // display positions only; patternIndex still addresses the original edit slot.
@@ -244,11 +257,11 @@ export function replaceBlockDay(day: DayCol, source: readonly ExerciseRow[]): Da
 }
 
 function writeDay(weeks: Week[], weekNumber: number, day: DayCol): Week[] {
-  return weeks.map(week => week.num !== weekNumber ? week : { ...week,
-    days: week.days.some(slot => slot.dow === day.dow)
+  return weeks.map(week => week.num !== weekNumber ? week : withEditedDays(week,
+    week.days.some(slot => slot.dow === day.dow)
       ? week.days.map(slot => slot.dow === day.dow ? day : slot)
       : [...week.days, day].sort((a, b) => a.dow - b.dow),
-  })
+  ))
 }
 
 export function blockFillTargets(grid: BlockGrid, source: BlockAddress, endWeek: number): BlockAddress[] {
@@ -291,7 +304,7 @@ function moveToOffset(week: Week, source: DayCol, dow: number, start: string): W
   const moved: DayCol = { ...target, dow, rows: source.rows, rest: false, dayType: source.dayType, releasedSortOrders: [], dowLabel: dowLabel(date), dateLabel: mdLabel(date), shiftedToDate: null, shiftBadge: null }
   const originalDate = addDays(start, (week.num - 1) * 7 + source.dow)
   const empty: DayCol = { ...source, serverDayId: source.rows.length ? source.serverDayId : null, dowLabel: dowLabel(originalDate), dateLabel: mdLabel(originalDate), rest: true, dayType: undefined, rows: [], releasedSortOrders: [], shiftedToDate: null, shiftBadge: null }
-  return { ...week, days: [...week.days.filter(day => day.dow !== source.dow && day.dow !== dow), empty, moved].sort((a, b) => a.dow - b.dow) }
+  return withEditedDays(week, [...week.days.filter(day => day.dow !== source.dow && day.dow !== dow), empty, moved].sort((a, b) => a.dow - b.dow))
 }
 
 export function changeBlockWeekday(weeks: Week[], dx: number, weekday: number, start: string, weekdays: readonly number[] = [], extraWeekdays: readonly number[] = [], showRestDays = false): Week[] {
@@ -386,7 +399,7 @@ export function changeBlockPattern(weeks: Week[], pattern: readonly number[], st
         rows: incoming?.day.rows ?? [], dayType, rest: dayType ? dayType === 'rest' : !incoming, releasedSortOrders: [], shiftedToDate: null, shiftBadge: null }
     }).filter((day): day is DayCol => !!day)
     if (days.length === week.days.length && days.every((day, i) => day === week.days[i])) result.push(week)
-    else { changed = true; result.push({ ...week, days }) }
+    else { changed = true; result.push(withEditedDays(week, days)) }
   }
   return changed ? result : weeks
 }
@@ -411,10 +424,10 @@ export function isBlockTrainingDay(day: DayCol): boolean {
 /** Boundaries are calendar offsets of the adjacent cards, not column indices. */
 export function blockInsertDates(week: Week, start: string, before: number | null, after: number | null): string[] {
   const dateAt = (dow: number) => isoDate(addDays(start, (week.num - 1) * 7 + dow))
-  const occupied = new Set(week.days.filter(isBlockOccupiedDay).map(day => recommendedDateForDay(start, week.num, day)))
+  const occupied = new Set(week.days.filter(isBlockOccupiedDay).map(day => coachDateForDay(start, week.num, day)))
   const boundary = (dow: number) => {
     const day = week.days.find(day => day.dow === dow)
-    return day ? recommendedDateForDay(start, week.num, day) : dateAt(dow)
+    return day ? coachDateForDay(start, week.num, day) : dateAt(dow)
   }
   return Array.from({ length: 7 }, (_, dow) => dateAt(dow)).filter(date => !occupied.has(date)
     && (before === null || date > boundary(before)) && (after === null || date < boundary(after))

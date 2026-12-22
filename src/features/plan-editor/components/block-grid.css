@@ -392,6 +392,8 @@
 .block-rest small { font-size: 10px; }
 .block-day-menu { position: absolute; top: 4px; right: 6px; border: 0; background: transparent; color: #6b7280; cursor: pointer; font-size: 17px; padding: 2px 5px; }
 .block-date { padding-right: 18px; }
+.block-date:has(.athlete-moved) { justify-content: flex-start; align-items: center; flex-wrap: wrap; }
+.athlete-moved { display: inline-flex; padding: 1px 6px; border-radius: var(--r-pill); background: #fef3c7; color: #854d0e; font: 600 10px/1.5 var(--font-sans); white-space: nowrap; cursor: help; }
 .block-context-menu button:disabled { color: #9ca3af; cursor: not-allowed; }
 
 .block-grid[data-video-plan-scroll] {

@@ -6,6 +6,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { PlanEditor } from '../features/plan-editor/PlanEditor'
+import { mapPlanToWeeks } from '../features/plan-editor/mapping'
 import type { DayCol, ExerciseRow, Week } from '../features/plan-editor/types'
 import type { StudentOnboardingProfile } from '../api/types'
 import '../index.css'
@@ -43,6 +44,30 @@ const week: Week = {
   ],
 }
 
+// ?week-dates uses the server mapping with local prescriptions and no account IDs.
+function athleteSchedule() {
+  const sessions = [['竞技深蹲', '暂停深蹲'], ['竞技卧推', '杠铃划船'], ['相扑硬拉', '高位下拉']]
+  const weeks = mapPlanToWeeks({
+    id: 'mock', coach_id: 'coach', trainee_id: 'student', name: '冬季力量期',
+    start_date: '2026-11-30', end_date: '2027-01-10', plan_weeks: 6,
+    source: 'coach', source_template_id: null, status: 'published', kind: 'regular',
+    created_at: '', updated_at: '', total_shift_days: 0, latest_shift_created_at: null, latest_shift: null,
+    days: Array.from({ length: 6 }, (_, i) => sessions.map((_, dx) => ({
+      id: `w${i + 1}-d${dx + 1}`, plan_id: 'mock', day_of_week: dx * 2 + 1, week_number: i + 1,
+      sort_order: dx, exercises: [], is_rest: false,
+      coach_date: i === 3 && dx ? `2026-12-${21 + dx * 2}` : null,
+      shifted_to_date: i === 3 && dx ? `2026-12-${22 + dx * 2}` : null,
+    }))).flat(),
+  }, new Map())
+  for (const wk of weeks) sessions.forEach(([main, aux], dx) => {
+    const day = wk.days[dx * 2]
+    day.rows = training(day.dow, day.dowLabel, day.dateLabel, main, aux).rows
+      .map(row => ({ ...row, id: `w${wk.num}-${row.id}` }))
+  })
+  return weeks
+}
+
+const params = new URLSearchParams(location.search)
 const profile = {
   gender: 'male', birth_date: '2005-03-02', height_cm: '188', weight_kg: '85',
   training_years: 3, training_days: [1, 2, 3, 4, 5, 6],
@@ -67,10 +92,13 @@ const overview = {
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <PlanEditor
+      {params.has('week-dates') ? <PlanEditor
+        initialWeeks={athleteSchedule()} weeksCount={6} studentName="林可" planName="冬季力量期"
+        planStartDate="2026-11-30" planStatus="published" initialPublished restDaysEnabled readOnly={params.has('readonly')}
+      /> : <PlanEditor
         initialWeeks={[week]} weeksCount={1} studentId="student-mock" studentName="史俊义"
         planName="硬拉300" onboardingProfile={profile} exerciseStatsOverview={overview}
-      />
+      />}
     </div>
   </React.StrictMode>,
 )

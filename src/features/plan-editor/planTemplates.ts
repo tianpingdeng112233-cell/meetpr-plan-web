@@ -4,7 +4,7 @@ import { blockDayDeletionLocked, isBlockTrainingDay } from './blockGridModel'
 import { prescriptionRows } from './types'
 import { isValidDrop, isValidIntensityValue, isValidReps } from './inputGuard'
 import { activeImportDoubts } from './import/doubts'
-import { addDays, DOW_LABELS, mapExercise, planDayDowLabel, planDayDateLabel, resizeWeeksForCount, type Catalog } from './mapping'
+import { addDays, DOW_LABELS, mapExercise, planDayDowLabel, planDayDateLabel, resizeWeeksForCount, withEditedDays, type Catalog } from './mapping'
 import { rowToDesired } from './reconcile'
 import type { DayCol, ExerciseRow, Week } from './types'
 
@@ -114,7 +114,7 @@ export function placeTemplate(content: TemplateContent, weeks: Week[], start: nu
 function copyTemplateWeek(source: TemplateContent['weeks'][number], week: Week, startDate: string,
   rowPrefix: string, catalog: Pick<Catalog, 'get'>, blankMode: 'free_weight' | null): Week {
   const first = startWeekday(startDate)
-  return { ...week, importDoubts: undefined, days: Array.from({length:7}, (_,dow) => {
+  return withEditedDays({ ...week, importDoubts: undefined }, Array.from({length:7}, (_,dow) => {
     const day = week.days.find(d => d.dow === dow) ?? {
       dow, dowLabel: planDayDowLabel(startDate, week.num, dow),
       dateLabel: planDayDateLabel(startDate, week.num, dow), rest: true, rows: [],
@@ -125,7 +125,7 @@ function copyTemplateWeek(source: TemplateContent['weeks'][number], week: Week, 
       rows: [...templateDay.exercises].sort((a,b) => a.sort_order - b.sort_order).map((ex,i) =>
         copyExercise(ex, `${rowPrefix}-${week.num}-${day.dow}-${i}`, catalog, blankMode)),
     }
-  }) }
+  }))
 }
 
 export function templateEditorWeeks(content: TemplateContent, catalog: Pick<Catalog, 'get'>) {

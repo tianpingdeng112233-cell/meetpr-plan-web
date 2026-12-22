@@ -599,6 +599,8 @@ const hantEditor = {
     capacityMethod: "\u53E3\u5F91\uFF1A\u7D44\u6578\u6309\u6BCF\u884C\u52D5\u4F5C\u7684\u7D44\u69FD\u6578\u8A08\u7B97\uFF08\u7A7A\u516C\u65A4\u6846\u3001RPE\u3001\u81EA\u91CD\u4ECD\u8A08\u7D44\u6578\uFF09\uFF1B\u5678\u4F4D\u50C5\u8A08\u5165\u300Ckg \u6A21\u5F0F + \u91CD\u91CF\u53EF\u89E3\u6790 + reps \u53EF\u89E3\u6790\u300D\u7684\u7D44\uFF0Creps \u53D6\u9996\u500B\u6574\u6578\uFF08\u5982 8+ \u53D6 8\u30016-8 \u53D6 6\uFF09\uFF0Creps \u7121\u6578\u5B57\uFF08\u5982 \u2014\uFF09\u7684\u884C\u5678\u4F4D\u8A18 0\u3002",
     shiftBadgeTitle: (date: string, days: number) => `\u539F\u5B9A ${date} \u00B7 \u5DF2\u5F8C\u79FB ${days} \u5929`,
     shifted: "\u5DF2\u5F8C\u79FB",
+    athleteMoved: "\u5B78\u54E1\u8ABF\u6574",
+    athleteMovedTitle: (date: string) => `\u6559\u7DF4\u539F\u6392 ${date}`,
     tierSummary: (sets: number, tonnage?: string) => `${sets} \u7D44${tonnage ? ` \u00B7 \u7E3D\u91CD ${tonnage}` : ""}`, totalWeight: "\u7E3D\u91CD",
     rpeRange: "RPE \u5340\u9593",
     topSetToday: "\u7576\u65E5\u9802\u7D44",
