@@ -8,7 +8,8 @@ import type { BatchPlanDaysBody, ExerciseResponse } from '../../../api/types'
 import { S, setLocale } from '../../../i18n/strings'
 import { installLocalStorageMock } from '../../../test/localStorageMock'
 import { ExerciseIndex } from '../exerciseIndex'
-import { findIssueRows } from '../PlanEditor'
+import { PlanEditor, findIssueRows } from '../PlanEditor'
+import { blockWeeks, openBlockDay } from '../blockGridTestUtils'
 import { ImportPlanDialog, type ImportedPlan } from './ImportPlanDialog'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -61,12 +62,12 @@ function week(index: number, unreadable: UnreadableExercise[] = []): AIWeek {
 }
 const problem = { day_index: 1, weekday: 0, source_cells: [[8, 2], [8, 4]] as [number, number][] }
 
-async function open(weeks: AIWeekResult[], horizontal = false, fileRow?: string[]) {
+async function open(weeks: AIWeekResult[], horizontal = false, ...fileRows: string[][]) {
   weeksApi.mockImplementation(({ weeks: batch }) => Response.json({ weeks: weeks.filter(w => batch.some(b => b.index === w.index)) }))
   const draft = { id: 'draft', name: 'Synthetic', status: 'draft', start_date: '2026-12-07', plan_weeks: weeks.length, days: [] }
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     if (url.endsWith('/coach/plan-imports')) return Response.json({
-      import_id: 'synthetic', sheet: fileRow ? 'Training' : 'Paste', truncated_rows: 0, header_region: null,
+      import_id: 'synthetic', sheet: fileRows.length ? 'Training' : 'Paste', truncated_rows: 0, header_region: null,
       weeks: weeks.map(({ index }) => ({
         index, start_date: null, training_days: 1, label: 'W' + (index + 1),
         region: horizontal ? { r1: 1, r2: 10, c1: index * 7 + 1, c2: index * 7 + 7 }
@@ -90,8 +91,8 @@ async function open(weeks: AIWeekResult[], horizontal = false, fileRow?: string[
     ['Row ' + (i + 1), '4', '8', '100/105/110', '7', 'x', 'y', 'z', 'h', 'i', 'j', 'k', 'l', 'm'])
   rows[7] = ['哈克深蹲', '4', '8', '100/105/110']
   rows[8] = ['罗马尼亚硬拉', '3×8', '120']
-  if (fileRow) {
-    rows[7] = fileRow
+  if (fileRows.length) {
+    fileRows.forEach((row, index) => { rows[7 + index * 22] = row })
     const workbook = utils.book_new()
     utils.book_append_sheet(workbook, utils.aoa_to_sheet(rows), 'Training')
     const buffer = write(workbook, { type: 'array', bookType: 'xlsx' })
@@ -710,4 +711,131 @@ it('R1-5 avoids guessing between identical unlabelled rep and weight cells', asy
   }])
   await open([w], false, ['哈克深蹲','4','8','8'])
   expect([...host.querySelectorAll('.hit')].map(cell => cell.getAttribute('aria-label'))).toEqual(['A8','B8','C8','D8'])
+})
+
+function missingSetsWithLoad(reps: string | null = '8'): UnreadableExercise {
+  return {
+    ...problem, source_cells: [[8,1],[8,3],[8,4],[8,5]], reason: 'MISSING_SETS', detail: {},
+    parsed: {
+      name: '臀桥', sets: null, reps, weight_values: ['80'], intensity_kind: 'rpe', intensity_values: ['7'],
+      note: '', family_guess: null, flags: [],
+    },
+  }
+}
+
+it.each([false,true])('R2-1 applies one weight and RPE to every newly supplied set (train=%s)', async train => {
+  const row = missingSetsWithLoad(train ? null : '8')
+  await open([week(0,[row])], false, ['臀桥','',train ? '' : '8','80','RPE 7'])
+  if (train) {
+    await click('要练')
+    await fill(fields()[0], '3')
+    await fill(fields()[1], '15')
+    await click('确定')
+  } else await click('3 组')
+  expect(host.querySelector('.import-question > p')?.textContent).toBeUndefined()
+  await create()
+  expect(saved[0].exercises[1].sets).toMatchObject(Array(3).fill({
+    target_reps: train ? 15 : 8, target_weight: '80', load_mode: 'rpe', target_rpe: '7',
+  }))
+})
+
+it.each(['weight','intensity'] as const)('R2-1 still asks about two %s values after choosing three sets', async track => {
+  const row = missingSetsWithLoad()
+  if (track === 'weight') row.parsed.weight_values = ['80','85']
+  else row.parsed.intensity_values = ['7','8']
+  await open([week(0,[row])])
+  await click('3 组')
+  expect(host.querySelector('.import-question > p')?.textContent).toContain(
+    track === 'weight' ? '只有 2 个重量' : '只有 2 个RPE')
+  await click('和第 2 组一样')
+  await create()
+  const sets = saved[0].exercises[1].sets
+  expect(sets.map(s => s.target_weight)).toEqual(track === 'weight' ? ['80','85','85'] : ['80','80','80'])
+  expect(sets.map(s => s.target_rpe)).toEqual(track === 'intensity' ? ['7','8','8'] : ['7','7','7'])
+})
+
+it('R2-1 keeps the mismatch question for a set count already present in the sheet', async () => {
+  const row = missingSetsWithLoad()
+  await open([week(0,[{ ...problem, reason:'SETS_VALUES_MISMATCH', detail:{track:'weight',sets:3,got:1},
+    parsed:{ ...row.parsed, sets:3, intensity_values:['7','7','7'] } }])])
+  expect(host.querySelector('.import-question > p')?.textContent).toContain('只有 1 个重量')
+  expect(button(S.sheetImport.create).disabled).toBe(true)
+})
+
+it('R2-2 keeps the original load and effort in the zero-set note through draft creation and recovery', async () => {
+  await open([week(0,[missingSetsWithLoad()])], false, ['臀桥','','8','80','@7'])
+  await click('先空着，进编辑器补')
+  const [,row] = await create()
+  expect(row).toMatchObject({ name:'臀桥', boxes:[], importDoubts:['left_blank'] })
+  expect(row.note).toContain('80 kg')
+  expect(row.note).toContain('RPE 7')
+  expect(revisions.at(-1)?.[0].days[0].rows[1].note).toBe(row.note)
+
+  // Remount from an empty server tree, using the snapshot saved by the import itself.
+  const { plan } = created.mock.calls[0][0]
+  await act(async () => root.render(<PlanEditor initialWeeks={blockWeeks([[]])} weeksCount={1}
+    currentPlanId={plan.id} planStartDate={plan.start_date} studentName="Synthetic" planName="Synthetic" />))
+  await click('恢复')
+  openBlockDay(host,1,0)
+  const restored = host.querySelector(`[data-rowid="${row.id}"]`)!
+  expect(restored.querySelector<HTMLTextAreaElement>('[data-c=note] textarea')?.value).toBe(row.note)
+  expect(restored.querySelector('.import-doubt-label')?.textContent).toBe('先空着')
+})
+
+it('R2-3 groups two detailed mismatches with different weights into one fourth-set question', async () => {
+  const weights = [['100','105','110'], ['102.5','107.5','112.5']]
+  const weeks = weights.map((values, index) => {
+    const r = 8 + index * 22
+    return week(index, [{
+      day_index: 1, weekday: 0, source_cells: [[r,1],[r,2],[r,3],[r,4],[r,5]],
+      reason: 'SETS_VALUES_MISMATCH', detail: { track:'weight', sets:4, got:3 },
+      parsed: {
+        name: '哈克深蹲', sets: 4, reps: '8', intensity_kind: 'rpe', intensity_values: ['7','7','7','7'],
+        weight_values: values, note: '', family_guess: 'squat', flags: [],
+      },
+    }])
+  })
+  await open(weeks, false, ...weights.map(values => ['哈克深蹲','4','8',values.join('/'),'7']))
+  expect(host.querySelectorAll('.import-question')).toHaveLength(1)
+  expect(host.querySelector('.import-question > p')?.textContent).toContain('只有 3 个重量，第 4 组多重？')
+  expect([...host.querySelectorAll('.weeks button')].map(b => b.textContent)).toEqual(['W1','W2'])
+  expect(fields()).toHaveLength(2)
+  await fill(fields()[0], '115')
+  await fill(fields()[1], '117.5')
+  await click('确定')
+  await create()
+  expect(saved.map(d => d.exercises[1].sets.map(s => s.target_weight))).toEqual([
+    ['100','105','110','115'], ['102.5','107.5','112.5','117.5'],
+  ])
+})
+
+it.each(['weight','intensity'] as const)('R2-1 keeps the singleton uniform when extra %s values increase the chosen count', async track => {
+  const row = missingSetsWithLoad()
+  if (track === 'weight') row.parsed.weight_values = ['80','85','90','95']
+  else row.parsed.intensity_values = ['6','7','8','9']
+  await open([week(0,[row])])
+  await click('3 组')
+  await click('做 4 组')
+  expect(host.querySelector('.import-question > p')?.textContent).toBeUndefined()
+  await create()
+  const sets = saved[0].exercises[1].sets
+  expect(sets.map(s => s.target_weight)).toEqual(track === 'weight' ? ['80','85','90','95'] : ['80','80','80','80'])
+  expect(sets.map(s => s.target_rpe)).toEqual(track === 'intensity' ? ['6','7','8','9'] : ['7','7','7','7'])
+})
+
+it('R2-1 rechecks multiple weights if the RPE answer adds another set', async () => {
+  const row = missingSetsWithLoad()
+  row.parsed.weight_values = ['80','85','90']
+  row.parsed.intensity_values = ['6','7','8','9']
+  await open([week(0,[row])], false, ['臀桥','','8','80/85/90','6/7/8/9'])
+  await click('3 组')
+  await click('做 4 组')
+  expect(host.querySelector('.import-question > p')?.textContent).toContain('只有 3 个重量，第 4 组多重？')
+  expect(button(S.sheetImport.create).disabled).toBe(true)
+  await fill(fields()[0], '95')
+  await click('确定')
+  await create()
+  expect(saved[0].exercises[1].sets.map(s => [s.target_weight, s.target_rpe])).toEqual([
+    ['80','6'], ['85','7'], ['90','8'], ['95','9'],
+  ])
 })

@@ -136,11 +136,17 @@ function resolveRow(initial: AIExercise, id: string, cells: SheetCell[], ask: As
   const original = source.map(textAt).filter(Boolean).join(' ')
   const other = item?.reason === 'OTHER'
   const raw = (other || source.length === 1 && /[×*x@]/i.test(original) ? original : prescription(ex)) || original || prescription(ex)
+  // The other track can still change the coach's set count. Expand only when emitting the row.
+  function withFinalSetCount() {
+    if (initial.sets || !ex.sets) return ex
+    const fillSingle = (values: string[]) => values.length === 1 ? Array<string>(ex.sets).fill(values[0]) : values
+    return { ...ex, weight_values: fillSingle(ex.weight_values), intensity_values: fillSingle(ex.intensity_values) }
+  }
   // Stop at the first unanswered field. A terminal decision covers the whole row.
   function stop(a: Answer | undefined, ...notes: (string | null)[]) {
     if (!a) return item ? [] : [ex]
     if (a.choice === 'skip') return []
-    if (a.choice === 'blank') return [leftBlank(appendNote(ex, ...notes), ex.name ? original || raw : raw)]
+    if (a.choice === 'blank') return [leftBlank(appendNote(withFinalSetCount(), ...notes), ex.name ? original || raw : raw)]
     return null
   }
   if (item?.reason === 'MERGED_ROWS') {
@@ -186,7 +192,8 @@ function resolveRow(initial: AIExercise, id: string, cells: SheetCell[], ask: As
     ex = { ...ex, sets: Number(a.value), reps: a.reps ?? ex.reps }
   }
   if (fromUnreadable && !ex.reps && !missing.has('reps')) missing.set('reps', null)
-  for (const field of ['reps', 'weight', 'intensity'] as const) {
+  const fields: Field[] = ['reps', 'weight', 'intensity']
+  for (const field of fields) {
     if (missing.has(field)) {
       const text = missing.get(field) ?? null
       const hits = text ? source.filter(cell => textAt(cell).includes(text)) : []
@@ -196,15 +203,19 @@ function resolveRow(initial: AIExercise, id: string, cells: SheetCell[], ask: As
       ex = fixField(appendNote(ex, text), field, a)
     } else if (field !== 'reps') {
       const values = field === 'weight' ? ex.weight_values : ex.intensity_values
-      if (!values.length || values.length === ex.sets) continue
+      if (!values.length || values.length === ex.sets || (!initial.sets && values.length === 1)) continue
       const p = { kind: 'mismatch', track: field, mode: ex.intensity_kind ?? 'rpe', sets: ex.sets, got: values.length, values } as const
       const a = ask(ex, p, mismatchHits(values), id)
       const end = stop(a, values.join('/'))
       if (end || !a) return end ?? []
       ex = fixMismatch(ex, p, a)
+      // Choosing more sets for intensity can leave the previously checked weights short.
+      if (!initial.sets && field === 'intensity' && ex.sets > p.sets && ex.weight_values.length > 1 && !missing.has('weight')) {
+        fields.push('weight')
+      }
     }
   }
-  return [ex]
+  return [withFinalSetCount()]
 }
 
 // Replay answers on immutable recognition results. Occurrences keep their own
