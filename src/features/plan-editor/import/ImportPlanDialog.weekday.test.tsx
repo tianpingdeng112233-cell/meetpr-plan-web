@@ -248,27 +248,23 @@ it('8 uses the first exercise source cell when the label is missing', async () =
   expect(host.querySelector('.weekday-sheet .hit')?.getAttribute('aria-label')).toBe('B64')
 })
 
-it('revalidates answers on each retry, updates unreadable rows and never resurrects a stale answer', async () => {
+it('revalidates the weekday when a failed day is read again without resurrecting a stale answer', async () => {
   const w = sample()
-  w.unreadable = [{ day_index: 4, weekday: null, source_cells: [[67, 2]], reason: 'OTHER', detail: {} }]
+  w.days[3].failed = 'INCOMPLETE'
+  w.days[3].exercises = []
   const requests = await recognize([w])
+  expect(button('再读这一天')).toBeUndefined()
   await click('周六')
-  expect(host.textContent).toContain('W1 周六 · Squat')
-  await click(S.sheetImport.retryUnreadable)
-  expect(host.textContent).toContain('问题都回答了')
-  w.days[0].weekday = 5
-  await click(S.sheetImport.retryUnreadable)
-  expect(host.textContent).toContain('有 1 个问题要你回答')
-  expect(button('周六')).toBeUndefined()
-  w.days[0].weekday = 0
-  await click(S.sheetImport.retryUnreadable)
-  expect(host.textContent).toContain('有 1 个问题要你回答')
-  expect(button('周六')).toBeDefined()
-  await click('周六')
+  await click('再读这一天')
+  expect(host.querySelector('.weekday-answer')?.textContent).toContain('周六')
   w.days[3].label!.text = 'Later'
-  await click(S.sheetImport.retryUnreadable)
+  await click('再读这一天')
   expect(host.textContent).toContain('表里的「Later」是星期几？')
-  expect(requests).toEqual([true, true, true, true, true])
+  w.days[3].label!.text = 'DAY4 周末'
+  await click('周日'); await click('再读这一天')
+  expect(host.textContent).toContain('表里的「DAY4 周末」是星期几？')
+  expect(button('周六')).toBeDefined()
+  expect(requests).toEqual([true, true, true, true])
 })
 
 it('10 labels disjoint weeks separately with no shared scope hint', async () => {
