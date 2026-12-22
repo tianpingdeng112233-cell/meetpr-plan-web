@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>导入 · 没读出来的都问成一个问题 · 草稿 2026-12-22</title>
+<style>
+  :root {
+    --ink: #111827; --sec: #3F4A5A; --mut: #6B7686; --bd: #dddcd9; --card-border: #e6e4e0;
+    --panel-bg: #fafafa; --tint: #f2f2f0; --amber: #fffbeb; --amber-bd: #fde68a; --amber-ink: #9a4a06;
+    --font-sans: "IBM Plex Sans", "Noto Sans SC", "PingFang SC", -apple-system, sans-serif;
+    --font-mono: "Archivo", "IBM Plex Sans", "PingFang SC", -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px 24px 64px; background: #ecebe8; color: var(--ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+  .board { display: flex; flex-wrap: wrap; gap: 40px 32px; justify-content: center; align-items: flex-start; }
+  .screen { width: 620px; max-width: 100%; min-width: 0; }
+  .caption { display: flex; align-items: baseline; gap: 10px; margin: 0 4px 12px; font-size: 13px; color: var(--mut); }
+  .caption b { font: 600 12px var(--font-mono); letter-spacing: .08em; color: var(--ink); }
+
+  /* the live import dialog */
+  .dialog { padding: 24px; border-radius: 20px; background: white; border: 1px solid var(--card-border); box-shadow: 0 30px 60px -30px rgb(17 24 39 / 50%); display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .dialog h3 { margin: 0; font-size: 20px; }
+  .dialog small { font-size: 12px; color: #6b7280; }
+  .summary { display: grid; grid-template-columns: repeat(3, 1fr); padding: 16px 0; background: #f4f4f2; border-radius: 14px; text-align: center; font-family: var(--font-mono); font-size: 18px; }
+  .summary span + span { border-left: 1px solid #e5e7eb; }
+  .doubts { border: 1px solid var(--card-border); border-radius: 14px; }
+  .doubts > div { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; padding: 12px; border-bottom: 1px solid #f3f4f6; font-size: 12px; }
+  .doubts > div:last-child { border-bottom: 0; }
+  .doubts .tag { justify-self: start; padding: 3px 10px; border-radius: 999px; background: var(--tint); color: var(--sec); font-size: 11.5px; font-weight: 600; }
+  .doubts .tag.warn { background: #fdf4e3; color: var(--amber-ink); }
+  footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  footer button { border: 1px solid #d1d5db; background: white; border-radius: 999px; padding: 9px 12px; }
+  footer .back { border: 0; padding-left: 0; background: none; }
+  footer .primary { background: var(--ink); color: white; border-color: var(--ink); }
+  footer .primary:disabled { opacity: .45; cursor: default; }
+  footer .right { display: flex; align-items: center; gap: 12px; }
+  footer .pending { font-size: 12px; color: var(--amber-ink); font-weight: 600; }
+
+  /* the live question card (055) */
+  .asks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .asks-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
+  .asks-title i { font: 600 12px var(--font-mono); min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; display: inline-grid; place-items: center; background: var(--amber-ink); color: white; }
+  .asks-title i.done { background: #17603a; }
+  .ask { min-width: 0; padding: 18px; border: 1px solid var(--amber-bd); border-radius: 14px; background: var(--amber); display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .ask-q { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.75; }
+  .ask-q mark { padding: 3px 9px; margin: 0 2px; border: 1px dashed #d9b84a; border-radius: 8px; background: white; color: var(--ink); font: 600 15px var(--font-mono); white-space: nowrap; }
+  .where { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .where-ref { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--sec); }
+  .where-ref b { font: 600 12px var(--font-mono); padding: 2px 8px; border-radius: 6px; background: white; border: 1px solid var(--amber-bd); color: var(--ink); }
+  .where-ref .copy { margin-left: auto; font-size: 12px; padding: 4px 10px; border: 1px solid var(--bd); border-radius: 999px; background: white; }
+  .sheet { height: 232px; overflow: auto; border: 1px solid #e5e7eb; border-radius: 10px; background: white; overscroll-behavior: contain; }
+  .sheet table { border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
+  .sheet th { position: sticky; top: 0; z-index: 2; background: #f3f4f6; color: #6b7280; font: 500 11px var(--font-mono); padding: 4px 0; border-bottom: 1px solid #e5e7eb; }
+  .sheet td.rn, .sheet th:first-child { position: sticky; left: 0; min-width: 34px; width: 34px; background: #f3f4f6; color: #6b7280; font: 500 11px var(--font-mono); text-align: center; border-right: 1px solid #e5e7eb; }
+  .sheet th:first-child { z-index: 3; }
+  .sheet td.rn { z-index: 1; }
+  .sheet td { min-width: 84px; max-width: 160px; height: 29px; padding: 6px 8px; border-bottom: 1px solid #eef0f2; border-right: 1px solid #eef0f2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--sec); }
+  .sheet td:nth-child(2) { min-width: 128px; }
+  .sheet td:nth-child(5) { min-width: 130px; }
+  .sheet td.day { color: var(--ink); font-weight: 600; }
+  .sheet td.hit { background: #fef3c7; color: var(--ink); font-weight: 700; box-shadow: inset 0 0 0 2px #d97706; }
+  .sheet tr.head td:not(.rn) { color: #9aa0a8; font-size: 11.5px; }
+  .sheet tr.in td:not(.rn) { background: #fef3c7; }
+  .sheet td[data-day]:not([data-day=""])::after { content: attr(data-day); float: right; margin-left: 8px; font-size: 11px; font-weight: 600; color: #b45309; }
+  .sheet tr.in td.rn { background: #d97706; color: white; }
+
+  /* week tabs: one question, several places */
+  .weeks { display: flex; gap: 4px; }
+  .weeks button { font: 600 12px var(--font-mono); padding: 2px 8px; border-radius: 6px; background: none; border: 1px solid transparent; color: var(--sec); }
+  .weeks button[aria-pressed=true] { background: white; border-color: var(--amber-bd); color: var(--ink); }
+
+  /* few possible answers: tap one. open-ended: fill only the missing piece */
+  .answers { display: flex; flex-wrap: wrap; gap: 8px; }
+  .opt { min-height: 46px; padding: 6px 16px; font-size: 15px; font-weight: 600; border: 1px solid var(--bd); border-radius: 12px; background: white; }
+  .opt:hover { border-color: var(--ink); }
+  .opt em { display: block; font-style: normal; font-weight: 500; font-size: 11.5px; color: var(--mut); }
+  .opt.n { min-width: 52px; padding: 6px 8px; }
+  .opt[aria-expanded=true] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+  .own { position: relative; display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 6px 0 14px; border: 1px solid var(--bd); border-radius: 12px; background: white; font-size: 14px; font-weight: 600; }
+  .own:focus-within { border-color: var(--ink); }
+  .own input { width: 56px; height: 32px; border: 1px solid #c4c8cf; background: white; text-align: center; font: 600 14px var(--font-mono); padding: 0 4px; border-radius: 7px; }
+  .own input:focus { outline: 0; border-color: var(--ink); }
+  .own input.bad { border-color: #dc2626; color: #b91c1c; }
+  .own input.name { width: 190px; text-align: left; font-family: var(--font-sans); font-weight: 500; font-size: 14px; }
+  .own input::placeholder { color: #a5abb5; font-weight: 500; }
+  .own select { height: 32px; border: 1px solid var(--bd); border-radius: 999px; background: white; padding: 0 8px; font-size: 13px; }
+  .own .ok { height: 34px; padding: 0 12px; border: 0; border-radius: 9px; background: var(--ink); color: white; font-size: 13px; font-weight: 600; }
+  .own .ok:disabled { background: var(--tint); color: #a5abb5; cursor: default; }
+  .own.wide { flex: 1 1 100%; padding: 8px 8px 8px 14px; }
+  .wks { flex: 1; display: grid; grid-template-columns: repeat(2, minmax(0, auto)); justify-content: start; gap: 6px 22px; }
+  .wks .wk { display: grid; grid-template-columns: 22px 1fr 56px; }
+  .wks .wk span { text-align: right; }
+  .own .wk { display: inline-flex; align-items: center; gap: 6px; font: 500 12px var(--font-mono); color: var(--mut); }
+  .own .wk { gap: 5px; }
+  .own .wk span { color: var(--ink); font-weight: 600; font-size: 13px; }
+  .own .ok { margin-left: auto; }
+  .menu { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 4px); display: grid; padding: 4px; background: white; border: 1px solid var(--card-border); border-radius: 12px; box-shadow: 0 16px 32px -16px rgb(17 24 39 / 40%); }
+  .menu[hidden] { display: none; }
+  .own input.starts { width: 168px; }
+  .own input.starts::placeholder { font: 500 12.5px var(--font-ui, inherit); }
+  .sheet.pick td.rn { cursor: pointer; }
+  .sheet.pick td.rn:hover { background: #fde68a; color: var(--ink); }
+  .menu button { text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 8px; font-size: 13.5px; font-weight: 500; }
+  .menu button:hover { background: var(--tint); }
+  .later { display: flex; gap: 18px; font-size: 12.5px; }
+  .later button { border: 0; background: none; padding: 0; color: var(--amber-ink); text-decoration: underline; text-underline-offset: 3px; }
+
+  .answered { min-width: 0; display: flex; align-items: center; gap: 10px; padding: 12px 14px 12px 16px; border: 1px solid var(--card-border); border-radius: 14px; background: var(--panel-bg); font-size: 13.5px; }
+  .answered mark { flex-shrink: 0; padding: 3px 9px; border: 1px dashed var(--bd); border-radius: 8px; background: white; color: var(--ink); font: 600 13px var(--font-mono); }
+  .answered .arrow { color: #9aa0a8; }
+  .answered b { font-size: 15px; }
+  .answered .scope { flex-shrink: 0; color: #6b7280; font-size: 12px; }
+  .answered button { flex-shrink: 0; margin-left: auto; font-size: 12.5px; border: 1px solid var(--bd); background: white; border-radius: 999px; padding: 6px 12px; }
+  @media (max-width: 520px) { body { padding: 20px 10px 48px; } .dialog { padding: 16px; } .ask { padding: 14px; } .answered { flex-wrap: wrap; } .own input.name { width: 130px; } }
+</style>
+</head>
+<body>
+<div class="board" id="board"></div>
+<script>
+const COLS = ['A', 'B', 'C', 'D', 'E', 'F'];
+const LEN = 21, START = 4;
+const top_ = w => START + (w - 1) * LEN;
+const HEAD = ['动作', '组数', '次数', '重量', 'RPE', '备注'];
+/* offset inside a week -> cells; numbers go up 2.5 kg a week */
+function week(w, over = {}) {
+  const k = n => n + (w - 1) * 2.5;
+  const rows = {
+    0: ['WEEK ' + w], 1: ['DAY1 周一'], 2: HEAD,
+    3: ['低杠位深蹲', 4, 5, `${k(140)}/${k(145)}/${k(150)}/${k(150)}`, 7, ''], 4: ['哈克深蹲', 4, 8, `${k(100)}/${k(105)}/${k(110)}/${k(110)}`, 7, ''],
+    5: ['腿举', 3, 12, k(160), 8, ''], 6: ['臀桥', 3, 12, k(80), 7, ''], 7: ['腹肌轮', 3, 12, '', '', ''],
+    8: ['DAY2 周三'], 9: HEAD, 10: ['竞技卧推', 5, 5, k(100), 7, ''], 11: ['上斜哑铃卧推', 3, 10, 30, 8, ''], 12: ['高位下拉', 3, 12, k(55), 7, ''], 13: ['绳索面拉', 3, 15, 15, '', ''],
+    14: ['DAY3 周五'], 15: HEAD, 16: ['传统硬拉', 4, 4, k(170), 7, ''], 17: ['罗马尼亚硬拉', 3, 8, k(120), 7, ''], 18: ['坐姿划船', 3, 12, 50, 7, ''], 19: ['侧平举', 3, 15, 8, '', ''],
+    ...over };
+  return Object.entries(rows).map(([o, c]) => ({ r: top_(w) + +o, c, kind: c === HEAD ? 'head' : /^(WEEK|DAY)/.test(c[0]) ? 'day' : '' }));
+}
+const LIBRARY = ['腿举', '哈克深蹲', '前蹲', '保加利亚分腿蹲', '坐姿腿屈伸', '俯卧腿弯举', '臀推', '臀桥', '箱式深蹲', '暂停深蹲'];
+const kg = v => /^\d+(\.\d+)?$/.test(v) && +v > 0 && +v < 1000;
+const sets = v => /^\d+$/.test(v) && +v > 0 && +v <= 20;
+
+/* where: [{ w, o: row offset, cols: [hit columns] }] */
+const short = w => ({ 4: ['哈克深蹲', 4, 8, [100, 105, 110].map(n => n + (w - 1) * 2.5).join('/'), 7, ''] });
+const SCREENS = [
+  { tag: '01', note: '数字没读出来', stats: ['4 周', '12 个训练日', '47 个动作'], asks: [
+    { q: '<mark>哈克深蹲</mark> 写了 4 组，只有 3 个重量，第 4 组多重？', short: '哈克深蹲 第 4 组', leave: 1,
+      where: [1, 2, 3, 4].map(w => ({ w, o: 4, cols: [1, 3], over: short(w) })),
+      options: [{ t: '和第 3 组一样' }, { t: '只做 3 组' }],
+      own: { type: 'weeks', valid: kg, unit: 'kg' } },
+    { q: '<mark>腿举</mark> 写了 3 组，却有 4 个重量，做几组？', short: '腿举', leave: 1,
+      where: [{ w: 2, o: 5, cols: [1, 3], over: { 5: ['腿举', 3, 12, '150/160/170/180', 8, ''] } }],
+      options: [{ t: '做 4 组' }, { t: '做 3 组，去掉 180' }] },
+    { q: '<mark>高位下拉</mark> 的重量写着 <mark>看状态</mark>，填多重？', short: '看状态', leave: 1,
+      where: [1, 2].map(w => ({ w, o: 12, cols: [3], over: { 12: ['高位下拉', 3, 12, '看状态', 7, ''] } })),
+      options: [{ t: '不设重量', s: '原文放进备注' }], own: { type: 'one', valid: kg, unit: 'kg' } },
+    { q: '<mark>低杠位深蹲</mark> 的强度写着 <mark>60%top</mark>，填多少？', short: '60%top', leave: 1,
+      where: [{ w: 1, o: 3, cols: [4], over: { 3: ['低杠位深蹲', 4, 5, '', '60%top', ''] } }],
+      options: [{ t: '不设强度', s: '原文放进备注' }], own: { type: 'one', kinds: ['RPE', 'RIR', '%'], valid: (v, a) => /^\d+(\.\d+)?$/.test(v) && +v <= (a.kind === '%' ? 100 : 10), unit: '' } } ] },
+  { tag: '02', note: '动作没读出来', stats: ['4 周', '12 个训练日', '46 个动作'], asks: [
+    { q: '<mark>4×8 @7</mark> 没写动作名，是哪个动作？', short: '4×8 @7',  leave: 1,
+      where: [{ w: 2, o: 5, cols: [0], over: { 5: ['', 4, 8, '', 7, ''] } }],
+      options: [], own: { type: 'name' } },
+    { q: '<mark>臀桥</mark> 没写组数，做几组？', short: '臀桥', leave: 1,
+      where: [{ w: 3, o: 6, cols: [1], over: { 6: ['臀桥', '', 12, 85, 7, ''] } }],
+      options: [1, 2, 3, 4, 5, 6].map(n => ({ t: n + ' 组', n })), own: { type: 'one', valid: sets, unit: '组' } },
+    { q: '<mark>髋部激活</mark> 是热身，还是要练的动作？', short: '髋部激活',
+      where: [1, 2, 3, 4].map(w => ({ w, o: 3, cols: [0], over: { 3: ['髋部激活', '', '', '', '', ''] } })),
+      options: [{ t: '热身，不导' }, { t: '要练', open: 1 }], own: { type: 'setsreps', hidden: 1 } },
+    { q: '<mark>传统硬拉</mark> 和 <mark>罗马尼亚硬拉</mark> 是两个动作吗？', short: '传统硬拉、罗马尼亚硬拉', leave: 1,
+      where: [{ w: 1, o: 16, cols: [0], more: [[17, 0]], over: {} }],
+      options: [{ t: '两个动作' }, { t: '一个动作', s: '第二行放进备注' }] } ] },
+  { tag: '03', note: '整周或整天没读出来', sub: 'W1–W6', stats: ['6 周', '5 个训练日', '22 个动作'], asks: [
+    { q: 'W2 没写哪几行是一天，每天从哪一行开始？', short: 'W2', noscope: 1, pick: 1,
+      where: [{ w: 2, o: 2, cols: [], flat: 1 }],
+      options: [], own: { type: 'days' }, week: 1 },
+    { q: 'W3 这一段里还有 <mark>WEEK 4</mark>，W3 是从哪一行到哪一行？', short: 'W3', noscope: 1, pick: 1, range: true,
+      where: [{ w: 3, o: 21, cols: [0], both: 4 }],
+      options: [], own: { type: 'range' }, week: 1 },
+    { q: 'W4 的 <mark>DAY2 周三</mark> 只读回来一半，先怎么办？', short: 'W4 DAY2 周三', noscope: 1,
+      where: [{ w: 4, o: 8, cols: [0] }],
+      options: [{ t: '再读这一天', retry: 1 }, { t: '这天先空着' }, { t: '不导这一天' }] },
+    { q: '识别服务没响应，W5、W6 还没读，先怎么办？', short: 'W5、W6', noscope: 1, service: 'W5–W6 · 88–129 行',
+      where: [{ w: 5, o: 0, cols: [] }],
+      options: [{ t: '再试一次', retry: 1 }, { t: '这两周先空着' }, { t: '不导这两周' }] } ] },
+];
+SCREENS.forEach(s => s.asks.forEach(a => Object.assign(a, { at: 0, val: a.where.map(() => ''), kind: 'RPE', r: a.range ? ['', ''] : null, sr: ['', ''] })));
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const scope = a => { const w = a.where.map(x => x.w); return w.length > 1 ? `W${w[0]}–W${w.at(-1)}` : 'W' + w[0]; };
+/* a week whose rows carry no day label at all */
+const flat = w => [['WEEK ' + w], HEAD, ...week(w).filter(x => !x.kind && x.c.length > 1).map(x => x.c)].map((c, i) => ({ r: top_(w) + i, c, kind: c === HEAD ? 'head' : i ? '' : 'day' }));
+const starts = a => (a.val[0].match(/\d+/g) ?? []).map(Number);
+const FLAT = [27, 39];
+const daysOk = a => { const d = starts(a); return d.length > 0 && d.length <= 7 && !/[^\d\s/,，、]/.test(a.val[0]) && d.every((n, i) => n >= FLAT[0] && n <= FLAT[1] && (!i || n > d[i - 1])); };
+function sheet(a) {
+  const p = a.where[a.at];
+  let rows = p.flat ? flat(p.w) : week(p.w, p.over);
+  if (p.both) rows = rows.concat(week(p.both, p.over4));
+  const hits = new Set([...p.cols.map(c => p.o + ':' + c), ...(p.more ?? []).map(([o, c]) => o + ':' + c)].map(k => { const [o, c] = k.split(':'); return top_(p.w) + +o + ':' + c; }));
+  return `<table><thead><tr><th></th>${COLS.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${rows.map(({ r, c, kind }) =>
+    `<tr data-r="${r}" class="${kind === 'head' ? 'head' : ''}"><td class="rn">${r}</td>${COLS.map((_, i) => `<td class="${hits.has(r + ':' + i) ? 'hit' : kind === 'day' && !i ? 'day' : ''}">${esc(c[i] ?? '')}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
+function own(a, id) {
+  const o = a.own; if (!o || o.hidden && !a.open) return '';
+  const input = (i, cls = '', ph = '') => `<input class="${cls}" data-i="${i}" value="${esc(a.val[i])}" placeholder="${ph}" inputmode="${cls ? 'text' : 'decimal'}" autocomplete="off" aria-label="自己填">`;
+  const ok = '<button type="button" class="ok" disabled>确定</button>';
+  if (o.type === 'weeks') return `<div class="own wide" data-own="${id}"><div class="wks">${a.where.map((x, i) => `<label class="wk">W${x.w}<span>${x.over[x.o][3]}/</span>${input(i)}</label>`).join('')}</div><span>${o.unit}</span>${ok}</div>`;
+  if (o.type === 'setsreps') return `<div class="own" data-own="${id}">做<input data-i="s0" value="${a.sr[0]}" inputmode="numeric" aria-label="组数">组 ×<input data-i="s1" value="${esc(a.sr[1])}" aria-label="次数">次${ok}</div>`;
+  if (o.type === 'name') return `<div class="own" data-own="${id}">${input(0, 'name', '填动作名')}${ok}<div class="menu" hidden></div></div>`;
+  if (o.type === 'days') return `<div class="own" data-own="${id}">第<input class="starts" data-i="0" value="${esc(a.val[0])}" placeholder="点行号，或填 27/32" autocomplete="off" aria-label="每天的开始行">行${ok}</div>`;
+  if (o.type === 'range') return `<div class="own" data-own="${id}">从第<input data-i="r0" value="${a.r[0]}" inputmode="numeric" aria-label="从第几行">行 到 第<input data-i="r1" value="${a.r[1]}" inputmode="numeric" aria-label="到第几行">行${ok}</div>`;
+  return `<div class="own" data-own="${id}">${o.pre ? `<span>${o.pre}</span>` : ''}${o.kinds ? `<select aria-label="强度类型">${o.kinds.map(k => `<option ${k === a.kind ? 'selected' : ''}>${k}</option>`).join('')}</select>` : ''}${input(0, '', o.unit === '组' ? '其他' : '')}${o.unit ? `<span>${o.unit}</span>` : ''}${ok}</div>`;
+}
+function card(a, si, ai) {
+  const id = si + '-' + ai;
+  if (a.busy) return `<div class="answered"><mark>${a.short}</mark><span class="arrow">→</span><span>正在重读…</span></div>`;
+  if (a.ans) return `<div class="answered"><mark>${a.short}</mark><span class="arrow">→</span><b>${esc(a.ans)}</b><span class="scope">${a.noscope ? '' : scope(a)}</span><button data-edit="${id}">改</button></div>`;
+  const p = a.where[a.at], ref = COLS[p.cols[0] ?? 0] + (top_(p.w) + p.o);
+  return `<div class="ask" data-card="${id}">
+    <p class="ask-q">${a.q}</p>
+    <div class="where"><div class="where-ref">在表里的位置<b>BLOCK3 页</b>
+      ${a.service ? `<b>${a.service}</b>` : a.where.length > 1 ? `<span class="weeks">${a.where.map((x, i) => `<button type="button" data-week="${id}-${i}" aria-pressed="${i === a.at}">W${x.w}</button>`).join('')}</span><b>${ref}</b>` : `<b>W${p.w} · ${ref}</b>`}
+      ${a.service ? '' : `<button type="button" class="copy" data-copy="BLOCK3!${ref}">复制位置</button>`}</div>
+      ${a.service ? '' : `<div class="sheet ${a.pick ? 'pick' : ''}">${sheet(a)}</div>`}</div>
+    <div class="answers">${a.options.map((o, i) => `<button type="button" class="opt ${o.n ? 'n' : ''}" data-opt="${id}-${i}" ${o.open ? `aria-expanded="${!!a.open}"` : ''}>${o.t}${o.s ? `<em>${o.s}</em>` : ''}</button>`).join('')}${own(a, id)}</div>
+    ${a.leave ? `<div class="later"><button data-leave="${id}-先空着，进编辑器补">先空着，进编辑器补</button><button data-leave="${id}-不导这个动作">不导这个动作</button></div>` : a.week ? `<div class="later"><button data-leave="${id}-这周先空着">这周先空着</button><button data-leave="${id}-不导这一周">不导这一周</button></div>` : ''}
+  </div>`;
+}
+const ask = id => { const [s, i] = id.split('-'); return SCREENS[s].asks[i]; };
+function render() {
+  const keep = [...document.querySelectorAll('.ask')].map(c => [c.dataset.card, ask(c.dataset.card).at, c.querySelector('.sheet')?.scrollTop, c.querySelector('.sheet')?.scrollLeft]);
+  document.getElementById('board').innerHTML = SCREENS.map((s, si) => {
+    const open = s.asks.filter(a => !a.ans).length, blank = s.asks.filter(a => /先空着/.test(a.ans ?? '')).length;
+    return `<section class="screen"><div class="caption"><b>${s.tag}</b><span>${s.note}</span></div><div class="dialog">
+      <h3>识别完成</h3><small>学员甲 · BLOCK3 · ${s.sub ?? 'W1–W4'} · 12-07</small>
+      <div class="summary">${s.stats.map(t => `<span>${t}</span>`).join('')}</div>
+      <div class="asks"><div class="asks-title" aria-live="polite">${open ? `有 ${open} 个问题要你回答` : '问题都回答了'}<i class="${open ? '' : 'done'}">${open || '✓'}</i></div>${s.asks.map((a, ai) => card(a, si, ai)).join('')}</div>
+      <div class="doubts"><div><span class="tag">新建动作</span><b>3</b></div>${blank ? `<div><span class="tag warn">先空着，进编辑器补</span><b>${blank}</b></div>` : ''}</div>
+      <footer><button class="back">← 重新选周</button><span class="right">${open ? '<span class="pending">先回答上面的问题</span>' : ''}<button class="primary" ${open ? 'disabled' : ''}>创建草稿计划</button></span></footer>
+    </div></section>`;
+  }).join('');
+  document.querySelectorAll('.ask').forEach(c => {
+    const a = ask(c.dataset.card), old = keep.find(k => k[0] === c.dataset.card && k[1] === a.at), box = c.querySelector('.sheet');
+    if (!box) return;
+    if (a.pick) paint(c, a);
+    if (old) { box.scrollTop = old[2]; box.scrollLeft = old[3]; } else focusHit(c);
+    c.querySelectorAll('[data-own]').forEach(check);
+  });
+}
+/* only the sheet scrolls, never the page */
+function focusHit(c) {
+  const box = c.querySelector('.sheet'), a = ask(c.dataset.card);
+  const hit = box.querySelector('.hit'); if (!hit) return;
+  const v = box.getBoundingClientRect(), h = hit.getBoundingClientRect();
+  box.scrollTop += h.top - v.top - 88; box.scrollLeft += Math.max(0, h.right - v.right + 16);
+}
+function paint(c, a) {
+  if (a.own.type === 'days') { const d = daysOk(a) ? starts(a) : []; c.querySelectorAll('tr[data-r]').forEach(t => { t.classList.toggle('in', d.includes(+t.dataset.r)); t.children[1].dataset.day = d.includes(+t.dataset.r) ? '第 ' + (d.indexOf(+t.dataset.r) + 1) + ' 天' : ''; }); return; }
+  const lo = +a.r[0] || +a.r[1], hi = +a.r[1] || lo; c.querySelectorAll('tr[data-r]').forEach(t => t.classList.toggle('in', !!lo && +t.dataset.r >= lo && +t.dataset.r <= hi)); }
+function check(el) {
+  const a = ask(el.dataset.own), o = a.own, inputs = [...el.querySelectorAll('input')];
+  const ok = i => o.type === 'days' ? daysOk(a) : o.type === 'range' ? /^\d+$/.test(i.value) && (!a.r[0] || !a.r[1] || +a.r[0] <= +a.r[1]) && +i.value >= 46 && +i.value <= 86 : o.type === 'setsreps' ? (i.dataset.i === 's0' ? sets(i.value.trim()) : /^(\d+(-\d+)?\+?|\d+s|力竭)$/.test(i.value.trim())) : o.type === 'name' ? !!i.value.trim() : o.valid(i.value.trim(), a);
+  inputs.forEach(i => i.classList.toggle('bad', !!i.value.trim() && !ok(i)));
+  el.querySelector('.ok').disabled = !inputs.every(ok);
+}
+function submit(el) {
+  const a = ask(el.dataset.own), o = a.own; if (el.querySelector('.ok').disabled) return;
+  a.ans = o.type === 'days' ? starts(a).map((n, i, d) => `第 ${i + 1} 天 ${n}–${(d[i + 1] ?? FLAT[1] + 1) - 1} 行`).join('，') : o.type === 'setsreps' ? `要练，${a.sr[0]}×${a.sr[1].trim()}` : o.type === 'range' ? `${a.r[0]}–${a.r[1]} 行` : o.type === 'weeks' ? a.val.join(' / ') + ' kg' : o.type === 'name' ? a.val[0].trim() : `${o.kinds ? (a.kind === '%' ? '' : a.kind + ' ') : ''}${a.val[0].trim()}${a.kind === '%' && o.kinds ? '%' : ''}${o.unit ? ' ' + o.unit : ''}`;
+  render();
+}
+const board = document.getElementById('board');
+board.addEventListener('click', e => {
+  const rn = e.target.closest('.sheet.pick td.rn');
+  if (rn) { const c = rn.closest('.ask'), a = ask(c.dataset.card), n = rn.textContent;
+    if (a.own.type === 'days') { if (+n < FLAT[0]) return; const d = starts(a); a.val[0] = (d.includes(+n) ? d.filter(x => x !== +n) : [...d, +n].sort((x, y) => x - y)).join('/'); c.querySelector('.starts').value = a.val[0]; paint(c, a); check(c.querySelector('.own')); return; }
+    a.r = !a.r[0] || a.r[1] || +n < +a.r[0] ? [n, ''] : [a.r[0], n];
+    c.querySelectorAll('.own input').forEach((x, j) => { x.value = a.r[j]; }); paint(c, a); check(c.querySelector('.own')); return; }
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.opt) { const [s, i, n] = d.opt.split('-'), a = SCREENS[s].asks[i], o = a.options[n];
+    if (o.open) { a.open = !a.open; render(); document.querySelector(`[data-own="${s}-${i}"] input`)?.focus(); return; }
+    if (o.retry) { a.busy = true; render(); setTimeout(() => { a.busy = false; a.ans = '读出来了'; render(); }, 1200); return; }
+    if (a.own?.type === 'weeks' && n === '0') { a.val = a.where.map(x => String(110 + (x.w - 1) * 2.5)); a.ans = a.val.join(' / ') + ' kg'; }
+    else { if (o.r) a.r = o.r.slice(); a.ans = o.t; }
+    render(); }
+  else if (d.leave) { const [s, i, t] = d.leave.split('-'); SCREENS[s].asks[i].ans = t; render(); }
+  else if (d.edit) { ask(d.edit).ans = null; render(); }
+  else if (d.week) { const [s, i, n] = d.week.split('-'); SCREENS[s].asks[i].at = +n; render(); }
+  else if (d.copy) { navigator.clipboard?.writeText(d.copy).catch(() => {}); b.textContent = '已复制 ' + d.copy; setTimeout(() => { b.textContent = '复制位置'; }, 1600); }
+  else if (d.name) { const el = b.closest('[data-own]'); ask(el.dataset.own).val[0] = d.name; ask(el.dataset.own).ans = d.name; render(); }
+  else if (b.classList.contains('ok')) submit(b.closest('[data-own]'));
+});
+board.addEventListener('input', e => {
+  const el = e.target.closest('[data-own]'); if (!el) return; const a = ask(el.dataset.own), i = e.target.dataset.i;
+  if (e.target.tagName === 'SELECT') a.kind = e.target.value;
+  else if (i[0] === 'r') { a.r[+i[1]] = e.target.value.trim(); paint(el.closest('.ask'), a); }
+  else if (i[0] === 's') a.sr[+i[1]] = e.target.value;
+  else { a.val[+i] = e.target.value; if (a.own.type === 'days') paint(el.closest('.ask'), a); }
+  if (a.own.type === 'name') { const v = e.target.value.trim(), m = el.querySelector('.menu'), found = LIBRARY.filter(n => v && n.includes(v)).slice(0, 5); m.hidden = !found.length; m.innerHTML = found.map(n => `<button type="button" data-name="${n}">${n}</button>`).join(''); }
+  check(el);
+});
+board.addEventListener('keydown', e => { const el = e.target.closest('[data-own]'); if (e.key === 'Enter' && el && e.target.tagName === 'INPUT') submit(el); });
+/* typing for W3 shows W3 in the sheet */
+board.addEventListener('focusin', e => {
+  const el = e.target.closest('[data-own]'); if (!el || !e.target.dataset.i) return; const a = ask(el.dataset.own), i = +e.target.dataset.i;
+  if (a.own.type !== 'weeks' || a.at === i) return;
+  a.at = i; const id = el.dataset.own; setTimeout(() => { render(); document.querySelector(`[data-own="${id}"] input[data-i="${i}"]`)?.focus(); });
+});
+render();
+</script>
+</body>
+</html>
