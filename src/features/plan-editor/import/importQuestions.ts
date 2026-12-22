@@ -102,6 +102,23 @@ function fixField(ex: AIExercise, field: Field, a: Answer): AIExercise {
   }
 }
 
+function topPercent(text: string) {
+  const value = text.trim().match(/^(\d+(?:\.\d+)?)\s*[%％]\s*(?:top(?:\s*(?:组|set))?|顶\s*组|頂\s*組)$/i)?.[1]
+  return value && Number(value) > 0 && Number(value) <= 200 ? value : null
+}
+
+function removeNotePart(note: string, text: string) {
+  const parts = note.split(/([ \t]*[；;·\n][ \t]*)/)
+  if (!parts.some((part, i) => i % 2 === 0 && part.trim() === text)) return note
+  let result = ''
+  for (let i = 0; i < parts.length; i += 2) {
+    if (parts[i].trim() === text || !parts[i].trim()) continue
+    if (result) result += parts[i - 1]
+    result += parts[i]
+  }
+  return result.trim()
+}
+
 function missingFields(ex: AIExercise, item?: UnreadableExercise) {
   const missing = new Map<Field, string | null>()
   for (const u of ex.unparsed ?? []) missing.set(u.field, u.text)
@@ -118,6 +135,23 @@ function missingFields(ex: AIExercise, item?: UnreadableExercise) {
 type Ask = (ex: AIExercise, prompt: Prompt, hits: SourceCell[], id: string) => Answer | undefined
 function resolveRow(initial: AIExercise, id: string, cells: SheetCell[], ask: Ask, item?: UnreadableExercise, fromUnreadable = !!item): AIExercise[] {
   if (initial.leftBlank || (!fromUnreadable && !initial.unparsed?.length)) return [initial]
+  const efforts = initial.unparsed?.filter(u => u.field === 'intensity')
+  const text = efforts?.length === 1 ? efforts[0].text.trim() : ''
+  const pct = topPercent(text)
+  if (!pct) return resolveFields(initial, id, cells, ask, item, fromUnreadable)
+
+  // Other answers can resize the row or leave it blank. Apply the percentage last.
+  const row = { ...initial, intensity_kind: null, intensity_values: [],
+    unparsed: initial.unparsed?.filter(u => u.field !== 'intensity') }
+  return resolveFields(row, id, cells, ask, item, fromUnreadable).map(resolved => {
+    const note = removeNotePart(resolved.note, text)
+    // Keep one uniform value when the coach defers the set count.
+    return { ...resolved, referencePrevious: true, intensity_kind: 'pct', intensity_values: Array(resolved.sets || 1).fill(pct), note,
+      flags: note ? resolved.flags : resolved.flags.filter(flag => flag !== 'note_fallback') }
+  })
+}
+
+function resolveFields(initial: AIExercise, id: string, cells: SheetCell[], ask: Ask, item: UnreadableExercise | undefined, fromUnreadable: boolean): AIExercise[] {
   let ex = initial
   const source = ex.source_cells ?? []
   const textAt = ([r,c]: SourceCell) => cells.find(cell => cell[0] === r && cell[1] === c)?.[2] ?? ''

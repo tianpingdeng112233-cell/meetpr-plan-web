@@ -161,7 +161,7 @@ function textWeek(index: number, field: 'weight' | 'intensity' | 'reps' = 'weigh
   const w = week(index)
   w.days[0].exercises.push({ ...exercise('高位下拉'), sets: 2, intensity_kind: 'rpe', intensity_values: ['7','7'],
     weight_values: [], source_cells: [[8 + 22*index,4]],
-    unparsed: [{ field, text: field === 'weight' ? '看状态' : '60%top' }] })
+    unparsed: [{ field, text: field === 'weight' ? '看状态' : '60%top rpe8' }] })
   return w
 }
 it.each([true,false])('4 groups identical text across weeks and retains it in notes (fill=%s)', async fillKg => {
@@ -838,4 +838,119 @@ it('R2-1 rechecks multiple weights if the RPE answer adds another set', async ()
   expect(saved[0].exercises[1].sets.map(s => [s.target_weight, s.target_rpe])).toEqual([
     ['80','6'], ['85','7'], ['90','8'], ['95','9'],
   ])
+})
+
+it('060-B saves the fourth set as the reference and shows it in the imported brick and card', async () => {
+  const w = week(0)
+  w.days[0].exercises = [
+    { ...exercise('竞技卧推'), sets: 4, weight_values: ['60','65','70','75'] },
+    { ...exercise('哑铃'), sets: 2, weight_values: ['40','45'], note: '60%top', flags: ['note_fallback'],
+      unparsed: [{ field: 'intensity', text: '60%top' }] },
+  ]
+  await open([w])
+  expect(host.querySelector('.import-question')).toBeNull()
+  expect(host.querySelector('[data-doubt-count=note_fallback] b')?.textContent).toBe('0')
+  const [source, row] = await create()
+  const ref = { rowKey: source.rowKey, setNumber: 4 }
+  expect(source.rowKey).toBeTruthy()
+  expect(row).toMatchObject({ reference: ref, pctAnchor: 'top_set', note: '' })
+  expect(revisions[0][0].days[0].rows[1].reference).toEqual(ref)
+  const [base, dependent] = saved[0].exercises
+  expect(base.row_key).toBe(source.rowKey)
+  expect(dependent.sets).toMatchObject(['40','45'].map(target_weight => ({
+    load_mode: 'pct', target_pct: '60', pct_anchor: 'top_set', target_weight,
+    ref_row_key: base.row_key, ref_set_number: 4,
+  })))
+
+  const { weeks } = created.mock.calls[0][0]
+  expect(findIssueRows(weeks)).toEqual([])
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="Synthetic" planName="Synthetic" />))
+  expect(host.querySelectorAll('code')[1].textContent).toContain('60% 竞技卧推 第 4 组')
+  openBlockDay(host, 1, 0)
+  expect(host.querySelector('.set-reference')?.textContent).toContain('竞技卧推 · 第 4 组')
+})
+
+it('060-B keeps the one-set reference without a supplied weight even with free weight enabled', async () => {
+  vi.stubEnv('VITE_FREE_WEIGHT_ENABLED', 'true')
+  try {
+    const w = week(0)
+    w.days[0].exercises.push({ ...exercise('臀桥'), weight_values: [],
+      unparsed: [{ field: 'intensity', text: '77.5% top set' }] })
+    await open([w])
+    const [source] = await create()
+    expect(saved[0].exercises[1].sets).toMatchObject([{
+      ref_row_key: source.rowKey, ref_set_number: 1, pct_anchor: 'top_set',
+      load_mode: 'pct', target_pct: '77.5', target_weight: null,
+    }])
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})
+
+function relativeRow(text = '65%top组'): AIExercise {
+  return { ...exercise('臀桥'), source_cells: [[10, 1]], unparsed: [{ field: 'intensity', text }] }
+}
+
+it('060-B binds to the last split row after skipping the intervening exercise', async () => {
+  const w = week(0, [{ ...problem, reason: 'UNSPLIT_SETS', parsed: exercise('竞技卧推'),
+    detail: { segments: [{ sets: 1, reps: '5', weight: '70' }, { sets: 3, reps: '3', weight: '80' }] } }])
+  w.days[0].exercises.push({ ...exercise(), source_cells: [[9, 1]], unparsed: [{ field: 'reps', text: '?' }] }, relativeRow())
+  await open([w])
+  await click('两段都做')
+  await click('不导这个动作')
+  const rows = await create()
+  expect(rows).toHaveLength(4)
+  expect(rows[2].boxes).toHaveLength(3)
+  expect(rows[3].reference).toEqual({ rowKey: rows[2].rowKey, setNumber: 3 })
+  expect(saved[0].exercises[3].sets[0]).toMatchObject({ ref_row_key: rows[2].rowKey, ref_set_number: 3 })
+})
+
+it('060-B requires review for the first row of a day, consecutive percentages and a zero-set predecessor', async () => {
+  const w = week(0)
+  w.days.push({ day_index: 2, weekday: 1, rest: false, exercises: [
+    relativeRow(), exercise(), relativeRow(), relativeRow(),
+    { ...exercise(), sets: 0, weight_values: [], unparsed: [{ field: 'reps', text: '?' }] }, relativeRow(),
+  ] })
+  await open([w])
+  await click('先空着，进编辑器补')
+  const [, first, source, valid, consecutive, empty, last] = await create()
+  expect(valid.reference).toEqual({ rowKey: source.rowKey, setNumber: 1 })
+  const issues = findIssueRows(created.mock.calls[0][0].weeks)
+  for (const row of [first, consecutive, last]) {
+    expect(row).toMatchObject({ reference: null, pctAnchor: 'top_set', intensity: { mode: 'pct', value: '65' } })
+    expect(issues).toContainEqual({ rowId: row.id, kind: 'target' })
+  }
+  expect(empty.boxes).toHaveLength(0)
+})
+
+it('060-B retains 200% in the snapshot and flags it under the existing editor limits', async () => {
+  const w = week(0)
+  w.days[0].exercises.push(relativeRow('200%top'))
+  await open([w])
+  const [source, row] = await create()
+  expect(revisions.at(-1)?.[0].days[0].rows[1]).toMatchObject({
+    intensity: { mode: 'pct', value: '200' }, reference: { rowKey: source.rowKey, setNumber: 1 },
+  })
+  expect(findIssueRows(created.mock.calls[0][0].weeks)).toEqual([{ rowId: row.id, kind: 'noSets' }])
+  expect(saved[0].exercises[1].sets).toEqual([])
+})
+
+it('060-B keeps a uniform percentage when the coach defers the set count', async () => {
+  const w = week(0)
+  w.days[0].exercises.push({ ...relativeRow(), sets: 0, weight_values: [], note: '65%top组' })
+  await open([w])
+  await click('先空着，进编辑器补')
+  const [source, row] = await create()
+  expect(saved[0].exercises[1].sets).toEqual([])
+  expect(revisions.at(-1)?.[0].days[0].rows[1]).toMatchObject({
+    boxes: [], intensity: { mode: 'pct', value: '65' }, reference: { rowKey: source.rowKey, setNumber: 1 },
+    importDoubts: ['left_blank'],
+  })
+  expect(row.note).not.toContain('65%top组')
+  const { weeks } = created.mock.calls[0][0]
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="Synthetic" planName="Synthetic" />))
+  openBlockDay(host, 1, 0)
+  const cardRow = host.querySelector(`[data-rowid="${row.id}"]`)!
+  await fill(cardRow.querySelector('[data-c=sets] input')!, '3')
+  expect(cardRow.querySelector<HTMLInputElement>('[data-c=int] input')?.value).toBe('65')
 })
