@@ -117,8 +117,14 @@ const head: React.CSSProperties = {
 }
 const stop = (e: React.MouseEvent) => e.stopPropagation()
 
-function ShiftBadge({ day }: { day: DayCol }) {
+export function ShiftBadge({ day, compact = false }: { day: DayCol; compact?: boolean }) {
   if (!day.shiftBadge) return null
+  if (day.shiftBadge.coachDate) {
+    const date = addDays(day.shiftBadge.coachDate, 0)
+    const label = `${dowLabel(date)} ${date.getMonth() + 1}/${date.getDate()}`
+    return <span className="athlete-moved" title={S.editor.athleteMovedTitle(label)}>{S.editor.athleteMoved}</span>
+  }
+  if (compact) return <span data-shift-badge="">{S.editor.shifted}</span>
   return (
     <span
       data-shift-badge=""

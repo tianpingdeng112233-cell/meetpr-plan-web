@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PlanWithChildren } from '../../api/types'
 import { ApiException } from '../../api/client'
+import { setLocale } from '../../i18n/locale'
 import { PlanEditor } from './PlanEditor'
 import { reconcilePlan, type SaveResult } from './reconcile'
 import { syncPlanScheduleToWeeks } from './mapping'
@@ -75,6 +76,15 @@ function plan(shifted = false): PlanWithChildren {
   }
 }
 
+function athletePlan() {
+  const p = plan()
+  p.start_date = '2026-12-21'
+  p.end_date = '2026-12-27'
+  p.days[1] = { ...p.days[1], completed_at: null, coach_date: '2026-12-23', shifted_to_date: '2026-12-24' }
+  p.days[2] = { ...p.days[2], coach_date: '2026-12-26', shifted_to_date: '2026-12-27' }
+  return p
+}
+
 function shiftedWeek(): Week {
   const shifted = week()
   shifted.range = '7/22 – 7/26'
@@ -139,10 +149,31 @@ describe('coach plan shift UI', () => {
 
   afterEach(() => {
     act(() => root.unmount())
+    setLocale('zh')
     host.remove()
     document.querySelectorAll('[data-plan-shift-panel]').forEach((element) => element.remove())
     vi.restoreAllMocks()
     vi.useRealTimers()
+  })
+
+  it.each([
+    ['by-week', 'zh', 'published', '学员调整', '教练原排 周三 12/23'],
+    ['by-day', 'zh-Hant', 'completed', '學員調整', '教練原排 週三 12/23'],
+    ['by-day', 'en', 'published', 'Athlete moved', 'Your date: Wed 12/23'],
+  ] as const)('shows both athlete moves and coach dates in %s (%s, %s)', async (layout, locale, status, label, title) => {
+    installLocalStorageMock()
+    localStorage.setItem('meetpr.plan-editor.block-layout', layout)
+    setLocale(locale)
+    await act(async () => root.render(<PlanEditor initialWeeks={syncPlanScheduleToWeeks([week()], athletePlan())} weeksCount={1} studentName="学员"
+      planName="计划" planStartDate="2026-12-21" planStatus={status} restDaysEnabled initialPublished />))
+    const wed = host.querySelector<HTMLElement>('[data-dx="2"][data-block-day-id="day-2"]')!
+    expect(wed.querySelector('.block-date')?.textContent).toContain(locale === 'en' ? 'D2 · Dec 24' : 'D2 · 12/24')
+    expect(host.querySelector('.block-cell[data-dx="3"]')?.classList.contains('is-rest')).toBe(true)
+    expect(wed.querySelector('.block-date [title]')?.getAttribute('title')).toBe(title)
+    expect([...host.querySelectorAll('.block-date [title]')].map(el => el.textContent)).toEqual([label, label])
+    expect(host.querySelector('[data-shift-badge], [data-plan-shift-notice]')).toBeNull()
+    openBlockDay(host, 1, 2)
+    expect(host.querySelector(`.block-edit-head [title="${title}"]`)?.textContent).toBe(label)
   })
 
   it.each(['by-week', 'by-day'])('019 opens a day and its shift panel from a deep link in %s layout', async layout => {
@@ -223,6 +254,83 @@ describe('coach plan shift UI', () => {
     expect(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')?.value).toBe('draft edit')
     await act(async () => click(button(host, '更新计划')))
     expect(onSave.mock.calls[1][0][0].days[0].serverDayId).toBe('day-0')
+  })
+
+  it.each(['date', 'weekday', 'settings'])('asks before moving an athlete-adjusted day by %s and leaves it untouched on cancel', async mode => {
+    installLocalStorageMock()
+    const p = athletePlan()
+    await act(async () => root.render(<PlanEditor initialWeeks={syncPlanScheduleToWeeks([week()], p)}
+      weeksCount={1} planStartDate={p.start_date} studentName="学员" planName="计划"
+      planStatus="published" initialPublished restDaysEnabled openSettingsRequest={mode === 'settings'} />))
+    if (mode === 'settings') {
+      act(() => click(host.querySelector('[data-training-weekday="2"]')!))
+      act(() => click(host.querySelector('[data-training-weekday="3"]')!))
+      await act(async () => click(host.querySelector('form [type="submit"]')!))
+    } else if (mode === 'date') {
+      openBlockDay(host, 1, 2)
+      act(() => click(host.querySelector('.block-edit-date button')!))
+      const input = host.querySelector<HTMLInputElement>('.block-edit-date input')!
+      expect(input.value).toBe('2026-12-23')
+      act(() => setInput(input, '2026-12-24'))
+    } else {
+      act(() => click(host.querySelector('.block-column [title="周三"]')!))
+      const select = host.querySelector<HTMLSelectElement>('.block-column select')!
+      act(() => { select.value = '3'; select.dispatchEvent(new Event('change', { bubbles: true })) })
+    }
+    expect(promptText()).toContain('保存后该天的后移日期会丢失')
+    await answerPrompt(false)
+    expect(host.querySelector('[data-block-day-id="day-2"][data-dx="2"]')?.textContent).toContain('学员调整')
+  })
+
+  it('previews and submits a shift from coach dates, then reads the cleared schedule', async () => {
+    const p = athletePlan()
+    p.days.push({ ...p.days[0], id: 'rest', day_of_week: 7, is_rest: true })
+    const initial = week()
+    initial.days[6].dayType = 'rest'
+    p.days[0] = { ...p.days[0], completed_at: '2026-12-22T08:00:00Z', coach_date: '2026-12-23', shifted_to_date: '2026-12-22' }
+    const shifted = [
+      { day_id: 'day-2', shifted_to_date: '2026-12-24' },
+      { day_id: 'day-4', shifted_to_date: '2026-12-27' },
+    ]
+    planApi.shiftPlan.mockResolvedValue({ batch_id: 'shift', anchor_date: '2026-12-23', offset_days: 1,
+      shifted_days: shifted, skipped_completed_day_ids: ['day-0'], total_shift_days: 1 })
+    planApi.getPlan.mockResolvedValue({ ...p, days: [p.days[0], p.days[3], ...shifted.map((day, i) =>
+      ({ ...p.days[i + 1], coach_date: null, shifted_to_date: day.shifted_to_date }))] })
+    await act(async () => root.render(<PlanEditor initialWeeks={syncPlanScheduleToWeeks([initial], p)}
+      weeksCount={1} planStartDate={p.start_date} studentName="学员" planName="计划" currentPlanId="plan"
+      planStatus="published" initialPublished restDaysEnabled />))
+    act(() => click(host.querySelector('[data-block-day-id="day-2"] .block-shift-action')!))
+    const panel = document.querySelector<HTMLElement>('[data-plan-shift-panel]')!
+    expect(panel.textContent).toContain('从 12/23（W1D2）起后移')
+    expect(panel.textContent).toContain('→ 12/24 周四')
+    expect(panel.textContent).toContain('影响 2 个训练日 · 已完成的 1 天不动')
+    expect(panel.textContent).toContain('周期结束日 12/26 → 12/27')
+    await act(async () => click(button(panel, '后移 1 天')))
+    expect(planApi.shiftPlan).toHaveBeenCalledWith('plan', { anchor_date: '2026-12-23', offset_days: 1 })
+    expect(planApi.getPlan).toHaveBeenCalledWith('plan')
+    expect(host.querySelector('[data-block-day-id="day-2"][data-dx="3"] .block-date')?.textContent).toContain('12/24已后移')
+    expect(host.querySelector('[data-block-day-id="day-0"] .block-date')?.textContent).toContain('12/22学员调整')
+  })
+
+  it('clears pending moves even before the anchor on POST success if the refresh fails', async () => {
+    const p = athletePlan()
+    p.days[0] = { ...p.days[0], completed_at: '2026-12-22T08:00:00Z', coach_date: '2026-12-21', shifted_to_date: '2026-12-22' }
+    planApi.shiftPlan.mockResolvedValue({ batch_id: 'shift', anchor_date: '2026-12-26', offset_days: 2,
+      shifted_days: [{ day_id: 'day-4', shifted_to_date: '2026-12-28' }],
+      skipped_completed_day_ids: [], total_shift_days: 3 })
+    planApi.getPlan.mockRejectedValue(new Error('offline'))
+    await act(async () => root.render(<PlanEditor initialWeeks={syncPlanScheduleToWeeks([week()], p)}
+      weeksCount={1} planStartDate={p.start_date} studentName="学员" planName="计划" currentPlanId="plan"
+      planStatus="published" initialPublished restDaysEnabled />))
+    act(() => click(host.querySelector('[data-block-day-id="day-4"] .block-shift-action')!))
+    const panel = document.querySelector<HTMLElement>('[data-plan-shift-panel]')!
+    act(() => click(button(panel, '+')))
+    expect(panel.textContent).toContain('影响 1 个训练日')
+    await act(async () => click(button(panel, '后移 2 天')))
+    expect(planApi.shiftPlan).toHaveBeenCalledWith('plan', { anchor_date: '2026-12-26', offset_days: 2 })
+    expect(host.querySelector('[data-block-day-id="day-2"] .block-date')?.textContent).toBe('D2 · 12/23')
+    expect(host.querySelector('[data-block-day-id="day-4"] .block-date')?.textContent).toContain('12/28已后移')
+    expect(host.querySelector('[data-block-day-id="day-0"] .block-date')?.textContent).toContain('12/22学员调整')
   })
 
   it('previews affected days and refreshes the mapped grid and chip after shifting', async () => {

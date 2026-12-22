@@ -480,6 +480,8 @@ export interface PlanDayResponse {
   week_number: number // 1..52
   sort_order: number
   shifted_to_date: string | null
+  /** Coach's date before an active athlete move, including any coach shifts. */
+  coach_date?: string | null
   /** Optional while older backend responses without progress metadata remain in circulation. */
   completed_at?: string | null
   /** Optional while older backend responses without progress metadata remain in circulation. */
@@ -639,6 +641,7 @@ export interface BatchPlanExerciseBody {
 }
 export interface BatchPlanDayBody {
   is_rest?: boolean
+  reset_date?: boolean
   week_number: number
   day_of_week: number
   sort_order: number

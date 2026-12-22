@@ -124,23 +124,31 @@ export function recommendedDateForDay(startDate: string, weekNumber: number, day
   return day.shiftedToDate ?? isoDate(planDayDate(startDate, weekNumber, day.dow))
 }
 
+export function coachDateForDay(startDate: string, weekNumber: number, day: DayCol): string {
+  return day.shiftBadge?.coachDate ?? recommendedDateForDay(startDate, weekNumber, day)
+}
+
 function relabelDaySchedule(
   day: DayCol,
   startDate: string,
   weekNumber: number,
   shiftedToDate: string | null,
+  coachDate: string | null = null,
 ): DayCol {
   const originalDate = isoDate(planDayDate(startDate, weekNumber, day.dow))
   const effectiveShift = shiftedToDate && shiftedToDate !== originalDate ? shiftedToDate : null
+  const gridDate = coachDate ?? effectiveShift
   const displayDate = addDays(effectiveShift ?? originalDate, 0)
   return {
     ...day,
     dowLabel: dowLabel(displayDate),
     dateLabel: mdLabel(displayDate),
     shiftedToDate: effectiveShift,
-    shiftBadge: effectiveShift ? {
+    // A move back to the positional date still has a coach date.
+    shiftBadge: gridDate ? {
       originalDate,
-      days: dateOnlyDiff(originalDate, effectiveShift),
+      ...(coachDate && { coachDate }),
+      days: dateOnlyDiff(originalDate, gridDate),
     } : null,
   }
 }
@@ -160,20 +168,54 @@ function withEffectiveWeekRange(week: Week, startDate: string): Week {
   return { ...week, range: `${mdLabel(addDays(rangeStart, 0))} – ${mdLabel(addDays(rangeEnd, 0))}` }
 }
 
+export function removedAthleteMoves(week: Week, days: DayCol[]): DayCol[] {
+  return week.days.filter(old => old.shiftBadge?.coachDate &&
+    !days.some(day => day.dow === old.dow && day.shiftBadge?.coachDate))
+}
+
+/** Recompute dates only when an edit replaces a slot carrying an athlete move. */
+export function withEditedDays(week: Week, days: DayCol[]): Week {
+  const removed = removedAthleteMoves(week, days)
+  if (!removed.length) return { ...week, days }
+  const start = scheduleStart(week, removed[0])
+  const relabelled = days.map(day => removed.some(old => old.dow === day.dow)
+    ? relabelDaySchedule(day, start, week.num, null) : day)
+  return withEffectiveWeekRange({ ...week, days: relabelled }, start)
+}
+
+function scheduleStart(week: Week, day: DayCol): string {
+  return shiftISODate(day.shiftBadge!.originalDate, -((week.num - 1) * 7 + day.dow))
+}
+
+/** Strip the server-only athlete overlay before snapshotting editable content. */
+export function coachScheduleForWeek(week: Week): Week {
+  const moved = week.days.find(day => day.shiftBadge?.coachDate)
+  if (!moved?.shiftBadge) return week
+  const start = scheduleStart(week, moved)
+  const days = week.days.map(day => day.shiftBadge?.coachDate
+    ? relabelDaySchedule(day, start, week.num, day.shiftBadge.coachDate)
+    : day)
+  return withEffectiveWeekRange({ ...week, days }, start)
+}
+
 /** Apply a successful shift response without touching rows, history, or draft mirrors. */
 export function applyShiftedDaysToWeeks(
   weeks: Week[],
   startDate: string,
   shiftedDays: ShiftPlanResponse['shifted_days'],
+  skippedCompletedIds: readonly string[] = [],
 ): Week[] {
   const shiftedById = new Map(shiftedDays.map((day) => [day.day_id, day.shifted_to_date]))
+  const completed = new Set(skippedCompletedIds)
   return weeks.map((week) => withEffectiveWeekRange({
     ...week,
     days: week.days.map((day) => {
       const shifted = day.serverDayId ? shiftedById.get(day.serverDayId) : undefined
-      return shifted === undefined
-        ? day
-        : relabelDaySchedule(day, startDate, week.num, shifted)
+      if (shifted !== undefined) return relabelDaySchedule(day, startDate, week.num, shifted)
+      // The POST clears pending athlete moves across the plan, even before
+      // the anchor. Keep completed dates intact while the GET is in flight.
+      if (!day.shiftBadge?.coachDate || day.completedAt || (day.serverDayId && completed.has(day.serverDayId))) return day
+      return relabelDaySchedule(day, startDate, week.num, day.shiftBadge.coachDate)
     }),
   }, startDate))
 }
@@ -190,6 +232,7 @@ export function syncPlanScheduleToWeeks(weeks: Week[], plan: PlanWithChildren): 
         plan.start_date,
         week.num,
         serverDay?.shifted_to_date ?? null,
+        serverDay?.coach_date,
       )
       return {
         ...relabelled,
@@ -496,6 +539,7 @@ export function mapPlanToWeeks(plan: PlanWithChildren, catalog: Catalog): Week[]
         plan.start_date,
         w,
         serverDay?.shifted_to_date ?? null,
+        serverDay?.coach_date,
       ))
     }
     weeks.push(withEffectiveWeekRange({

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PlanWithChildren } from '../../api/types'
+import { buildBlockGrid } from './blockGridModel'
 import {
   mapPlanToWeeks,
   planShiftNoticeText,
@@ -32,6 +33,36 @@ function plan(): PlanWithChildren {
 
 describe('mapPlanToWeeks shifted dates', () => {
   const catalog: Catalog = new Map()
+
+  it('keeps athlete moves in coach columns, even when the final date returns to the unshifted slot', () => {
+    const p = plan()
+    p.start_date = '2026-12-21'
+    p.end_date = '2026-12-27'
+    p.days = [
+      { ...p.days[0], shifted_to_date: null, coach_date: null },
+      { ...p.days[1], coach_date: '2026-12-23', shifted_to_date: '2026-12-24' },
+      { ...p.days[2], day_of_week: 5, coach_date: '2026-12-26', shifted_to_date: null },
+    ]
+    const weeks = mapPlanToWeeks(p, catalog)
+    const { cells } = buildBlockGrid(weeks, p.start_date, [], [], true).rows[0]
+    expect(cells[2]).toMatchObject({ dayNumber: 2, day: { dow: 1, dowLabel: '周四', dateLabel: '12/24' } })
+    expect(cells[3].day).toBeNull()
+    expect(cells[5]).toMatchObject({ dayNumber: 3, day: { dow: 4, dowLabel: '周五', dateLabel: '12/25' } })
+    const reset = relabelWeeksForStartDate(weeks, '2026-12-28')
+    expect(buildBlockGrid(reset, '2026-12-28', [], [], true).rows[0].cells[1].day)
+      .toMatchObject({ dateLabel: '12/29', shiftBadge: null })
+  })
+
+  it('keeps the coach-shifted column even when a saved training pattern omits that weekday', () => {
+    const p = plan()
+    p.start_date = '2026-12-21'
+    p.end_date = '2026-12-27'
+    p.days = [{ ...p.days[2], coach_date: '2026-12-24', shifted_to_date: '2026-12-25' }]
+    const grid = buildBlockGrid(mapPlanToWeeks(p, catalog), p.start_date, [2])
+    const cell = grid.rows[0].cells.find(cell => cell.dayNumber === 1)!
+    expect(grid.columns[cell.dx].weekday).toBe(3)
+    expect(cell.day?.dateLabel).toBe('12/25')
+  })
 
   it('uses a differing shifted_to_date and carries its ordinal-date delta', () => {
     expect(mapPlanToWeeks(plan(), catalog)[0].days[0]).toMatchObject({

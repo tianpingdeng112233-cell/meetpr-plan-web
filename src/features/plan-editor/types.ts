@@ -266,6 +266,8 @@ export interface DayCol {
   /** Tooltip details for a genuinely shifted day. */
   shiftBadge?: {
     originalDate: string
+    /** Present only for an athlete move. The grid stays on this coach date. */
+    coachDate?: string
     days: number
   } | null
   /** Legacy compatibility marker. Never use as the source of truth; derive rest from rows. */

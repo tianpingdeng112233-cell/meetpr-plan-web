@@ -2,6 +2,7 @@ import { canonicalEfforts, canonicalSegment } from './types'
 import { canonicalRange, isTargetRange } from './ranges'
 import type { Week } from './types'
 import { isRestDay } from './types'
+import { coachScheduleForWeek } from './mapping'
 
 export const DRAFT_MIRROR_VERSION = 3
 export const DRAFT_MIRROR_PREFIX = 'meetpr.planEditor.draftMirror.'
@@ -274,7 +275,7 @@ function snapshotWeek(week: Week): Week {
   if (previous) return previous
   const days = week.days.map(day => !day.dayType && day.rest && !day.rows.length && day.serverDayId !== null
     ? { ...day, serverDayId: null } : day)
-  const snapshot = days.some((day, i) => day !== week.days[i]) ? { ...week, days } : week
+  const snapshot = coachScheduleForWeek(days.some((day, i) => day !== week.days[i]) ? { ...week, days } : week)
   snapshotWeeks.set(week, snapshot)
   return snapshot
 }
@@ -321,7 +322,7 @@ function removeQuietly(storage: Pick<Storage, 'removeItem'>, key: string): void 
 function normalizeContent(content: DraftMirrorContent, preserveEmptyDays = true): DraftMirrorContent {
   return {
     ...content,
-    weeks: content.weeks.map((week) => ({
+    weeks: content.weeks.map((week) => coachScheduleForWeek({
       ...week,
       days: week.days.map((day) => ({
         ...day,

@@ -17,7 +17,7 @@ import {
   getPlan, batchDays, deleteDay, createExercise, deleteExercise, createSet, patchPlan,
 } from '../../api/plans'
 import { ApiException } from '../../api/client'
-import { addDays, mapExercise, resizeWeeksForCount, syncPlanScheduleToWeeks, type Catalog } from './mapping'
+import { addDays, mapExercise, planDayDate, resizeWeeksForCount, syncPlanScheduleToWeeks, type Catalog } from './mapping'
 import { rangeAt } from './ranges'
 import { isLegacyRpeRow, rowIntensity, rowWeightRange, rowIntensityBoxes, rowWeightBoxes } from './intensityModel'
 import { S } from '../../i18n/strings'
@@ -775,6 +775,30 @@ export async function reconcilePlan(
   }
 }
 
+// A missing badge alone can mean the athlete changed dates while the editor was open.
+// Whole-day moves carry server row IDs across slots. Content copies drop those IDs.
+function movedDateSlots(week: Week, baseline: ReadonlyMap<string, PlanDayResponse>, start: string): Set<number> {
+  const origins = new Map<string, DayCol>()
+  const cleared = new Set<DayCol>()
+  for (const day of week.days) {
+    const original = baseline.get(`${week.num}:${day.dow + 1}`)
+    if (!original) continue
+    for (const exercise of original.exercises) origins.set(exercise.id, day)
+    const shifted = original.shifted_to_date && original.shifted_to_date !== fmtISO(planDayDate(start, week.num, day.dow))
+    if (day.shiftBadge === null && (original.coach_date || shifted)) cleared.add(day)
+  }
+
+  const slots = new Set<number>()
+  for (const target of week.days) for (const row of target.rows) {
+    const source = row.serverRowId && origins.get(row.serverRowId)
+    if (!source || source === target) continue
+    // Swaps replace the marked slot. A vacated slot only gets a delete, so flag its destination.
+    if (cleared.has(target)) slots.add(target.dow)
+    if (cleared.has(source)) slots.add(source.rows.length || source.dayType ? source.dow : target.dow)
+  }
+  return slots
+}
+
 async function reconcileFromBaseline(
   planId: string, weeks: Week[], server: PlanWithChildren, onProgress: SaveProgress | undefined,
   options: ReconcileOptions, prelude: BatchPrelude = {},
@@ -786,11 +810,12 @@ async function reconcileFromBaseline(
   let skippedRows = 0
   let degradedRows = 0
   const dayTypes: NonNullable<BatchPlanDaysBody['day_types']> = []
-  const unlockedWorks: DayWork[] = []
+  const unlockedWorks: (DayWork & { resetDate: boolean })[] = []
   const mixedWorks: DayWork[] = []
   const lockedMutationRows: string[] = []
 
   for (const week of resultWeeks) {
+    const resetSlots = movedDateSlots(week, origByKey, server.start_date)
     for (let dow = 0; dow < 7; dow++) {
       const day = week.days.find((candidate) => candidate.dow === dow)
       // Degrade needs BOTH signals to say draft: the caller's flag can be stale
@@ -827,7 +852,9 @@ async function reconcileFromBaseline(
         // still have traded places, changing which lift a later row points to.
         const keysMoved = original && [...original.exercises].sort((a,b) => a.sort_order - b.sort_order)
           .some((ex, i) => ex.row_key && ex.row_key !== entries[i]?.row.rowKey)
-        if (!keysMoved && originalCanon === desiredCanon && !(explicitEmpty && !original)) {
+        const resetDate = resetSlots.has(dow)
+        // Swapping identical prescriptions can still change the schedule.
+        if (!keysMoved && originalCanon === desiredCanon && !(explicitEmpty && !original) && !resetDate) {
           if (typeChanged) dayTypes.push({ day_id: original!.id, is_rest: desiredRest })
           if (original) {
             const claims = claimBaseline(entries, original.exercises)
@@ -841,7 +868,7 @@ async function reconcileFromBaseline(
           }
           continue
         }
-        unlockedWorks.push({ weekNumber: week.num, dow, day, original, entries })
+        unlockedWorks.push({ weekNumber: week.num, dow, day, original, entries, resetDate })
         continue
       }
 
@@ -858,8 +885,10 @@ async function reconcileFromBaseline(
   // Decide mixed-day CRUD and slots before writing so progress is stable.
   let mixedPlans = mixedWorks.map(planMixedWork)
 
-  const upsertDays = unlockedWorks.filter(work => work.entries.length > 0 || !!work.day?.dayType).map(work => ({
+  const upsertWorks = unlockedWorks.filter(work => work.entries.length > 0 || !!work.day?.dayType)
+  const upsertDays = upsertWorks.map(work => ({
     ...workToBatchDay(work),
+    ...(work.resetDate ? { reset_date: true } : {}),
     ...(server.rest_days_enabled ? { is_rest: work.day?.dayType === 'rest' } : {}),
   }))
   if (!server.rest_days_enabled && unlockedWorks.some(work => work.original?.is_rest)) throw new ReconciliationError('REST_DAYS_DISABLED')
@@ -870,13 +899,20 @@ async function reconcileFromBaseline(
     ...(prelude.delete_day_ids ?? []),
     ...unlockedWorks.filter((work) => work.original).map((work) => work.original!.id),
   ])]
+  // Date transfer requires same-slot delete and insert in one request. Only defer
+  // later replacements, keeping standalone deletes and the original order in batch one.
+  const deleteChunk = new Map<string, number>()
+  for (let i = CHUNK_DAYS; i < upsertWorks.length; i++) {
+    const original = upsertWorks[i].original
+    if (original) deleteChunk.set(original.id, Math.floor(i / CHUNK_DAYS))
+  }
   const hasBatchPrelude = prelude.plan_patch !== undefined || deleteDayIds.length > 0 || dayTypes.length > 0
   const batchChunks: BatchPlanDaysBody[] = []
   for (let offset = 0; offset < Math.max(upsertDays.length, dayTypes.length); offset += CHUNK_DAYS) {
     batchChunks.push({
       ...(offset === 0 && prelude.plan_patch ? { plan_patch: prelude.plan_patch } : {}),
       ...(offset < dayTypes.length ? { day_types: dayTypes.slice(offset, offset + CHUNK_DAYS) } : {}),
-      delete_day_ids: offset === 0 ? deleteDayIds : [],
+      delete_day_ids: deleteDayIds.filter(id => (deleteChunk.get(id) ?? 0) === batchChunks.length),
       upsert_days: upsertDays.slice(offset, offset + CHUNK_DAYS),
     })
   }
