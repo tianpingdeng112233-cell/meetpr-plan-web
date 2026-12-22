@@ -31,7 +31,7 @@ const repsCountKeys = new Set([
   'sheetImport.groupFields.reps',
 ])
 const repsUnitKeys = new Set([
-  'common.reps', 'common.countReps', 'block.reps', 'video.repCount',
+  'common.reps', 'common.countReps', 'importQuestions.ask.reps', 'block.reps', 'video.repCount',
   'stats.context.setsReps', 'stats.context.repsBest', 'stats.context.repsBestShort',
 ])
 function translationKey(node, section) {

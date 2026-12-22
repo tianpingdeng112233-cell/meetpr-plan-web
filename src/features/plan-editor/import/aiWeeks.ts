@@ -34,11 +34,12 @@ export function aiWeeksToParsed(weeks: AIWeek[], emptyWeeks = new Set<number>(),
       days: week.days.map(day => {
         if (day.weekday === null) throw new Error('IMPORT_WEEKDAYS_REQUIRED')
         return { dayOfWeek: day.weekday, rest: day.rest, exercises: day.exercises.map(exercise => ({
-          rawName: exercise.name.trim(), setCount: exercise.sets, reps: exercise.reps,
+          rawName: exercise.name.trim(), unbound: exercise.unbound, setCount: exercise.sets, reps: exercise.reps,
           intensityKind: exercise.intensity_kind,
           intensityValues: exercise.intensity_values,
           weightValues: exercise.weight_values, note: exercise.note,
           importDoubts: [
+            ...(exercise.leftBlank ? ['left_blank' as const] : []),
             ...exercise.flags.filter(flag => flag === 'inferred' && !inferredConfirmed), ...weekDoubts,
           ],
         })) }

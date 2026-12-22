@@ -10,6 +10,7 @@ const DAYS = 7
 
 export interface ParsedExercise {
   importDoubts?: ImportDoubt[]
+  unbound?: boolean
   rawName: string
   setCount: number
   reps: string
@@ -69,7 +70,7 @@ function rowFromParsed(exercise: ParsedExercise, resolved: ExerciseResponse | nu
     ...(exercise.importDoubts?.length ? { importDoubts: exercise.importDoubts } : {}),
   }
   // Q10 keeps the 015 incomplete-row rules until the new load modes are enabled.
-  if (freeWeightEnabled() && resolved && !row.aux && isValidReps(row.reps)
+  if (!exercise.importDoubts?.includes('left_blank') && freeWeightEnabled() && resolved && !row.aux && isValidReps(row.reps)
     && boxes.every(box => box.empty)) {
     const bodyweight = !row.intensity && resolved.equipment.includes('bodyweight')
     return bodyweight
@@ -163,7 +164,7 @@ export function buildWeeks(
     for (let dow = 0; dow < DAYS; dow++) {
       const parsedDay = byDay.get(dow)
       const rows = parsedDay?.exercises.map((exercise, rowIndex) => rowFromParsed(
-        exercise, index.resolve(exercise.rawName), `imp-${weekNumber}-${dow}-${rowIndex}`,
+        exercise, exercise.unbound ? null : index.resolve(exercise.rawName), `imp-${weekNumber}-${dow}-${rowIndex}`,
       )) ?? []
       days.push({
         dow,

@@ -3,7 +3,7 @@ import type { ExerciseResponse } from '../../api/types'
 import type { AIWeek } from '../../api/planImports'
 import { buildWeeks } from './import'
 import { aiWeeksToParsed } from './import/aiWeeks'
-import { applyTextFixes, groupUnparsed, type TextFixes } from './import/groupedFixes'
+import { importQuestions, type Answer } from './import/importQuestions'
 import { ExerciseIndex } from './exerciseIndex'
 import { displayedWeightMode } from './intensityModel'
 import { findIssueRows } from './PlanEditor'
@@ -216,10 +216,13 @@ describe('056 Q10 sheet-import completion', () => {
         unparsed: [{ field: 'reps', text: '力竭' }, { field: 'weight', text: '不设重量' }],
       })),
     }] }]
-    const fixes: TextFixes = Object.fromEntries(groupUnparsed(source).map(group => [group.key,
-      group.field === 'reps' ? { field: 'reps', value: '力竭' } : { field: 'weight', value: null },
-    ]))
-    const { weeks } = buildWeeks(aiWeeksToParsed(applyTextFixes(source, fixes)), new ExerciseIndex(catalog), '2026-10-26')
+    const answers = new Map<string, Answer>()
+    for (const choice of ['failure','none'] as const) {
+      const [question] = importQuestions(source, answers, () => []).questions.filter(q => !q.members[0].answer)
+      for (const member of question.members) answers.set(member.key, { choice })
+    }
+    const resolved = importQuestions(source, answers, () => []).weeks
+    const { weeks } = buildWeeks(aiWeeksToParsed(resolved), new ExerciseIndex(catalog), '2026-10-26')
     const rows = weeks[0].days[0].rows
     expect(rows.map(displayedWeightMode)).toEqual(gate === 'true' ? ['bodyweight', 'free_weight'] : ['fixed_weight', 'fixed_weight'])
     for (const imported of rows) {
