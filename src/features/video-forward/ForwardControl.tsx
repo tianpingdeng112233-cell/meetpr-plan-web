@@ -3,6 +3,7 @@ import { createPortal, flushSync } from 'react-dom'
 import { currentUser } from '../../api/auth'
 import { getUploadUrl } from '../../api/coach'
 import type { StudentVideo } from '../../api/types'
+import { localDate } from '../workspace/serviceTerm'
 import { S } from '../../i18n/strings'
 import { forwardBrowser, maxSourceBytes, probeForwardSupport, type ForwardDependencies } from './browser'
 import './forward.css'
@@ -41,7 +42,9 @@ function recordWechatHint(key: string | null, event: 'show' | 'close') {
   return true
 }
 
-function fileName(video: StudentVideo, student: string) {
+type ForwardVideo = Pick<StudentVideo, 'id' | 'created_at' | 'exercise_name' | 'weight_kg' | 'reps' | 'rpe'> & { size_bytes?: number }
+
+function fileName(video: ForwardVideo, student: string) {
   const name = video.exercise_name?.trim()
   const weight = video.weight_kg?.trim()
   const load = weight && Number.isFinite(+weight) ? String(+weight) + (video.reps == null ? '' : 'x' + video.reps) : ''
@@ -81,8 +84,10 @@ function ConsentDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfir
 
 type WechatHint = { coachKey: string | null; phase: 'panel' | 'linger' | 'find' }
 
-export function ForwardControl({ video, url, student, hidden, deps = forwardBrowser }: {
-  video: StudentVideo; url: string; student: string; hidden: boolean; deps?: ForwardDependencies
+export function ForwardControl({ video, url, student, hidden, deps = forwardBrowser, renewChatUrl, original = false }: {
+  renewChatUrl?: () => Promise<string>
+  original?: boolean
+  video: ForwardVideo; url: string; student: string; hidden: boolean; deps?: ForwardDependencies
 }) {
   const [supported, setSupported] = useState(false)
   const [asking, setAsking] = useState(false)
@@ -93,6 +98,7 @@ export function ForwardControl({ video, url, student, hidden, deps = forwardBrow
   const job = useRef<AbortController>()
   const fetching = useRef<Promise<Blob> | null>(null)
   const cached = useRef<File | null>(null)
+  const fetchPercent = original ? 100 : 40
   const fetchFraction = useRef(0)
   const busy = useRef(false)
   useEffect(() => {
@@ -113,19 +119,25 @@ export function ForwardControl({ video, url, student, hidden, deps = forwardBrow
   }, [])
   useEffect(() => {
     const { signal } = job.current!
+    if (original) return
     void probeForwardSupport().then(ok => { if (!signal.aborted) setSupported(ok) })
-  }, [])
+  }, [original])
 
   function source() {
     if (!fetching.current) {
       const { signal } = job.current!
       fetchFraction.current = 0
-      const request = video.size_bytes > maxSourceBytes ? Promise.reject(Error('Source exceeds 300 MB'))
-        : deps.fetchSource(url, async () => (await getUploadUrl(video.id)).url, signal, fraction => {
+      const renew = renewChatUrl ?? (async () => (await getUploadUrl(video.id)).url)
+      const fetchClip = (link: string) => {
+        signal.throwIfAborted()
+        return deps.fetchSource(link, renew, signal, fraction => {
           if (signal.aborted) return
           fetchFraction.current = fraction
-          if (busy.current) setPercent(Math.round(40 * fraction))
+          if (busy.current) setPercent(Math.round(fetchPercent * fraction))
         })
+      }
+      const request = (video.size_bytes ?? 0) > maxSourceBytes ? Promise.reject(Error('Source exceeds 300 MB'))
+        : renewChatUrl ? renewChatUrl().then(fetchClip) : fetchClip(url)
       fetching.current = request
       // A hover failure stays silent. A subsequent click may start a fresh request.
       void request.catch(() => { if (fetching.current === request) fetching.current = null })
@@ -143,15 +155,20 @@ export function ForwardControl({ video, url, student, hidden, deps = forwardBrow
       let file = cached.current
       if (!file) {
         setState('busy')
-        setPercent(Math.round(40 * fetchFraction.current))
+        setPercent(Math.round(fetchPercent * fetchFraction.current))
         const blob = await source()
         signal.throwIfAborted()
-        setPercent(40)
-        const output = await deps.compose(blob, video, signal, fraction => {
+        setPercent(fetchPercent)
+        const output = original ? blob : await deps.compose(blob, video, signal, fraction => {
           if (!signal.aborted) setPercent(40 + Math.round(60 * fraction))
         })
         signal.throwIfAborted()
-        file = new File([output], fileName(video, student), { type: 'video/mp4' })
+        const mov = original && /^video\/(quicktime|mov)(;|$)/i.test(blob.type)
+        const name = renewChatUrl
+          ? (student.replace(/[/\\:*?"<>|\u0000-\u001f]/g, '').trim() || S.chat.unnamedStudent)
+            + '-' + localDate(new Date(video.created_at)) + (mov ? '.mov' : '.mp4')
+          : fileName(video, student)
+        file = new File([output], name, { type: original ? blob.type : 'video/mp4' })
         cached.current = file
         fetching.current = null
       }
@@ -197,7 +214,7 @@ export function ForwardControl({ video, url, student, hidden, deps = forwardBrow
     setAsking(false)
     button.current?.focus()
   }, [])
-  if (!url || !supported || hidden) return null
+  if ((!original && (!url || !supported)) || hidden) return null
   const prefetch = () => { if (!cached.current && !busy.current) void source() }
   const dialogHost = document.fullscreenElement ?? button.current?.closest('.history-player')
   const downloaded = toast === 'downloaded'

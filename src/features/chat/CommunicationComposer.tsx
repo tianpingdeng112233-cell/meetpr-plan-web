@@ -16,7 +16,7 @@ export interface PreparedAnnotation {
   session: ChatImageSendSession
   note?: string
   imageSent?: boolean
-  onSent: (attachmentId?: string, note?: string) => Promise<void>
+  onSent?: (attachmentId?: string, note?: string) => Promise<void>
 }
 export interface CommunicationDraft { text: string; images: PreparedAnnotation[]; busy?: boolean; error?: string }
 export type CommunicationDrafts = Record<string, CommunicationDraft>
@@ -79,7 +79,7 @@ export function CommunicationComposer({ studentId, active, drafts, setDrafts, di
           update(key, value => ({ ...value, images: value.images.map(item =>
             item === image ? { ...item, imageSent: true } : item) }))
         }
-        await image.onSent(image.session.attachmentId, image.note)
+        await image.onSent?.(image.session.attachmentId, image.note)
         update(key, value => ({ ...value, images: value.images.filter(item => item.session !== image.session) }))
       }
     } catch (error) {
@@ -93,7 +93,7 @@ export function CommunicationComposer({ studentId, active, drafts, setDrafts, di
   return <form className="chat-composer communication-composer" onSubmit={event => { event.preventDefault(); void send() }}>
     {active && <div className="communication-reply"><span>▹ {videoReference(active)}</span><button type="button" aria-label={S.block.cancelVideoReply} onClick={onCancelVideo}>×</button></div>}
     {draft.images.length > 0 && <div className="communication-images">{draft.images.map(image => <div key={image.session.clientId}>
-      {image.imageSent && <input aria-label={S.video.markerComment} value={image.note ?? ''} maxLength={500}
+      {image.imageSent && image.onSent && <input aria-label={S.video.markerComment} value={image.note ?? ''} maxLength={500}
         disabled={disabled || !!draft.busy} onChange={event => {
           const note = event.target.value
           update(key, value => ({ ...value, error: '', images: value.images.map(item => item === image ? { ...item, note } : item) }))

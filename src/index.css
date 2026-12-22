@@ -3564,33 +3564,8 @@ textarea {
 }
 .chat-video-cover:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
-.chat-video-dialog[open] {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  padding: 64px 16px;
-  border: 0;
-  background: transparent;
-  color: white;
-  font: 14px/1.5 var(--font-sans);
-}
-.chat-video-dialog::backdrop { background: rgb(0 0 0 / 90%); }
-.chat-video-dialog video { height: 100%; max-width: 100%; object-fit: contain; }
-.chat-video-actions { position: absolute; top: 12px; right: 16px; display: flex; gap: 8px; }
-.chat-video-dialog button { min-width: 40px; min-height: 40px; padding: 0 12px; border-radius: 8px; background: rgb(255 255 255 / 14%); }
-.chat-video-dialog button:enabled:hover { background: rgb(255 255 255 / 24%); }
-.chat-video-dialog button:disabled { cursor: progress; opacity: .7; }
-.chat-video-download-error { position: absolute; bottom: 16px; }
-.chat-video-dialog[open] button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
-.chat-video-actions button:last-child { font-size: 24px; }
-.chat-video-notice { display: grid; justify-items: center; gap: 16px; text-align: center; }
+.chat-video-notice { display: grid; justify-items: center; gap: 16px; padding: 0 52px; text-align: center; }
+.chat-video-notice .forward-controls { position: static; }
 .chat-bubble.set-ref-bubble,
 .chat-bubble.mine.set-ref-bubble {
   max-width: min(470px, 94%);

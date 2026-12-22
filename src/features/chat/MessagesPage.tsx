@@ -1,6 +1,6 @@
 import { useBlockedChatDraft } from './useBlockedChatDraft'
 import { RemovedContent } from './RemovedContent'
-import { StandaloneVideo } from './StandaloneVideo'
+import { useStandaloneVideos } from './StandaloneVideo'
 import { ExerciseRefCard, parseExerciseRefMessage } from './exerciseRef'
 import type { ChatExerciseRefV1 } from '../../api/types'
 import {
@@ -783,6 +783,7 @@ function ConversationThread({
     ordered.sort((a, b) => a.created_at.localeCompare(b.created_at) || ('seq' in a && 'seq' in b ? a.seq - b.seq : 0))
     return groupMessagesByDay(ordered, now)
   }, [error, messages, timeline, now, locale, timeZone])
+  const standalone = useStandaloneVideos(messages, scrollRef, conversation.other_party.id, studentName, bindLost || sessionDead)
   const todayKey = localDayKey(now)
   const lastMessageGroupIsToday = messageGroups.at(-1)?.key === todayKey
   const pendingSharesLastMessageGroup = !error && lastMessageGroupIsToday
@@ -799,7 +800,7 @@ function ConversationThread({
         {group.messages.map((message) => 'content' in message ? <div key={message.id}>{message.content}</div> : <ChatBubble
           key={message.id}
           exerciseCard={renderExerciseCard(message)}
-          videoCapsule={renderVideoCapsule?.(message)}
+          videoCapsule={standalone.cover(message) ?? renderVideoCapsule?.(message)}
           message={message}
           sentAt={chatClockTime(message.created_at, clock)}
           mine={message.sender_id === me.id}
@@ -827,6 +828,7 @@ function ConversationThread({
           {pendingItems.map((item) => <PendingBubble key={item.clientId} item={item} />)}
         </section>}
     </div>
+    {standalone.player}
     {renderComposer ? renderComposer(conversation, sessionDead || bindLost) : <ChatComposer
       compact={compact}
       conversationId={conversation.id}
@@ -977,7 +979,7 @@ function ChatBubble({ exerciseCard, videoCapsule, message, sentAt, mine, senderL
       <time>{sentAt}</time>
     </div>
     <div className={`chat-bubble${mine && !message.removed ? ' mine' : ''}${hasSetRef || exerciseCard ? ' set-ref-bubble' : ''}`}>
-      {message.removed ? <RemovedContent/> : exerciseCard || videoCapsule || renderMessageBody(message, onImageError, imageUnavailable, onPlayVideo, sentAt, senderLabel)}
+      {message.removed ? <RemovedContent/> : exerciseCard || videoCapsule || renderMessageBody(message, onImageError, imageUnavailable, onPlayVideo, sentAt)}
     </div>
     {/* No set-ref guard needed: a receipt only ever attaches to a message this
         coach sent, and §3 lets only the student send a set card (a coach who
@@ -1039,13 +1041,9 @@ export function renderMessageBody(
   imageUnavailable = false,
   onPlayVideo?: () => void,
   sentAt?: string,
-  studentName: string = S.chat.unnamedStudent,
 ) {
   switch (message.kind) {
     case 'text': {
-      if (message.video_id && message.set_ref == null && message.exercise_ref == null) {
-        return <StandaloneVideo message={message} studentName={studentName} />
-      }
       const parsed = parseSetRefMessage(message)
       return parsed
         ? <SetRefCard

@@ -212,3 +212,136 @@ David 2026-12-22 本机验收后改的要求，原话：「下载改成转发 �
 ### 验收标准与交付
 
 同卡 1：只跑相关测试文件，加 `--minWorkers=1 --maxWorkers=2`，不跑全量；`npx tsc --noEmit` 通过；不 commit、不 push。改动说明、先红后绿证据、未验项追加到本文件末尾「卡 2 实装记录」。
+
+## 卡 2 实装记录
+
+2026-12-22，基线 `fix/chat-standalone-video` @ `19c6ff8`。开工时工作区干净。保留卡 1 记录，以下只记卡 2。未 commit、push、开 PR 或部署。
+
+### 改动
+
+- `src/features/chat/MessagesPage.tsx`、`StandaloneVideo.tsx` 和 `src/index.css` 删除卡 1 的全屏弹窗、原生控制条及下载入口。会话按发送时间和序号排列已加载的独立视频，排除训练组、动作引用和已移除消息。按消息序号取新链接，保留封面、VIP 拦截和焦点归还。旧窗口迟到的计费锁不能关闭同一消息的新窗口。
+- `src/features/plan-editor/PlanEditor.tsx`、`components/BlockHistory.tsx`、`components/PortraitVideoWindow.tsx` 和 `src/features/workspace/VideoWorkbench.tsx` 共用反馈竖窗、右栏锚点、快捷键和 `ReplyVideoLayout`。打开聊天视频退出训练回复，打开队列、计划格或历史视频释放聊天原片。收栏时竖窗仍然可见。主动关窗时若封面被隐藏，先展开「沟通」再归还焦点。只读禁止画线，解绑、会话失效或切换会话释放媒体。
+- `src/features/chat/CommunicationComposer.tsx` 允许普通聊天图片省略打点回调。画线用现有截图工具，放入学员普通聊天草稿，提交时走 `sendChatImage`。画线中切换视频或关窗会提示先完成标注。聊天路径不读取或写入打点，不调用训练组取链、已看、反馈、RPE 校准、刷新列表或组视频播放埋点。
+- `src/features/video-forward/ForwardControl.tsx` 复用确认、帮助、进度、系统分享和下载回退。聊天取片及续签都走单条 `getMessages`。正常合成只带字标，按学员名和消息本地日期命名。续签后再次出错或只有声音时，提示下方只显示一个转发入口，绕过编码能力判断和合成，按原片 MIME 保留 MOV 或 MP4。
+- `src/i18n/strings-chat.ts` 清理旧下载词条并更新简中、英文，`npm run gen:zh-hant` 生成 `src/i18n/strings-zh-hant.ts`。
+- 测试改动在 `src/features/chat/{MessagesPage-ui,EditorChat}.test.tsx` 与 `src/features/workspace/{PlanWorkspace,VideoWorkbench-ui,video-forward-ui}.test.tsx`。替换卡 1 的弹窗、下载测试，保留原训练组测试断言。
+
+### 先红后绿
+
+实装前首条回归的输出如下，行号对应当时文件。实现后同命令通过。原始日志保存在本机临时目录 `/private/tmp/chat-card2.c2u70g/`，可能被系统清理。
+
+```text
+> meetpr-plan-web@0.1.0 test
+> vitest run src/features/chat/MessagesPage-ui.test.tsx --minWorkers=1 --maxWorkers=2 -t 用反馈竖窗
+
+
+ RUN  v2.1.9 /Users/david/Projects/apps/meetpr-plan-web-wt-chat-video
+
+ ❯ src/features/chat/MessagesPage-ui.test.tsx (55 tests | 1 failed | 54 skipped) 27ms
+   × MessagesPage > 独立视频 > 用反馈竖窗按发送时间切换已加载的独立视频，关闭回到当前封面 27ms
+     → expected undefined to be '聊天视频 · 12/22 09:07' // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/features/chat/MessagesPage-ui.test.tsx > MessagesPage > 独立视频 > 用反馈竖窗按发送时间切换已加载的独立视频，关闭回到当前封面
+AssertionError: expected undefined to be '聊天视频 · 12/22 09:07' // Object.is equality
+
+- Expected:
+"聊天视频 · 12/22 09:07"
+
++ Received:
+undefined
+
+ ❯ src/features/chat/MessagesPage-ui.test.tsx:946:62
+    944|       await openClip()
+    945|       const window = document.querySelector('.history-player')
+    946|       expect(window?.querySelector('header b')?.textContent).toBe('聊…
+       |                                                              ^
+    947|       expect(window?.querySelector('header small')?.textContent).toBe(…
+    948|       expect(window?.querySelector('.history-transport .video-frame-st…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 54 skipped (55)
+   Start at  08:30:34
+   Duration  917ms (transform 216ms, setup 14ms, collect 281ms, tests 27ms, environment 226ms, prepare 37ms)
+```
+
+| 红测日志 | 修前证据 | 绿测日志 |
+| --- | --- | --- |
+| `01-red.log` | 找不到聊天竖窗标题 | `01-green.log` |
+| `02-red.log`、`03-red.log` | 续签未换链接，零宽画面未暂停，原片无转发按钮 | `03-green.log` |
+| `04-red.log` | 正常转发的帮助入口为 null | `04-green.log` |
+| `05-red.log` | 过半时误调用一次 `markVideoViewed("clip")` | `05-green.log` |
+| `06-red.log` | `expected …(2) to have a length of 1 but got 2` | `06-green.log` |
+| `07-red.log` | 画线仍显示「打点备注（选填）」 | `07-green.log` |
+| `08-red.log`、`09-red.log` | 读屏名称是训练视频，旧请求关闭新窗口，收栏后封面仍隐藏 | `09-green.log` |
+| `11-red.log` | 画线时方向键没有发出 `finishAnnotation` 提示 | `11-green.log` |
+
+最终验证见 `final-related.log` 和 `final-tsc.log`。只运行以下相关测试，未运行全量或 CI。Browserslist 数据过期和 Node 的 `--localstorage-file` 路径警告仍在，未改依赖和配置。
+
+```text
+npm test -- src/features/chat/MessagesPage-ui.test.tsx src/features/workspace/PlanWorkspace.test.tsx src/features/chat/EditorChat.test.tsx src/features/chat/CommunicationComposer.test.tsx src/features/chat/replyBoxLayout.test.ts src/features/chat/VideoQueue.test.tsx src/features/workspace/VideoWorkbench-ui.test.tsx src/features/workspace/VideoWorkbench.test.ts src/features/workspace/video-forward-ui.test.tsx src/i18n/zh-hant-generated.test.ts --minWorkers=1 --maxWorkers=2
+Test Files  10 passed (10)
+     Tests  381 passed (381)
+npx tsc --noEmit
+tsc exit 0
+git diff --check
+exit 0
+```
+
+### 审查与未验项
+
+- **Standards** 独立只读审查未发现硬违规。两项建议已落实并复核，测试结束恢复 URL 替身，取片进度共用同一个百分比。
+- **Spec** 独立审查发现的三项问题为旧计费锁响应、隐藏封面的焦点和读屏名称。均补红测后修复，连同画线方向键提示已通过定向复审。未发现剩余卡 2 行为偏差。
+- **未验** 按本次要求未启动浏览器或监听端口。对照了参照图，停靠验证用了模拟几何尺寸。尚未实测真浏览器画面、全屏和自动播放、HEVC/MOV 解码、OSS 续签与跨域、真实文件合成、系统分享、Windows 下载落盘或线上账号。卡 1 的 Chrome 验收不覆盖卡 2。
+
+## 任务卡 3：放不了时说明原因并给指引
+
+David 2026-12-22 原话：「请说明原因，并且给予指引，不要就留个转发在那」。取代卡 2「转发」一节里「浏览器放不了时」的文案与布局；直接转发原片、不经过合成、右上角不再出现第二个「转发」照旧。
+
+### 先判断真实原因，不靠猜
+
+进入放不了状态时，用已有依赖 `mediabunny` 的 `UrlSource` 从视频地址读视频轨编码（只读元数据，走 Range，不下载整片；动态 import，不进首屏包）。读取期间先显示标题，最多等 4 秒；关闭或切换视频要取消。链接过期按现有续签方法重取一次。
+
+- 编码是 `hevc` → 原因 A。
+- 其他编码、没有视频轨、读不出来、超时 → 原因 B。
+
+### 内容（播放器画面区域内，左对齐，数字序号，窄窗 361 宽内完整可见，内容超高时区域内滚动）
+
+标题：**这段视频在这个浏览器里放不了**
+
+原因 A：`学员手机录的是 HEVC（H.265）格式，这个浏览器解不了。视频没有坏。`
+原因 B：`这个浏览器认不出这段视频的格式，也可能是文件不完整。`
+
+小标题「现在想看」：
+
+1. 只在原因 A 显示，按浏览器给一条：
+   - Google Chrome：`打开 Chrome 的「设置 › 系统」，开启「使用图形加速功能（如果可用）」，再重启 Chrome`
+   - 其他浏览器（Edge、Firefox、Safari、360、QQ 等）：`用最新版 Chrome 打开这个页面`
+2. 两种原因都有：A 写 `还是放不了，就转发到微信，在手机上看`，B 写 `转发到微信，在手机上试试`。这一条下面紧跟「转发」按钮。
+
+小标题「以后不再遇到」（只在原因 A 显示）：
+   - 原片是 `video/quicktime` 或 `.mov`：`让学员在 iPhone 的「设置 › 相机 › 格式」里选「兼容性最佳」`
+   - 其他：`让学员在手机相机的视频设置里，把编码改成 H.264`
+   下面一个次要按钮「发给学员」：把下面这句放进当前学员的聊天输入框草稿并聚焦，不自动发送；草稿已有文字时另起一行追加，不覆盖；只读或不能聊天时不显示这个按钮。
+   - iPhone：`麻烦在 iPhone 的「设置 › 相机 › 格式」里选「兼容性最佳」，以后发来的视频我这边就能直接看了。`
+   - 其他：`麻烦在手机相机的视频设置里，把编码改成 H.264，以后发来的视频我这边就能直接看了。`
+
+原因 B 的「现在想看」再加一条：`还不行，就让学员重新发一次`。
+
+浏览器判断优先用 `navigator.userAgentData.brands` 里的 `Google Chrome`，没有时看 UA：含 `Chrome/` 且不含 `Edg/`、`OPR/`、`QQBrowser`、`360`、`MetaSr`、`LBBROWSER`、`Quark` 才算 Chrome。拿不准一律按「其他浏览器」。
+
+英文、繁体同步（繁体走 `npm run gen:zh-hant`）。iPhone 英文设置名为 Settings › Camera › Formats › Most Compatible；Chrome 英文项为 Use graphics acceleration when available。
+
+### 事实依据（已核对，不要改写成别的说法）
+
+- Windows 版 Chrome 107 起默认支持 HEVC，靠显卡解码，不用装扩展：<https://github.com/StaZhu/enable-chromium-hevc-hardware-decoding>
+- Edge 放 HEVC 要装微软商店的 HEVC 扩展，所以指引统一给 Chrome：<https://learn.microsoft.com/en-us/troubleshoot/microsoft-edge/development/video-playback-issues>
+- iPhone「设置 › 相机 › 格式 › 兼容性最佳」之后录的是 H.264：<https://support.apple.com/zh-cn/116944>
+- 「使用图形加速功能（如果可用）」取自本机 Chrome 中文语言包。
+
+### 测试 seam、验收与交付
+
+沿用卡 2 的测试文件，先红后绿。覆盖：两种原因的判定（含超时与读取失败落到 B）；Chrome 与非 Chrome 的第 1 条；`.mov` 与 `.mp4` 的学员指引；「发给学员」写入草稿、追加不覆盖、不自动发送、只读不显示；关闭时取消读取；画面里只有一个「转发」。其余同卡 2：只跑相关文件、`--minWorkers=1 --maxWorkers=2`、不跑全量、不 commit。结果追加到文件末尾「卡 3 实装记录」。

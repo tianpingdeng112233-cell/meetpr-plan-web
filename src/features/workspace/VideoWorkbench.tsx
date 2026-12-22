@@ -102,7 +102,8 @@ export function VideoWorkbench({
     onAnnotationPrepared?: (image: PreparedAnnotation) => void
     onPrevious?: () => void
     onNext?: () => void
-    video: StudentVideo
+    video: Omit<StudentVideo, 'content_type' | 'filename' | 'size_bytes'> & { size_bytes?: number }
+    renewChatUrl?: () => Promise<string>
     playerOpen?: boolean
     title: string
     anchor: RefObject<HTMLElement>
@@ -116,8 +117,8 @@ export function VideoWorkbench({
   }
   studentId: string
   /** undefined = loading, null = failed, array = successful (including empty). */
-  videos: StudentVideo[] | null | undefined
-  onRefreshVideos: (studentId: string) => Promise<void>
+  videos?: StudentVideo[] | null
+  onRefreshVideos?: (studentId: string) => Promise<void>
   conversation?: ChatConversation | null
   onConversationOpened?: (conversation: ChatConversation) => void
 }) {
@@ -155,6 +156,8 @@ export function VideoWorkbench({
   const [deletingMarkerIds, setDeletingMarkerIds] = useState<ReadonlySet<string>>(new Set())
   const [viewingAnnotation, setViewingAnnotation] = useState<VideoMarker | null>(null)
 
+  const [unsupported, setUnsupported] = useState(false)
+  const resumeAt = useRef(0)
   const retried = useRef(false)
   const crossOriginRetried = useRef(false)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -216,7 +219,7 @@ export function VideoWorkbench({
   }
   const refreshVideos = useCallback(async () => {
     if (!studentId) return
-    await onRefreshVideos(studentId)
+    await onRefreshVideos?.(studentId)
   }, [onRefreshVideos, studentId])
 
   useEffect(() => {
@@ -227,6 +230,7 @@ export function VideoWorkbench({
   }, [refreshVideos])
 
   const active = embedded.video
+  const { renewChatUrl } = embedded
   const url = videoSource && videoSource.videoId === active.id ? videoSource.url : ''
   activeVideoIdRef.current = active.id
 
@@ -238,8 +242,23 @@ export function VideoWorkbench({
     setFeedbackError('')
   }, [])
 
-  useEffect(() => {
+  const loadChatVideo = useCallback(async (time: number, automatic = false) => {
+    if (!renewChatUrl) return
     const request = ++urlRequest.current
+    resumeAt.current = time
+    retried.current = automatic
+    setPlaybackError('')
+    setVideoSource(null)
+    try {
+      const url = await renewChatUrl()
+      if (request === urlRequest.current) setVideoSource({ videoId: active.id, url })
+    } catch {
+      if (request === urlRequest.current) setPlaybackError(S.video.loadFailed)
+    }
+  }, [active.id, renewChatUrl])
+
+  useEffect(() => {
+    setUnsupported(false)
     retried.current = false
     crossOriginRetried.current = false
     setVideoSource(null)
@@ -260,12 +279,14 @@ export function VideoWorkbench({
     annotationPointer.current = null
     resetFeedback()
     if (!active) return
+    if (renewChatUrl) { void loadChatVideo(0); return }
+    const request = ++urlRequest.current
     void getUploadUrl(active.id)
       .then((signed) => {
         if (request === urlRequest.current) setVideoSource({ videoId: active.id, url: signed.url })
       })
       .catch(() => { if (request === urlRequest.current) setPlaybackError(S.video.linkFailed) })
-  }, [active?.id, resetFeedback])
+  }, [active?.id, resetFeedback, renewChatUrl, loadChatVideo])
 
   useEffect(() => {
     const request = ++markerRequest.current
@@ -276,7 +297,7 @@ export function VideoWorkbench({
     setAnnotationMarker(null)
     setMarkerSaving(false)
     setMarkerError('')
-    if (!active) {
+    if (!active || renewChatUrl) {
       setMarkerAvailability('unavailable')
       return
     }
@@ -292,7 +313,7 @@ export function VideoWorkbench({
         setMarkerAvailability(canDegrade ? 'unavailable' : 'error')
         setMarkers([])
       })
-  }, [active?.id])
+  }, [active?.id, renewChatUrl])
 
   // Reset only on video identity change. Same-video refreshes (e.g. the
   // refreshVideos() a save triggers) must NOT bump the request counter, or
@@ -351,8 +372,21 @@ export function VideoWorkbench({
     abandonAnnotationSession()
   }, [])
 
-  const videoStart = useVideoStart(studentId, embedded.playerOpen === false ? undefined : active?.id)
+  const videoStart = useVideoStart(studentId, (renewChatUrl || embedded.playerOpen === false) ? undefined : active?.id)
+  const cannotDecode = () => {
+    setUnsupported(true)
+    setVideoSource(null)
+    setPlaying(false)
+    setDuration(0)
+    setAnnotationOpen(false)
+    abandonAnnotationSession()
+  }
   const playbackFailed = () => {
+    if (renewChatUrl) {
+      if (retried.current) cannotDecode()
+      else void loadChatVideo(videoRef.current?.currentTime ?? currentTime, true)
+      return
+    }
     if (crossOriginEnabled && !crossOriginRetried.current) {
       crossOriginRetried.current = true
       setCrossOriginEnabled(false)
@@ -392,9 +426,15 @@ export function VideoWorkbench({
     next()
   }
   useGlobalKeyboardHandler(({ event, editable }) => {
-    if (!embedded.unified || embedded.playerOpen === false || annotationOpen || annotationSending || editable || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false
+    if (!embedded.unified || embedded.playerOpen === false || editable || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false
     if (event.target instanceof Element && event.target.closest('.video-date-pager,.video-controls,.history-transport,.block-cell,[role="grid"]')) return false
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return false
+    if (annotationOpen || annotationSending) {
+      if (!renewChatUrl) return false
+      event.preventDefault()
+      toast(S.block.finishAnnotation)
+      return true
+    }
     event.preventDefault(); switchClip(event.key === 'ArrowLeft' ? -1 : 1); return true
   }, 120)
   const togglePlayback = () => {
@@ -411,6 +451,7 @@ export function VideoWorkbench({
     setCurrentTime(nextTime)
     if (
       readOnly
+      || renewChatUrl
       || !active
       || active.viewed_at != null
       || viewedRequests.current.has(active.id)
@@ -564,8 +605,10 @@ export function VideoWorkbench({
     toast(S.video.captureUnavailable)
   }
 
+  const canAnnotate = !readOnly && !annotateUnavailable && !annotationOpen && !annotationSending
+    && (!renewChatUrl || !!embedded.onAnnotationPrepared)
   const openAnnotation = () => {
-    if (readOnly || annotateUnavailable || annotationOpen || annotationSending) return
+    if (!canAnnotate) return
     annotationGeneration.current += 1
     annotationSession.current = { clientId: newClientId() }
     annotationExport.current = null
@@ -763,7 +806,10 @@ export function VideoWorkbench({
       if (embedded.onAnnotationPrepared) {
         if (generation !== annotationGeneration.current) return
         const note = annotationNote
-        embedded.onAnnotationPrepared({ blob: image, session, note, onSent: (attachmentId, edited = note) => dropAnnotationMarker(tracker, videoId, frozenTimeMs, edited, attachmentId) })
+        embedded.onAnnotationPrepared(renewChatUrl ? { blob: image, session } : {
+          blob: image, session, note,
+          onSent: (attachmentId, edited = note) => dropAnnotationMarker(tracker, videoId, frozenTimeMs, edited, attachmentId),
+        })
         annotationSession.current = null
         annotationExport.current = null
         setAnnotationOpen(false)
@@ -936,7 +982,7 @@ export function VideoWorkbench({
                         className="video-annotate"
                         aria-label={embedded ? S.block.drawLine : undefined}
                         title={embedded ? S.block.drawLine : undefined}
-                        disabled={readOnly || duration <= 0 || annotationOpen || annotationSending}
+                        disabled={!canAnnotate || duration <= 0}
                         onClick={openAnnotation}
                       >{embedded ? S.block.drawLineCompact : <><i>✏️</i>{S.video.annotation}</>}</button>
                     )}
@@ -973,20 +1019,36 @@ export function VideoWorkbench({
                       onClick={togglePlayback}
                       onDoubleClick={toggleFullscreen}
                       onPlay={() => { resumeAfterSwitch.current = true; setPlaying(true) }}
-                      onPlaying={event => videoStart.playing(event.currentTarget)}
+                      onPlaying={event => {
+                        if (renewChatUrl) retried.current = false
+                        videoStart.playing(event.currentTarget)
+                      }}
                       onPause={() => { if (activeVideoIdRef.current === active.id) { videoStart.finish('exit'); resumeAfterSwitch.current = false; setPlaying(false) } }}
                       onTimeUpdate={(event) => handleTimeUpdate(event.currentTarget)}
-                      onLoadedMetadata={(event) => { setDuration(event.currentTarget.duration); event.currentTarget.playbackRate = rate }}
+                      onLoadedMetadata={({ currentTarget: video }) => {
+                        if (renewChatUrl && video.videoWidth === 0) { cannotDecode(); return }
+                        if (renewChatUrl && resumeAt.current > 0) video.currentTime = resumeAt.current
+                        setDuration(video.duration)
+                        video.playbackRate = rate
+                      }}
                       onDurationChange={(event) => setDuration(event.currentTarget.duration)}
                       onEnded={() => { resumeAfterSwitch.current = false; setPlaying(false) }}
                       onError={playbackFailed}
                     />
+                  ) : renewChatUrl && (unsupported || playbackError) ? (
+                    <div className="chat-video-notice" role="alert">
+                      <p>{unsupported ? S.chat.videoUnsupported : playbackError}</p>
+                      {unsupported
+                        ? <ForwardControl video={active} url="" student={embedded.studentName ?? ''} hidden={false}
+                            deps={forwardDeps} renewChatUrl={renewChatUrl} original />
+                        : <button type="button" onClick={() => void loadChatVideo(resumeAt.current)}>{S.common.retry}</button>}
+                    </div>
                   ) : (
                     <div className="video-loading">{playbackError || S.video.gettingLink}</div>
                   )}
-                  {!active.video_locked && <ForwardControl
+                  {!unsupported && !active.video_locked && <ForwardControl
                     key={JSON.stringify([studentId, active.id, active.exercise_name, active.weight_kg, active.reps, active.rpe, embedded.studentName, active.created_at])}
-                    video={active} url={url} student={embedded.studentName ?? ''} hidden={annotationOpen} deps={forwardDeps}
+                    video={active} url={url} renewChatUrl={renewChatUrl} student={embedded.studentName ?? ''} hidden={annotationOpen} deps={forwardDeps}
                   />}
                   {viewingAnnotation?.annotation_url && !annotationOpen && (
                     <button
@@ -1068,14 +1130,14 @@ export function VideoWorkbench({
                               invalidateAnnotationUpload()
                             }}
                           >{S.common.clear}</button>
-                          <input
+                          {!renewChatUrl && <input
                             className="video-annotation-note"
                             maxLength={500}
                             value={annotationNote}
                             placeholder={S.video.notePlaceholder}
                             disabled={annotationSending}
                             onChange={(event) => setAnnotationNote(event.target.value)}
-                          />
+                          />}
                           <span className="video-annotation-spacer" />
                           <button type="button" disabled={annotationSending} onClick={closeAnnotation}>{S.common.cancel}</button>
                           <button
@@ -1292,7 +1354,7 @@ export function VideoWorkbench({
     </span>
   )
   return <>
-    {embedded.playerOpen !== false && <PortraitVideoWindow title={embedded.title} positionLabel={embedded.positionLabel} anchor={embedded.anchor} onClose={embedded.onClose}>
+    {embedded.playerOpen !== false && <PortraitVideoWindow title={embedded.title} label={renewChatUrl ? S.chat.videoTitle : undefined} positionLabel={embedded.positionLabel} anchor={embedded.anchor} onClose={embedded.onClose}>
       {player}
       {!embedded.sidebar && markerPanel}
     </PortraitVideoWindow>}

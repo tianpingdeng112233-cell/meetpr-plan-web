@@ -1,3 +1,4 @@
+import * as uploads from '../../api/uploads'
 import { readFileSync } from 'node:fs'
 import { acknowledge, answerPrompt, promptDialog, promptText } from '../../test/prompt'
 import * as planImports from '../../api/planImports'
@@ -67,6 +68,7 @@ const api = vi.hoisted(() => ({
   openConversation: vi.fn(),
   captureEditorProps: vi.fn(),
   getUploadUrl: vi.fn(),
+  patchCoachRpe: vi.fn(),
   postCoachFeedback: vi.fn(),
   getVideoMarkers: vi.fn(),
   createVideoMarker: vi.fn(),
@@ -115,6 +117,7 @@ vi.mock('../../api/coach', () => ({
   acceptBindRequest: api.acceptBindRequest,
   getInviteCodes: api.getInviteCodes,
   getUploadUrl: api.getUploadUrl,
+  patchCoachRpe: api.patchCoachRpe,
   postCoachFeedback: api.postCoachFeedback,
   rejectBindRequest: api.rejectBindRequest,
 }))
@@ -2965,7 +2968,7 @@ describe('PlanWorkspace editor remount', () => {
     else expect(card.textContent).toContain('原动作已不在计划中')
   })
 
-  it('独立视频大窗隔离编辑器快捷键，不进待看队列，Esc 只关大窗', async () => {
+  async function renderChatVideos() {
     api.realEditor = true
     api.getPlan.mockResolvedValue(plan('独立视频'))
     api.listConversations.mockResolvedValue([chatConversation(0)])
@@ -2975,13 +2978,23 @@ describe('PlanWorkspace editor remount', () => {
     })
     await act(async () => { root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle() })
     await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="展开侧栏"]')?.click(); await settle() })
-    openBlockDay(host)
-    const weight = () => host.querySelector<HTMLInputElement>('[data-c="weight"] input')!
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(weight(), '125')
-      weight().dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    const cover = host.querySelector<HTMLButtonElement>('.editor-communication [aria-label="播放视频"]')!
+    return host.querySelector<HTMLButtonElement>('.editor-communication [aria-label="播放视频"]')!
+  }
+
+  function expectNoTrainingRequests() {
+    expect(api.getUploadUrl).not.toHaveBeenCalled()
+    expect(api.getVideoMarkers).not.toHaveBeenCalled()
+    expect(api.createVideoMarker).not.toHaveBeenCalled()
+    expect(api.deleteVideoMarker).not.toHaveBeenCalled()
+    expect(api.markVideoViewed).not.toHaveBeenCalled()
+    expect(api.postCoachFeedback).not.toHaveBeenCalled()
+    expect(api.patchCoachRpe).not.toHaveBeenCalled()
+    expect(api.getStudentVideos).not.toHaveBeenCalled()
+    expect(measurement.mock.calls.filter(([action]) => action === 'video' || action === 'feedback')).toEqual([])
+  }
+
+  it('独立视频使用同一竖窗和快捷键，播放过半也不进训练组队列或上报', async () => {
+    const cover = await renderChatVideos()
     const style = document.createElement('style')
     style.textContent = readFileSync('src/features/plan-editor/components/block-history.css', 'utf8')
       + readFileSync('src/index.css', 'utf8')
@@ -2989,24 +3002,147 @@ describe('PlanWorkspace editor remount', () => {
     const css = getComputedStyle(cover)
     expect([css.width, css.height, css.borderRadius, css.backgroundColor, css.color])
       .toEqual(['132px', '176px', '8px', 'rgb(17, 24, 39)', 'rgb(255, 255, 255)'])
-    await act(async () => { cover.click(); await settle() })
-    const modal = document.querySelector<HTMLDialogElement>('dialog[open]')!
-    expect(modal.querySelector('video')?.src).toBe('https://example.test/clip')
-    expect(getComputedStyle(modal.querySelector('video')!).objectFit).toBe('contain')
-    const press = async (key: string, metaKey = false) => {
-      const event = new KeyboardEvent('keydown', { key, metaKey, bubbles: true, cancelable: true })
-      await act(async () => { modal.dispatchEvent(event); await settle() })
-      return event.defaultPrevented
-    }
-    for (const key of [' ', 'ArrowDown', 'ArrowRight']) expect(await press(key)).toBe(false)
-    for (const key of ['z', 's', 'k']) await press(key, true)
-    expect(host.querySelector('[aria-label="搜索命令"], [data-feedback-video], .history-player')).toBeNull()
-    expect(api.reconcilePlan).not.toHaveBeenCalled()
-    expect(api.markVideoViewed).not.toHaveBeenCalled()
-    await press('Escape')
-    expect(document.querySelector('dialog[open]')).toBeNull()
+    api.getStudentVideos.mockClear()
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
+    await act(async () => cover.click())
+    const player = document.querySelector<HTMLElement>('.history-player')!
+    const media = player.querySelector('video')!
+    expect(media.src).toBe('https://example.test/clip')
+    expect(getComputedStyle(media).objectFit).toBe('contain')
+    act(() => player.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true })))
+    expect(play).toHaveBeenCalledOnce()
+    act(() => media.dispatchEvent(new Event('playing')))
+    await playback(player, 15)
+    expect(host.querySelector('[data-feedback-video], .communication-reply, .communication-video-tools')).toBeNull()
+    expect(player.querySelector('.video-add-marker, .video-markers-card, .video-rpe-calibration')).toBeNull()
+    expectNoTrainingRequests()
+    act(() => player.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    expect(document.querySelector('.history-player')).toBeNull()
     expect(document.activeElement).toBe(cover)
-    expect(weight().value).toBe('125')
+  })
+
+  it('独立视频与队列、计划格双向互斥，退出训练回复且保留原草稿和训练工具', async () => {
+    api.getStudentVideos.mockResolvedValue([video('v1', '深蹲')])
+    const cover = await renderChatVideos()
+    const openTraining = async (selector: string) => {
+      await act(async () => host.querySelector<HTMLButtonElement>(selector)!.click())
+      expect(document.querySelectorAll('.history-player')).toHaveLength(1)
+      expect(host.querySelector('.history-player video')?.getAttribute('src')).toBe('https://example.test/video')
+      expect(host.querySelector('.communication-reply')?.textContent).toContain('深蹲')
+      for (const tool of ['.video-add-marker', '.video-annotate', '.video-markers-card', '.video-rpe-calibration select']) {
+        expect(host.querySelector(tool), tool).toBeTruthy()
+      }
+    }
+    await openTraining('[data-feedback-video="v1"]')
+    const input = host.querySelector<HTMLTextAreaElement>('.communication-composer textarea')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, '这组回复')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    for (const selector of ['[data-video-marker]', '[data-feedback-video="v1"]']) {
+      const training = host.querySelector('video')!
+      await act(async () => cover.click())
+      expect(document.querySelectorAll('.history-player')).toHaveLength(1)
+      expect(host.querySelector('.history-player header')?.textContent).toContain('聊天视频')
+      expect(training.hasAttribute('src')).toBe(false)
+      expect(host.querySelector('.communication-reply, .communication-video-tools, .video-add-marker')).toBeNull()
+      expect(input.value).toBe('')
+      const chat = host.querySelector('video')!
+      await openTraining(selector)
+      expect(chat.hasAttribute('src')).toBe(false)
+      expect(input.value).toBe('这组回复')
+    }
+  })
+
+  it.each(['video-left', 'video-below'])('独立视频支持 %s 停靠，收栏仍可见，关窗回到封面', async dock => {
+    localStorage.setItem('mpw.reply-box-layout', JSON.stringify({ dock }))
+    const measure = HTMLElement.prototype.getBoundingClientRect
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.matches('.history-player')) return new DOMRect(350, 80, 290, 460)
+      if (this.matches('.unified-rail')) return new DOMRect(650, 72, 370, 680)
+      return measure.call(this)
+    })
+    const cover = await renderChatVideos()
+    await act(async () => cover.click())
+    const frame = host.querySelector<HTMLElement>(`[data-dock="${dock}"]`)!
+    if (dock === 'video-left') expect(parseFloat(frame.style.left) + parseFloat(frame.style.width)).toBe(342)
+    else expect(frame.style.top).toBe('548px')
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="收起侧栏"]')!.click())
+    const media = host.querySelector('video')!
+    expect(media.closest('[hidden]')).toBeNull()
+    await act(async () => host.querySelector<HTMLButtonElement>('.history-player header button')!.click())
+    expect(media.hasAttribute('src')).toBe(false)
+    expect(cover.closest('[hidden]')).toBeNull()
+    expect(document.activeElement).toBe(cover)
+    expect(host.querySelector('[data-dock="rail-bottom"] textarea')).toBeTruthy()
+  })
+
+  it('独立视频切到历史再打开训练视频时释放原片', async () => {
+    const session = { date: '2025-12-20', prescribed: { sets: 1, reps: 5 }, sets: [{ set_index: 0, weight_kg: '100', reps: 5, completed: true, has_video: true, video_id: 'old' }] }
+    api.getExerciseStats.mockResolvedValue({ recent_sessions: [session], filtered_sessions: [session], rep_prs: [], by_set_count: {} })
+    const cover = await renderChatVideos()
+    await act(async () => cover.click())
+    const chat = host.querySelector('video')!
+    await act(async () => host.querySelector<HTMLElement>('[data-block-week]')!.click())
+    await act(async () => host.querySelector<HTMLInputElement>('[data-c="reps"] input')!.focus())
+    await act(async () => clickButton(host, '历史'))
+    await act(async () => host.querySelector<HTMLButtonElement>('.history-session .history-video button')!.click())
+    expect(chat.hasAttribute('src')).toBe(false)
+    expect(host.querySelectorAll('.history-player')).toHaveLength(1)
+    expect(api.getUploadUrl).toHaveBeenCalledWith('old')
+    expect(host.querySelector('.communication-reply')).toBeTruthy()
+  })
+
+  it('独立视频画线时拦住切换，画完放进普通聊天草稿，发送聊天图片不打点', async () => {
+    api.getStudentVideos.mockResolvedValue([video('v1', '深蹲')])
+    const cover = await renderChatVideos()
+    api.getStudentVideos.mockClear()
+    const image = new Blob(['jpeg'], { type: 'image/jpeg' })
+    const send = vi.spyOn(uploads, 'sendChatImage').mockResolvedValue({
+      ...chatMessage, id: 'photo', seq: 2, kind: 'image', body: null, sender_id: me.id, image_url: 'https://example.test/frame.jpg',
+    })
+    const draw = vi.fn()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      clearRect: vi.fn(), drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(),
+      stroke: draw, moveTo: vi.fn(), lineTo: vi.fn(), arcTo: vi.fn(), closePath: vi.fn(), fill: vi.fn(),
+      fillText: vi.fn(), measureText: () => ({ width: 40 }),
+    } as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(cb => cb(image))
+    vi.stubGlobal('URL', class extends URL { static createObjectURL() { return 'blob:frame' } static revokeObjectURL() {} })
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    await act(async () => cover.click())
+    const media = host.querySelector('video')!
+    Object.defineProperties(media, { videoWidth: { value: 320 }, videoHeight: { value: 640 }, duration: { value: 40 } })
+    act(() => media.dispatchEvent(new Event('loadedmetadata')))
+    act(() => host.querySelector<HTMLButtonElement>('.video-annotate')!.click())
+    expect(host.querySelector('.video-annotation-note')).toBeNull()
+    const canvas = host.querySelector('canvas')!
+    canvas.setPointerCapture = vi.fn()
+    canvas.hasPointerCapture = () => false
+    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 320, 640)
+    for (const [i, type] of ['pointerdown', 'pointermove', 'pointerup'].entries()) {
+      act(() => canvas.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: 20 + i * 10, clientY: 32 })))
+    }
+    expect(draw).toHaveBeenCalled()
+    const toast = vi.fn()
+    window.addEventListener('meetpr:toast', toast)
+    try {
+      for (const selector of ['[data-video-marker]', '[data-feedback-video="v1"]', '.history-player header button']) {
+        toast.mockClear()
+        await act(async () => host.querySelector<HTMLButtonElement>(selector)!.click())
+        expect(toast).toHaveBeenCalledWith(expect.objectContaining({ detail: '请先将标注放入输入区，或取消标注' }))
+        expect(host.querySelector('canvas')).toBe(canvas)
+      }
+    } finally { window.removeEventListener('meetpr:toast', toast) }
+    await act(async () => host.querySelector<HTMLButtonElement>('.video-annotation-send')!.click())
+    expect(send).not.toHaveBeenCalled()
+    expect(host.querySelector('.communication-images img')).toBeTruthy()
+    expect(host.querySelector('.communication-reply')).toBeNull()
+    act(() => host.querySelector<HTMLButtonElement>('.history-player header button')!.click())
+    await act(async () => host.querySelector<HTMLButtonElement>('.communication-composer button[type="submit"]')!.click())
+    expect(send).toHaveBeenCalledWith('conversation', image, expect.objectContaining({ clientId: expect.any(String) }))
+    expect(host.querySelector('.communication-images')).toBeNull()
+    expectNoTrainingRequests()
   })
 
   it.each([true, false])('013 chat capsule plays its video only when owned by the current athlete: %s', async (owned) => {
