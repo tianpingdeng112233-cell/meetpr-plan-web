@@ -255,6 +255,7 @@ export interface PlanEditorProps {
   onBackToBoard?: () => void | Promise<void>
   /** Registers the guarded-leave path used by workspace navigation and account controls. */
   onLeaveGuardChange?: (guard: (() => Promise<boolean>) | null) => void
+  withEditorFrozen?: (leave: () => Promise<void>) => Promise<void>
   /** Keeps the parent-owned plan switcher tag synchronized with remote mirror writes/deletes. */
   onPendingRevisionSavedAtChange?: (savedAt: string | null) => void
   /** While true (guarded view switch in flight) global shortcuts must not mutate weeks. */
@@ -2967,12 +2968,12 @@ export function PlanEditor(props: PlanEditorProps) {
     await alert(S.editor.saveBeforeLeaveFailed)
     return false
   }
-  const guardLeave = (fn?: () => void | Promise<void>) => fn ? async () => {
-    if (await confirmLeave()) await fn()
-  } : undefined
-  const guardLeaveId = (fn?: (id: string) => void | Promise<void>) => fn ? async (id: string) => {
-    if (await confirmLeave()) await fn(id)
-  } : undefined
+  const leaveIfConfirmed = (fn: () => void | Promise<void>) => {
+    const leave = async () => { if (await confirmLeave()) await fn() }
+    return props.withEditorFrozen ? props.withEditorFrozen(leave) : leave()
+  }
+  const guardLeave = (fn?: () => void | Promise<void>) => fn ? () => leaveIfConfirmed(fn) : undefined
+  const guardLeaveId = (fn?: (id: string) => void | Promise<void>) => fn ? (id: string) => leaveIfConfirmed(() => fn(id)) : undefined
   const confirmLeaveRef = useRef(confirmLeave)
   confirmLeaveRef.current = confirmLeave
   useEffect(() => {
@@ -3548,7 +3549,7 @@ export function PlanEditor(props: PlanEditorProps) {
         plans={props.plans} currentPlanId={props.currentPlanId} onSwitchPlan={guardLeaveId(props.onSwitchPlan)}
         onPlanAction={!studentEnded && props.onPlanAction ? async (id, action) => {
           if (id === props.currentPlanId && action === 'settings') { setSettingsOpen(true); return }
-          if (['settings', 'backfill', 'delete'].includes(action) && !(await confirmLeave())) return
+          if (['settings', 'backfill', 'delete'].includes(action)) return leaveIfConfirmed(() => props.onPlanAction!(id, action))
           await props.onPlanAction!(id, action)
         } : undefined}
         onNewPlan={studentEnded ? undefined : guardLeave(props.onNewPlan)}

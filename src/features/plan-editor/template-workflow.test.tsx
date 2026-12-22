@@ -18,7 +18,7 @@ import { rowToDesired } from './reconcile'
 import { ExerciseIndex } from './exerciseIndex'
 import { PlanEditor } from './PlanEditor'
 import { TemplateEditor } from './TemplateEditor'
-import { blockWeeks, openBlockDay } from './blockGridTestUtils'
+import { blockKey, blockWeeks, openBlockDay } from './blockGridTestUtils'
 import { templateContent, templateTrainingDays } from './planTemplates'
 
 let host: HTMLDivElement, root: Root
@@ -70,6 +70,26 @@ it('keeps the latest name through an in-flight autosave and flushes before retur
   expect(update.mock.calls.map(([,body,version]) => [body.name,version])).toEqual([['First','v1'],['Second','v2']])
   expect(done).toHaveBeenCalledTimes(1)
   expect(isReloadBlocked()).toBe(false)
+})
+
+it('ignores undo during navigation out of a template while its final save is pending', async () => {
+  vi.useFakeTimers()
+  const template = record(), done = vi.fn()
+  let release!: (saved: PlanTemplate) => void
+  const update = vi.spyOn(planTemplates, 'update').mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+    .mockResolvedValue(template)
+  await act(async () => root.render(<TemplateEditor template={template} isNew={false}
+    student="A" catalog={new Map()} index={null} onDone={done}/>))
+  const sets = openBlockDay(host, 1, 2).querySelector<HTMLInputElement>('[data-c="sets"] input')!
+  await act(async () => { sets.focus(); inputValue(sets, '3') })
+  act(() => sets.blur())
+  await act(async () => button('完成').click())
+  expect(update.mock.calls[0][1].content.weeks[0].days[0].exercises[0].sets).toHaveLength(3)
+  await blockKey('z', { metaKey: true })
+  expect.soft(sets.value).toBe('3')
+  await act(async () => release(template))
+  expect(update).toHaveBeenCalledOnce()
+  expect(done).toHaveBeenCalledOnce()
 })
 
 it('preserves a rejected edit and obtains a fresh version only after explicit conflict resolution', async () => {

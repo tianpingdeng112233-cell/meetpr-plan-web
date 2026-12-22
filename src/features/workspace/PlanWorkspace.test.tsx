@@ -2,7 +2,7 @@ import { acknowledge, answerPrompt, promptDialog, promptText } from '../../test/
 import * as planImports from '../../api/planImports'
 import * as importDialog from '../plan-editor/import/ImportPlanDialog'
 import { setLocale } from '../../i18n/strings'
-import { openBlockDay } from '../plan-editor/blockGridTestUtils'
+import { blockKey, openBlockDay } from '../plan-editor/blockGridTestUtils'
 import { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -1021,10 +1021,17 @@ describe('PlanWorkspace editor remount', () => {
     previous.days[0].exercises = [{ ...previous.days[0].exercises[0], id: 'old-exercise', plan_day_id: 'old-day' }]
     const trees = new Map([['plan', current], ['previous', previous]])
     api.getStudentPlans.mockResolvedValue([current, previous])
+    await mockPlanTrees(trees)
+    await act(async () => { root.render(<PlanWorkspace me={me} onLogout={() => {}} />); await settle() })
+    return trees
+  }
+
+  async function mockPlanTrees(trees: Map<string, PlanWithChildren>, beforeWrite?: Promise<void>) {
     api.getPlan.mockImplementation(async id => trees.get(id))
     const realReconcile = await vi.importActual<typeof import('../plan-editor/reconcile')>('../plan-editor/reconcile')
     api.reconcilePlan.mockImplementation(realReconcile.reconcilePlan)
     api.batchDays.mockImplementation(async (id, body) => {
+      await beforeWrite
       const tree = trees.get(id)!
       const updated = { ...tree, days: body.upsert_days.map((day: any) => ({
         ...day, id: `${id}-saved-day`, plan_id: id,
@@ -1034,8 +1041,6 @@ describe('PlanWorkspace editor remount', () => {
       trees.set(id, updated)
       return updated
     })
-    await act(async () => { root.render(<PlanWorkspace me={me} onLogout={() => {}} />); await settle() })
-    return trees
   }
 
   async function changeCycleWeight(previous: boolean, value: string) {
@@ -1048,6 +1053,271 @@ describe('PlanWorkspace editor remount', () => {
       input.dispatchEvent(new Event('input', { bubbles: true })); input.blur(); await settle()
     })
   }
+
+  describe('undo during navigation', () => {
+    const undo = () => blockKey('z', { metaKey: true })
+    const redo = () => blockKey('z', { metaKey: true, shiftKey: true })
+    const weight = () => host.querySelector<HTMLInputElement>('[data-c="weight"] input')!.value
+    const activePlan = () => host.querySelector('[data-plan-menu-trigger]')?.getAttribute('title')
+    const writes = () => [api.batchDays, api.patchPlan, api.putPendingRevision, api.deletePendingRevision]
+      .map(request => request.mock.calls.length)
+
+    async function openPlans(status: 'published' | 'draft' = 'draft', beforeWrite?: Promise<void>) {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date(2026, 0, 13, 12))
+      api.realEditor = true
+      const current = { ...plan('A', status), name: 'A1' }
+      const next = { ...plan('next', 'published'), id: 'next', name: 'A2', start_date: '2026-01-12', end_date: '2026-01-18' }
+      const other = { ...plan('B'), trainee_id: 'other', id: 'other-plan', name: 'B1' }
+      const trees = new Map([current, next, other].map(item => [item.id, item]))
+      api.refreshCoachStudents.mockResolvedValue([
+        { id: 'student', display_name: 'A', status: 'active', evaluation: null },
+        { id: 'other', display_name: 'B', status: 'active', evaluation: null },
+      ])
+      api.getStudentPlans.mockImplementation(async id => [...trees.values()].filter(item => item.trainee_id === id))
+      await mockPlanTrees(trees, beforeWrite)
+      await act(async () => { root.render(<PlanWorkspace me={me} onLogout={vi.fn()} />); await settle() })
+      expect(activePlan()).toBe('A1')
+      return trees
+    }
+
+    async function editWeight(...values: string[]) {
+      const input = openBlockDay(host).querySelector<HTMLInputElement>('[data-c="weight"] input')!
+      for (const value of values) {
+        await act(async () => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+          input.dispatchEvent(new Event('input', { bubbles: true }))
+        })
+      }
+      expect(weight()).toBe(values.at(-1))
+    }
+
+    async function pickStudent(label: string) {
+      act(() => { host.querySelector('aside.student-rail')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+      await act(async () => { clickButton(host.querySelector('.student-rail-list')!, label); await settle() })
+    }
+
+    async function pickCycle(via = 'menu', name = 'A2') {
+      if (via === 'today') {
+        await act(async () => host.querySelector<HTMLButtonElement>('[data-return-today]')!.click())
+        return
+      }
+      act(() => host.querySelector<HTMLButtonElement>('[data-plan-menu-trigger]')!.click())
+      const row = [...document.querySelectorAll<HTMLElement>('.plan-menu-row')].find(el => el.textContent?.includes(name))!
+      if (via === 'menu') await act(async () => clickButton(row, name))
+      else {
+        act(() => row.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!.click())
+        await act(async () => clickButton(document.querySelector('[data-plan-actions]')!, via))
+      }
+    }
+
+    it('keeps the outgoing draft intact through a delayed save and starts the next student with empty history', async () => {
+      let release!: () => void
+      await openPlans('draft', new Promise(resolve => { release = resolve }))
+      await editWeight('9', '90', '95')
+      await undo() // Both undo and redo now have content.
+      expect(weight()).toBe('90')
+      await pickStudent('B')
+      expect(api.batchDays).toHaveBeenCalledOnce()
+      await redo()
+      expect.soft(weight()).toBe('90')
+      await undo()
+      await undo()
+      expect.soft(weight()).toBe('90')
+      await act(async () => { release(); await settle() })
+      expect(activePlan()).toBe('B1')
+      expect(api.batchDays.mock.calls.map(([id, body]) => [id, body.upsert_days[0].exercises[0].sets[0].target_weight]))
+        .toEqual([['plan', '90']])
+      const saved = writes()
+      await undo()
+      expect(host.textContent).toContain('没有可撤回的操作')
+      await redo()
+      await act(async () => vi.advanceTimersByTimeAsync(3000))
+      expect(writes()).toEqual(saved)
+      await pickStudent('A')
+      expect(activePlan()).toBe('A1')
+      openBlockDay(host)
+      await undo()
+      expect(weight()).toBe('90')
+    })
+
+    it.each(['menu', 'today', '计划设置', '补记过去训练'])('ignores undo until the target cycle loads via %s', async via => {
+      const trees = await openPlans()
+      await editWeight('10', '105')
+      let release!: () => void
+      const pending = new Promise<void>(resolve => { release = resolve })
+      api.getPlan.mockImplementation(async id => { if (id === 'next') await pending; return trees.get(id) })
+      await pickCycle(via)
+      expect(api.getPlan).toHaveBeenCalledWith('next')
+      expect(activePlan()).toBe('A1')
+      const saved = writes()
+      await undo()
+      expect.soft(weight()).toBe('105')
+      await act(async () => vi.advanceTimersByTimeAsync(3000))
+      await act(async () => { release(); await settle() })
+      expect(activePlan()).toBe('A2')
+      expect(writes()).toEqual(saved)
+    })
+
+    it.each(['cancel', 'save failure'])('restores undo on the same editor after %s', async reason => {
+      await openPlans(reason === 'cancel' ? 'published' : 'draft')
+      await editWeight('9', '90')
+      if (reason === 'save failure') api.batchDays.mockRejectedValueOnce(new Error('offline'))
+      await pickStudent('B')
+      expect(promptText()).toContain(reason === 'cancel' ? '已发布计划' : '保存失败')
+      expect(host.querySelector('[data-testid="view-switch-shield"]')).not.toBeNull()
+      expect(promptDialog()!.closest('[inert]')).toBeNull()
+      if (reason === 'save failure') await acknowledge()
+      else await answerPrompt(false)
+      expect(activePlan()).toBe('A1')
+      expect(host.querySelector('.plan-editor')!.closest('[inert]')).toBeNull()
+      expect(weight()).toBe('90')
+      await undo()
+      expect(weight()).toBe('9')
+    })
+
+    it('lets the next student edit and undo while an older cycle GET is still pending', async () => {
+      await openPlans()
+      api.getPlan.mockImplementationOnce(() => new Promise(() => {}))
+      await pickCycle()
+      expect(api.getPlan).toHaveBeenCalledWith('next')
+      expect(host.querySelector('.plan-editor')!.closest('[inert]')).not.toBeNull()
+      await pickStudent('B')
+      expect(activePlan()).toBe('B1')
+      expect(host.querySelector('.plan-editor')!.closest('[inert]')).toBeNull()
+      await editWeight('120')
+      await undo()
+      expect(weight()).toBe('100')
+    })
+
+    it.each(['reselect', 'import'])('043 releases a pending day lookup on %s', async action => {
+      api.getOverviewAlerts.mockResolvedValue({ generated_at: '', plan_ending: [], training: [{
+        student_id: 'other', latest_at: '2026-01-06', items: [{ type: 'incomplete', date: '2026-01-06',
+          plan_day_id: 'day', plan_exercise_id: 'plan-exercise', exercise_id: 'exercise', set_index: 0, reason: 'failed' }],
+      }] })
+      let finishImport!: () => void | Promise<void>
+      if (action === 'import') {
+        vi.mocked(planImports.getImportStatus).mockResolvedValue(importAvailable)
+        const { mapPlanToWeeks } = await import('../plan-editor/mapping')
+        const draft = { ...plan('import'), id: 'import', name: 'A3' }
+        const weeks = mapPlanToWeeks(draft, new Map([['exercise', { name: '深蹲', custom: false }]]))
+        vi.spyOn(importDialog, 'ImportPlanDialog').mockImplementation(props =>
+          <button onClick={() => { finishImport = () => props.onCreated({ plan: draft, weeks, weekdays: [0], exercises: [] }) }}>开始导入</button>)
+      }
+      await openPlans()
+      await editWeight('90')
+      if (action === 'import') {
+        act(() => host.querySelector<HTMLButtonElement>('[data-plan-menu-trigger]')!.click())
+        await act(async () => clickButton(document.querySelector('.block-plan-menu')!, '从表格导入'))
+        act(() => clickButton(host, '开始导入'))
+      }
+      api.getPlan.mockImplementationOnce(() => new Promise(() => {}))
+      await act(async () => clickButton(document.querySelector('.training-alert-stack')!, '查看'))
+      expect(api.getPlan).toHaveBeenCalledWith('other-plan')
+      await undo()
+      expect(weight()).toBe('90')
+      if (action === 'import') {
+        await act(async () => finishImport())
+        expect(activePlan()).toBe('A3')
+        expect(host.querySelector('.plan-editor')!.closest('[inert]')).toBeNull()
+        await editWeight('120')
+      } else await pickStudent('A')
+      await undo()
+      expect(weight()).toBe('100')
+    })
+
+    it.each(['import', 'quota unavailable', 'delete'])('restores undo when the dialog closes (%s)', async action => {
+      vi.mocked(planImports.getImportStatus).mockResolvedValue(importAvailable)
+      await openPlans()
+      await editWeight('105')
+      if (action === 'delete') await pickCycle('删除草稿', 'A1')
+      else {
+        act(() => host.querySelector<HTMLButtonElement>('[data-plan-menu-trigger]')!.click())
+        await act(async () => clickButton(document.querySelector('.block-plan-menu')!, '从表格导入'))
+      }
+      const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!
+      expect(dialog.closest('[inert]')).toBeNull()
+      await undo()
+      expect(weight()).toBe('105')
+      if (action === 'quota unavailable') {
+        vi.mocked(planImports.getImportStatus).mockRejectedValueOnce(new Error('offline'))
+        vi.setSystemTime(new Date(2026, 0, 14, 12))
+        await act(async () => root.render(<PlanWorkspace me={me} onLogout={vi.fn()} />))
+        expect(host.querySelector('.import-dialog')).toBeNull()
+      } else await act(async () => clickButton(dialog, '取消'))
+      await undo()
+      expect(weight()).toBe('100')
+    })
+
+    it('shows the full-page error on a failed cycle GET and unlocks the target editor after retry', async () => {
+      await openPlans()
+      const oldWrites = () => [api.batchDays, api.patchPlan, api.putPendingRevision, api.deletePendingRevision]
+        .map(request => request.mock.calls.filter(([id]) => id === 'plan').length)
+      const before = oldWrites()
+      await editWeight('10', '105')
+      await act(async () => vi.advanceTimersByTimeAsync(3000))
+      const saved = oldWrites()
+      expect(saved[0]).toBe(before[0] + 1)
+      api.getPlan.mockRejectedValueOnce(new Error('offline'))
+      await pickCycle()
+      expect(api.getPlan).toHaveBeenLastCalledWith('next')
+      expect(host.textContent).toContain('打开计划失败')
+      expect(host.querySelector('.plan-editor')).toBeNull()
+      expect(promptDialog()).toBeNull()
+
+      await act(async () => { clickButton(host, '重试'); await settle() })
+      expect(activePlan()).toBe('A2')
+      expect(host.querySelector('.plan-editor')!.closest('[inert]')).toBeNull()
+      await editWeight('120')
+      await undo()
+      expect(weight()).toBe('100')
+      await act(async () => vi.advanceTimersByTimeAsync(3000))
+      expect(oldWrites()).toEqual(saved)
+    })
+
+    it.each([false, true])('ignores undo while loading the newly created cycle (group=%s)', async group => {
+      const trees = await openPlans()
+      await editWeight('105')
+      const created = { ...plan('new'), id: 'new', name: 'A3', start_date: '2026-01-19', end_date: '2026-02-15' }
+      const later = { ...created, id: 'later', name: 'A4', start_date: '2026-02-16', end_date: '2026-03-15' }
+      api.createPlan.mockResolvedValue(created)
+      api.createPlanGroup.mockResolvedValue({ plans: [created, later] })
+      trees.set(later.id, later)
+      act(() => host.querySelector<HTMLButtonElement>('[data-plan-menu-trigger]')!.click())
+      await act(async () => clickButton(document.querySelector('.block-plan-menu')!, '新建周期'))
+      const form = host.querySelector<HTMLElement>('.block-plan-dialog')!
+      if (group) {
+        act(() => clickButton(form, '再加一个周期'))
+        for (const input of form.querySelectorAll<HTMLInputElement>('label input[required], [aria-label="周期名 2"]')) {
+          act(() => {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Block')
+            input.dispatchEvent(new Event('input', { bubbles: true }))
+          })
+        }
+      }
+      let release!: (plan: PlanWithChildren) => void
+      api.getPlan.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+      await act(async () => form.querySelector<HTMLButtonElement>('[type="submit"]')!.click())
+      expect(api.getPlan).toHaveBeenCalledWith('new')
+      await undo()
+      expect(weight()).toBe('105')
+      await act(async () => release(created))
+      expect(activePlan()).toBe('A3')
+    })
+
+    it('also suspends the active embedded previous cycle after confirming leave', async () => {
+      const trees = await openEditableCycles()
+      await changeCycleWeight(true, '135')
+      let release!: (plan: PlanWithChildren) => void
+      api.getPlan.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+      await pickCycle('menu', '力量基础')
+      await answerPrompt(true)
+      await undo()
+      expect(weight()).toBe('135')
+      await act(async () => release(trees.get('previous')!))
+      expect(activePlan()).toBe('力量基础')
+    })
+  })
 
   it('030-B makes the loaded previous cycle read-only immediately after marking it completed', async () => {
     const trees = await openEditableCycles()
@@ -2655,6 +2925,7 @@ describe('PlanWorkspace editor remount', () => {
     api.getPlan.mockImplementation(() => new Promise<PlanWithChildren>(done => { resolve = done }))
     const cards = host.querySelectorAll<HTMLButtonElement>('.exercise-ref-card')
     await act(async () => { cards[0].click(); await settle() })
+    expect(cards[1].closest('[inert]')).toBeNull()
     await act(async () => { cards[1].click(); await settle() })
     api.getPlan.mockResolvedValue(other)
     await act(async () => { resolve(other); await settle() })
