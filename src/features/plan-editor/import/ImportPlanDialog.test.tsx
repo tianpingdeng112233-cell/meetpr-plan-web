@@ -1,4 +1,4 @@
-import { answerPrompt, promptDialog } from '../../../test/prompt'
+import { promptDialog } from '../../../test/prompt'
 const measured = vi.hoisted(() => vi.fn())
 vi.mock('../../../analytics/coach', () => ({ captureCoach: () => ({ track: measured, id: () => 'operation' }) }))
 
@@ -6,7 +6,6 @@ import { installLocalStorageMock } from '../../../test/localStorageMock'
 import { act, StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { GroupedTextFixes } from './GroupedTextFixes'
 import { VipProvider } from '../../vip/VipWorkspace'
 import { ExerciseIndex } from '../exerciseIndex'
 import * as plans from '../../../api/plans'
@@ -160,7 +159,7 @@ it('reads each week and its retry from the correct sheet in a cross-sheet block'
   vi.mocked(imports.outlineImport).mockResolvedValue(outline)
   vi.mocked(imports.recognizeImportWeeks).mockResolvedValue({ weeks: [
     { index: 0, start_date: '2026-09-07', days: [{ weekday: 0, day_index: 1, rest: false, exercises: [aiExercise] }] },
-    { index: 1, error: 'PARSE_FAILED', reason: 'BAD_OUTPUT' },
+    { index: 1, error: 'PARSE_FAILED', reason: 'DAYS_UNCLEAR' },
   ] })
   await render(); await uploadBlocks()
   expect(host.textContent).toContain('「基础」…「比赛」2 页')
@@ -170,12 +169,10 @@ it('reads each week and its retry from the correct sheet in a cross-sheet block'
     weeks: [{ index: 0, cells: [[2, 1, 'Squat'], [2, 2, '100']] }, { index: 1, cells: [[2, 1, 'Deadlift'], [2, 2, '150']] }],
     header_cells: [[1, 1, '基础表头']], header_cells_by_sheet: { 基础: [[1, 1, '基础表头']], 比赛: [[1, 1, '比赛表头']] },
   })
-  const cell = host.querySelector<HTMLInputElement>('[aria-label="W2 B2"]')!
-  expect(cell.value).toBe('150')
-  await act(async () => inputValue(cell, '155'))
-  await click('改好了，重新识别')
+  expect(host.querySelector('[aria-label="B2"]')?.textContent).toBe('150')
+  await click('2'); await click('确定')
   expect(imports.recognizeImportWeeks).toHaveBeenLastCalledWith('blocks-run', {
-    weeks: [{ index: 1, cells: [[2, 1, 'Deadlift'], [2, 2, '155']] }],
+    weeks: [{ index: 1, cells: [[2, 1, 'Deadlift'], [2, 2, '150']], day_starts: { axis: 'row', at: [2] } }],
     header_cells: [[1, 1, '基础表头']], header_cells_by_sheet: { 基础: [[1, 1, '基础表头']], 比赛: [[1, 1, '比赛表头']] },
   })
 })
@@ -229,12 +226,12 @@ it.each([undefined, []])('omits the skipped-sheet line when skipped_sheets is %j
   expect(host.textContent).toContain('今天还能为 Synthetic trainee 导入 2 次')
   expect(imports.outlineImport).toHaveBeenCalledTimes(1)
 })
-it('clears edited failed-week cells and recognition results when switching blocks with the same week indexes', async () => {
+it('clears day starts and recognition results when switching blocks with the same week indexes', async () => {
   vi.mocked(imports.outlineImport).mockResolvedValue(blockOutline())
-  vi.mocked(imports.recognizeImportWeeks).mockResolvedValue({ weeks: [{ index: 0, error: 'PARSE_FAILED', reason: 'BAD_OUTPUT' }] })
+  vi.mocked(imports.recognizeImportWeeks).mockResolvedValue({ weeks: [{ index: 0, error: 'PARSE_FAILED', reason: 'DAYS_UNCLEAR' }] })
   await render(); await uploadBlocks()
   await click('选这个 block，下一步选周'); await click('识别这 1 周')
-  await act(async () => inputValue(host.querySelector<HTMLInputElement>('[aria-label="W1 B2"]')!, '999'))
+  await act(async () => inputValue(host.querySelector<HTMLInputElement>('.import-question input')!, '999'))
   await click('← 重新选周'); await click('← 换一个 block')
   await act(async () => host.querySelector<HTMLInputElement>('input[type=radio]')!.click())
   await click('选这个 block，下一步选周'); await click('识别这 2 周')
@@ -406,33 +403,29 @@ function threeWeeks() {
   vi.mocked(imports.recognizeImportWeeks).mockResolvedValue({ weeks: [
     { index: 0, start_date: '2026-10-19', days: [{ weekday: 0, day_index: 1, rest: false, exercises: [aiExercise] }] },
     { index: 1, error: 'PARSE_FAILED', reason: 'REGION_SUSPECT' },
-    { index: 2, error: 'PARSE_FAILED', reason: 'MODEL_BUSY' },
+    { index: 2, error: 'PARSE_FAILED', reason: 'SERVICE_UNAVAILABLE' },
   ] })
 }
 function inputValue(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value)
   input.dispatchEvent(new Event('input', { bubbles: true }))
 }
-it('shows failed source cells and sends only the edited failed week on retry', async () => {
+it('sends only the selected region and preserves the original cells on retry', async () => {
   threeWeeks(); await source(); await click('识别这 3 周')
-  expect(host.textContent).toContain('这一周的范围可能切歪了')
-  expect(host.textContent).toContain('DeepSeek 暂时没响应')
+  expect(host.textContent).toContain('W2 这一段不像完整的一周')
+  expect(host.textContent).toContain('识别服务没响应')
   expect(button('创建草稿计划').disabled).toBe(true)
-  const cell = host.querySelector<HTMLInputElement>('[aria-label="W2 C1"]')!
-  await act(async () => inputValue(cell, '125'))
+  await click('1'); await click('1')
   vi.mocked(imports.recognizeImportWeeks).mockResolvedValueOnce({ weeks: [{ index: 1, start_date: null, days: [{ weekday: 2, day_index: 1, rest: false, exercises: [aiExercise] }] }] })
-  await click('改好了，重新识别')
-  expect(imports.recognizeImportWeeks).toHaveBeenLastCalledWith('run', { weeks: [{ index: 1, cells: [[1, 1, 'Squat'], [1, 2, '4*8'], [1, 3, '125']] }], header_cells: [[1, 1, 'Squat']] })
-  await click('这周先空着，进编辑器填')
+  await click('确定')
+  expect(imports.recognizeImportWeeks).toHaveBeenLastCalledWith('run', { weeks: [{ index: 1, cells: [[1, 1, 'Squat'], [1, 2, '4*8'], [1, 3, '100']] }], header_cells: [[1, 1, 'Squat']] })
+  await click('这周先空着')
   expect(host.textContent).toContain('3 周 · 2 个训练日 · 2 个动作')
   expect(host.textContent).toContain('无内容周')
   expect(host.querySelector('input[type=date]')).not.toBeNull()
   expect(button('创建草稿计划').disabled).toBe(false)
 })
-it.each([
-  ['zh', '这一周没有训练内容'],
-  ['en', 'This week has no training content'],
-] as const)('treats recognized weeks with zero exercises as failed in %s and supports all recovery actions', async (locale, reason) => {
+it.each(['zh','en'] as const)('offers blank/skip for weeks without exercises in %s', async locale => {
   setLocale(locale); threeWeeks()
   vi.mocked(imports.recognizeImportWeeks).mockResolvedValueOnce({ weeks: [
     { index: 0, start_date: '2026-10-19', days: [] },
@@ -440,17 +433,13 @@ it.each([
     { index: 2, start_date: '2026-11-02', days: [{ weekday: 0, day_index: 1, rest: true, exercises: [] }] },
   ] })
   await source(); await click(S.sheetImport.recognize(3))
-  expect([...host.querySelectorAll('.import-failure b')].map(el => el.textContent)).toEqual([1, 2, 3].map(n => S.sheetImport.failed(n, reason)))
+  expect([...host.querySelectorAll('.import-question > p')].map(el => el.textContent)).toEqual([1, 2, 3].map(n => S.importQuestions.empty('W'+n)))
   expect(button(S.sheetImport.create).disabled).toBe(true)
-  await act(async () => inputValue(host.querySelector<HTMLInputElement>('[aria-label="W1 C1"]')!, '125'))
-  vi.mocked(imports.recognizeImportWeeks).mockResolvedValueOnce({ weeks: [{ index: 0, start_date: '2026-10-19', days: [{ weekday: 0, day_index: 1, rest: false, exercises: [aiExercise] }] }] })
-  await click(S.sheetImport.retry)
-  expect(imports.recognizeImportWeeks).toHaveBeenLastCalledWith('run', { weeks: [{ index: 0, cells: [[1, 1, 'Squat'], [1, 2, '4*8'], [1, 3, '125']] }], header_cells: [[1, 1, 'Squat']] })
-  await click(S.sheetImport.leaveEmpty); await click(S.sheetImport.omit)
-  expect(host.querySelector('.import-failure')).toBeNull()
+  await click(S.importQuestions.blankWeek(1)); await click(S.importQuestions.skipWeek(1))
+  expect(host.querySelectorAll('.import-question')).toHaveLength(1)
   expect(host.querySelector('[data-doubt-count=empty_week] b')?.textContent).toBe('1')
-  expect(host.textContent).toContain(S.sheetImport.summary(2, 1, 1))
-  expect(button(S.sheetImport.create).disabled).toBe(false)
+  expect(host.textContent).toContain(S.sheetImport.summary(2, 0, 0))
+  expect(button(S.sheetImport.create).disabled).toBe(true)
 })
 
 it.each([
@@ -464,8 +453,8 @@ it.each([
   expect(button(S.sheetImport.create).disabled).toBe(true)
   await click(S.sheetImport.create)
   expect(plans.createPlan).not.toHaveBeenCalled()
-  await click(S.sheetImport.leaveEmpty); await click(S.sheetImport.leaveEmpty); await click(S.sheetImport.omit)
-  expect(host.querySelector('.import-failure')).toBeNull()
+  await click(S.importQuestions.blankWeek(1)); await click(S.importQuestions.blankWeek(1)); await click(S.importQuestions.skipWeek(1))
+  expect(host.querySelector('.import-question')).toBeNull()
   expect(host.textContent).toContain(message)
   expect(button(S.sheetImport.create).disabled).toBe(true)
   await click(S.sheetImport.create)
@@ -475,7 +464,7 @@ it.each([
 })
 
 it('omits a failed middle week and reduces the imported week count', async () => {
-  threeWeeks(); await source(); await click('识别这 3 周'); await click('不导这一周'); await click('这周先空着，进编辑器填')
+  threeWeeks(); await source(); await click('识别这 3 周'); await click('不导这一周'); await click('这周先空着')
   expect(host.textContent).toContain('2 周 · 1 个训练日 · 1 个动作')
 })
 
@@ -512,10 +501,10 @@ it('creates a new draft with both RPE and weight saved, deduplicates custom lift
   expect(result.weekdays).toEqual([2])
 })
 
-it('isolates edited source cells and empty-week decisions when replacing a spreadsheet', async () => {
+it('isolates region answers and empty-week decisions when replacing a spreadsheet', async () => {
   threeWeeks(); await source(); await click('识别这 3 周')
-  await act(async () => inputValue(host.querySelector<HTMLInputElement>('[aria-label="W2 C1"]')!, 'old source edit'))
-  await click('这周先空着，进编辑器填')
+  await act(async () => inputValue(host.querySelector<HTMLInputElement>('.import-question input')!, 'old source edit'))
+  await click('这周先空着')
   await click('← 重新选周'); await click('← 换一个表格')
   await act(async () => {
     const event = new Event('paste', { bubbles: true, cancelable: true })
@@ -560,7 +549,7 @@ it.each([
   [422, 'NO_TRAINING_WEEKS', '没有识别到训练周'],
   [429, 'IMPORT_DAILY_LIMIT', '今天的次数用完了'],
   [413, 'PAYLOAD_TOO_LARGE', '表格内容太多'],
-  [502, 'PARSE_FAILED', 'DeepSeek 暂时没响应'],
+  [502, 'PARSE_FAILED', '识别服务没响应'],
 ])('shows the outline error %s %s without creating a plan', async (status, code, message) => {
   vi.mocked(imports.outlineImport).mockRejectedValueOnce(new ApiException(Number(status), String(code), { reason: 'MODEL_BUSY' }))
   await source()
@@ -581,7 +570,7 @@ it.each([
 
 it('excludes deselected empty weeks from the summary', async () => {
   threeWeeks(); await source(); await click('识别这 3 周')
-  await click('这周先空着，进编辑器填'); await click('这周先空着，进编辑器填')
+  await click('这周先空着'); await click('这周先空着')
   await click('← 重新选周')
   await act(async () => host.querySelector<HTMLInputElement>('[aria-label=W3]')!.click())
   await click('识别这 2 周')
@@ -617,14 +606,14 @@ it.each([
   threeWeeks()
   vi.mocked(imports.recognizeImportWeeks).mockResolvedValue({ weeks: [
     { index: 0, start_date: null, days: [{ weekday: 0, day_index: 1, rest: false, exercises: [{ ...aiExercise, flags: ['inferred', 'note_fallback'], note: 'tempo' }] }] },
-    { index: 1, error: 'PARSE_FAILED', reason: 'BAD_OUTPUT' },
-    { index: 2, error: 'PARSE_FAILED', reason: 'BAD_OUTPUT' },
+    { index: 1, error: 'PARSE_FAILED', reason: 'DAYS_UNCLEAR' },
+    { index: 2, error: 'PARSE_FAILED', reason: 'DAYS_UNCLEAR' },
   ] })
   const draft = { id: 'bulk-confirm', trainee_id: 'trainee', name: 'Synthetic', plan_weeks: 3, start_date: '2026-10-19', end_date: '2026-11-08', status: 'draft', days: [] } as never
   vi.mocked(plans.createPlan).mockResolvedValue(draft); vi.mocked(plans.getPlan).mockResolvedValue(draft); vi.mocked(plans.batchDays).mockResolvedValue(draft)
   vi.mocked(catalog.createCustomExercise).mockResolvedValue({ id: 'custom', name: aiExercise.name, created_by_coach_id: 'coach' } as never)
   await source(); await click(S.sheetImport.recognize(3))
-  await click(S.sheetImport.leaveEmpty); await click(S.sheetImport.leaveEmpty)
+  await click(S.importQuestions.blankWeek(1)); await click(S.importQuestions.blankWeek(1))
   expect(host.querySelector('[data-doubt-count=new_exercise] b')?.textContent).toBe('1')
   expect(host.querySelector('[data-doubt-count=new_exercise] small')?.textContent).toBe(aiExercise.name)
   expect(host.querySelector('[data-doubt-count=note_fallback] b')?.textContent).toBe('1')
@@ -736,82 +725,61 @@ function unreadableWeek(unreadable: imports.UnreadableExercise[], exercises: imp
   }] })
 }
 
+const partialRow = { day_index: 1, weekday: 1, source_cells: [[1,1], [1,3]] as imports.SourceCell[] }
 it.each([
-  ['zh', 'W19 周二 · 负重山羊挺身 4×15 rpe 6789 —— 写的是 4 组，但只认出 3 个 RPE'],
-  ['en', 'W19 Tue · 负重山羊挺身 4×15 rpe 6789 —— Expected 4 sets, but only recognized 3 RPE values'],
-] as const)('locates unreadable set counts using original local cells in %s', async (locale, message) => {
+  ['zh', 'INVALID_NUMBER', '填多重？'], ['en', 'INVALID_NUMBER', 'How much weight?'],
+  ['zh', 'MISSING_NAME', '没写动作名'], ['en', 'MISSING_NAME', 'has no name'],
+  ['zh', 'MISSING_SETS', '没写组数'], ['en', 'MISSING_SETS', 'has no set count'],
+  ['zh', 'OTHER', '没读出来，是哪个动作？'], ['en', 'OTHER', 'could not be read'],
+] as const)('asks a specific question in %s for %s with local text', async (locale, reason, message) => {
   setLocale(locale)
-  unreadableWeek([{ day_index: 1, weekday: 1, source_cells: [[1,1], [1,2], [1,3]], reason: 'SETS_VALUES_MISMATCH', detail: { track: 'intensity', sets: 4, got: 3 } }])
-  await source(new ExerciseIndex([]), '负重山羊挺身\t4×15\trpe 6789'); await click(S.sheetImport.recognize(1))
-  expect(host.textContent).toContain(message)
-  expect(host.querySelector('.import-failure')).toBeNull()
+  const parsed = { ...aiExercise, sets: reason === 'MISSING_SETS' ? null : 1, name: reason === 'MISSING_NAME' ? null : 'Press' }
+  unreadableWeek([{ ...partialRow, parsed, reason, detail: { track: 'weight', value: '10O' } } as imports.UnreadableExercise])
+  await source(new ExerciseIndex([]), 'Press\tignored\t10O'); await click(S.sheetImport.recognize(1))
+  expect(host.querySelector('.import-question > p')?.textContent).toContain(message)
+  expect(host.querySelector('[aria-label=C1]')?.textContent).toBe('10O')
 })
 
-it.each([
-  ['zh', 'INVALID_NUMBER', { track: 'weight', value: '10O' }, 'W19 Day 2 · 无名 10O —— 10O 不是有效的数字'],
-  ['en', 'INVALID_NUMBER', { track: 'weight', value: '10O' }, 'W19 Day 2 · 无名 10O —— 10O is not a valid number'],
-  ['zh', 'MISSING_NAME', {}, 'W19 Day 2 · 无名 10O —— 没找到动作名'],
-  ['en', 'MISSING_NAME', {}, 'W19 Day 2 · 无名 10O —— No exercise name found'],
-  ['zh', 'MISSING_SETS', {}, 'W19 Day 2 · 无名 10O —— 没找到组数'],
-  ['en', 'MISSING_SETS', {}, 'W19 Day 2 · 无名 10O —— No set count found'],
-  ['zh', 'OTHER', {}, 'W19 Day 2 · 无名 10O —— 这一行没读懂'],
-  ['en', 'OTHER', {}, 'W19 Day 2 · 无名 10O —— This row could not be understood'],
-] as const)('explains unreadable %s %s with ordinal day and local text', async (locale, reason, detail, message) => {
-  setLocale(locale)
-  unreadableWeek([{ day_index: 2, weekday: null, source_cells: [[1,1], [1,3]], reason, detail } as imports.UnreadableExercise])
-  await source(new ExerciseIndex([]), '无名\tignored\t10O'); await click(S.sheetImport.recognize(1))
-  expect(host.textContent).toContain(message)
-})
-
-it('highlights and scrolls exactly to unreadable source cells, then replaces only the edited week', async () => {
-  unreadableWeek([{ day_index: 1, weekday: 1, source_cells: [[12,1], [12,3]], reason: 'INVALID_NUMBER', detail: { track: 'weight', value: '10O' } }])
+it('scrolls only the sheet to an invalid value and fixes it without a retry', async () => {
+  unreadableWeek([{ ...partialRow, parsed: aiExercise, source_cells: [[12,1], [12,3]], reason: 'INVALID_NUMBER', detail: { track: 'weight', value: '10O' } }])
   const ancestorScroll = vi.fn()
-  const scroll = vi.fn()
   const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-    const cell = this.getAttribute('aria-label') === 'W19 A12'
-    return { left: cell ? 700 : 0, right: cell ? 800 : 500, top: cell ? 300 : 0, bottom: cell ? 330 : 160, width: cell ? 100 : 500, height: cell ? 30 : 160, x: 0, y: 0, toJSON() {} }
+    return this.getAttribute('aria-label') === 'C12' ? new DOMRect(700,300,100,30) : new DOMRect(0,0,500,160)
   })
-  Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: scroll })
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: ancestorScroll })
   try {
     await source(new ExerciseIndex([]), ['Squat\t4*8\t100', ...Array(10).fill('heading'), 'Press\t4*8\t10O'].join('\n'))
     await click(S.sheetImport.recognize(1))
-    expect([...host.querySelectorAll('[aria-invalid=true]')].map(e => e.getAttribute('aria-label'))).toEqual(['W19 A12', 'W19 C12'])
+    expect(host.querySelector('.hit')?.getAttribute('aria-label')).toBe('C12')
     expect(ancestorScroll).not.toHaveBeenCalled()
-    expect(scroll.mock.contexts[0]).toBe(host.querySelector('.import-cell-scroll'))
-    expect(scroll).toHaveBeenCalledWith({ left: 300, top: 170 })
+    expect(host.querySelector('.weekday-sheet')?.scrollTop).toBeGreaterThan(0)
+    expect(host.querySelector('.weekday-sheet')?.scrollLeft).toBeGreaterThan(0)
     expect(host.querySelector('.import-dialog')?.scrollLeft).toBe(0)
-    expect(host.textContent).toContain('W19 还有 1 个动作没读懂')
+    expect(host.textContent).toContain('W19 · C12')
     expect(button(S.sheetImport.create).disabled).toBe(true)
     await click(S.sheetImport.create); expect(plans.createPlan).not.toHaveBeenCalled()
-    await act(async () => inputValue(host.querySelector<HTMLInputElement>('[aria-label="W19 C12"]')!, '100'))
-    expect(scroll).toHaveBeenCalledTimes(1)
-    vi.mocked(imports.recognizeImportWeeks).mockResolvedValueOnce({ weeks: [{ index: 18, start_date: '2026-10-19', days: [{ weekday: 1, day_index: 1, rest: false, exercises: [aiExercise] }] }] })
-    await click('重新识别这一周')
-    expect(imports.recognizeImportWeeks).toHaveBeenLastCalledWith('rows', { weeks: [{ index: 18, cells: expect.arrayContaining([[12,3,'100']]) }], header_cells: [] })
-    expect(host.querySelector('.import-unreadable')).toBeNull()
+    await act(async () => inputValue(host.querySelector<HTMLInputElement>('.import-question input')!, '100'))
+    await click('确定')
+    expect(imports.recognizeImportWeeks).toHaveBeenCalledOnce()
     expect(button(S.sheetImport.create).disabled).toBe(false)
   } finally {
     bounds.mockRestore()
     delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView
-    delete (HTMLElement.prototype as Partial<HTMLElement>).scrollTo
   }
 })
 
-it.each(['zh', 'en'] as const)('confirms and undoes skipping unreadable exercises in %s without importing them', async locale => {
+it.each(['zh', 'en'] as const)('skips one exercise and edits the decision in %s without importing them', async locale => {
   setLocale(locale)
   const bad = { ...aiExercise, name: 'Unreadable lift', source_cells: [[1,1], [1,3]] as imports.SourceCell[] }
-  unreadableWeek([{ day_index: 1, weekday: 1, source_cells: [[1,1], [1,3]], reason: 'MISSING_SETS', detail: {} }], [aiExercise, bad])
+  unreadableWeek([{ day_index: 1, weekday: 1, source_cells: [[1,1], [1,3]], parsed: { ...bad, sets: null }, reason: 'MISSING_SETS', detail: {} }], [aiExercise, bad])
   const draft = { id: 'skip', trainee_id: 'trainee', name: 'Synthetic', plan_weeks: 1, start_date: '2026-10-19', status: 'draft', days: [] } as never
   vi.mocked(plans.createPlan).mockResolvedValue(draft); vi.mocked(plans.getPlan).mockResolvedValue(draft); vi.mocked(plans.batchDays).mockResolvedValue(draft)
   await source(new ExerciseIndex([{ id: 'good', name: aiExercise.name } as never])); await click(S.sheetImport.recognize(1))
-  const skip = locale === 'zh' ? '跳过这几个动作' : 'Skip these exercises'
-  const undo = locale === 'zh' ? '已跳过这几个动作 · 撤销' : 'Exercises skipped · Undo'
+  const skip = S.importQuestions.skip
   expect(button(S.sheetImport.create).disabled).toBe(true)
-  await click(skip); await answerPrompt(false); expect(button(S.sheetImport.create).disabled).toBe(true)
-  await click(skip); await answerPrompt(true); expect(button(S.sheetImport.create).disabled).toBe(false)
-  await click(undo); expect(button(S.sheetImport.create).disabled).toBe(true)
-  await click(skip); await answerPrompt(true); await click(S.sheetImport.create)
+  await click(skip); expect(button(S.sheetImport.create).disabled).toBe(false)
+  await click(S.weekdayQuestions.edit); expect(button(S.sheetImport.create).disabled).toBe(true)
+  await click(skip); await click(S.sheetImport.create)
   expect(catalog.createCustomExercise).not.toHaveBeenCalled()
   expect(onImported).toHaveBeenCalledOnce()
   const rows = (onImported.mock.calls[0][0].weeks as Week[]).flatMap(w => w.days.flatMap(d => d.rows))
@@ -819,12 +787,11 @@ it.each(['zh', 'en'] as const)('confirms and undoes skipping unreadable exercise
   expect(vi.mocked(plans.batchDays).mock.calls.flatMap(([, body]) => body.upsert_days.flatMap(d => d.exercises)).map(e => e.exercise_id)).toEqual(['good'])
 })
 
-it('keeps an all-unreadable week in its own editable block and never creates an empty plan after skip', async () => {
-  unreadableWeek([{ day_index: 1, weekday: 1, source_cells: [[1,1]], reason: 'MISSING_NAME', detail: {} }], [])
+it('keeps an all-unreadable week in a name question and never creates an empty plan after skip', async () => {
+  unreadableWeek([{ day_index: 1, weekday: 1, source_cells: [[1,1]], parsed: { ...aiExercise, name: null }, reason: 'MISSING_NAME', detail: {} }], [])
   await source(); await click(S.sheetImport.recognize(1))
-  expect(host.querySelector('.import-failure')).toBeNull()
-  expect(host.textContent).toContain('W19 周二 · Squat —— 没找到动作名')
-  await click('跳过这几个动作'); await answerPrompt(true)
+  expect(host.textContent).toContain('没写动作名')
+  await click('不导这个动作')
   expect(button(S.sheetImport.create).disabled).toBe(true)
   expect(host.textContent).toContain('这几周没有训练内容')
   await click('创建草稿计划'); expect(plans.createPlan).not.toHaveBeenCalled()
@@ -833,38 +800,31 @@ it('keeps an all-unreadable week in its own editable block and never creates an 
 
 it.each([
   ['zh', 'rpe', 'intensity', 'RPE'], ['zh', 'rir', 'intensity', 'RIR'], ['zh', 'pct', 'intensity', '百分比'],
-  ['zh', null, 'intensity', '强度'], ['zh', 'rpe', 'weight', '重量'],
-  ['en', 'pct', 'intensity', 'percentage'], ['en', null, 'intensity', 'intensity'], ['en', null, 'weight', 'weight'],
+  ['zh', 'rpe', 'weight', '重量'],
+  ['en', 'pct', 'intensity', 'percentage'], ['en', null, 'weight', 'weight'],
 ] as const)('names unreadable track in %s (kind=%s, track=%s)', async (locale, intensity_kind, track, label) => {
   setLocale(locale)
-  unreadableWeek([{ day_index: 1, weekday: 1, source_cells: [[1,1]], reason: 'SETS_VALUES_MISMATCH', detail: { track, sets: 4, got: 3 } }], [{ ...aiExercise, intensity_kind, source_cells: [[1,1]] }])
+  const parsed = { ...aiExercise, sets: 4, intensity_kind, weight_values: track === 'weight' ? ['70','75','80'] : [],
+    intensity_values: track === 'intensity' ? ['6','7','8'] : [] }
+  unreadableWeek([{ ...partialRow, parsed, reason: 'SETS_VALUES_MISMATCH', detail: { track, sets: 4, got: 3 } }])
   await source(); await click(S.sheetImport.recognize(1))
-  expect(host.textContent).toContain(locale === 'zh' ? `写的是 4 组，但只认出 3 个 ${label}` : `Expected 4 sets, but only recognized 3 ${label} values`)
+  expect(host.textContent).toContain(locale === 'zh' ? `写了 4 组，只有 3 个${label}` : `lists 4 sets but only 3 ${label} values`)
+  expect(host.querySelectorAll('.hit')).toHaveLength(2)
 })
 
-it('resolves each unreadable week independently and resets skip when new unreadable results arrive', async () => {
+it('groups matching rows across weeks and resets answers for a new import', async () => {
   threeWeeks()
-  const unreadable: imports.UnreadableExercise[] = [{ day_index: 1, weekday: 0, source_cells: [[1,1]], reason: 'MISSING_NAME', detail: {} }]
+  const unreadable: imports.UnreadableExercise[] = [{ ...partialRow, weekday: 0, parsed: { ...aiExercise, name: null }, reason: 'MISSING_NAME', detail: {} }]
   const good = { index: 0, start_date: '2026-10-19', days: [{ weekday: 0, day_index: 1, rest: false, exercises: [aiExercise] }] }
-  vi.mocked(imports.recognizeImportWeeks).mockResolvedValueOnce({ weeks: [good, { ...good, index: 1, unreadable }, { ...good, index: 2, unreadable }] })
+  vi.mocked(imports.recognizeImportWeeks).mockResolvedValue({ weeks: [good, { ...good, index: 1, unreadable }, { ...good, index: 2, unreadable }] })
   await source(); await click(S.sheetImport.recognize(3))
-  expect(host.querySelectorAll('.import-unreadable')).toHaveLength(2)
-  await click('跳过这几个动作'); await answerPrompt(true)
-  expect(host.textContent).not.toContain('W2 还有 1 个动作没读懂')
-  expect(host.textContent).toContain('W3 还有 1 个动作没读懂')
-  expect(button(S.sheetImport.create).disabled).toBe(true)
-  vi.mocked(imports.recognizeImportWeeks).mockResolvedValueOnce({ weeks: [{ ...good, index: 1, unreadable }] })
-  await click('重新识别这一周')
-  expect(host.textContent).toContain('W2 还有 1 个动作没读懂')
-  await click('跳过这几个动作'); await answerPrompt(true); await click('跳过这几个动作'); await answerPrompt(true)
+  expect(host.querySelectorAll('.import-question')).toHaveLength(1)
+  await click('不导这个动作')
   expect(button(S.sheetImport.create).disabled).toBe(false)
   expect(host.textContent).toContain('3 周 · 3 个训练日 · 3 个动作')
   await click(S.sheetImport.reselect); await click(S.sheetImport.changeSource)
-  await click(S.sheetImport.start)
-  vi.mocked(imports.recognizeImportWeeks).mockResolvedValueOnce({ weeks: [good, { ...good, index: 1, unreadable }, { ...good, index: 2, unreadable }] })
-  await click(S.sheetImport.recognize(3))
-  expect(host.textContent).toContain('W2 还有 1 个动作没读懂')
-  expect(host.textContent).toContain('W3 还有 1 个动作没读懂')
+  await click(S.sheetImport.start); await click(S.sheetImport.recognize(3))
+  expect(host.textContent).toContain('有 1 个问题要你回答')
   expect(button(S.sheetImport.create).disabled).toBe(true)
 })
 
@@ -885,37 +845,29 @@ it.each([
   vi.mocked(plans.batchDays).mockResolvedValue(draft as never)
   vi.mocked(catalog.createCustomExercise).mockResolvedValue({ id: 'custom', name: aiExercise.name, created_by_coach_id: 'coach' } as never)
   await source(); await click(S.sheetImport.recognize(3))
-  const groups = () => [...host.querySelectorAll<HTMLElement>('[role=group]')].filter(g => g.hasAttribute('data-unparsed-field'))
-  expect(host.textContent).toContain(locale === 'zh' ? '没读懂的写法' : 'Unrecognized expressions')
+  const t = S.importQuestions
+  expect(host.querySelectorAll('.import-question')).toHaveLength(1)
+  expect(host.querySelectorAll('.weeks button')).toHaveLength(6)
   expect(host.querySelector('[data-doubt-count=no_date]')).toBeNull()
-  expect(groups()).toHaveLength(3)
   expect(measured).toHaveBeenCalledWith('import', 'shown', expect.objectContaining({ source:'excel', unmatched:1, incomplete:6 }))
   expect(JSON.stringify(measured.mock.calls)).not.toContain('尽力')
-  expect(groups()[0].textContent).toContain(locale === 'zh' ? '尽力6 个动作的次数' : '尽力Reps for 6 exercises')
-  expect(host.textContent).toContain(locale === 'zh' ? '还有 3 种写法没处理' : '3 text groups still need a fix')
   expect(button(S.sheetImport.create).disabled).toBe(true)
   await click(S.sheetImport.create)
   expect(plans.createPlan).not.toHaveBeenCalled()
-  const group = (field: string) => host.querySelector<HTMLElement>(`[data-unparsed-field=${field}]`)!
-  const choose = async (field: string, text: string) => act(async () => [...group(field).querySelectorAll('button')].find(b => b.textContent === text)!.click())
-  const fill = async (field: string, value: string) => act(async () => inputValue(group(field).querySelector('input')!, value))
-  if (reps === 'failed') await choose('reps', locale === 'zh' ? '力竭' : 'To failure')
+  const fill = async (value: string) => act(async () => inputValue(host.querySelector('.import-question input')!, value))
+  if (reps === 'failed') await click(t.failure)
   else {
-    await fill('reps', '0'); expect(button(S.sheetImport.create).disabled).toBe(true)
-    await fill('reps', reps)
+    await fill('0'); expect(button(t.ok).disabled).toBe(true)
+    await fill(reps); await click(t.ok)
   }
   expect(button(S.sheetImport.create).disabled).toBe(true)
-  await choose('intensity', locale === 'zh' ? '留空' : 'Leave blank')
-  expect(group('intensity').querySelector('button[aria-pressed=true]')?.textContent).toBe(locale === 'zh' ? '留空' : 'Leave blank')
-  if (kind) {
-    await act(async () => { const select = group('intensity').querySelector('select')!; select.value = kind; select.dispatchEvent(new Event('change', { bubbles: true })) })
-    await fill('intensity', value)
-  } else await choose('intensity', locale === 'zh' ? '留空' : 'Leave blank')
+  if (weight) { await fill(weight); await click(t.ok) }
+  else await click(t.noWeight + t.note)
   expect(button(S.sheetImport.create).disabled).toBe(true)
-  expect(group('intensity').querySelector('.import-group-label small')?.textContent).toBe(locale === 'zh' ? '已处理' : 'Handled')
-  expect(group('intensity').querySelector('button:last-child')?.getAttribute('aria-pressed')).toBe(String(!kind))
-  if (weight) await fill('weight', weight)
-  else await choose('weight', locale === 'zh' ? '留空' : 'Leave blank')
+  if (kind) {
+    await act(async () => { const select = host.querySelector('select')!; select.value = kind; select.dispatchEvent(new Event('change', { bubbles: true })) })
+    await fill(value); await click(t.ok)
+  } else await click(t.noIntensity + t.note)
   expect(button(S.sheetImport.create).disabled).toBe(false)
   await click(S.sheetImport.create)
   const saved = vi.mocked(plans.batchDays).mock.calls.flatMap(([, body]) => body.upsert_days.flatMap(day => day.exercises))
@@ -933,29 +885,24 @@ it.each([
 })
 
 
-it('keeps the unselected Leave blank frame neutral when tabbing from the resolved RPE input', async () => {
-  const group = { key: 'intensity', count: 4, field: 'intensity' as const, text: '末组 RPE 7-8' }
-  await act(async () => root.render(<div className="plan-editor">
-    <style>{readFileSync('src/features/plan-editor/components/block-history.css', 'utf8')}</style>
-    <style>{readFileSync('src/features/plan-editor/import/import.css', 'utf8')}</style>
-    <GroupedTextFixes groups={[group]} fixes={{ intensity: { field: 'intensity', kind: 'rpe', value: '7.5' } }} onFix={vi.fn()} />
-  </div>))
-  const blank = button('留空')
-  host.querySelector('input')!.focus()
+it('keeps options neutral when tabbing from the intensity input', async () => {
+  unreadableWeek([{ ...partialRow, parsed: aiExercise, reason: 'INVALID_NUMBER', detail: { track: 'intensity', value: '60%top' } }])
+  await source(); await click(S.sheetImport.recognize(1))
+  const blank = button('不设强度原文放进备注')
+  host.querySelector<HTMLInputElement>('.import-question input')!.focus()
   blank.focus()
   expect(blank.matches(':focus-visible')).toBe(true)
-  expect(blank.getAttribute('aria-pressed')).toBe('false')
-  expect(getComputedStyle(blank).boxShadow).not.toContain('inset')
-  expect(getComputedStyle(blank).outline).not.toContain('solid')
-  expect(getComputedStyle(host.querySelector('.import-write-option')!).boxShadow).toContain('var(--ink)')
+  expect(blank.hasAttribute('aria-pressed')).toBe(false)
+  expect(blank.classList.contains('suggested')).toBe(false)
+  expect(button(S.sheetImport.create).disabled).toBe(true)
 })
 
 it.each(['unreadable', 'failure'] as const)('W1 contains a wide %s table inside its own scroll container', async kind => {
   const style = document.createElement('style')
-  style.textContent = readFileSync('src/features/plan-editor/import/import.css', 'utf8')
+  style.textContent = ['import','weekday-questions','import-questions'].map(name => readFileSync(`src/features/plan-editor/import/${name}.css`, 'utf8')).join('\n')
   document.head.append(style)
   try {
-    if (kind === 'unreadable') unreadableWeek([{ day_index: 1, weekday: 1, source_cells: [[1, 12]], reason: 'OTHER', detail: {} }])
+    if (kind === 'unreadable') unreadableWeek([{ day_index: 1, weekday: 1, source_cells: [[1, 12]], parsed: aiExercise, reason: 'OTHER', detail: {} }])
     else threeWeeks()
     vi.mocked(imports.outlineImport).mockResolvedValue({ import_id: 'wide', sheet: 'Paste', truncated_rows: 0, header_region: null,
       weeks: (kind === 'unreadable' ? [18] : [0, 1, 2]).map(index => ({
@@ -966,8 +913,8 @@ it.each(['unreadable', 'failure'] as const)('W1 contains a wide %s table inside 
     await source(new ExerciseIndex([]), Array(20).fill('very-long-source-text-without-spaces'.repeat(4)).join('\t'))
     await click(S.sheetImport.recognize(kind === 'unreadable' ? 1 : 3))
     const dialog = host.querySelector<HTMLElement>('.import-dialog')!
-    const block = host.querySelector<HTMLElement>(`.import-${kind}`)!
-    const scroller = block.querySelector<HTMLElement>('.import-cell-scroll')!
+    const block = host.querySelector<HTMLElement>('.import-question')!
+    const scroller = block.querySelector<HTMLElement>('.weekday-sheet')!
     expect(scroller.querySelectorAll('thead th')).toHaveLength(21)
     expect(getComputedStyle(dialog).width).toBe('620px')
     expect(getComputedStyle(dialog).gridTemplateColumns).toBe('minmax(0, 1fr)')
@@ -987,22 +934,22 @@ it.each(['zh', 'en'] as const)('W2 falls back for malformed INVALID_NUMBER detai
     { track: 'weight', value: [] }, { track: 'reps', value: 'bad' },
     { value: 'bad' },
   ]
-  unreadableWeek(details.map(detail => ({ day_index: 1, weekday: 1, source_cells: [[1, 1]], reason: 'INVALID_NUMBER', detail } as unknown as imports.UnreadableExercise)))
+  unreadableWeek(details.map(detail => ({ day_index: 1, weekday: 1, source_cells: [[1, 1]], parsed: aiExercise, reason: 'INVALID_NUMBER', detail } as unknown as imports.UnreadableExercise)))
   await source(); await click(S.sheetImport.recognize(1))
-  expect([...host.querySelectorAll('.import-unreadable > p')].map(p => p.textContent?.split(' —— ')[1]))
-    .toEqual(details.map(() => S.sheetImport.unreadableReasons.OTHER))
+  expect(host.textContent).not.toMatch(/undefined|\[object Object\]|false/)
+  expect(host.textContent).toContain(S.importQuestions.missing)
+  expect(button(S.sheetImport.create).disabled).toBe(true)
 })
 
 it.each(['zh', 'en'] as const)('W2 preserves valid string and numeric INVALID_NUMBER details in %s', async locale => {
   setLocale(locale)
   unreadableWeek(['intensity', 'weight'].flatMap(track => ['10O', 0].map(value => ({
-    day_index: 1, weekday: 1, source_cells: [[1, 1]], reason: 'INVALID_NUMBER', detail: { track, value },
+    day_index: 1, weekday: 1, source_cells: [[1, 1]], parsed: aiExercise, reason: 'INVALID_NUMBER', detail: { track, value },
   } as imports.UnreadableExercise))))
   await source(); await click(S.sheetImport.recognize(1))
-  expect([...host.querySelectorAll('.import-unreadable > p')].map(p => p.textContent?.split(' —— ')[1]))
-    .toEqual(['10O', 0, '10O', 0].map(value => S.sheetImport.unreadableInvalid(String(value))))
+  expect([...host.querySelectorAll('.import-question > p mark:last-child')].map(p => p.textContent))
+    .toEqual(['10O', '0', '10O', '0'])
 })
-
 
 it.each([false, true])('W3 retains the pending revision and 力竭 after importing degraded rows and remounting the editor (import doubts: %s)', async withDoubts => {
   vi.useFakeTimers()

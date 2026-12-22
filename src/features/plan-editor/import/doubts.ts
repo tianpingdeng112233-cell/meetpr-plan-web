@@ -1,8 +1,8 @@
 import { rowSetGridSignature, type ImportDoubt, type Week } from '../types'
 
 // Legacy snapshots retain their wire shape; only these kinds require editor review.
-export function activeImportDoubts(doubts?: readonly ImportDoubt[]): ('inferred' | 'empty_week')[] {
-  return doubts?.filter((kind): kind is 'inferred' | 'empty_week' => kind === 'inferred' || kind === 'empty_week') ?? []
+export function activeImportDoubts(doubts?: readonly ImportDoubt[]) {
+  return doubts?.filter(kind => kind === 'inferred' || kind === 'empty_week' || kind === 'left_blank') ?? []
 }
 
 export const countImportDoubts = (weeks: Week[]): number => weeks.reduce((count, week) => count

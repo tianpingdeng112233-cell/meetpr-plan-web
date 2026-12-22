@@ -1,3 +1,4 @@
+import { enImportQuestions, zhImportQuestions } from './strings-import-questions'
 import { enWeekdayQuestions, zhWeekdayQuestions } from './strings-weekday-questions'
 import { enImport, zhImport } from './strings-import'
 
@@ -19,6 +20,7 @@ import { enStates, zhStates } from './strings-states'
 import type { Translations } from './types'
 
 const zh = {
+  importQuestions: zhImportQuestions,
   weekdayQuestions: zhWeekdayQuestions,
   sheetImport: zhImport,
   block: zhBlock,
@@ -36,6 +38,7 @@ const zh = {
 } as const
 
 const en = {
+  importQuestions: enImportQuestions,
   weekdayQuestions: enWeekdayQuestions,
   sheetImport: enImport,
   block: enBlock,

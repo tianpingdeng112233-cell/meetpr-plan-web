@@ -89,7 +89,7 @@ export function snapshotOpaqueSets(sets: readonly OpaqueSetSpec[]): OpaqueSetSpe
   }))
 }
 
-export type ImportDoubt = 'new_exercise' | 'note_fallback' | 'inferred' | 'no_date' | 'empty_week'
+export type ImportDoubt = 'new_exercise' | 'note_fallback' | 'inferred' | 'no_date' | 'empty_week' | 'left_blank'
 
 /** One exercise line inside a day. */
 export interface ExerciseRow extends ExerciseSegment {
