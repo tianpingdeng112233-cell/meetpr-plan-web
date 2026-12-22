@@ -146,7 +146,7 @@ export function TemplateEditor({ template, isNew, catalog, index, student, onDon
         : state === 'incomplete' ? message : state === 'saved' ? S.block.templateSynced : S.block.templateSaving}</div>
       <button className="template-primary" disabled={leaving} onClick={finish}>{S.common.done}</button>
     </header>
-    <div className="template-editor-body" {...(leaving ? {inert:''} : {})}><PlanEditor templateMode onTemplateChange={weeksChanged} initialWeeks={initial}
+    <div className="template-editor-body" {...(leaving ? {inert:''} : {})}><PlanEditor templateMode suspended={leaving} onTemplateChange={weeksChanged} initialWeeks={initial}
       weeksCount={initial.length} studentName={student} planName={draft.name} exerciseIndex={index} /></div>
   </main>
 }

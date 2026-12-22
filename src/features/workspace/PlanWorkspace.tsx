@@ -411,9 +411,23 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const exerciseUsage = useRef(new Map<string, number>())
   const leaveGuardRef = useRef<(() => Promise<boolean>) | null>(null)
   const viewTransitioning = useRef(false)
-  // Mirrors viewTransitioning for rendering: while a guarded view switch is in
-  // flight the editor stays mounted but must not accept further edits.
-  const [viewSwitching, setViewSwitching] = useState(false)
+  // Several exits can overlap (e.g. a student click during a cycle GET).
+  // Replacing the editor drops all its tickets. A late finally can only remove its own.
+  const [pendingLeaves, setPendingLeaves] = useState<(symbol | number)[]>([])
+  const viewSwitching = pendingLeaves.length > 0
+  const replaceEditor = useCallback((id: string) => {
+    setPlanId(id)
+    setPendingLeaves([])
+  }, [])
+  const releaseFreeze = (ticket: symbol | number) => {
+    setPendingLeaves(current => current.includes(ticket) ? current.filter(item => item !== ticket) : current)
+  }
+  const withEditorFrozen = async <T,>(leave: () => Promise<T>, ticket: symbol | number = Symbol()) => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    setPendingLeaves(current => [...current, ticket])
+    try { return await leave() }
+    finally { releaseFreeze(ticket) }
+  }
   // `inert` (set via effect — not in React 18's JSX types) freezes the whole
   // editor subtree: no Tab focus, no clicks on menus/dialogs above the shield.
   const editorShellRef = useRef<HTMLDivElement | null>(null)
@@ -672,9 +686,9 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
 
   const showLoadedPlan = useCallback((plan: PlanWithChildren, cat: Catalog) => {
     setLoaded({ plan, weeks: mapPlanToWeeks(plan, cat), weeksCount: plan.plan_weeks })
-    setPlanId(plan.id)
+    replaceEditor(plan.id)
     localStorage.setItem(`${LAST_PLAN_PREFIX}${plan.trainee_id}`, plan.id)
-  }, [])
+  }, [replaceEditor])
 
   const loadPlan = useCallback(async (id: string, cat: Catalog, generation = ++loadGeneration.current, newDraftWeekdays?: number[], dialogStillCurrent: () => boolean = () => true) => {
     try {
@@ -712,7 +726,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     closePlanDialogs()
     setStudentSwitching(true)
     selectedStudentRef.current = id
-    setStudentId(id); setLoaded(null); setPlanId('')
+    setStudentId(id); setLoaded(null); replaceEditor('')
     setPlans([])
     if (Object.hasOwn(plansByStudentRef.current, id)) {
       const next = { ...plansByStudentRef.current }
@@ -746,7 +760,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     } finally {
       if (generation === loadGeneration.current) setStudentSwitching(false)
     }
-  }, [exerciseList, fetchRosterOverview, fetchRosterProfile, fetchStudentPlans, loadPlan, closePlanDialogs, showLoadedPlan])
+  }, [exerciseList, fetchRosterOverview, fetchRosterProfile, fetchStudentPlans, loadPlan, closePlanDialogs, showLoadedPlan, replaceEditor])
 
   const loadRosterBackground = useCallback(async (roster: CoachStudent[], skipPlanStudentId?: string) => {
     const generation = ++rosterBackgroundGeneration.current
@@ -951,7 +965,12 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     return () => { alive = false; window.removeEventListener('focus', refresh) }
   }, [activeStudents.length, catalog, loadStudent, loadRosterBackground])
 
-  const cancelEditorIntent = () => { intentSequence.current += 1; setEditorIntent(null); setChatVideoIntent(null); setDayIntent(null); setTodayIntent(null); setExerciseNoteIntent(null) }
+  const nextEditorIntent = () => {
+    // Only read-only day lookups use the intent number. Never release a running save here.
+    releaseFreeze(intentSequence.current)
+    return ++intentSequence.current
+  }
+  const cancelEditorIntent = () => { nextEditorIntent(); setEditorIntent(null); setChatVideoIntent(null); setDayIntent(null); setTodayIntent(null); setExerciseNoteIntent(null) }
 
   const switchStudent = async (id: string) => {
     cancelEditorIntent()
@@ -1113,7 +1132,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       updateStudentPlans(target.trainee_id, current => current.filter(plan => plan.id !== target.id))
       setDeleteOpen(false); setActionPlan(null)
       if (generation === loadGeneration.current && target.id === planId) {
-        setLoaded(null); setPlanId('')
+        setLoaded(null); replaceEditor('')
         if (remaining[0]) {
           try { await loadPlan(remaining[0].id, catalog) }
           catch (reason) {
@@ -1121,7 +1140,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
             setError({ message: errText(reason, fallback), retry: { kind: 'plan', id: remaining[0].id, fallback } })
           }
         }
-        else { setLoaded(null); setPlanId(''); localStorage.removeItem(`${LAST_PLAN_PREFIX}${target.trainee_id}`) }
+        else localStorage.removeItem(`${LAST_PLAN_PREFIX}${target.trainee_id}`)
       }
       if (target.group) await recoverPlanMenu(target.trainee_id)
     } catch (e) { setDeleteError(errText(e, S.workspace.plan.deleteFailed)) }
@@ -1204,7 +1223,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     if (dialogGeneration !== loadGeneration.current || dialogSession !== planDialogSession.current
       || result.plan.trainee_id !== selectedStudentRef.current) return
     ++loadGeneration.current
-    setPlanId(result.plan.id); localStorage.setItem(`${LAST_PLAN_PREFIX}${result.plan.trainee_id}`, result.plan.id)
+    replaceEditor(result.plan.id); localStorage.setItem(`${LAST_PLAN_PREFIX}${result.plan.trainee_id}`, result.plan.id)
     setLoaded({ plan: result.plan, weeks: result.weeks, weeksCount: result.weeks.length,
       serverWeeks: mapPlanToWeeks(result.plan, nextCatalog) })
     setCreationDialog(null)
@@ -1255,13 +1274,8 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     if (viewTransitioning.current) return false
     cancelEditorIntent()
     viewTransitioning.current = true
-    // The guard's flush can take a while on big plans; blur + overlay (below)
-    // close the window where the still-mounted editor could accept edits that
-    // would only get the fire-and-forget unmount flush.
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-    setViewSwitching(true)
     try {
-      return await navigateCoachView({
+      return await withEditorFrozen(() => navigateCoachView({
         currentView: view,
         nextView,
         guardLeave: leaveGuardRef.current ?? undefined,
@@ -1280,13 +1294,12 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
           return true
         },
         commitView: setView,
-      })
+      }))
     } catch (e) {
       await alert(errText(e, S.workspace.plan.reloadFailed))
       return false
     } finally {
       viewTransitioning.current = false
-      setViewSwitching(false)
     }
   }
 
@@ -1380,6 +1393,9 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const sampleWeeks = showEditorPreview && view === 'editor' ? buildSampleWeeks() : []
   const selectedStudent = students.find(student => student.id === studentId)
   const studentEnded = selectedStudent?.bond_status === 'ended'
+  const creatingPlan = !studentEnded && creationDialog === 'manual'
+  const importingPlan = !studentEnded && creationDialog === 'import' && !!importStatus && !!index
+  const deletingDraft = !studentEnded && deleteOpen && (actionPlan ?? loaded?.plan)?.status === 'draft'
   const studentName = selectedStudent?.alias ?? selectedStudent?.display_name ?? ''
   const studentOpts = students.map((s) => ({ id: s.id, label: s.alias ?? s.display_name, tag: s.status === 'in_evaluation' ? S.workspace.plan.assessment : undefined }))
   const videoCount = activeStudents.reduce((total, student) => total + pendingVideos(student, videosByStudent[student.id]), 0)
@@ -1398,17 +1414,19 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       // current plan (and its unsaved editor) in place.
       let resolvedTarget: { plan: PlanWithChildren; token: number } | undefined
       if (targetDayId) {
-        const list = await getStudentPlans(id)
-        const candidates = [...list].sort((a, b) => Number(b.status === 'published') - Number(a.status === 'published'))
-        for (const candidate of candidates) {
-          if (sequence !== intentSequence.current) return false
-          const plan = await getPlan(candidate.id)
-          if (plan.days.some(day => day.id === targetDayId)) { resolvedTarget = { plan, token: sequence }; break }
-        }
+        resolvedTarget = await withEditorFrozen(async () => {
+          const list = await getStudentPlans(id)
+          const candidates = [...list].sort((a, b) => Number(b.status === 'published') - Number(a.status === 'published'))
+          for (const candidate of candidates) {
+            if (sequence !== intentSequence.current) return
+            const plan = await getPlan(candidate.id)
+            if (plan.days.some(day => day.id === targetDayId)) return { plan, token: sequence }
+          }
+        }, sequence)
         if (sequence !== intentSequence.current) return false
         if (!resolvedTarget) { await alert(S.workspace.overview.targetMissing); return false }
       }
-      if (view === 'editor' && leaveGuardRef.current && !(await leaveGuardRef.current())) return false
+      if (view === 'editor' && leaveGuardRef.current && !(await withEditorFrozen(leaveGuardRef.current))) return false
       if (sequence !== intentSequence.current) return false
       if (resolvedTarget && id === studentId && loaded?.plan.trainee_id === id) {
         ++loadGeneration.current
@@ -1427,7 +1445,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     }
   }
   const openExerciseNote = async (id: string, target: ChatExerciseRefV1): Promise<boolean | void> => {
-    const sequence = ++intentSequence.current
+    const sequence = nextEditorIntent()
     setExerciseNoteIntent(null)
     if (id === studentId && view === 'editor' && exerciseNoteRef.current?.open(target)) return true
     if (!catalog || (!target.plan_day_id && !target.plan_exercise_id)) return false
@@ -1441,7 +1459,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         const found = full.days.some(day => target.plan_exercise_id != null && day.exercises.some(row => row.id === target.plan_exercise_id))
           || full.days.some(day => target.plan_day_id != null && day.id === target.plan_day_id)
         if (!found) continue
-        if (view === 'editor' && leaveGuardRef.current && !(await leaveGuardRef.current())) return
+        if (view === 'editor' && leaveGuardRef.current && !(await withEditorFrozen(leaveGuardRef.current))) return
         if (sequence !== intentSequence.current) return
         if (id !== studentId) {
           if (!(await loadStudent(id, catalog, exerciseList, { plan: full, token: sequence }))) return
@@ -1458,7 +1476,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     } catch { return } // A transport failure is not evidence that the action was deleted.
   }
   const openFromOverview = async (id: string, kind: 'videos' | 'chat') => {
-    const sequence = ++intentSequence.current
+    const sequence = nextEditorIntent()
     setEditorIntent({ studentId: id, kind, ready: false })
     // Start independently: a slow list must not delay mounting the editor.
     const videoLoad = kind === 'videos' ? refreshStudentVideos(id) : Promise.resolve()
@@ -1779,6 +1797,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
           : undefined}
         onOpenVideos={() => editorFeedbackRef.current?.openFeedbackVideo()}
         onBackToBoard={() => { void changeView('board') }}
+        withEditorFrozen={withEditorFrozen}
         onLeaveGuardChange={setLeaveGuard}
         onPendingRevisionSavedAtChange={loaded ? (savedAt) => {
           updateStudentPlans(loaded.plan.trainee_id, (prev) => prev.map((plan) => (
@@ -1805,7 +1824,8 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         onConversationsChanged={applyConversations} onReadStateApplied={applyReadState}
         onBindLost={id => setBindLostIds(prev => new Set(prev).add(id))} onSessionExpired={() => setSessionDead(true)}
       />)}
-        suspended={viewSwitching}
+        // Creation and deletion dialogs live inside the shell and must stay interactive.
+        suspended={viewSwitching || creatingPlan || importingPlan || deletingDraft}
       />
       </CoachMeetResultsProvider>
 
@@ -1840,15 +1860,15 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       />
       {blockNotice && <div role="status" className="coach-toast">{blockNotice}</div>}
       <NewPlanDialog creation={creation} plans={plans} competitionDate={rosterDataByStudent[studentId]?.profile?.competition_date}
-        onCreateGroup={createGroup} key={studentId + ':' + (newPlanStart ?? '')} initialStartDate={newPlanStart}
-        open={!studentEnded && creationDialog === 'manual'} traineeId={studentId} studentName={studentName}
-        onClose={() => setCreationDialog(null)} onCreate={createNewPlan} />
-      {!studentEnded && creationDialog === 'import' && importStatus && index && <ImportPlanDialog
+        onCreateGroup={(...args) => withEditorFrozen(() => createGroup(...args))} key={studentId + ':' + (newPlanStart ?? '')} initialStartDate={newPlanStart}
+        open={creatingPlan} traineeId={studentId} studentName={studentName}
+        onClose={() => setCreationDialog(null)} onCreate={(...args) => withEditorFrozen(() => createNewPlan(...args))} />
+      {importingPlan && <ImportPlanDialog
         key={'import:' + studentId} creation={creation} traineeId={studentId} studentName={studentName} exerciseIndex={index}
         status={importStatus} onCreated={acceptImportedPlan} onClose={() => setCreationDialog(null)}
         onRemainingChange={remaining => setStudentImport(prev => prev?.studentId === studentId ? { ...prev, remaining_today: remaining } : prev)} />}
       <DeletePlanDialog
-        open={!studentEnded && deleteOpen && (actionPlan ?? loaded?.plan)?.status === 'draft'}
+        open={deletingDraft}
         name={(actionPlan ?? loaded?.plan)?.name ?? ''}
         weeks={(actionPlan ?? loaded?.plan)?.plan_weeks ?? 0}
         trainingDays={actionPlan ? actionTrainingDays : loaded?.plan.days.length ?? 0}
