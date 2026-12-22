@@ -1,5 +1,6 @@
 import { useBlockedChatDraft } from './useBlockedChatDraft'
 import { RemovedContent } from './RemovedContent'
+import { useStandaloneVideos } from './StandaloneVideo'
 import { ExerciseRefCard, parseExerciseRefMessage } from './exerciseRef'
 import type { ChatExerciseRefV1 } from '../../api/types'
 import {
@@ -782,6 +783,7 @@ function ConversationThread({
     ordered.sort((a, b) => a.created_at.localeCompare(b.created_at) || ('seq' in a && 'seq' in b ? a.seq - b.seq : 0))
     return groupMessagesByDay(ordered, now)
   }, [error, messages, timeline, now, locale, timeZone])
+  const standalone = useStandaloneVideos(messages, scrollRef, conversation.other_party.id, studentName, bindLost || sessionDead)
   const todayKey = localDayKey(now)
   const lastMessageGroupIsToday = messageGroups.at(-1)?.key === todayKey
   const pendingSharesLastMessageGroup = !error && lastMessageGroupIsToday
@@ -798,7 +800,7 @@ function ConversationThread({
         {group.messages.map((message) => 'content' in message ? <div key={message.id}>{message.content}</div> : <ChatBubble
           key={message.id}
           exerciseCard={renderExerciseCard(message)}
-          videoCapsule={renderVideoCapsule?.(message)}
+          videoCapsule={standalone.cover(message) ?? renderVideoCapsule?.(message)}
           message={message}
           sentAt={chatClockTime(message.created_at, clock)}
           mine={message.sender_id === me.id}
@@ -826,6 +828,7 @@ function ConversationThread({
           {pendingItems.map((item) => <PendingBubble key={item.clientId} item={item} />)}
         </section>}
     </div>
+    {standalone.player}
     {renderComposer ? renderComposer(conversation, sessionDead || bindLost) : <ChatComposer
       compact={compact}
       conversationId={conversation.id}

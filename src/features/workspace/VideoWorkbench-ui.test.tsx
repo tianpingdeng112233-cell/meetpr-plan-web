@@ -810,6 +810,32 @@ describe('Feedback history rail and shared portrait workbench', () => {
     expect(host.querySelector<HTMLElement>('.history-marker-tick')?.style.left).toBe('25%')
   })
 
+  it('独立视频画线期间按方向键提示完成标注，不切换视频', async () => {
+    const next = vi.fn()
+    const toast = vi.fn()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      clearRect: vi.fn(), save: vi.fn(), restore: vi.fn(),
+    } as unknown as CanvasRenderingContext2D)
+    await act(async () => root.render(<VideoWorkbench studentId="s" embedded={{
+      video: { id: 'chat', created_at: '2026-12-22', set_log_id: null, logged_at: null, plan_exercise_id: null },
+      title: '聊天视频', anchor: { current: host }, unified: true, renewChatUrl: async () => 'https://example.test/chat',
+      onNext: next, onClose: vi.fn(), onAnnotationPrepared: vi.fn(),
+    }} />))
+    mounted = true
+    const media = host.querySelector('video')!
+    Object.defineProperties(media, { videoWidth: { value: 320 }, videoHeight: { value: 640 }, duration: { value: 6 } })
+    act(() => media.dispatchEvent(new Event('loadedmetadata')))
+    click(host.querySelector('.video-annotate'))
+    window.addEventListener('meetpr:toast', toast)
+    try {
+      const key = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })
+      act(() => host.querySelector('.history-player')!.dispatchEvent(key))
+      expect(next).not.toHaveBeenCalled()
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ detail: '请先将标注放入输入区，或取消标注' }))
+      expect(key.defaultPrevented).toBe(true)
+    } finally { window.removeEventListener('meetpr:toast', toast) }
+  })
+
   it('013 portrait annotations use the approved yellow and keep the original frame aspect ratio', async () => {
     const context = { clearRect: vi.fn(), save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), strokeStyle: '', lineWidth: 0 }
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D)

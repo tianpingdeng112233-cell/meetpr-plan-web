@@ -3,8 +3,8 @@ import { S } from '../../../i18n/strings'
 import { ReplyVideoLayout } from '../../chat/ReplyVideoLayout'
 
 /** One anchored portrait window for history playback and feedback. */
-export function PortraitVideoWindow({ title, positionLabel, anchor, onClose, children }: {
-  title: string; positionLabel?: string; anchor: RefObject<HTMLElement>; onClose: () => void; children: ReactNode
+export function PortraitVideoWindow({ title, label = S.video.trainingVideo, positionLabel, anchor, onClose, children }: {
+  title: string; label?: string; positionLabel?: string; anchor: RefObject<HTMLElement>; onClose: () => void; children: ReactNode
 }) {
   const player = useRef<HTMLDivElement>(null)
   const { reserved, reportVideo } = useContext(ReplyVideoLayout)
@@ -43,7 +43,7 @@ export function PortraitVideoWindow({ title, positionLabel, anchor, onClose, chi
     return () => observer?.disconnect()
   }, [top, left, width, height, fullHeight, workspaceLeft, undockedLeft, reportVideo])
   useLayoutEffect(() => () => reportVideo(null), [reportVideo])
-  return <div ref={player} className="history-player" role="dialog" aria-label={S.video.trainingVideo}
+  return <div ref={player} className="history-player" role="dialog" aria-label={label}
     style={{ top, left, width, height, maxHeight: `calc(100vh - ${top + 8}px)`, overflowY: 'auto' }}
     onMouseDown={event => {
       if ((event.target as HTMLElement).closest('button')) event.preventDefault()

@@ -1,3 +1,4 @@
+import { ChatVideoHost } from '../../chat/StandaloneVideo'
 import { CommunicationRailDivider } from '../../chat/CommunicationRailDivider'
 import { ReplyVideoLayoutProvider } from '../../chat/ReplyVideoLayout'
 import { TemplateShelf, type TemplateShelfProps } from './TemplateShelf'
@@ -21,7 +22,12 @@ import { useGlobalKeyboardHandler } from '../../workspace/globalKeyboard'
 import { DayFeedbackDetail, feedbackDayDate, feedbackDayPlace } from './DayFeedback'
 const noRefresh = async () => {}
 
-export function BlockHistory({ templates, templateRequest, initialTemplates, renderCommunication, showCommunication, communicationOpen = true, onCommunicationOpenChange, onAnnotationPrepared, feedbackItems = [], dayOpenKey = null, readOnly = false, datesFailed, onRetryDates, days = [], feedbackFailed, feedbackLoaded, onRetryFeedback, onFeedbackSent, onRefreshFeedback, onOpenDay, hoveredDayId, onHoverDay, studentId, studentName, row: currentRow, onVideos, onVideoVisibilityChange, videos, entries = [], feedback = null, onFeedbackChange, onHighlight, onVideoViewed, onRefreshVideos }: {
+export function canLeaveAnnotation(editing: boolean) {
+  if (editing) window.dispatchEvent(new CustomEvent('meetpr:toast', { detail: S.block.finishAnnotation }))
+  return !editing
+}
+
+export function BlockHistory({ onChatAnnotationEditingChange, templates, templateRequest, initialTemplates, renderCommunication, showCommunication, communicationOpen = true, onCommunicationOpenChange, onAnnotationPrepared, feedbackItems = [], dayOpenKey = null, readOnly = false, datesFailed, onRetryDates, days = [], feedbackFailed, feedbackLoaded, onRetryFeedback, onFeedbackSent, onRefreshFeedback, onOpenDay, hoveredDayId, onHoverDay, studentId, studentName, row: currentRow, onVideos, onVideoVisibilityChange, videos, entries = [], feedback = null, onFeedbackChange, onHighlight, onVideoViewed, onRefreshVideos }: {
   templates?: TemplateShelfProps
   templateRequest?: number
   initialTemplates?: boolean
@@ -29,7 +35,8 @@ export function BlockHistory({ templates, templateRequest, initialTemplates, ren
   showCommunication?: boolean
   communicationOpen?: boolean
   onCommunicationOpenChange?: (open: boolean) => void
-  onAnnotationPrepared?: (videoId: string, image: PreparedAnnotation) => void
+  onChatAnnotationEditingChange?: (editing: boolean) => void
+  onAnnotationPrepared?: (videoId: string | null, image: PreparedAnnotation) => void
   feedbackItems?: readonly CoachFeedbackResponse[]
   /** Identity of the expanded day card; null while every day is collapsed (spec 042 §3). */
   dayOpenKey?: string | null
@@ -71,7 +78,8 @@ export function BlockHistory({ templates, templateRequest, initialTemplates, ren
   const manualHold = useRef<string | null>(null)
   const triggered = useRef<string | null>(null)
   const previousDay = useRef<string | null>(dayOpenKey)
-  const videoFloating = !!feedback?.playerOpen
+  const [chatVideoOpen, setChatVideoOpen] = useState(false)
+  const videoFloating = !!feedback?.playerOpen || chatVideoOpen
   useEffect(() => {
     if (previousDay.current === dayOpenKey) return
     if (previousDay.current !== null && dayOpenKey === null) setTab(current => current === 'templates' ? current : 'communication')
@@ -144,7 +152,7 @@ export function BlockHistory({ templates, templateRequest, initialTemplates, ren
   const scope = query?.sets ? `${query.sets}${query.reps ? `×${query.reps}` : ''}` : ''
   const isPlaying = (set: ExerciseHistorySet) => !!feedback?.videoId && set.video_id === feedback.videoId
   const closePlayer = () => {
-    if (annotationEditing.current) { window.dispatchEvent(new CustomEvent('meetpr:toast', { detail: S.block.finishAnnotation })); return }
+    if (!canLeaveAnnotation(annotationEditing.current)) return
     const active = document.activeElement
     const focus = active instanceof HTMLElement && active.closest('.block-cell') ? active : editorFocus.current
     if (feedback) onFeedbackChange?.({ ...feedback, playerOpen: false })
@@ -172,19 +180,19 @@ export function BlockHistory({ templates, templateRequest, initialTemplates, ren
   const pending = entries.filter(entry => entry.video.viewed_at == null).length
   const openEntry = (entry?: FeedbackEntry) => {
     if (enforced && blockVideo(entry?.video)) return
-    if (annotationEditing.current) { window.dispatchEvent(new CustomEvent('meetpr:toast', { detail: S.block.finishAnnotation })); return }
+    if (!canLeaveAnnotation(annotationEditing.current)) return
     if (document.activeElement && rail.current?.contains(document.activeElement)) rail.current.focus({ preventScroll: true })
     onFeedbackChange?.({ videoId: entry?.video.id ?? null, pinnedVideoId: entry?.video.viewed_at != null ? entry.video.id : null, historicalVideo: entry && !entries.some(item => item.video.id === entry.video.id) ? entry.video : undefined, playerOpen: !!entry, includeViewed: feedback?.includeViewed ?? false })
   }
   const exitFeedback = () => {
-    if (annotationEditing.current) { window.dispatchEvent(new CustomEvent('meetpr:toast', { detail: S.block.finishAnnotation })); return }
+    if (!canLeaveAnnotation(annotationEditing.current)) return
     onFeedbackChange?.(null); onHighlight?.(null)
     if (document.activeElement instanceof HTMLElement && rail.current?.contains(document.activeElement)) document.activeElement.blur()
     if (editorFocus.current?.isConnected) editorFocus.current.focus({ preventScroll: true })
     onVideoVisibilityChange?.(false)
   }
   useEffect(() => { onHighlight?.(feedback ? activeEntry ?? null : null) }, [feedback?.videoId, activeEntry?.rowId, activeEntry?.dayId])
-  useEffect(() => { onVideoVisibilityChange?.(!!(feedback?.playerOpen && activeVideo)) }, [feedback?.playerOpen, activeVideo?.id])
+  useEffect(() => { onVideoVisibilityChange?.(chatVideoOpen || !!(feedback?.playerOpen && activeVideo)) }, [chatVideoOpen, feedback?.playerOpen, activeVideo?.id])
   useGlobalKeyboardHandler(({ event, editable }) => {
     if (event.key === 'Escape') {
       if (feedback && editable && event.target instanceof HTMLElement && event.target.matches('.communication-composer textarea,.feedback-workbench textarea,.feedback-workbench input:not([type="range"]),.history-player textarea,.history-player input:not([type="range"])')) {
@@ -244,7 +252,7 @@ export function BlockHistory({ templates, templateRequest, initialTemplates, ren
     </div>
   const dayEntries = activeEntry ? queueEntries.filter(entry => videoDate(entry) === videoDate(activeEntry)) : []
   const dayIndex = dayEntries.findIndex(entry => entry.video.id === activeVideo?.id)
-  return <ReplyVideoLayoutProvider><aside ref={rail} data-block-history="" data-feedback-mode={feedback ? "" : undefined} tabIndex={-1} className={`block-history${renderCommunication ? ' unified-rail' : ''}${(renderCommunication ? !communicationOpen : collapsed && !feedback) ? ' collapsed' : ''}`} onMouseDown={event => {
+  return <ReplyVideoLayoutProvider><aside ref={rail} data-block-history="" data-feedback-mode={feedback || chatVideoOpen ? "" : undefined} tabIndex={-1} className={`block-history${renderCommunication ? ' unified-rail' : ''}${(renderCommunication ? !communicationOpen : collapsed && !feedback) ? ' collapsed' : ''}`} onMouseDown={event => {
     const active = document.activeElement
     if (active instanceof HTMLElement && active.closest('.block-cell')) editorFocus.current = active
     // History controls never move the edit caret or invoke block-selection gestures.
@@ -263,7 +271,28 @@ export function BlockHistory({ templates, templateRequest, initialTemplates, ren
         {videos === null ? <p role="alert">{S.block.videosFailed} <button onClick={() => studentId && void onRefreshVideos?.(studentId)}>{S.common.retry}</button></p> : videos === undefined ? <p>{S.common.loadingEllipsis}</p> : <VideoQueue key={studentId} entries={queueEntries} activeId={activeVideo?.id} onOpen={openEntry} onHighlight={onHighlight} />}
         {feedbackFailed && <p role="alert">{S.block.feedbackFailed} <button onClick={() => void onRetryFeedback?.()}>{S.common.retry}</button></p>}
         {activeEntry && <details className="communication-video-tools"><summary>{S.block.coachRpe} · {S.video.markers(0).split(' · ')[0]}</summary><div ref={setSidebar} className="feedback-sidebar" /></details>}
-        {renderCommunication({ communicationVisible: communicationOpen && tab === 'communication', entries: queueEntries, active: activeEntry, feedbackItems, onCancelVideo: exitFeedback, onFeedbackSent: item => onFeedbackSent?.(item), onOpenEntry: openEntry, readOnly })}
+        <ChatVideoHost.Provider value={{
+          rail, readOnly, feedbackActive: !!feedback, onVisibilityChange: setChatVideoOpen,
+          canLeave: () => canLeaveAnnotation(annotationEditing.current),
+          showChat: () => {
+            setTab('communication')
+            if (!communicationOpen) onCommunicationOpenChange?.(true)
+          },
+          beforeOpen: () => {
+            if (feedback) exitFeedback()
+            rail.current?.focus({ preventScroll: true })
+          },
+          onAnnotationEditingChange: editing => {
+            annotationEditing.current = editing
+            onChatAnnotationEditingChange?.(editing)
+          },
+          onAnnotationPrepared: onAnnotationPrepared && (image => {
+            setTab('communication')
+            onAnnotationPrepared(null, image)
+          }),
+        }}>
+          {renderCommunication({ communicationVisible: communicationOpen && tab === 'communication', entries: queueEntries, active: activeEntry, feedbackItems, onCancelVideo: exitFeedback, onFeedbackSent: item => onFeedbackSent?.(item), onOpenEntry: openEntry, readOnly })}
+        </ChatVideoHost.Provider>
       </div>
       <div className="communication-history" hidden={!communicationOpen || tab !== 'history'}>{historyContent}</div>
     </> : feedback ? <>

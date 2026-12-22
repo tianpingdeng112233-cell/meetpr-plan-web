@@ -207,6 +207,29 @@ it.each(['expired', 'unsupported', 'share error'])('downloads automatically on %
   expect(host.textContent).not.toContain('已下载')
 })
 
+it.each([true, false])('独立视频放不了时直接下载原片，不依赖编码探测或系统分享 (Windows=%s)', async windows => {
+  vi.stubGlobal('VideoEncoder', class { static isConfigSupported = () => new Promise(() => {}) })
+  deps.isWindows.mockReturnValue(windows)
+  deps.fetchSource.mockResolvedValueOnce(new Blob(['mov'], { type: 'video/quicktime' }))
+  const renewChatUrl = vi.fn(async () => 'https://video.test/original')
+  await act(async () => root.render(<VideoWorkbench studentId="s" forwardDeps={deps} embedded={{
+    video: { id: 'clip', created_at: '2026-12-22T01:01:00', logged_at: null, plan_exercise_id: null, set_log_id: null },
+    renewChatUrl, studentName: '陈/屿', title: '聊天视频', anchor: { current: host }, onClose: close,
+  }} />))
+  act(() => host.querySelector('video')!.dispatchEvent(new Event('loadedmetadata')))
+  expect(helpLink()).toBeNull()
+  expect(button('转发')).toBeUndefined()
+  await click('下载')
+  expect(host.querySelector('.forward-dialog')).toBeNull()
+  expect(api.url).not.toHaveBeenCalled()
+  expect(renewChatUrl).toHaveBeenCalledTimes(2)
+  expect(deps.compose).not.toHaveBeenCalled()
+  expect(deps.share).not.toHaveBeenCalled()
+  expect(deps.download).toHaveBeenCalledOnce()
+  expect(deps.download.mock.calls[0][0]).toMatchObject({ name: '陈屿-2026-12-22.mov', type: 'video/quicktime', size: 3 })
+  expect(host.textContent).not.toContain(windowsDownloaded)
+})
+
 it('uses upload date for unlinked clips and omits an absent weight', async () => {
   consent()
   deps.isActive.mockReturnValue(false)

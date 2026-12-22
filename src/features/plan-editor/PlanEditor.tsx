@@ -38,7 +38,7 @@ import type { EditorFeedbackHandle, FeedbackSession } from './feedbackSession'
 import { useStudentFeedback } from './useStudentFeedback'
 import { DayFeedbackMarker } from './components/DayFeedback'
 import { VideoMarker } from './components/VideoMarker'
-import { BlockHistory } from './components/BlockHistory'
+import { BlockHistory, canLeaveAnnotation } from './components/BlockHistory'
 import './components/block-history.css'
 import { TopBar, PlanShiftNotice, type PlanAction } from './components/TopBar'
 import { DayColumn, PlanShiftPanel, ShiftArrow, trainingDayTheme } from './components/DayColumn'
@@ -178,7 +178,7 @@ export interface PlanEditorProps {
   showCommunication?: boolean
   communicationOpen?: boolean
   onCommunicationOpenChange?: (open: boolean) => void
-  onAnnotationPrepared?: (videoId: string, image: PreparedAnnotation) => void
+  onAnnotationPrepared?: (videoId: string | null, image: PreparedAnnotation) => void
 
   exerciseNoteRef?: Ref<ExerciseNoteHandle>
   todayIntent?: { date: string; token: number } | null
@@ -824,7 +824,9 @@ export function PlanEditor(props: PlanEditorProps) {
   const [localFeedback, setLocalFeedback] = useState<FeedbackSession | null>(null)
   const feedback = props.feedbackSession === undefined ? localFeedback : props.feedbackSession
   const [videoAlignmentRequest, setVideoAlignmentRequest] = useState(0)
+  const chatAnnotationEditing = useRef(false)
   const changeFeedback = (next: FeedbackSession | null, reposition = true) => {
+    if (next && !canLeaveAnnotation(chatAnnotationEditing.current)) return
     if (next?.playerOpen && reposition) {
       setVideoAlignmentRequest(request => request + 1)
       const target = videoFeedback.entries.find(entry => entry.video.id === next.videoId && entry.inPlan)
@@ -3541,7 +3543,8 @@ export function PlanEditor(props: PlanEditorProps) {
       onClick={event => {event.currentTarget.closest('details')!.open=false; modifyTemplateWeek(week.num,action)}}>
       {[S.block.templateCopyWeek,S.block.templateInsertWeek,S.block.templateDeleteWeek][i]}</button>)}</div></details>
 
-  const historyRail = (<BlockHistory templates={templatePlacement.shelf} templateRequest={templatePlacement.request} initialTemplates={props.initialTemplates} showCommunication={props.showCommunication} renderCommunication={props.renderCommunication} communicationOpen={props.communicationOpen} onCommunicationOpenChange={props.onCommunicationOpenChange} onAnnotationPrepared={props.onAnnotationPrepared} feedbackItems={studentFeedback.items} dayOpenKey={editingDay ? `${editingDay.wnum}:${editingDay.dow}` : null} readOnly={studentEnded} datesFailed={props.embedded?.logsFailed ?? setLogsFailed} onRetryDates={props.embedded?.retryLogs ?? (() => setSetLogsRetry(value => value + 1))} days={dayFeedback.days} feedbackFailed={studentFeedback.failed} feedbackLoaded={!!studentFeedback.items && !studentFeedback.failed}
+  const historyRail = (<BlockHistory onChatAnnotationEditingChange={editing => { chatAnnotationEditing.current = editing }}
+          templates={templatePlacement.shelf} templateRequest={templatePlacement.request} initialTemplates={props.initialTemplates} showCommunication={props.showCommunication} renderCommunication={props.renderCommunication} communicationOpen={props.communicationOpen} onCommunicationOpenChange={props.onCommunicationOpenChange} onAnnotationPrepared={props.onAnnotationPrepared} feedbackItems={studentFeedback.items} dayOpenKey={editingDay ? `${editingDay.wnum}:${editingDay.dow}` : null} readOnly={studentEnded} datesFailed={props.embedded?.logsFailed ?? setLogsFailed} onRetryDates={props.embedded?.retryLogs ?? (() => setSetLogsRetry(value => value + 1))} days={dayFeedback.days} feedbackFailed={studentFeedback.failed} feedbackLoaded={!!studentFeedback.items && !studentFeedback.failed}
           onRetryFeedback={studentFeedback.refresh} onFeedbackSent={item => { studentFeedback.append(item); if (studentFeedback.failed) void studentFeedback.refresh() }} onRefreshFeedback={studentFeedback.refresh}
           onOpenDay={openFeedbackDay} hoveredDayId={hoveredFeedbackDay} onHoverDay={setHoveredFeedbackDay}
           videos={props.videos} entries={videoFeedback.entries} feedback={feedback} onFeedbackChange={changeFeedback}
