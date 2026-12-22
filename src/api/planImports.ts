@@ -10,7 +10,7 @@ export type ImportFailureReason = 'SERVICE_UNAVAILABLE' | 'DAYS_UNCLEAR' | 'REGI
 export type SourceCell = [row: number, col: number]
 export type SourceLabel = { cell: SourceCell; text: string }
 export type ImportTrack = 'weight' | 'intensity'
-export type ParsedFields = { [K in keyof Omit<AIExercise, 'source_cells' | 'unparsed' | 'unbound' | 'leftBlank'>]: AIExercise[K] | null }
+export type ParsedFields = { [K in keyof Omit<AIExercise, 'source_cells' | 'unparsed' | 'unbound' | 'leftBlank' | 'referencePrevious'>]: AIExercise[K] | null }
 export type ImportSegment = { sets: number; reps: string; weight: string | null }
 export type UnreadableExercise = {
   parsed: ParsedFields
@@ -29,6 +29,7 @@ export interface AIExercise {
   // Local import decisions only. Never sent to recognition.
   unbound?: boolean
   leftBlank?: boolean
+  referencePrevious?: boolean
   // Optional while the backend rollout is in progress.
   unparsed?: { field: 'reps' | 'intensity' | 'weight'; text: string }[]
   source_cells: SourceCell[]

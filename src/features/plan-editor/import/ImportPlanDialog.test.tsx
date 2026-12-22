@@ -633,6 +633,20 @@ it.each([
   expect(saved[0].days.flatMap(day => day.rows)[0].importDoubts ?? []).toEqual(undo ? ['inferred'] : [])
 })
 
+it.each([
+  ['zh', '节奏 310、力竭这类写法，原样放在备注里'],
+  ['zh-Hant', '節奏 310、力竭這類寫法，原樣放在備註裡'],
+  ['en', 'Expressions such as tempo 310 and failure are kept in notes'],
+] as const)('shows only note fallback examples in the %s import summary', async (locale, hint) => {
+  setLocale(locale)
+  ordinalWeeks(1, true)
+  await source()
+  await click(S.sheetImport.recognize(1))
+  const summary = host.querySelector('[data-doubt-count=note_fallback]')?.textContent
+  expect(summary).toContain(hint)
+  expect(summary).not.toContain('60%top')
+})
+
 function ordinalWeeks(count = 4, weekdayKnown = false, dated = false) {
   vi.mocked(imports.outlineImport).mockResolvedValue({ import_id: 'ordinal', sheet: 'Paste', truncated_rows: 0, header_region: null,
     weeks: [{ index: 0, label: 'W1', start_date: dated ? '2026-10-19' : null, training_days: count, region: { r1: 1, c1: 1, r2: 1, c2: 3 } }] })

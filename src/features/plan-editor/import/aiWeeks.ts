@@ -36,6 +36,7 @@ export function aiWeeksToParsed(weeks: AIWeek[], emptyWeeks = new Set<number>(),
         return { dayOfWeek: day.weekday, rest: day.rest, exercises: day.exercises.map(exercise => ({
           rawName: exercise.name.trim(), unbound: exercise.unbound, setCount: exercise.sets, reps: exercise.reps,
           intensityKind: exercise.intensity_kind,
+          referencePrevious: exercise.referencePrevious,
           intensityValues: exercise.intensity_values,
           weightValues: exercise.weight_values, note: exercise.note,
           importDoubts: [

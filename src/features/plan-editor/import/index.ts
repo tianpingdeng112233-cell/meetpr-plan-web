@@ -1,6 +1,8 @@
 import type { ExerciseResponse } from '../../../api/types'
 import { freeWeightEnabled } from '../intensityModel'
 import { isValidReps } from '../inputGuard'
+import { newRowKey } from '../references'
+import { rowSetCount } from '../weeklySummary'
 import type { ExerciseIndex } from '../exerciseIndex'
 import type { DayCol, ExerciseRow, ImportDoubt, SetBox, Week } from '../types'
 import { currentPlanWeek, planDayDateLabel, planDayDowLabel, planWeekRangeLabel } from '../mapping'
@@ -15,6 +17,7 @@ export interface ParsedExercise {
   setCount: number
   reps: string
   intensityKind: 'rpe' | 'rir' | 'pct' | null
+  referencePrevious?: boolean
   intensityValues: string[]
   weightValues: string[]
   note: string
@@ -40,6 +43,7 @@ function rowFromParsed(exercise: ParsedExercise, resolved: ExerciseResponse | nu
     return { val: value, empty: value.trim() === '' }
   })
   const intensityBoxes = toBoxes(exercise.intensityValues)
+  const deferredPct = exercise.referencePrevious && !exercise.setCount
   const boxes = toBoxes(exercise.weightValues)
   const row: ExerciseRow = {
     id,
@@ -57,11 +61,11 @@ function rowFromParsed(exercise: ParsedExercise, resolved: ExerciseResponse | nu
     reps: exercise.reps,
     mode: 'kg',
     ...(exercise.intensityKind && exercise.intensityValues.length > 0 ? {
-      intensity: { mode: exercise.intensityKind, value: intensityBoxes[0]?.val ?? '', high: '' },
+      intensity: { mode: exercise.intensityKind, value: deferredPct ? exercise.intensityValues[0] : intensityBoxes[0]?.val ?? '', high: '' },
       intensityMode: new Set(intensityBoxes.map((box) => box.empty ? '<empty>' : box.val)).size > 1
         ? 'per_set' as const
         : 'uniform' as const,
-      intensityBoxes,
+      intensityBoxes: deferredPct ? undefined : intensityBoxes,
     } : { intensity: null }),
     weightMode: new Set(boxes.map((box) => box.empty ? '<empty>' : box.val)).size > 1 ? 'per_set' : 'uniform',
     boxes,
@@ -70,7 +74,8 @@ function rowFromParsed(exercise: ParsedExercise, resolved: ExerciseResponse | nu
     ...(exercise.importDoubts?.length ? { importDoubts: exercise.importDoubts } : {}),
   }
   // Q10 keeps the 015 incomplete-row rules until the new load modes are enabled.
-  if (!exercise.importDoubts?.includes('left_blank') && freeWeightEnabled() && resolved && !row.aux && isValidReps(row.reps)
+  if (!exercise.referencePrevious && !exercise.importDoubts?.includes('left_blank')
+    && freeWeightEnabled() && resolved && !row.aux && isValidReps(row.reps)
     && boxes.every(box => box.empty)) {
     const bodyweight = !row.intensity && resolved.equipment.includes('bodyweight')
     return bodyweight
@@ -166,6 +171,20 @@ export function buildWeeks(
       const rows = parsedDay?.exercises.map((exercise, rowIndex) => rowFromParsed(
         exercise, exercise.unbound ? null : index.resolve(exercise.rawName), `imp-${weekNumber}-${dow}-${rowIndex}`,
       )) ?? []
+      // Bind only after skips, split rows and calendar regrouping have fixed the day's order.
+      parsedDay?.exercises.forEach((exercise, i) => {
+        if (!exercise.referencePrevious) return
+        const row = rows[i]
+        const previous = rows[i - 1]
+        row.rowKey = newRowKey()
+        row.pctAnchor = 'top_set'
+        row.reference = null
+        if (!previous || parsedDay.exercises[i - 1].referencePrevious) return
+        const setNumber = rowSetCount(previous)
+        if (!setNumber) return
+        previous.rowKey ??= newRowKey()
+        row.reference = { rowKey: previous.rowKey, setNumber }
+      })
       days.push({
         dow,
         dowLabel: planDayDowLabel(effectiveStart, weekNumber, dow),
