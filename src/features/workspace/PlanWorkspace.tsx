@@ -1577,7 +1577,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   return (
     <CoachShell
       reminderNavigation={reminderNavigation}
-      alertBell={<TrainingAlertToasts {...alertProps} cards={delivery.visible} batch={delivery.batch}
+      alertBell={<TrainingAlertToasts coachId={me.id} {...alertProps} cards={delivery.visible} batch={delivery.batch}
         onCollapse={delivery.collapse} onClear={() => dismissAlerts(delivery.visible)} />}
       view={view}
       onChange={(next) => { void changeView(next) }}

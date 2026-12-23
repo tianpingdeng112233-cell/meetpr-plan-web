@@ -2062,6 +2062,51 @@ describe('PlanWorkspace editor remount', () => {
     await act(async () => { root.render(<PlanWorkspace me={me} onLogout={() => {}} />); await settle() })
   }
 
+  it('062 still delivers VIP reminders across workspace views when student alerts are offline', async () => {
+    vi.useFakeTimers()
+    let daysLeft = 4
+    api.getPlan.mockResolvedValue(plan('训练计划'))
+    api.getOverviewAlerts.mockRejectedValue(new Error('offline'))
+    api.getAlertStates.mockRejectedValue(new Error('offline'))
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
+      if (String(url).endsWith('/entitlement')) return Response.json({
+        billingEnforced: true, status: 'vip', daysLeft, until: '2026-12-26', lastDates: { vipUntil: '2026-12-26' },
+      })
+      throw Error(String(url))
+    })
+    await act(async () => { root.render(<VipProvider><PlanWorkspace me={me} onLogout={vi.fn()} /></VipProvider>); await settle() })
+    expect(bell().textContent).toBe('')
+    for (const view of ['总览', '动作库', '追踪', '计划工作台']) {
+      await act(async () => { clickNav(host, view); await settle() })
+      expect(host.querySelector('.coach-nav-item.active')?.textContent).toContain(view)
+      daysLeft--
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await settle() })
+      expect(alertList()?.querySelector('strong')?.textContent).toBe(daysLeft ? `VIP 还剩 ${daysLeft} 天` : 'VIP 今天到期')
+      expect(bell().textContent).toBe('1')
+      act(() => clickButton(alertList(), '×'))
+      expect(bell().textContent).toBe('')
+    }
+    expect(api.postAlertStates).not.toHaveBeenCalled()
+    expect(api.markPlanViewed).not.toHaveBeenCalled()
+  })
+
+  it('062 sends only student keys when a coach clears a mixed first batch', async () => {
+    vi.useFakeTimers()
+    api.getPlan.mockResolvedValue(plan('训练计划'))
+    api.getOverviewAlerts.mockResolvedValue({ generated_at: '', training: [], plan_ending: [endingAlert] })
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+      billingEnforced: true, status: 'trial', until: '2026-12-26', daysLeft: 2,
+    }))
+    await act(async () => { root.render(<VipProvider><PlanWorkspace me={me} onLogout={vi.fn()} /></VipProvider>); await settle() })
+    expect(bell().textContent).toBe('2')
+    expect(alertList().querySelector('strong')?.textContent).toBe('试用还剩 2 天')
+    act(() => bell().click())
+    await act(async () => { clickButton(alertList(), '全部清除'); await settle() })
+    expect(bell().textContent).toBe('')
+    expect(api.postAlertStates.mock.calls).toEqual([['shown', ['ending:p:3']], ['dismissed', ['ending:p:3']]])
+    expect(api.markPlanViewed).not.toHaveBeenCalled()
+  })
+
   it('051 does not mark a banner shown while the workspace is still loading', async () => {
     let ready!: (value: ReturnType<typeof plan>) => void
     api.getPlan.mockReturnValue(new Promise(resolve => { ready = resolve }))

@@ -8,12 +8,12 @@ export type Channel = 'wechat' | 'alipay'
 export type Kind = 'open' | 'upgrade' | 'renew'
 export interface Entitlement {
   billingEnforced: boolean
-  status: 'vip' | 'trial' | 'legacy_free' | 'vip_grace' | 'expired'
+  status: 'vip' | 'trial' | 'legacy_free' | 'expired'
   tier: Tier | 'custom' | null
   studentLimit: number | null
   boundStudents: number
   until: string | null
-  graceUntil: string | null
+  graceUntil: null
   daysLeft: number
   trialImports: { used: number; limit: number } | null
   lastDates: { vipUntil: string | null; trialUntil: string | null; legacyFreeUntil: string | null }
@@ -80,7 +80,7 @@ export const errorCode = (e: unknown) => (e instanceof ApiException ? e.code : '
 export const getEntitlement = () => api.get<Entitlement>('/coach/entitlement')
 export const expiredVip = (e: Entitlement) => e.status === 'expired' && !!e.lastDates?.vipUntil && !!e.lastTier
 export function endedPeriod(e: Entitlement) {
-  if (e.status === 'vip_grace' || expiredVip(e))
+  if (expiredVip(e))
     return { label: 'VIP', day: e.lastDates?.vipUntil ?? e.until, verb: '到期' }
   const free =
     e.status === 'expired' &&
@@ -92,7 +92,7 @@ export function endedPeriod(e: Entitlement) {
 }
 export function orderKind(e: Entitlement, tier: Tier): Kind {
   if (e.status === 'vip' && seats[tier] > (e.studentLimit ?? Infinity)) return 'upgrade'
-  return expiredVip(e) || e.status === 'vip' || e.status === 'vip_grace' ? 'renew' : 'open'
+  return expiredVip(e) || e.status === 'vip' ? 'renew' : 'open'
 }
 export function unavailable(e: Entitlement, tier: Tier) {
   if (e.status === 'vip' && seats[tier] < (e.studentLimit ?? 0)) return '有效期内不可降档'

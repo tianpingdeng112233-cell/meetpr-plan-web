@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom'
 import { fmt, S } from '../../i18n/strings'
 import { dowLabel, isoDate, mdLabel } from '../plan-editor/mapping'
+import { useVipReminder } from '../vip/context'
 import type { SetAlertCard, TrainingAlertCard } from './trainingAlertsModel'
 
 type EndingCard = Extract<TrainingAlertCard, { kind: 'plan_ending' }>
@@ -97,7 +98,7 @@ interface StackProps extends CardProps {
   onClear: () => void
 }
 
-function AlertStack({ cards, pinned, onCollapse, onClear, ...props }: StackProps) {
+function AlertStack({ cards, vip, pinned, onCollapse, onClear, ...props }: StackProps & { vip: ReturnType<typeof useVipReminder>['reminder'] }) {
   const [hovered, setHovered] = useState(false)
   const surface = useAlertSurface()
   const stack = useRef<HTMLElement>(null)
@@ -105,9 +106,10 @@ function AlertStack({ cards, pinned, onCollapse, onClear, ...props }: StackProps
   useLayoutEffect(() => {
     if (inTopLayer && stack.current?.isConnected) stack.current.showPopover?.()
   }, [surface, inTopLayer])
+  const count = cards.length + (vip ? 1 : 0)
   const batch = cards.map(card => card.alertKey).join('|')
   useEffect(() => {
-    if (!batch || pinned || hovered) return
+    if (pinned || hovered) return
     let animation: Animation | undefined
     const timer = window.setTimeout(() => {
       const el = stack.current
@@ -116,11 +118,11 @@ function AlertStack({ cards, pinned, onCollapse, onClear, ...props }: StackProps
       animation.onfinish = onCollapse
     }, 5000)
     return () => { window.clearTimeout(timer); animation?.cancel() }
-  }, [batch, pinned, hovered, onCollapse])
+  }, [batch, vip?.key, pinned, hovered, onCollapse])
 
   useLayoutEffect(() => {
     if (stack.current) stack.current.scrollTop = 0
-  }, [cards[0]?.alertKey, pinned])
+  }, [vip?.key, cards[0]?.alertKey, pinned])
   useEffect(() => {
     if (!pinned) return
     const escape = (event: KeyboardEvent) => {
@@ -137,19 +139,31 @@ function AlertStack({ cards, pinned, onCollapse, onClear, ...props }: StackProps
   return createPortal(<aside ref={stack} {...(inTopLayer ? { popover: 'manual' } : {})}
     className="training-alert-stack" aria-label={copy.label}
     onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
-    {pinned && cards.length > 1 && <div className="training-alert-tools">
-      <button type="button" onClick={onClear}>{copy.clear}</button>
+    {pinned && count > 1 && <div className="training-alert-tools">
+      <button type="button" onClick={() => { vip?.dismiss(); onClear() }}>{copy.clear}</button>
     </div>}
-    {!cards.length && <div className="training-alert-empty">{copy.empty}</div>}
+    {!count && <div className="training-alert-empty">{copy.empty}</div>}
+    {vip && <article className="training-alert-card" data-kind="vip">
+      <div className="training-alert-body">
+        <div className="training-alert-heading">
+          <strong>{vip.title}</strong>
+          <button type="button" className="training-alert-close" aria-label={`${S.common.close} · ${vip.title}`} onClick={vip.dismiss}>×</button>
+        </div>
+        <div className="training-alert-details">{vip.detail}</div>
+        <button type="button" className="training-alert-action" onClick={() => { if (pinned) onCollapse(); vip.open() }}>{vip.action}</button>
+      </div>
+    </article>}
     {cards.map(card => <AlertCard key={card.alertKey} card={card} {...props} />)}
   </aside>, surface)
 }
 
-export function TrainingAlertToasts({ cards, batch, onCollapse, onView, onPlanNext, ...props }: Omit<StackProps, 'pinned'> & { batch: string[] }) {
+export function TrainingAlertToasts({ coachId, cards, batch, onCollapse, onView, onPlanNext, ...props }: Omit<StackProps, 'pinned'> & { coachId: string; batch: string[] }) {
+  const { reminder, collapse: collapseVip } = useVipReminder(coachId)
   const [pinned, setPinned] = useState(false)
-  const close = useCallback(() => { setPinned(false); onCollapse() }, [onCollapse])
+  const close = useCallback(() => { setPinned(false); collapseVip(); onCollapse() }, [collapseVip, onCollapse])
   const copy = S.workspace.trainingAlerts
-  const count = cards.length
+  const count = cards.length + (reminder ? 1 : 0)
+  const vip = pinned || reminder?.automatic ? reminder : null
   // Arrival order can differ from training dates. Keep older, already shown
   // cards below the active batch while the bell is open.
   const remaining = new Map(cards.map(card => [card.alertKey, card]))
@@ -169,7 +183,7 @@ export function TrainingAlertToasts({ cards, batch, onCollapse, onView, onPlanNe
       </svg>
       {count > 0 && <span className="training-alert-count" data-single={count < 10}>{count > 99 ? '99+' : count}</span>}
     </button>
-    {(pinned || listed.length > 0) && <AlertStack {...props} cards={listed} pinned={pinned} onCollapse={close}
+    {(pinned || vip || listed.length > 0) && <AlertStack {...props} vip={vip} cards={listed} pinned={pinned} onCollapse={close}
       onView={card => { if (pinned) close(); onView(card) }}
       onPlanNext={card => { if (pinned) close(); onPlanNext(card) }} />}
   </div>

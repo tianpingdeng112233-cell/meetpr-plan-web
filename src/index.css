@@ -3972,6 +3972,11 @@ textarea {
 }
 .training-alert-action:hover { background: var(--ink-press); }
 .training-alert-card .training-alert-action { border: 0; margin-top: 6px; padding: 2px 10px; }
+.training-alert-card[data-kind="vip"] { padding-left: 16px; }
+.training-alert-card[data-kind="vip"] strong { color: var(--bad); }
+.training-alert-card[data-kind="vip"] .training-alert-close { margin-left: auto; }
+.training-alert-card[data-kind="vip"] .training-alert-action { background: #b91c1c; }
+.training-alert-card[data-kind="vip"] .training-alert-action:hover { background: #991b1b; }
 .training-alert-banners { display: grid; flex: none; gap: 2px; }
 .training-alert-banner {
   display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-left: 3px solid var(--alert-stripe);

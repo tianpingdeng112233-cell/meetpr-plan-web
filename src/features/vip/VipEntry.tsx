@@ -1,4 +1,5 @@
-import { dateLabel, endedPeriod, tierName, type Entitlement } from '../../api/vip'
+import { endedPeriod, tierName, type Entitlement } from '../../api/vip'
+import { expiringPeriod } from './context'
 
 export function VipEntry({
   entitlement: e,
@@ -9,34 +10,26 @@ export function VipEntry({
   banner: boolean
   onOpen: (page: 'account' | 'pick') => void
 }) {
-  const grace = e.status === 'vip_grace'
-  if (banner !== (grace || e.status === 'expired')) return null
+  if (e.billingEnforced !== true || banner !== (e.status === 'expired')) return null
   if (banner) {
     const period = endedPeriod(e)
     const vip = period.label === 'VIP'
-    const heading = grace
-      ? 'VIP 已于 ' + dateLabel(period.day) + '到期'
-      : vip ? 'VIP 已到期' : period.label + '已结束'
-    // graceUntil is inclusive. Format the following calendar day without consulting the client clock.
-    const next =
-      grace && e.graceUntil
-        ? new Date(Date.parse(e.graceUntil.slice(0, 10) + 'T00:00:00Z') + 86400000).toISOString()
-        : null
+    const heading = vip ? 'VIP 已到期' : period.label + '已结束'
     return (
-      <div className={'vip-banner ' + (grace ? 'grace' : 'locked')}>
+      <div className="vip-banner locked">
         <span>
-          <strong>{heading}</strong> · {grace ? dateLabel(next) + '起暂停' : '已暂停'}
-          新建、发布计划和看视频
+          <strong>{heading}</strong> · 已暂停新建、发布计划和看视频
         </span>
         <button onClick={() => onOpen('pick')}>{vip ? '续费' : '开通 VIP'}</button>
       </div>
     )
   }
   const warn = e.status === 'vip' && e.daysLeft <= 7
+  const urgent = expiringPeriod(e)
   const md = (e.until ?? '').split('-').slice(1).map(Number).join('/')
   return (
     <button
-      className={'vip-pill' + (warn ? ' warn' : '')}
+      className={'vip-pill' + (urgent ? ' urgent' : warn ? ' warn' : '')}
       onClick={() => onOpen(e.status === 'vip' && !warn ? 'account' : 'pick')}
     >
       {warn ? (
@@ -45,6 +38,8 @@ export function VipEntry({
         </>
       ) : e.status === 'vip' ? (
         'VIP · ' + (e.tier && tierName[e.tier])
+      ) : e.daysLeft === 0 ? (
+        e.status === 'trial' ? '试用今天到期' : '免费期今天到期'
       ) : (
         (e.status === 'trial' ? '试用' : '免费') + ' · 剩 ' + e.daysLeft + ' 天'
       )}
