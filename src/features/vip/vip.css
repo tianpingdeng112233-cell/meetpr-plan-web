@@ -138,7 +138,9 @@
 .pm [role=alert] { color:#a62922; font-size:13px }
 .vip-pill { margin-left:auto; border:1px solid #e6e4e0; border-radius:999px; background:white; padding:3px 10px; font-size:12px; white-space:nowrap }
 .vip-pill::before { content:''; display:inline-block; width:6px; height:6px; border-radius:50%; background:#f5a623; margin-right:7px; vertical-align:middle }
-.vip-pill.warn,.vip-banner.grace { color:#894605; background:#fff6e6; border-color:#f4d49c }
+.vip-pill.warn { color:#894605; background:#fff6e6; border-color:#f4d49c }
+.vip-pill.urgent { color:#b42318; background:#fef4f3; border-color:#f6cfcb }
+.vip-pill.urgent::before,.vip-pill.urgent b { background:#b91c1c }
 .vip-pill b,.vip-banner button { background:#111827; color:white; border-radius:999px; padding:2px 10px; font-weight:600 }
 .vip-pill + .coach-account { margin-left:0 }
 .vip-banner { display:flex; flex:none; align-items:center; justify-content:space-between; padding:5px 16px; font-size:13px; border-bottom:1px solid }

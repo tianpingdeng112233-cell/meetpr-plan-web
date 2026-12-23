@@ -14,7 +14,7 @@ const trial: Entitlement = {
   boundStudents: 6,
   daysLeft: 16,
   until: '2026-12-19',
-  graceUntil: '2026-12-22',
+  graceUntil: null,
   trialImports: null,
   lastTier: null,
   lastDates: { trialUntil: '2026-12-19', vipUntil: null, legacyFreeUntil: null },
@@ -403,7 +403,6 @@ it('does not generate an order when upgrade credit needs support', async () => {
 it.each([
   ['trial', 'open', '2027-02-28', '从今天起一个月', 'VIP 已开通'],
   ['vip', 'renew', '2027-03-28', '在原有效期后顺延一个月', '已续费'],
-  ['vip_grace', 'renew', '2027-02-28', '从今天起一个月', '已续费'],
   ['expired', 'renew', '2027-02-28', '从今天起一个月', '已续费'],
 ] as const)(
   'uses the quoted period for %s and the settled period for success',
@@ -414,7 +413,7 @@ it.each([
     await render({
       ...trial,
       status: state,
-      tier: state === 'vip' || state === 'vip_grace' ? 'growth' : null,
+      tier: state === 'vip' ? 'growth' : null,
       studentLimit: state === 'vip' ? 25 : null,
       lastTier: state === 'trial' ? null : 'growth',
       lastDates: { vipUntil: state === 'trial' ? null : '2027-02-28', trialUntil: null, legacyFreeUntil: null },

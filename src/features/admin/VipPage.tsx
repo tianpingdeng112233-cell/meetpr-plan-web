@@ -34,7 +34,6 @@ interface AdminOrder extends PaymentRow {
 }
 const statusNames = {
   vip: 'VIP 有效',
-  vip_grace: 'VIP 宽限期',
   trial: '试用',
   legacy_free: '免费月',
   expired: '已到期',
