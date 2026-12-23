@@ -252,6 +252,12 @@ export function BlockHistory({ onChatAnnotationEditingChange, templates, templat
     </div>
   const dayEntries = activeEntry ? queueEntries.filter(entry => videoDate(entry) === videoDate(activeEntry)) : []
   const dayIndex = dayEntries.findIndex(entry => entry.video.id === activeVideo?.id)
+  const canSwitchClips = !!renderCommunication && !!activeEntry
+  // Match VideoQueue's date order while preserving its order within each day.
+  const playbackEntries = useMemo(() => canSwitchClips
+    ? [...queueEntries].sort((a, b) => videoDate(a).localeCompare(videoDate(b)))
+    : [], [canSwitchClips, queueEntries])
+  const playbackIndex = activeEntry ? playbackEntries.indexOf(activeEntry) : -1
   return <ReplyVideoLayoutProvider><aside ref={rail} data-block-history="" data-feedback-mode={feedback || chatVideoOpen ? "" : undefined} tabIndex={-1} className={`block-history${renderCommunication ? ' unified-rail' : ''}${(renderCommunication ? !communicationOpen : collapsed && !feedback) ? ' collapsed' : ''}`} onMouseDown={event => {
     const active = document.activeElement
     if (active instanceof HTMLElement && active.closest('.block-cell')) editorFocus.current = active
@@ -332,8 +338,8 @@ export function BlockHistory({ onChatAnnotationEditingChange, templates, templat
     {currentPlayer && (!collapsed || feedback || renderCommunication) && <VideoWorkbench readOnly={readOnly} studentId={studentId ?? ''} videos={videos} onRefreshVideos={onRefreshVideos ?? noRefresh}
       embedded={{ ...currentPlayer, onAnnotationEditingChange: editing => { annotationEditing.current = !!renderCommunication && editing }, unified: !!renderCommunication,
         onAnnotationPrepared: onAnnotationPrepared ? image => onAnnotationPrepared(currentPlayer.video.id, image) : undefined,
-        onPrevious: renderCommunication && dayIndex > 0 ? () => openEntry(dayEntries[dayIndex - 1]) : undefined,
-        onNext: renderCommunication && dayIndex >= 0 && dayIndex < dayEntries.length - 1 ? () => openEntry(dayEntries[dayIndex + 1]) : undefined,
+        onPrevious: playbackIndex > 0 ? () => openEntry(playbackEntries[playbackIndex - 1]) : undefined,
+        onNext: playbackIndex >= 0 && playbackIndex < playbackEntries.length - 1 ? () => openEntry(playbackEntries[playbackIndex + 1]) : undefined,
  playerOpen: feedback ? feedback.playerOpen : true, anchor: rail, onClose: closePlayer, onVideoViewed, sidebar: renderCommunication || feedback ? sidebar : null, studentName,
         replyTitle: activeEntry ? `${S.block.replyVideo} · ${entryPlace(activeEntry)} ${entryName(activeEntry)} ${S.video.setNumber((activeVideo?.set_index ?? 0) + 1)}` : undefined,
         onFeedbackSent: item => { onFeedbackSent?.(item); void onRefreshFeedback?.() },

@@ -735,7 +735,7 @@ describe('PlanWorkspace editor remount', () => {
     expect(host.querySelector('[data-feedback-mode]')).toBeNull()
   })
 
-  it('026 player positions include viewed clips and stop at same-day boundaries', async () => {
+  it('026 player positions include viewed clips and stop at the end of the queue', async () => {
     api.realEditor = true
     api.getPlan.mockResolvedValue(plan('positions'))
     api.getStudentVideos.mockResolvedValue([
@@ -753,6 +753,94 @@ describe('PlanWorkspace editor remount', () => {
     await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="下一条视频"]')!.click(); await settle() })
     expect(position()).toBe('3 / 3')
     expect(host.querySelector<HTMLButtonElement>('[aria-label="下一条视频"]')!.disabled).toBe(true)
+  })
+
+  describe('026 cross-day video navigation', () => {
+    const click = async (selector: string) => act(async () => {
+      host.querySelector<HTMLButtonElement>(selector)!.click()
+      await settle()
+    })
+    const press = async (key: 'ArrowRight' | 'ArrowLeft') => act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+      await settle()
+    })
+    const playing = () => host.querySelector('video')?.src
+    const openFirst = async (extra: StudentVideo[] = []) => {
+      api.realEditor = true
+      const loaded = plan('two training days')
+      const day = loaded.days[0]
+      const row = day.exercises[0]
+      loaded.days.push({
+        ...day, id: 'day-2', day_of_week: 3, sort_order: 1,
+        exercises: [{ ...row, id: 'row-2', plan_day_id: 'day-2',
+          sets: [{ ...row.sets[0], id: 'set-2', plan_exercise_id: 'row-2' }] }],
+      })
+      api.getPlan.mockResolvedValue(loaded)
+      api.getStudentVideos.mockResolvedValue([
+        { ...video('a1', '深蹲'), set_index: 0, logged_at: '2026-01-05T09:00:00Z' },
+        { ...video('a2', '深蹲'), set_index: 1, logged_at: '2026-01-05T08:00:00Z' },
+        { ...video('b1', '深蹲'), plan_exercise_id: 'row-2', set_index: 0, logged_at: '2026-01-07T09:00:00Z' },
+        { ...video('b2', '深蹲'), plan_exercise_id: 'row-2', set_index: 1, logged_at: '2026-01-07T08:00:00Z' },
+        ...extra,
+      ])
+      api.getUploadUrl.mockImplementation(async id => ({ url: `https://example.test/${id}`, expires_in: 60 }))
+      await act(async () => { root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle() })
+      await click('[data-block-day-id="day"] [data-video-marker]')
+      expect(playing()).toBe('https://example.test/a1')
+    }
+
+    it('keeps the player, date, list and plan highlight in sync across days with arrow keys', async () => {
+      await openFirst()
+      const date = () => host.querySelector('.video-date-pager b')?.textContent
+      const clips = () => [...host.querySelectorAll<HTMLElement>('.communication-video-list [data-feedback-video]')].map(el => el.dataset.feedbackVideo)
+      const position = () => host.querySelector('.history-player > header > small')?.textContent
+      const highlightedDay = () => host.querySelector('.video-highlight')?.closest('[data-block-day-id]')?.getAttribute('data-block-day-id')
+      await press('ArrowRight')
+      expect(playing()).toBe('https://example.test/a2')
+      await playback(host)
+      await press('ArrowRight')
+      expect(playing()).toBe('https://example.test/b1')
+      expect(date()).toContain('1月7日')
+      expect(clips()).toEqual(['b1', 'b2'])
+      expect(position()).toBe('1 / 2')
+      expect(highlightedDay()).toBe('day-2')
+      await press('ArrowLeft')
+      expect(playing()).toBe('https://example.test/a2')
+      expect(date()).toContain('1月5日')
+      expect(clips()).toEqual(['a1', 'a2'])
+      expect(position()).toBe('2 / 2')
+      expect(highlightedDay()).toBe('day')
+    })
+
+    it('crosses days with the player buttons and stops only at the queue ends', async () => {
+      await openFirst()
+      const previous = '[aria-label="上一条视频"]'
+      const next = '[aria-label="下一条视频"]'
+      expect(host.querySelector<HTMLButtonElement>(previous)!.disabled).toBe(true)
+      await click(next)
+      await click(next)
+      expect(playing()).toBe('https://example.test/b1')
+      await click(previous)
+      expect(playing()).toBe('https://example.test/a2')
+      await click(next)
+      await click(next)
+      expect(playing()).toBe('https://example.test/b2')
+      expect(host.querySelector<HTMLButtonElement>(next)!.disabled).toBe(true)
+      await press('ArrowRight')
+      expect(playing()).toBe('https://example.test/b2')
+    })
+
+    it('plays an out-of-plan video between training days in date order', async () => {
+      await openFirst([{ ...video('extra', '卧推'), plan_exercise_id: null, logged_at: '2026-01-06T08:00:00Z' }])
+      await press('ArrowRight')
+      await press('ArrowRight')
+      expect(playing()).toBe('https://example.test/extra')
+      expect(host.querySelector('.video-date-pager b')?.textContent).toContain('1月6日')
+      await press('ArrowRight')
+      expect(playing()).toBe('https://example.test/b1')
+      await press('ArrowLeft')
+      expect(playing()).toBe('https://example.test/extra')
+    })
   })
 
   it('013 always shows actuals, leaves unlogged prescriptions in their normal color, keeps student additions read-only and copies prescriptions', async () => {
