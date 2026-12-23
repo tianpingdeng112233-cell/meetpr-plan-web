@@ -1,10 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { useVip } from '../vip/context'
+import { localDate } from '../workspace/serviceTerm'
 import { LockIcon } from '../plan-editor/components/VideoMarker'
 import type { FeedbackEntry } from '../plan-editor/feedbackModel'
 import { fmt, S, resolveLocale } from '../../i18n/strings'
 
-export const videoDate = (entry: FeedbackEntry) => (entry.video.logged_at ?? entry.video.created_at).slice(0, 10)
+const TRAINING_DAY_CUTOFF_HOUR = 4
+
+export function videoDate({ video }: FeedbackEntry) {
+  const value = video.logged_at ?? video.created_at
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value
+  const date = fmt.parseDate(value)
+  if (date.getHours() < TRAINING_DAY_CUTOFF_HOUR) date.setDate(date.getDate() - 1)
+  return localDate(date)
+}
+
 export const videoName = (entry: FeedbackEntry) => fmt.exerciseName({ name: entry.video.exercise_name || entry.video.filename || S.video.trainingVideo, name_en: entry.video.name_en })
 export const videoReference = (entry: FeedbackEntry) => `${entry.inPlan ? `W${String(entry.week).padStart(2, '0')} · D${entry.day} · ` : ''}${videoName(entry)} · ${S.video.setNumber((entry.video.set_index ?? 0) + 1)}`
 
