@@ -1,12 +1,33 @@
 import { installLocalStorageMock } from '../../test/localStorageMock'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { VipProvider } from '../vip/VipWorkspace'
-import { VideoQueue } from './VideoQueue'
+import { VideoQueue, videoDate } from './VideoQueue'
 import type { FeedbackEntry } from '../plan-editor/feedbackModel'
 
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+describe('videoDate in Shanghai', () => {
+  beforeAll(() => {
+    vi.stubEnv('TZ', 'Asia/Shanghai')
+    return () => vi.unstubAllEnvs()
+  })
+
+  it.each([
+    ['06:57', '2026-12-21T22:57:00Z', '2026-12-22'],
+    ['03:59', '2026-12-21T19:59:00Z', '2026-12-21'],
+    ['04:00', '2026-12-21T20:00:00Z', '2026-12-22'],
+    ['created_at fallback', null, '2026-12-22'],
+    ['date only', '2026-12-21', '2026-12-21'],
+  ])('returns the training day for %s', (_, logged_at, expected) => {
+    expect(videoDate({ inPlan: false, video: {
+      id: 'v1', filename: '', set_log_id: null, plan_exercise_id: null, content_type: 'video/mp4', size_bytes: 1,
+      logged_at, created_at: '2026-12-21T22:57:00Z',
+    } })).toBe(expected)
+  })
+})
+
 it.each([true, false])('shows locks only when billing is enabled (%s), expands on hover, and pages by date', async billingEnforced => {
   installLocalStorageMock()
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ billingEnforced, status: 'trial' })))

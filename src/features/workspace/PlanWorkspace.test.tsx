@@ -7,7 +7,7 @@ import { setLocale } from '../../i18n/strings'
 import { blockKey, openBlockDay } from '../plan-editor/blockGridTestUtils'
 import { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { AuthUser, ChatConversation, ChatMessage, CoachBindRequest, ExerciseResponse, PlanResponse, PlanWithChildren, StudentVideo } from '../../api/types'
 import { ApiException } from '../../api/client'
 import type { Week } from '../plan-editor/types'
@@ -756,6 +756,11 @@ describe('PlanWorkspace editor remount', () => {
   })
 
   describe('026 cross-day video navigation', () => {
+    beforeAll(() => {
+      vi.stubEnv('TZ', 'Asia/Shanghai')
+      return () => vi.unstubAllEnvs()
+    })
+
     const click = async (selector: string) => act(async () => {
       host.querySelector<HTMLButtonElement>(selector)!.click()
       await settle()
@@ -765,7 +770,17 @@ describe('PlanWorkspace editor remount', () => {
       await settle()
     })
     const playing = () => host.querySelector('video')?.src
-    const openFirst = async (extra: StudentVideo[] = []) => {
+    const date = () => host.querySelector('.video-date-pager b')?.textContent
+    const clips = () => [...host.querySelectorAll<HTMLElement>('.communication-video-list [data-feedback-video]')].map(el => el.dataset.feedbackVideo)
+    const position = () => host.querySelector('.history-player > header > small')?.textContent
+    const highlightedDay = () => host.querySelector('.video-highlight')?.closest('[data-block-day-id]')?.getAttribute('data-block-day-id')
+    const videos = [
+      { ...video('a1', '深蹲'), set_index: 0, logged_at: '2026-01-05T09:00:00Z' },
+      { ...video('a2', '深蹲'), set_index: 1, logged_at: '2026-01-05T08:00:00Z' },
+      { ...video('b1', '深蹲'), plan_exercise_id: 'row-2', set_index: 0, logged_at: '2026-01-07T09:00:00Z' },
+      { ...video('b2', '深蹲'), plan_exercise_id: 'row-2', set_index: 1, logged_at: '2026-01-07T08:00:00Z' },
+    ]
+    const openFirst = async (entries: StudentVideo[] = videos) => {
       api.realEditor = true
       const loaded = plan('two training days')
       const day = loaded.days[0]
@@ -776,13 +791,7 @@ describe('PlanWorkspace editor remount', () => {
           sets: [{ ...row.sets[0], id: 'set-2', plan_exercise_id: 'row-2' }] }],
       })
       api.getPlan.mockResolvedValue(loaded)
-      api.getStudentVideos.mockResolvedValue([
-        { ...video('a1', '深蹲'), set_index: 0, logged_at: '2026-01-05T09:00:00Z' },
-        { ...video('a2', '深蹲'), set_index: 1, logged_at: '2026-01-05T08:00:00Z' },
-        { ...video('b1', '深蹲'), plan_exercise_id: 'row-2', set_index: 0, logged_at: '2026-01-07T09:00:00Z' },
-        { ...video('b2', '深蹲'), plan_exercise_id: 'row-2', set_index: 1, logged_at: '2026-01-07T08:00:00Z' },
-        ...extra,
-      ])
+      api.getStudentVideos.mockResolvedValue(entries)
       api.getUploadUrl.mockImplementation(async id => ({ url: `https://example.test/${id}`, expires_in: 60 }))
       await act(async () => { root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle() })
       await click('[data-block-day-id="day"] [data-video-marker]')
@@ -791,10 +800,6 @@ describe('PlanWorkspace editor remount', () => {
 
     it('keeps the player, date, list and plan highlight in sync across days with arrow keys', async () => {
       await openFirst()
-      const date = () => host.querySelector('.video-date-pager b')?.textContent
-      const clips = () => [...host.querySelectorAll<HTMLElement>('.communication-video-list [data-feedback-video]')].map(el => el.dataset.feedbackVideo)
-      const position = () => host.querySelector('.history-player > header > small')?.textContent
-      const highlightedDay = () => host.querySelector('.video-highlight')?.closest('[data-block-day-id]')?.getAttribute('data-block-day-id')
       await press('ArrowRight')
       expect(playing()).toBe('https://example.test/a2')
       await playback(host)
@@ -810,6 +815,22 @@ describe('PlanWorkspace editor remount', () => {
       expect(clips()).toEqual(['a1', 'a2'])
       expect(position()).toBe('2 / 2')
       expect(highlightedDay()).toBe('day')
+    })
+
+    it('switches to the next training day at 06:57 in Shanghai even on the same UTC date', async () => {
+      await openFirst([
+        { ...videos[0], logged_at: '2026-12-21T10:44:00Z' },
+        { ...videos[1], logged_at: '2026-12-21T10:52:00Z' },
+        { ...videos[2], logged_at: '2026-12-21T22:57:00Z' },
+      ])
+      await press('ArrowRight')
+      expect(playing()).toBe('https://example.test/a2')
+      await press('ArrowRight')
+      expect(playing()).toBe('https://example.test/b1')
+      expect(date()).toContain('12月22日')
+      expect(clips()).toEqual(['b1'])
+      expect(position()).toBe('1 / 1')
+      expect(highlightedDay()).toBe('day-2')
     })
 
     it('crosses days with the player buttons and stops only at the queue ends', async () => {
@@ -831,11 +852,12 @@ describe('PlanWorkspace editor remount', () => {
     })
 
     it('plays an out-of-plan video between training days in date order', async () => {
-      await openFirst([{ ...video('extra', '卧推'), plan_exercise_id: null, logged_at: '2026-01-06T08:00:00Z' }])
+      await openFirst([...videos, { ...video('extra', '卧推'), plan_exercise_id: null, logged_at: '2026-01-06T19:59:00Z' }])
       await press('ArrowRight')
       await press('ArrowRight')
       expect(playing()).toBe('https://example.test/extra')
-      expect(host.querySelector('.video-date-pager b')?.textContent).toContain('1月6日')
+      expect(date()).toContain('1月6日')
+      expect(host.querySelector('.history-player > header > b')?.textContent).toContain('01/06')
       await press('ArrowRight')
       expect(playing()).toBe('https://example.test/b1')
       await press('ArrowLeft')
