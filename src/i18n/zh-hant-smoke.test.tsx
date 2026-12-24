@@ -173,7 +173,7 @@ it('renders application, password recovery and setup pages in Traditional Chines
   setLocale('zh-Hant')
   const { CoachApplicationPage } = await import('../features/onboarding/OnboardingPages')
   const { SetCoachPasswordPage } = await import('../features/onboarding/SetCoachPasswordPage')
-  const { invitationMessage } = await import('../features/onboarding/CoachWelcomePage')
+  const { invitationMessage } = await import('../features/onboarding/invitation')
   const host = document.createElement('div'), root = createRoot(host)
   try {
     await act(async () => root.render(<CoachApplicationPage />))

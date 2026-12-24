@@ -52,7 +52,7 @@ import { CoachShell, type CoachView } from './CoachShell'
 import { OverviewWall } from './OverviewWall'
 import { REQUEST_POLL_INTERVAL_MS } from './RequestsPage'
 import { CatalogPage } from '../catalog/CatalogPage'
-import { navigateCoachView, normalizeCoachView, legacyStudentFromLocation } from './coachViewNavigation'
+import { navigateCoachView, normalizeCoachView, legacyCoachLocation, workspacePageSession } from './coachViewNavigation'
 import { TrackingDashboard } from './TrackingDashboard'
 import { clearDraftMirror } from '../plan-editor/draftMirror'
 import { listConversations } from '../../api/chat'
@@ -232,7 +232,14 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   useEffect(() => { setEditorFeedback(current => current?.studentId === studentId ? current : null) }, [studentId])
 
   const [showTour, setShowTour] = useState(tourPending === true)
-  const [view, setView] = useState<CoachView>(tourPending ? 'board' : 'editor')
+  const [selectedView, setView] = useState<CoachView>()
+  const view = selectedView ?? (tourPending ? 'board' : 'editor')
+  const [legacy] = useState(legacyCoachLocation)
+  const pageSession = useMemo(() => workspacePageSession(me.id), [me.id])
+  const signOut = () => {
+    pageSession.clear()
+    return onLogout()
+  }
   const templateSessionKey = `meetpr.template-editor.${me.id}`
   const [resumeTemplate] = useState<{studentId:string; templateId:string} | null>(() => {
     try {
@@ -313,6 +320,11 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const [error, setError] = useState<WorkspaceError | null>(null)
   const [booting, setBooting] = useState(true)
   const shellVisible = !booting && !error && view !== 'template'
+  const hasActiveStudents = activeStudents.length > 0
+  const showEditorPreview = !hasActiveStudents && !(studentId && (openedEndedId === studentId || legacy?.studentId === studentId))
+  useEffect(() => {
+    if (shellVisible) pageSession.save(view, showEditorPreview ? null : studentId)
+  }, [shellVisible, pageSession, view, showEditorPreview, studentId])
   const delivery = useTrainingAlertDelivery(me.id, cards, shellVisible ? alertStates : undefined)
   const [bootAttempt, setBootAttempt] = useState(0)
   const [studentSwitching, setStudentSwitching] = useState(false)
@@ -489,6 +501,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       const rows = await getBindRequests()
       if (!bindRequestVersions.current.isLatest(BIND_REQUESTS_KEY, version)) return
       setBindRequests(rows)
+      return rows
     } catch (caught) {
       if (isSessionExpired(caught)) setSessionDead(true)
     }
@@ -883,32 +896,43 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     let alive = true;
     (async () => {
       try {
-        const [ex, usage, st] = await Promise.all([
+        const [ex, usage, st, requests] = await Promise.all([
           listExercises(),
           getExerciseUsageStats().catch(() => []),
           refreshCoachStudents({ include_ended: true }),
           refreshBindRequests(),
         ])
+        if (!alive) return
         exerciseUsage.current = new Map(usage.map((stat) => [stat.exercise_id, stat.plan_count]))
         const cat: Catalog = new Map(ex.map((e) => [e.id, { name: displayExerciseName(e.name), nameEn: e.name_en, custom: e.created_by_coach_id != null }]))
         setExerciseList(ex); setCatalog(cat); setIndex(new ExerciseIndex(ex, {}, exerciseUsage.current)); setStudents(st)
+        const active = st.filter(student => student.bond_status !== 'ended')
+        const page = tourPending ? null : legacy ?? pageSession.read(active)
+        const defaultView = active.length || requests?.length ? 'board' : 'editor'
+        let landingView: CoachView = tourPending ? 'board' : page?.view ?? defaultView
         if (st.length > 0) {
-          const initialStudentId = st.find(student => student.id === (legacyStudentFromLocation() ?? resumeTemplate?.studentId))?.id ?? st.find(student => student.bond_status !== 'ended')?.id ?? st[0].id
-          await loadStudent(initialStudentId, cat, ex)
-          if (!alive) return
-          if (resumeTemplate?.studentId === initialStudentId && !legacyStudentFromLocation()) {
+          let preferredId = page?.studentId
+          if (!tourPending && !legacy && resumeTemplate && st.some(s => s.id === resumeTemplate.studentId)) {
             try {
               const template = await planTemplates.get(resumeTemplate.templateId)
               if (!alive) return
-              setTemplateSession({template,isNew:false}); setView('template')
+              setTemplateSession({ template, isNew: false })
+              preferredId = resumeTemplate.studentId
+              landingView = 'template'
             } catch (e) {
+              if (!alive) return
               if (!(e instanceof ApiException && e.status === 404)) throw e
               try {sessionStorage.removeItem(templateSessionKey)} catch { /* Storage is optional. */ }
             }
           }
+          const initialStudentId = st.find(student => student.id === preferredId)?.id ?? active[0]?.id ?? st[0].id
+          await loadStudent(initialStudentId, cat, ex)
+          if (!alive) return
           void refreshInbox()
-          void loadRosterBackground(st.filter(student => student.bond_status !== 'ended'), initialStudentId)
+          void loadRosterBackground(active, initialStudentId)
         }
+        // A payment can already have requested overview while these reads were in flight.
+        setView(current => current ?? landingView)
         setLastSyncedAt(new Date())
       } catch (e) {
         if (alive) {
@@ -927,8 +951,8 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bootAttempt])
 
-  useVisiblePolling(refreshBindRequests, REQUEST_POLL_INTERVAL_MS, {
-    enabled: !sessionDead,
+  useVisiblePolling(async () => { await refreshBindRequests() }, REQUEST_POLL_INTERVAL_MS, {
+    enabled: !sessionDead && !booting,
     immediate: false,
   })
 
@@ -1381,15 +1405,13 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
           <button type="button" onClick={() => { void retryWorkspace() }} disabled={errorRetrying} style={{ ...btn, background: 'var(--ink)', color: 'var(--white)' }}>
             {errorRetrying ? S.common.loadingEllipsis : S.common.retry}
           </button>
-          <button type="button" onClick={onLogout} style={btn}>{S.workspace.plan.signInAgain}</button>
+          <button type="button" onClick={signOut} style={btn}>{S.workspace.plan.signInAgain}</button>
         </div>
       </Centered>
     )
   }
   if (booting) return <Centered>{dialog}<span style={{ color: 'var(--fg-tertiary)' }}>{S.common.loadingEllipsis}</span></Centered>
 
-  const hasActiveStudents = activeStudents.length > 0
-  const showEditorPreview = !hasActiveStudents && !(studentId && (openedEndedId === studentId || legacyStudentFromLocation() === studentId))
   const sampleWeeks = showEditorPreview && view === 'editor' ? buildSampleWeeks() : []
   const selectedStudent = students.find(student => student.id === studentId)
   const studentEnded = selectedStudent?.bond_status === 'ended'
@@ -1587,7 +1609,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       unreadCount={unreadCount}
       videoCount={videoCount}
       lastSyncedAt={lastSyncedAt}
-      onLogout={onLogout}
+      onLogout={signOut}
       onConfirmLeave={confirmWorkspaceLeave}
       commandStudents={students.map((student) => ({ id: student.id, label: student.alias ?? student.display_name, student }))}
       commandExercises={exerciseList.map((exercise) => ({
