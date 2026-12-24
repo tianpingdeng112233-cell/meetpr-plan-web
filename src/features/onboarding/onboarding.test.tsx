@@ -145,9 +145,9 @@ it('shows the current permanent invite and copies the full invitation with the c
     if (url.endsWith('/coach/invite-codes')) return new Response(JSON.stringify({ invite_codes: [{ id: 'invite', code: 'ABCD234567', type: 'personal_permanent', revoked_at: null }] }))
     return new Response(JSON.stringify({ valid: true, coach_display_name: '测试教练' }))
   }))
-  const { CoachWelcomePage } = await import('./CoachWelcomePage')
-  await act(async () => root.render(<CoachWelcomePage />))
-  expect(host.textContent).toContain('coach@example.test')
+  const { OverviewInvite } = await import('../workspace/OverviewInvite')
+  await act(async () => root.render(<OverviewInvite />))
+  expect(host.querySelector('a')?.href).toBe(location.origin + '/i/ABCD234567')
   const button = [...host.querySelectorAll('button')].find(b => b.textContent === '复制邀请消息')!
   await act(async () => button.click())
   expect(copy).toHaveBeenCalledWith(expect.stringContaining('1. 点这个链接安装 App：'))

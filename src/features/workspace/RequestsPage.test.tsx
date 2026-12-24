@@ -6,7 +6,7 @@ import { RequestsPanel } from './RequestsPage'
 import type { CoachBindRequest } from '../../api/types'
 import { setLocale } from '../../i18n/strings'
 import { OverviewInvite } from './OverviewInvite'
-import { invitationMessage } from '../onboarding/CoachWelcomePage'
+import { invitationMessage } from '../onboarding/invitation'
 const boundary = vi.hoisted(() => ({ request: vi.fn(), getInviteCodes: vi.fn(), getPublicInvite: vi.fn() }))
 vi.mock('../../api/client', async original => ({ ...await original<typeof import('../../api/client')>(), request: boundary.request }))
 vi.mock('../../api/invite', async original => ({ ...await original<typeof import('../../api/invite')>(), getInviteCodes: boundary.getInviteCodes }))

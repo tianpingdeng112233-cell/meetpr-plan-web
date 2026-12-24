@@ -2,6 +2,7 @@ import * as uploads from '../../api/uploads'
 import { readFileSync } from 'node:fs'
 import { acknowledge, answerPrompt, promptDialog, promptText } from '../../test/prompt'
 import * as planImports from '../../api/planImports'
+import { planTemplates } from '../../api/planTemplates'
 import * as importDialog from '../plan-editor/import/ImportPlanDialog'
 import { setLocale } from '../../i18n/strings'
 import { blockKey, openBlockDay } from '../plan-editor/blockGridTestUtils'
@@ -202,6 +203,7 @@ vi.mock('../catalog/CatalogPage', () => ({
 }))
 
 import { VipProvider } from '../vip/VipWorkspace'
+import { VipContext } from '../vip/context'
 import { PlanWorkspace } from './PlanWorkspace'
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -950,6 +952,9 @@ describe('PlanWorkspace editor remount', () => {
   })
 
   beforeEach(() => {
+    sessionStorage.clear()
+    // The existing editor scenarios open the workbench explicitly.
+    history.replaceState(null, '', '/coach?view=editor')
     vi.spyOn(planImports, 'getImportStatus').mockResolvedValue({ enabled: false, daily_limit: 3, remaining_today: 0 })
     api.getPendingRevision.mockResolvedValue(null)
     api.putPendingRevision.mockImplementation(async (id, mirror) => ({ plan_id: id, version: 1, content_hash: mirror.contentHash, saved_at: new Date().toISOString() }))
@@ -1033,10 +1038,250 @@ describe('PlanWorkspace editor remount', () => {
   afterEach(() => {
     act(() => root.unmount())
     host.remove()
+    history.replaceState(null, '', '/')
     vi.useRealTimers()
     setLocale(undefined)
     vi.clearAllMocks()
     vi.restoreAllMocks()
+  })
+
+  describe('064 workspace landing', () => {
+    beforeEach(() => {
+      history.replaceState(null, '', '/coach')
+      api.getStudentPlans.mockResolvedValue([])
+    })
+    const first = { id: 'student', display_name: '甲', status: 'active', evaluation: null }
+    const second = { ...first, id: 'second', display_name: '乙' }
+    const currentView = () => host.querySelector('.coach-nav-item[aria-current=page]')?.firstElementChild?.textContent
+    const currentStudent = () => host.querySelector('[data-testid="current-student"]')?.textContent
+    const onLogout = vi.fn()
+    const mount = async (tourPending = false, coach = me) => {
+      await act(async () => root.render(<PlanWorkspace me={coach} tourPending={tourPending} onLogout={onLogout} />))
+    }
+    const navigate = async (label: string) => {
+      await act(async () => clickNav(host, label))
+      expect(currentView()).toBe(label)
+    }
+    const refresh = async (coach = me) => {
+      act(() => root.unmount())
+      root = createRoot(host)
+      await mount(false, coach)
+    }
+    const selectSecond = async () => {
+      api.refreshCoachStudents.mockResolvedValue([first, second])
+      await mount()
+      await navigate('计划工作台')
+      expect(currentStudent()).toBe(first.id)
+      await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="switch-second"]')!.click())
+      expect(currentStudent()).toBe(second.id)
+    }
+
+    it('waits for the roster and opens overview without mounting the editor', async () => {
+      let resolve!: (rows: typeof first[]) => void
+      api.refreshCoachStudents.mockReturnValueOnce(new Promise(done => { resolve = done }))
+      await mount()
+      expect(host.textContent).toBe('加载中…')
+      expect(host.querySelector('.coach-shell')).toBeNull()
+      await act(async () => resolve([first]))
+      expect(currentView()).toBe('总览')
+      expect(api.captureEditorProps).not.toHaveBeenCalled()
+    })
+
+    it('opens overview for a pending request without students', async () => {
+      api.refreshCoachStudents.mockResolvedValue([])
+      api.getBindRequests.mockResolvedValue([bindRequest])
+      await mount()
+      expect(currentView()).toBe('总览')
+      expect(host.querySelector('.request-list')?.textContent).toContain('新学员')
+    })
+
+    it.each(['empty', 'ended only'])('keeps the sample plan without active students or requests (%s)', async roster => {
+      api.refreshCoachStudents.mockResolvedValue(roster === 'empty' ? [] : [{ ...first, bond_status: 'ended' }])
+      await mount()
+      expect(currentView()).toBe('计划工作台')
+      expect(host.querySelector('.workspace-preview [inert]')).not.toBeNull()
+      expect(api.captureEditorProps.mock.lastCall?.[0]).toMatchObject({ readOnly: true, samplePreview: true })
+    })
+
+    it('starts the first tour on overview before showing any sample plan', async () => {
+      api.refreshCoachStudents.mockResolvedValue([])
+      await mount(true)
+      expect(currentView()).toBe('总览')
+      expect(host.querySelector('[aria-label="首次引导"] h3')?.textContent).toBe('总览')
+      expect(api.captureEditorProps).not.toHaveBeenCalled()
+    })
+
+    it.each(['总览', '动作库', '追踪'])('restores %s on refresh', async label => {
+      // A coach without students normally enters the sample, so even overview must be restored.
+      if (label === '总览') api.refreshCoachStudents.mockResolvedValue([])
+      await mount()
+      await navigate(label)
+      await refresh()
+      expect(currentView()).toBe(label)
+    })
+
+    it('restores the second student in the editor on refresh', async () => {
+      await selectSecond()
+      await refresh()
+      expect(currentView()).toBe('计划工作台')
+      expect(currentStudent()).toBe(second.id)
+    })
+
+    it.each(['ended', 'missing'])('falls back to overview when the selected student is %s', async status => {
+      await selectSecond()
+      api.refreshCoachStudents.mockResolvedValue(status === 'ended' ? [first, { ...second, bond_status: 'ended' }] : [first])
+      await refresh()
+      expect(currentView()).toBe('总览')
+      await navigate('计划工作台')
+      expect(currentStudent()).toBe(first.id)
+    })
+
+    it('forgets the restored editor on logout and opens overview at the next login', async () => {
+      await selectSecond()
+      await refresh()
+      expect(currentStudent()).toBe(second.id)
+      await act(async () => host.querySelector<HTMLButtonElement>('.coach-avatar')!.click())
+      await act(async () => clickButton(host, '退出'))
+      expect(onLogout).toHaveBeenCalledOnce()
+      await refresh()
+      expect(currentView()).toBe('总览')
+    })
+
+    it('keeps page history separate for each coach in the same tab', async () => {
+      await mount()
+      await navigate('动作库')
+      await refresh({ ...me, id: 'another' })
+      expect(currentView()).toBe('总览')
+      await refresh()
+      expect(currentView()).toBe('动作库')
+    })
+
+    it('starts a fresh login on overview even if a previous session ended elsewhere', async () => {
+      localStorage.setItem('mpw.sessionId', 'old')
+      await mount()
+      await navigate('动作库')
+      localStorage.setItem('mpw.sessionId', 'new')
+      await refresh()
+      expect(currentView()).toBe('总览')
+    })
+
+    it('opens the copied catalog address on overview in a new tab', async () => {
+      await mount()
+      await navigate('动作库')
+      expect(location.pathname + location.search + location.hash).toBe('/coach')
+      await refresh()
+      expect(currentView()).toBe('动作库')
+      sessionStorage.clear()
+      await refresh()
+      expect(currentView()).toBe('总览')
+    })
+
+    it('allows navigation, refresh and logout when tab storage throws', async () => {
+      const blocked = () => { throw new DOMException('Storage blocked', 'SecurityError') }
+      vi.stubGlobal('sessionStorage', { getItem: blocked, setItem: blocked, removeItem: blocked })
+      onTestFinished(() => { vi.unstubAllGlobals() })
+      await mount()
+      expect(currentView()).toBe('总览')
+      await navigate('动作库')
+      await refresh()
+      expect(currentView()).toBe('总览')
+      await act(async () => host.querySelector<HTMLButtonElement>('.coach-avatar')!.click())
+      await act(async () => clickButton(host, '退出'))
+      expect(onLogout).toHaveBeenCalledOnce()
+    })
+
+    it('drops stale page data if a later storage write fails', async () => {
+      await mount()
+      await navigate('动作库')
+      const write = vi.spyOn(Object.getPrototypeOf(sessionStorage), 'setItem').mockImplementation(() => {
+        throw new DOMException('No space', 'QuotaExceededError')
+      })
+      await navigate('追踪')
+      write.mockRestore()
+      await refresh()
+      expect(currentView()).toBe('总览')
+    })
+
+    it.each(['empty', 'ended only'])('restores a sample opened with pending requests (%s)', async roster => {
+      api.refreshCoachStudents.mockResolvedValue(roster === 'empty' ? [] : [{ ...first, bond_status: 'ended' }])
+      api.getBindRequests.mockResolvedValue([bindRequest])
+      await mount()
+      expect(currentView()).toBe('总览')
+      await navigate('计划工作台')
+      await refresh()
+      expect(currentView()).toBe('计划工作台')
+      expect(host.querySelector('.workspace-preview [inert]')).not.toBeNull()
+    })
+
+    const rememberTemplate = (studentId: string) => {
+      sessionStorage.setItem('meetpr.template-editor.coach', JSON.stringify({ studentId, templateId: 't' }))
+    }
+
+    it('resumes a template before the remembered workspace page', async () => {
+      await selectSecond()
+      rememberTemplate(first.id)
+      vi.spyOn(planTemplates, 'get').mockResolvedValue({
+        id: 't', name: '模板 A', weeks_count: 1, created_at: '', updated_at: '', content: { weeks: [{ days: [] }] },
+      })
+      await refresh()
+      expect(host.querySelector<HTMLInputElement>('.template-page input')?.value).toBe('模板 A')
+      expect(host.querySelector('.template-page header button')?.textContent).toContain('甲')
+    })
+
+    it('keeps the selected student when the template student has disappeared', async () => {
+      await selectSecond()
+      rememberTemplate('gone')
+      await refresh()
+      expect(currentStudent()).toBe(second.id)
+    })
+
+    it('keeps the selected student when a stale template returns 404', async () => {
+      await selectSecond()
+      rememberTemplate(first.id)
+      vi.spyOn(planTemplates, 'get').mockRejectedValue(new ApiException(404, 'NOT_FOUND'))
+      await refresh()
+      expect(currentStudent()).toBe(second.id)
+      expect(sessionStorage.getItem('meetpr.template-editor.coach')).toBeNull()
+    })
+
+    it('keeps the post-payment overview ahead of a saved page while the roster loads', async () => {
+      await mount()
+      await navigate('动作库')
+      act(() => root.unmount())
+      root = createRoot(host)
+      let resolve!: (rows: typeof first[]) => void
+      api.refreshCoachStudents.mockReturnValueOnce(new Promise(done => { resolve = done }))
+      const renderVip = (overviewVersion: number) => root.render(
+        <VipContext.Provider value={{ state: null, enforced: false, open: vi.fn(), refresh: vi.fn(), paidVersion: 1, overviewVersion }}>
+          <PlanWorkspace me={me} onLogout={onLogout} />
+        </VipContext.Provider>,
+      )
+      await act(async () => renderVip(0))
+      await act(async () => renderVip(1))
+      await act(async () => resolve([first]))
+      expect(currentView()).toBe('总览')
+    })
+
+    it('ignores the template student when opening an explicit editor link', async () => {
+      api.refreshCoachStudents.mockResolvedValue([first, second])
+      rememberTemplate(second.id)
+      history.replaceState(null, '', '/coach?view=editor')
+      await mount()
+      expect(currentStudent()).toBe(first.id)
+    })
+
+    it.each([
+      ['?view=requests', '总览'],
+      ['?view=editor', '计划工作台'],
+      ['#view=tracking', '追踪'],
+      ['?student=student', '计划工作台'],
+    ])('honors %s over the saved view', async (link, expected) => {
+      await mount()
+      await navigate('动作库')
+      history.replaceState(null, '', '/coach' + link)
+      await refresh()
+      expect(currentView()).toBe(expected)
+    })
   })
 
   it('030 loads only the previous block after current content, without writes or blocking editing', async () => {
