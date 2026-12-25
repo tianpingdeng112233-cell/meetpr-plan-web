@@ -7,9 +7,9 @@ import { w, wallDate, weekday } from '../../i18n/strings-wall'
 import { cycleTag, daysBetween, priority, trainingDays, weeklySummary, weekCells } from './overviewWallModel'
 import { ServiceTermDateInput } from './ServiceTermDateInput'
 import { shorthand } from '../plan-editor/prescriptionShorthand'
-import { mapExercise } from '../plan-editor/mapping'
+import { mapExercise, shiftISODate } from '../plan-editor/mapping'
 import { groupActualsByExercise, RPE_TOLERANCE } from '../plan-editor/actuals'
-import { getServiceTerm } from './serviceTerm'
+import { getServiceTerm, localDate } from './serviceTerm'
 export type StudentPatch = Pick<CoachStudent, 'id'> & Partial<CoachStudent>
 export interface CardProps {
   student: CoachStudent
@@ -31,8 +31,10 @@ export interface CardProps {
   exerciseName: (id: string) => string
 }
 function DayDetail({
+  plan,
   day,
   date,
+  today,
   studentId,
   number,
   state,
@@ -40,8 +42,10 @@ function DayDetail({
   open,
   close,
 }: {
+  plan: PlanWithChildren
   day: PlanDayResponse
   date: string
+  today: string
   studentId: string
   number: number
   state: ReturnType<typeof weekCells>[number]['state']
@@ -51,10 +55,15 @@ function DayDetail({
 }) {
   const [logs, setLogs] = useState<StudentSetLog[] | null>()
   const [attempt, retry] = useState(0)
+  // Sets can be logged early or finished later. Pad the start by a day and keep the end exclusive.
+  const dates = [plan.start_date, date]
+  if (plan.published_at) dates.push(localDate(new Date(plan.published_at)))
+  const from = shiftISODate(dates.sort()[0], -1)
+  const to = shiftISODate(date > today ? date : today, 1)
   useEffect(() => {
     let alive = true
     setLogs(undefined)
-    void getStudentSetLogs(studentId, date, date).then(
+    void getStudentSetLogs(studentId, from, to).then(
       (rows) => {
         if (alive) setLogs(rows)
       },
@@ -65,7 +74,7 @@ function DayDetail({
     return () => {
       alive = false
     }
-  }, [studentId, date, attempt])
+  }, [studentId, from, to, attempt])
   const actuals = groupActualsByExercise(logs ?? [])
   return (
     <>
@@ -495,11 +504,13 @@ export function WallCard({
           </section>
         </div>
       )}
-      {layer === 'day' && cell?.day && (
+      {layer === 'day' && plan && cell?.day && (
         <div className="nc" style={pos}>
           <DayDetail
             key={cell.day.id}
+            plan={plan}
             date={cell.date}
+            today={today}
             day={cell.day}
             state={cell.state}
             studentId={student.id}
