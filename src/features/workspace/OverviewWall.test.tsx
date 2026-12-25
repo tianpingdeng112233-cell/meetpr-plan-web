@@ -172,6 +172,7 @@ it('opens a shifted day, retries its logs and marks effort at the threshold', as
   const plan = {
     id: 'p',
     name: 'Block',
+    published_at: new Date('2026-12-04T00:30:00').toISOString(),
     start_date: '2026-12-07',
     end_date: date,
     plan_weeks: 1,
@@ -226,7 +227,7 @@ it('opens a shifted day, retries its logs and marks effort at the threshold', as
   await click(host.querySelector('.more'))
   await click(host.querySelector('.name'))
   await click(host.querySelector('.day.done'))
-  expect(get).toHaveBeenCalledWith('A', date, date)
+  expect(get).toHaveBeenCalledWith('A', '2026-12-03', '2026-12-12')
   await click(btn('重试'))
   const pop = host.querySelector('.nc')!
   expect(pop.textContent).toContain('第 1 周第 1 练')
@@ -235,6 +236,65 @@ it('opens a shifted day, retries its logs and marks effort at the threshold', as
   expect(pop.querySelector('.l2 span')?.getAttribute('style')).toContain('var(--bad)')
   await click(btn(w('open'), pop))
   expect(open).toHaveBeenCalledWith('A', 'day')
+})
+
+const squatDay = (day_of_week: number, completed_at: string, id: string) => ({
+  id: `day-${day_of_week}`, week_number: 1, day_of_week, completed_at,
+  exercises: [{
+    id, exercise_id: 'squat', is_main_lift: true,
+    sets: [1, 2, 3].map(set_number => ({
+      set_number, intensity_mode: 'rpe', target_value: '8', target_reps: 3, set_type: 'normal',
+    })),
+  }],
+})
+const squatLog = (plan_exercise_id: string, logged_date: string, set_index: number, rpe: string) => ({
+  plan_exercise_id, logged_date, set_index, rpe, exercise_id: 'squat', completed: true,
+  logged_at: logged_date + 'T12:00:00Z',
+} as StudentSetLog)
+
+async function openWednesday(plan: PlanWithChildren, today: string, logs: StudentSetLog[]) {
+  vi.spyOn(coach, 'getStudentSetLogs').mockImplementation(async (_, from, to) =>
+    logs.filter(row => row.logged_date >= from && row.logged_date < to),
+  )
+  await act(async () => root.render(
+    <WallCard student={makeStudent('A')} today={today} plan={plan} status={priority([plan], null, today)}
+      accepted={false} onChanged={vi.fn()} beforeUnbind={guard} open={vi.fn()} newPlan={vi.fn()} exerciseName={id => id} />,
+  ))
+  await click(host.querySelector('.name'))
+  await click(host.querySelectorAll('.week-symbols .day')[2])
+  return [...host.querySelectorAll('.nc .l2')].map(row => row.textContent?.replace(/\s+/g, ' '))
+}
+
+it('shows Wednesday’s sets already completed on Tuesday when opening the future day', async () => {
+  const tuesday = '2026-12-08'
+  const plan = {
+    name: 'Block', start_date: '2026-12-10', end_date: '2026-12-16', plan_weeks: 1, status: 'published',
+    published_at: null,
+    days: [{ ...squatDay(1, tuesday, 'wed-squat'), shifted_to_date: '2026-12-09' }],
+  } as PlanWithChildren
+  const actuals = await openWednesday(plan, tuesday, [
+    squatLog('wed-squat', tuesday, 0, '6'),
+    squatLog('wed-squat', tuesday, 1, '7'),
+    squatLog('wed-squat', tuesday, 2, '7'),
+  ])
+  expect(actuals).toEqual(['✓ 3/3 组 · RPE 6–7'])
+  expect(coach.getStudentSetLogs).toHaveBeenCalledWith('A', tuesday, '2026-12-10')
+})
+
+it('shows Wednesday’s three sets including the one finished on Saturday, without Saturday’s own squat', async () => {
+  const wednesday = '2026-12-09', saturday = '2026-12-12'
+  const plan = {
+    name: 'Block', start_date: '2026-12-07', end_date: '2026-12-13', plan_weeks: 1, status: 'published',
+    days: [squatDay(3, wednesday, 'wed-squat'), squatDay(6, saturday, 'sat-squat')],
+  } as PlanWithChildren
+  const actuals = await openWednesday(plan, saturday, [
+    squatLog('wed-squat', wednesday, 0, '7'),
+    squatLog('wed-squat', wednesday, 1, '7'),
+    squatLog('wed-squat', saturday, 2, '8'),
+    squatLog('sat-squat', saturday, 0, '10'),
+  ])
+  expect(actuals).toEqual(['✓ 3/3 组 · RPE 7–8'])
+  expect(coach.getStudentSetLogs).toHaveBeenCalledWith('A', '2026-12-06', '2026-12-13')
 })
 
 import * as alerts from '../../api/overviewAlerts'
