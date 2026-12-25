@@ -385,6 +385,18 @@ const openHistory = async (level: 'exercise' | 'filtered') => {
 }
 const rowText = (entry: Element, cls: string) => [...entry.querySelectorAll(`.${cls}`)].map(el => el.textContent)
 
+it('137 shows actual bodyweight loads in history without filling an unlogged set', async () => {
+  stubStats({ recent_sessions: [], recent_bricks: [{
+    date: '2026-11-25', plan_exercise_id: 'pullup', prescribed: { sets: 4, reps: 5 },
+    planned_sets: [planned(1, { intensity_mode: 'rpe', target_value: '10', coach_note: '自重' }),
+      ...[2, 3, 4].map(n => planned(n, { load_mode: 'bodyweight' }))],
+    sets: [logged(0, '0'), logged(1, '', 5, { weight_kg: null }), logged(2, '10.00')],
+  }] })
+  const rail = await openHistory('exercise')
+  expect(rowText(rail, 'history-actual')).toEqual(['自重@7', '自重@7', '自重+10@7', ''])
+  expect(rail.querySelector('.history-actual.off')).toBeNull()
+})
+
 it('042 shows "no exercise yet" instead of the student profile before any exercise is selected', async () => {
   await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentId="student" studentName="学员" planName="Block" planStartDate="2026-10-19" />))
   const rail = host.querySelector<HTMLElement>('[data-block-history]')!

@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest'
+import { setLocale } from '../../i18n/locale'
 import type { ActualSet } from './actuals'
-import { actualShorthand } from './actualShorthand'
-const set = (index: number, reps: number, weight: string, rpe: string | null): ActualSet => ({ set_index: index, reps, weight_kg: weight, rpe, coach_rpe: '9', completed: true, failed: false, assumed: false })
+import { actualShorthand, actualShorthandParts } from './actualShorthand'
+const set = (index: number, reps: number, weight: string | null, rpe: string | null): ActualSet => ({ set_index: index, reps, weight_kg: weight, rpe, coach_rpe: '9', completed: true, failed: false, assumed: false })
 it('025 keeps recorded values visible when all sets match the prescription', () => {
   const prescribed = {
     mode: 'kg' as const, reps: '5',
@@ -20,7 +21,65 @@ it('uses recorded sets including extra and failed sets, slash values and missing
   expect(actualShorthand(null, [])).toBe('—')
 })
 it('shows the recorded load when the athlete adds weight to a bodyweight prescription', () => {
-  expect(actualShorthand({ mode: 'bodyweight' }, [set(0, 8, '15', '7')])).toBe('1×8 @7 · 15')
+  expect(actualShorthand({ mode: 'bodyweight' }, [set(0, 8, '15', '7')])).toBe('1×8 @7 · 自重+15')
+})
+
+it.each([
+  { loads: [null, '', '0.00'], expected: '自重' },
+  { loads: ['10', '10.0', '10'], expected: '自重+10' },
+  { loads: [null, '10', '10.00'], expected: '自重+10' },
+  { loads: ['5', '10'], expected: '自重+5/10' },
+  { loads: ['5', '10', '10'], expected: '自重+5/10/10' },
+  { loads: ['', '5', '10'], expected: '自重+0/5/10' },
+])('137 summarizes recorded bodyweight sets in set order as $expected', ({ loads, expected }) => {
+  const sets = loads.map((load, i) => set(i, 8, load, '7')).reverse()
+  expect(actualShorthand({ mode: 'bodyweight' }, sets)).toBe(`${loads.length}×8 @7 · ${expected}`)
+})
+
+it('137 omits the weight entirely without actual sets', () => {
+  expect(actualShorthandParts({ mode: 'bodyweight' }, [])).toEqual({ setsAndEffort: '—', weight: null })
+})
+
+it('137 keeps mixed prescriptions per set, including the legacy bodyweight projection', () => {
+  const target = { target_reps: 8, target_reps_max: null, set_type: 'working', rest_seconds: null, coach_note: null } as const
+  const opaqueSets = [
+    { ...target, set_number: 1, load_mode: 'bodyweight' },
+    { ...target, set_number: 2, load_mode: 'fixed_weight', target_weight: '15' },
+    { ...target, set_number: 3, intensity_mode: 'rpe', target_value: '10', coach_note: '自重' },
+  ] as const
+  const sets = [set(0, 8, null, '7'), set(1, 8, '15', '8'), set(2, 8, '5', '8')]
+  expect(actualShorthand({ mode: 'bodyweight', opaqueSets: [...opaqueSets] }, sets)).toBe('3×8 @7/8/8 · 自重/15/自重+5')
+})
+
+it('137 uses the final segment for extra sets just as the expanded table does', () => {
+  const boxes = [{ val: '', empty: true }]
+  const sets = [set(0, 5, '30', null), set(1, 5, '0', null), set(2, 5, '10', null)]
+  expect(actualShorthand({ mode: 'kg', boxes, backoffs: [{ mode: 'bodyweight', boxes, reps: '5' }] }, sets))
+    .toBe('3×5 · 30/自重/自重+10')
+})
+
+it('137 leaves non-bodyweight targets and warmups in their original numeric format', () => {
+  const target = { target_reps: 5, target_reps_max: null, set_type: 'working', rest_seconds: null, coach_note: null } as const
+  const opaqueSets = [
+    { ...target, set_number: 1, set_type: 'warmup', load_mode: 'bodyweight' },
+    { ...target, set_number: 2, load_mode: 'fixed_weight' },
+    { ...target, set_number: 3, load_mode: 'free_weight' },
+    { ...target, set_number: 4, load_mode: 'weight_range' },
+    { ...target, set_number: 5, load_mode: 'pct' },
+    { ...target, set_number: 6, top_set_drop_kg: '5' },
+  ] as const
+  const sets = ['5', '30', null, '25', '24', '19'].map((load, i) => set(i, 5, load, null))
+  expect(actualShorthand({ mode: 'kg', opaqueSets: [...opaqueSets] }, sets)).toBe('6×5 · 5/30/—/25/24/19')
+})
+
+it.each([['zh-Hant', '自重'], ['en', 'BW']] as const)('137 localizes bodyweight in %s', (locale, label) => {
+  setLocale(locale)
+  try {
+    expect(actualShorthand({ mode: 'bodyweight' }, [set(0, 8, null, null)])).toBe(`1×8 · ${label}`)
+    expect(actualShorthand({ mode: 'bodyweight' }, [set(0, 8, '2.50', null)])).toBe(`1×8 · ${label}+2.5`)
+  } finally {
+    setLocale('zh')
+  }
 })
 
 it('013 repair 1 omits wholly absent RPE and weight segments but preserves partial gaps', () => {

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import type { ExerciseStatsOverview, LiftFamily } from '../../../api/types'
 import { fmt, S } from '../../../i18n/strings'
 import type { ActualSet } from '../actuals'
+import { actualBodyweight } from '../actualShorthand'
 import type { ExerciseIndex } from '../exerciseIndex'
 import { liftChoice, referenceChoices, resolveReference, type Candidate, type RowLocations } from '../references'
 import type { ExerciseRow, SetReference } from '../types'
@@ -231,10 +232,11 @@ function PickTarget({choice, index, current, hover, choose}: {
     <div ref={numbers} className="pick-numbers" data-candidate={index}>
       {Array.from({length:last-first+1}, (_,i) => {
         const n = first + i
-        const weight = logs?.find(set => set.set_index === n-1)?.weight_kg
+        const set = logs?.find(set => set.set_index === n-1)
+        const load = set && actualBodyweight(row, set)
         return <button key={n} type="button" tabIndex={-1} aria-pressed={current === n} data-number={n}
           aria-label={nameOf(row)+' '+S.editor.referenceNumber(n)} onMouseEnter={() => hover(n)}
-          onClick={e => { e.stopPropagation(); choose(n) }}>{weight == null ? n : Number(weight)}</button>
+          onClick={e => { e.stopPropagation(); choose(n) }}>{load ?? (set?.weight_kg == null ? n : Number(set.weight_kg))}</button>
       })}
     </div>
   </>, host)

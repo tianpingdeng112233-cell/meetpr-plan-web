@@ -93,6 +93,14 @@ const DayProgressBadge = memo(function DayProgressBadge({ progress }: { progress
   return <span className={`day-progress ${progress.kind}`}>{text}</span>
 })
 
+function wrapActualLoad(weight: string) {
+  if (!weight.includes(S.editor.cardBodyweight)) return weight
+  return weight.split('/').map((load, i, parts) => <Fragment key={i}>
+    <span style={{ whiteSpace: 'nowrap' }}>{load}{i < parts.length - 1 && '/'}</span>
+    {i < parts.length - 1 && <wbr />}
+  </Fragment>)
+}
+
 function FilledShorthand({ row, sets }: { row: ExerciseRow; sets: ActualSet[] }) {
   const values = sets.map(set => {
     if (set.filled_by) return filledSetPrescription(row, set)
@@ -189,7 +197,7 @@ function BrickContent({ locations, row, weekNumber, day, actuals, readOnly, drag
   const labelAndSummary = useMemo(() => <>
     <span>{(missingTop || missingTarget) && <b className="missing-top" title={missingTop ? S.editor.missingTopSet : undefined}>!</b>}{name}</span><div className="block-brick-summary">
       <code>{actual && recorded ? recorded.filled ? <FilledShorthand row={row} sets={actuals} />
-        : <>{recorded.parts.setsAndEffort}{recorded.parts.weight != null && <> · <span className={recorded.weightOff ? 'actual-weight-off' : undefined}>{recorded.parts.weight}</span></>}</>
+        : <>{recorded.parts.setsAndEffort}{recorded.parts.weight != null && <> · <span className={recorded.weightOff ? 'actual-weight-off' : undefined}>{wrapActualLoad(recorded.parts.weight)}</span></>}</>
         : summary}</code>
       <span className="block-brick-status">{row.hasLogs && <span>✓</span>}
         {video && <VideoBadge first={video} total={videoCount} pending={pending} onOpen={onOpenVideo} />}

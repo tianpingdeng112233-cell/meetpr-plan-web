@@ -1,5 +1,6 @@
 import type { ExerciseHistoryBrick, ExerciseHistorySession, ExerciseHistorySet, ExerciseStatsDetail, PlanSetResponse } from '../../api/types'
 import { S } from '../../i18n/strings'
+import { actualBodyweight } from './actualShorthand'
 import { actualWeightTone, filledSetPrescription, splitActualSets, type ActualSet } from './actuals'
 import { mapExercise } from './mapping'
 import type { ExerciseRow } from './types'
@@ -64,13 +65,11 @@ function actualCells(set: ExerciseHistorySet | null, row: ExerciseRow | null, ta
     const { load, effort } = filledSetPrescription(row, actualSet(set))
     return { weight: load, reps: null, effort: effort === '—' ? null : effort, state: 'filled' as const, off: false }
   }
-  const weight = num(set.weight_kg)
-  const weightText = row?.mode === 'bodyweight' && (weight ?? 0) === 0 ? S.common.bodyweight : weight == null ? '—' : String(weight)
   const repsOff = !!target && !extra && !repsWithin(target, set.reps)
   const showReps = !target || extra || set.reps !== target.target_reps
   const weightOff = !!row && !extra && actualWeightTone(row, set.set_index, actualSet(set)) === 'off'
   return {
-    weight: weightText,
+    weight: actualBodyweight(row, set) ?? String(num(set.weight_kg) ?? '—'),
     reps: showReps ? String(set.reps) : null,
     effort: set.failed ? S.common.failure : set.actual_rir != null ? `RIR ${set.actual_rir}` : set.rpe != null && num(set.rpe) != null ? `@${num(set.rpe)}` : null,
     state: set.failed ? 'failed' as const : !set.completed ? 'missed' as const : 'done' as const,

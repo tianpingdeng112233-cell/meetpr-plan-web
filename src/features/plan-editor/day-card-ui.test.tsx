@@ -398,6 +398,20 @@ it('058 retains a template review flag until a back-off with stripped RIR is fil
   expect(update.mock.calls[1][1].content.weeks[0].days[0].exercises[0].needs_review).toBe(false)
 })
 
+it('137 labels recorded bodyweight loads on previous-day reference buttons and keeps missing set numbers', async () => {
+  const weeks = blockWeeks([[0], [0]], 2)
+  const edited = weeks[1].days[0].rows[1]
+  Object.assign(weeks[0].days[0].rows[1], { exerciseId: edited.exerciseId, hasLogs: true, serverRowId: 'logged',
+    mode: 'bodyweight', boxes: [0, 1, 2].map(() => ({ val: '', empty: true })) })
+  api.logs.mockResolvedValue([null, '10.00'].map((weight_kg, set_index) => ({
+    plan_exercise_id: 'logged', set_index, weight_kg, completed: true, reps: 3,
+  })))
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={2} planStartDate="2026-10-19" studentId="test" studentName="A" planName="Block"/>))
+  const card = openBlockDay(host, 2)
+  change(card.querySelectorAll<HTMLSelectElement>('[data-c=int] select')[1], 'top_set')
+  expect([...host.querySelectorAll('.pick-previous button')].map(button => button.textContent)).toEqual(['自重', '自重+10', '3'])
+})
+
 it('060 disables empty choices, highlights the nearest row, navigates and returns focus after picking', async () => {
   const weeks = blockWeeks([[0],[0]],3)
   const [a,b,c] = weeks[1].days[0].rows
