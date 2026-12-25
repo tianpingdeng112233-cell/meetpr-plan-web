@@ -1,3 +1,4 @@
+import { isTempo, isTempoDraft } from './tempo'
 import { copyTargets, newRowKey } from './references'
 import type { ClipboardDay, EditorClipboard } from './clipboardStore'
 import { absoluteDayIndex, orderRowsForDisplay, type GridSelectionItem, type RowDisplayTier } from './selectionModel'
@@ -58,7 +59,9 @@ function clipboardRecords(text: string): string[][] {
 }
 
 export function serializeRowsForClipboard(rows: ExerciseRow[], batch = rows): string {
-  const lines: string[] = [STABLE_ZH.clipboard.header]
+  // Keep the four optional segment/reference columns at their original offsets.
+  const hasTempo = batch.some(row => row.tempo || row.tempoRaw || row.tempoDraft)
+  const lines = [STABLE_ZH.clipboard.header + (hasTempo ? '\tsegment\tpct_lift\tref_row\tref_set\ttempo' : '')]
   for (const source of rows) for (const [index, row] of prescriptionRows(source).entries()) {
     const intensity = displayedRowIntensity(row)
     const mixedModes = row.mixedEfforts?.map(e => e?.mode === 'pct' ? e.pctAnchor ?? 'one_rm' : e?.mode ?? '')
@@ -96,6 +99,12 @@ export function serializeRowsForClipboard(rows: ExerciseRow[], batch = rows): st
         link ? String(batch.findIndex(r => r.rowKey === link.rowKey) + 1) : row.reference === null ? '0' : '',
         link ? String(link.setNumber) : '']
       : index ? ['backoff'] : []
+    if (hasTempo) {
+      while (extra.length < 4) extra.push('')
+      const { tempoRaw, tempoDraft, tempo } = row
+      const value = tempoRaw && tempoDraft ? { tempoRaw, tempoDraft } : tempoRaw ?? tempo ?? tempoDraft
+      extra.push(index ? '' : JSON.stringify(value) ?? '')
+    }
     lines.push([row.name, String(row.boxes.length), row.reps, mode, intensityValue, weightMode, weights, index ? '' : row.note, pctAnchor, ...extra].map(clipboardCell).join('\t'))
   }
   return lines.join('\n')
@@ -110,6 +119,21 @@ export function formatTranslatedDaysPasteStatus(pasted: number, skipped: number)
   return skipped > 0
     ? `${S.editor.pastedDays(pasted)},${S.editor.skippedDays(skipped)}`
     : S.editor.pastedDays(pasted)
+}
+
+function clipboardTempo(cell?: string): Pick<ExerciseRow,'tempo' | 'tempoRaw' | 'tempoDraft'> {
+  if (!cell) return {}
+  try {
+    const value: unknown = JSON.parse(cell)
+    if (isTempo(value)) return { tempo:value }
+    if (isTempoDraft(value)) return { tempoDraft:value }
+    if (typeof value === 'string') return { tempoRaw:value }
+    if (value && typeof value === 'object' && 'tempoRaw' in value && typeof value.tempoRaw === 'string'
+      && 'tempoDraft' in value && isTempoDraft(value.tempoDraft)) {
+      return { tempoRaw: value.tempoRaw, tempoDraft: value.tempoDraft }
+    }
+  } catch { /* Keep unrecognized text for review. */ }
+  return { tempoRaw:cell }
 }
 
 export function parseClipboardRows(text: string, exerciseIndex?: ExerciseResolver | null): ExerciseRow[] | null {
@@ -202,6 +226,7 @@ export function parseClipboardRows(text: string, exerciseIndex?: ExerciseResolve
     const refIndex = Number(cells[11])
     const number = Number(cells[12])
     const parsed: ExerciseRow = {
+      ...(modern && headerCells[13] === 'tempo' ? clipboardTempo(rawCells[13]) : {}),
       rowKey: keyAt(rows.length + 1),
       ...(modern && pctAnchor && pctAnchor !== 'top_set' && (lift === 'bench' || lift === 'squat' || lift === 'deadlift' || lift === 'pick')
         ? {pctLift: lift === 'pick' ? null : lift} : {}),
@@ -253,6 +278,8 @@ function cloneRow(row: ExerciseRow, prefix: string, index: number): ExerciseRow 
   const source = materializeIntensityRow(row)
   return {
     ...source,
+    tempoDraft: source.tempoDraft?.slice(),
+    tempo: source.tempo?.map(step => ({ ...step })),
     backoffs: source.backoffs?.map(part => structuredClone(part)),
     id: `${prefix}-${index}-${Date.now()}-${++cloneSerial}`,
     serverRowId: null,

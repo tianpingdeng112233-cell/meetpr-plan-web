@@ -1,3 +1,4 @@
+import { requiresEditorUpdate } from './saveFailure'
 import { usePromptDialog } from '../../components/PromptDialog'
 import { registerReloadBlocker } from '../../reloadSafety'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -113,7 +114,7 @@ export function TemplateEditor({ template, isNew, catalog, index, student, onDon
         conflict.current = e instanceof ApiException && e.status === 409 && e.code === 'template_conflict'
         if (alive.current) {
           setState('failed')
-          setMessage(e instanceof ApiException && e.code === 'PLAN_TARGETS_REQUIRE_UPDATE' ? S.editor.targetsUpdate
+          setMessage(e instanceof ApiException && requiresEditorUpdate(e.code) ? S.editor.targetsUpdate
             : e instanceof Error ? e.message : S.block.templateFailed)
         }
         return false

@@ -1,3 +1,4 @@
+import { editorHits } from '../tempo'
 import type { ExerciseIndex, ExerciseHit } from '../exerciseIndex'
 import { fmt, resolveLocale, S } from '../../../i18n/strings'
 
@@ -18,7 +19,7 @@ interface Props {
 export function ExercisePopover({ visible, x, y, index, query, activeIndex, onActiveIndexChange, onPick, onCreateCustom }: Props) {
   // ExerciseIndex.bump mutates session usage in place. Re-run the tiny catalog
   // scan on render so reopening the same query reflects the new ordering too.
-  const hits = index ? index.search(query) : []
+  const hits = editorHits(index,query)
   if (!visible || !query.trim()) return null
 
   return (

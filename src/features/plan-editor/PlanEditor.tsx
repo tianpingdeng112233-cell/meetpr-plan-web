@@ -1,3 +1,6 @@
+import { editorHits, splitTempoName, tempoKind, tempoMovement } from './tempo'
+import { TempoContext, useTempoEditor } from './components/TempoField'
+import { requiresEditorUpdate } from './saveFailure'
 import { rowSetCount } from './weeklySummary'
 import { usePromptDialog } from '../../components/PromptDialog'
 import { useCoachToast } from '../workspace/useCoachToast'
@@ -13,7 +16,7 @@ import { CycleHeading, CycleComparison } from './components/CycleHeading'
 import type { CommunicationContext } from '../chat/EditorChat'
 import type { PreparedAnnotation } from '../chat/CommunicationComposer'
 import type { ChatExerciseRefV1 } from '../../api/types'
-import { clearEditedDoubts, activeImportDoubts, countImportDoubts, withoutImportDoubts } from './import/doubts'
+import { clearEditedDoubts, activeImportDoubts, countImportDoubts } from './import/doubts'
 import { useCallback, useEffect, useMemo, useRef, useState, useImperativeHandle, useLayoutEffect, type Ref } from 'react'
 import type { ColKey, ColWidths, Week, DayCol, ExerciseRow } from './types'
 import { ReferenceGrid } from './components/ReferenceGrid'
@@ -80,6 +83,7 @@ import { dayMoveDisabledReason, moveDayInWeek } from './dayMove'
 import { useEditorEvent } from './useEditorEvent'
 import { WeekCapacity } from './components/WeekCapacitySummary'
 import {
+  needsReviewMirror, restoreLegacyTempo, restoreReviewMetadata, treeContentHash,
   clearDraftMirror, clearDraftMirrorIfHash, createDraftMirrorWriter, draftContentHash, editorMirrorContent as mirrorContent,
   loadDraftMirror, parseDraftMirror, saveDraftMirror, type DraftMirror, type DraftMirrorContent,
 } from './draftMirror'
@@ -135,7 +139,7 @@ const DAY_MOVE_THRESHOLD = 5
 export const UPDATE_RETRY_DELAY = 1500
 
 interface Switcher { id: string; label: string; tag?: string; status?: PlanStatus; startDate?: string }
-interface RecoveryMirror { mirror: DraftMirror; source: 'local' | 'remote' }
+interface RecoveryMirror { mirror: DraftMirror & { storedHash?: string }; source: 'local' | 'remote' }
 
 export interface PlanDayIntent {
   token: number
@@ -292,7 +296,7 @@ function savedClock(iso: string): string {
 
 export interface IssueRow {
   rowId: string
-  kind: 'unbound' | 'noSets' | 'importDoubt' | 'missingTopSet' | 'target'
+  kind: 'tempo' | 'unbound' | 'noSets' | 'importDoubt' | 'missingTopSet' | 'target'
 }
 
 interface DetailedIssueRow extends IssueRow {
@@ -325,6 +329,7 @@ function exerciseIssues(wk: Week): DetailedIssueRow[] {
       else {
         const inputIssue = getBoundRowInputIssue(r)
         if (inputIssue) issues.push({ rowId: r.id, kind: 'noSets', inputIssue })
+        else if (r.tempoRaw) issues.push({ rowId: r.id, kind: 'tempo' })
         else if (missingTopSet(d, r)) issues.push({ rowId: r.id, kind: 'missingTopSet' })
         else if (activeImportDoubts(r.importDoubts).length) issues.push({ rowId: r.id, kind: 'importDoubt' })
       }
@@ -451,6 +456,7 @@ function rowTabStops(row: Element, origin?: HTMLElement) {
   return (parts.length ? parts : [row]).flatMap(part => ['name', 'sets', 'reps', 'int', 'weight'].flatMap(field =>
     [...part.querySelectorAll<HTMLElement>(`[data-c="${field}"] :is(input, select, button)`)]
       .filter(control => control === origin || control.matches('[data-target-control]:enabled')
+        || (field === 'name' && origin?.matches('[data-c="name"] input') && control.matches('input:enabled'))
         || (field !== 'name' && control instanceof HTMLInputElement && !control.disabled))))
 }
 
@@ -512,7 +518,7 @@ export function PlanEditor(props: PlanEditorProps) {
   // would redo both on every render; the values must still exist during the first render.
   const [mountedMirrorState] = useState(() => ({
     serverHash: draftContentHash(initialServerMirrorContent),
-    local: readOnly ? null : loadDraftMirror(mirrorPlanId),
+    local: readOnly ? null : restoreLegacyTempo(loadDraftMirror(mirrorPlanId), initialServerMirrorContent.weeks),
   }))
   const serverMirrorHash = useRef(mountedMirrorState.serverHash)
   const mountedMirror = useRef<DraftMirror | null>(mountedMirrorState.local)
@@ -591,24 +597,23 @@ export function PlanEditor(props: PlanEditorProps) {
   useEffect(() => {
     const local = mountedMirror.current
     if (!waitsForRemoteRecovery || !mirrorPlanId) {
-      if (local && local.contentHash === serverMirrorHash.current && !countImportDoubts(local.content.weeks)) clearDraftMirror(mirrorPlanId)
+      if (local && local.contentHash === serverMirrorHash.current && !needsReviewMirror(local.content.weeks)) clearDraftMirror(mirrorPlanId)
       return
     }
     let cancelled = false
     void getPendingRevision(mirrorPlanId)
       .then((response) => {
         if (cancelled) return
-        let remote = response ? pendingResponseMirror(mirrorPlanId, response) : null
+        let remote = response ? restoreLegacyTempo(pendingResponseMirror(mirrorPlanId, response), initialServerMirrorContent.weeks) : null
         // Metadata-only snapshots survive tree saves and publication timestamps. Restore only
         // review flags onto the current tree; never roll back server identity, logs or dates.
         const metadata = [remote, local].filter((m): m is DraftMirror => !!m)
           .sort((a,b) => Date.parse(b.savedAt) - Date.parse(a.savedAt))[0]
-        if (metadata && countImportDoubts(metadata.content.weeks) > 0
-          && draftContentHash({ ...metadata.content, weeks: withoutImportDoubts(metadata.content.weeks) }) === draftContentHash({ ...initialServerMirrorContent, weeks: withoutImportDoubts(initialServerMirrorContent.weeks) })) {
-          setWeeks(prev => prev.map(week => {
-            const source = metadata.content.weeks.find(w => w.num === week.num)!
-            return { ...week, importDoubts: source.importDoubts, days: week.days.map(day => ({ ...day, rows: day.rows.map((row, index) => ({ ...row, importDoubts: source.days.find(d => d.dow === day.dow)?.rows[index]?.importDoubts })) })) }
-          }))
+        if (metadata && needsReviewMirror(metadata.content.weeks)
+          && treeContentHash(metadata.content) === treeContentHash(initialServerMirrorContent)
+          && latestWeeks.current === prevWeeksRef.current && !mutation.current) {
+          skipNextAutosave.current = true
+          setWeeks(prev => restoreReviewMetadata(prev,metadata.content.weeks))
           serverMirrorHash.current = metadata.contentHash
           setRecoveryMirror(null); setRecoveryReady(true)
           return
@@ -868,8 +873,9 @@ export function PlanEditor(props: PlanEditorProps) {
   const dayProgress = useMemo(() => logsReady
     ? blockDayProgress(prescribedWeeks, actualsForRow, studentAddedByDay, !!props.pastPlan) : undefined,
   [logsReady, prescribedWeeks, actualsForRow, studentAddedByDay, props.pastPlan])
-  const viewedDay = editingDay && displayWeeks.find(week => week.num === editingDay.wnum)
-    ?.days.find(day => day.dow === editingDay.dow)?.serverDayId
+  const activeDay = editingDay && displayWeeks.find(week => week.num === editingDay.wnum)
+    ?.days.find(day => day.dow === editingDay.dow)
+  const viewedDay = activeDay?.serverDayId
   useProgressShown(props.studentId, props.currentPlanId, viewedDay, viewedDay ? dayProgress?.get(viewedDay) : undefined,
     props.dayIntent?.incompleteAlert && props.dayIntent.planDayId === viewedDay ? props.dayIntent.token : undefined)
   const e1rmForRow = useCallback((row: ExerciseRow): number | null => {
@@ -1112,7 +1118,7 @@ export function PlanEditor(props: PlanEditorProps) {
     }
   }, [alert, ask, latestShift, notify, props.currentPlanId, props.planStatus, readOnly, refreshShiftPlan, undoNeedsRefresh])
 
-  const setWeeksWithHistory = useCallback((update: WeeksUpdate, deleted: TrackedDayDeletion[] = []) => {
+  const setWeeksWithHistory = useCallback((update: WeeksUpdate, deleted: TrackedDayDeletion[] = [], tempoSource?: string) => {
     if (readOnly) return
     if (measured.current) observation.pending.current = true
     mutation.current++
@@ -1120,7 +1126,7 @@ export function PlanEditor(props: PlanEditorProps) {
     setWeeks((prev) => {
       const updated = typeof update === 'function' ? update(prev) : update
       if (updated === prev) return prev
-      const next = withRowKeys(props.templateMode ? updated : clearEditedDoubts(prev, updated))
+      const next = withRowKeys(props.templateMode ? updated : clearEditedDoubts(prev, updated, tempoSource))
       historyRef.current = [...historyRef.current.slice(-49), prev]
       historyStartRef.current = [...historyStartRef.current.slice(-49), startSnapshot]
       historyDeletedDaysRef.current = [...historyDeletedDaysRef.current.slice(-49), deletedDaysRef.current]
@@ -1135,13 +1141,23 @@ export function PlanEditor(props: PlanEditorProps) {
     })
   }, [readOnly, props.templateMode])
 
-  const markMirrorCovered = useCallback((content: DraftMirrorContent) => {
+  const needsTempoHistory = !readOnly && !props.samplePreview && !!activeDay?.rows.some(row =>
+    !row.hasLogs && tempoKind(tempoMovement(row, props.exerciseIndex)))
+  const editTempo = useCallback((update: WeeksUpdate, source: string) => {
+    setWeeksWithHistory(update, [], source)
+  }, [setWeeksWithHistory])
+  const tempoEditor = useTempoEditor(weeks, props.exerciseIndex, editTempo, needsTempoHistory, setWeeks)
+
+  const markMirrorCovered = useCallback((content: DraftMirrorContent, savedWeeks = latestWeeks.current) => {
     const hash = draftContentHash(content)
     serverMirrorHash.current = hash
     mirrorWriter.current.dropPendingIfHash(hash)
-    if (countImportDoubts(content.weeks)) {
-      saveDraftMirror(mirrorPlanId, content)
-      remoteWriter.current?.schedule(content)
+    if (needsReviewMirror(content.weeks)) {
+      // The response advances the baseline, but only the latest edit belongs in recovery.
+      const current = latestWeeks.current === savedWeeks ? content
+        : mirrorContent(latestWeeks.current, currentPlanStart.current, latestWeeks.current.length || props.weeksCount)
+      saveDraftMirror(mirrorPlanId, current)
+      remoteWriter.current?.schedule(current)
       remoteHasDirtyContent.current = true
       if (published) setPublishedDirty(draftContentHash(mirrorContent(latestWeeks.current, currentPlanStart.current)) !== hash)
       return
@@ -1176,6 +1192,8 @@ export function PlanEditor(props: PlanEditorProps) {
     if (mirrorPlanId && hash !== serverMirrorHash.current) {
       saveDayDeletionIntent(mirrorPlanId, hash, deletedDaysRef.current)
     }
+    // Undo must cancel a queued edit even when the baseline itself needs a mirror.
+    if (hash === serverMirrorHash.current) mirrorWriter.current.cancel()
     if (!recoveryReady) {
       // Do not overwrite/delete an unread remote candidate. Fresh edits still
       // reach the fast local mirror while the GET is in flight.
@@ -1188,7 +1206,7 @@ export function PlanEditor(props: PlanEditorProps) {
     if (hash === serverMirrorHash.current) {
       if (published) setPublishedDirty(false)
       if (!mirrorPlanId) return
-      if (countImportDoubts(content.weeks)) {
+      if (needsReviewMirror(content.weeks)) {
         saveDraftMirror(mirrorPlanId, content)
         remoteWriter.current?.schedule(content)
         return
@@ -1197,7 +1215,6 @@ export function PlanEditor(props: PlanEditorProps) {
       // left to protect, so drop ANY pending write and wipe the stored mirror
       // outright — a hash-conditional clean would leave the undone draft to
       // resurrect on reload. An open banner still owns its stored candidate.
-      mirrorWriter.current.cancel()
       if (!recoveryMirror) {
         clearDraftMirror(mirrorPlanId)
         clearDayDeletionIntent(mirrorPlanId)
@@ -1233,7 +1250,7 @@ export function PlanEditor(props: PlanEditorProps) {
     if (!recoveryMirror || readOnly) return
     measured.current?.recover()
     const { content } = recoveryMirror.mirror
-    const restoredDeletions: TrackedDayDeletion[] = (mirrorPlanId ? loadDayDeletionIntent(mirrorPlanId, recoveryMirror.mirror.contentHash) : [])
+    const restoredDeletions: TrackedDayDeletion[] = (mirrorPlanId ? loadDayDeletionIntent(mirrorPlanId, recoveryMirror.mirror.storedHash ?? recoveryMirror.mirror.contentHash) : [])
       .map(deleted => {
         const day = latestWeeks.current.find(week => week.num === deleted.weekNumber)?.days.find(day => day.dow === deleted.dow && day.serverDayId === deleted.id)
         return { ...deleted, sourceToken: day ? daySourceToken(day.rows) : undefined }
@@ -1683,7 +1700,8 @@ export function PlanEditor(props: PlanEditorProps) {
   }
   // Pending blur timers keyed per row: resuming edit on the same row must cancel its
   // pending auto-bind/hide, or the stale callback races the new editing session.
-  const editedNames = useRef(new Set<string>())
+  // A name edit temporarily unbinds the row. Keep the previous exercise for same-lift phases.
+  const editedNames = useRef(new Map<string, string | null>())
   const blurTimersRef = useRef(new Map<string, number>())
   const blurTimerKey = (wnum: number, dow: number, rowId: string) => `${wnum}:${dow}:${rowId}`
   const cancelPendingBlur = (wnum: number, dow: number, rowId: string) => {
@@ -1708,7 +1726,11 @@ export function PlanEditor(props: PlanEditorProps) {
   }
   const handleNameChange = (wnum: number, dow: number, rowId: string, value: string, el: HTMLElement) => {
     cancelPendingBlur(wnum, dow, rowId)
-    editedNames.current.add(blurTimerKey(wnum, dow, rowId))
+    const key = blurTimerKey(wnum, dow, rowId)
+    if (!editedNames.current.has(key)) {
+      const row = latestWeeks.current.find(w => w.num === wnum)?.days.find(d => d.dow === dow)?.rows.find(r => r.id === rowId)
+      editedNames.current.set(key, row?.exerciseId ?? null)
+    }
     editRow(wnum, dow, rowId, (r) => ({ ...r, name: value, nameEn: null, exerciseId: null, ku: false, custom: false }))
     setActiveIndex(0)
     positionPopAt(el, wnum, dow, rowId, value)
@@ -1754,12 +1776,20 @@ export function PlanEditor(props: PlanEditorProps) {
     // Backfill is_main_lift from the catalog tier so manually picked rows persist
     // the same flag the xlsx-import path infers (main lift or variation → true).
     // knownType covers just-created customs the index hasn't picked up yet.
+    const key = blurTimerKey(target.wnum, target.dow, target.rowId)
+    const previousId = editedNames.current.get(key)
+    editedNames.current.delete(key)
     const tier = knownType ?? props.exerciseIndex?.typeById(exerciseId) ?? null
     setWeeksWithHistory((prev) => prev.map((wk) => wk.num !== target.wnum ? wk : {
       ...wk,
       days: wk.days.map((d) => d.dow !== target.dow ? d : {
         ...d, rows: d.rows.map((r) => r.id === target.rowId && !r.hasLogs
-          ? normalizeLift(classifyEditedRow({ ...r, ...(r.exerciseId !== exerciseId ? {planTarget:undefined} : {}), exerciseId, name, nameEn, ku: !custom, custom, isMain: tier ? tier !== 'accessory' : r.isMain }), r)
+          ? normalizeLift(classifyEditedRow({
+              ...r, ...(r.exerciseId !== exerciseId ? {planTarget:undefined} : {}),
+              ...tempoEditor.bind({ ...r, exerciseId: r.exerciseId ?? previousId ?? null },
+                { id:exerciseId, name, nameEn }),
+              exerciseId, name, nameEn, ku: !custom, custom, isMain: tier ? tier !== 'accessory' : r.isMain,
+            }), r)
           : r),
       }),
     }))
@@ -1772,12 +1802,12 @@ export function PlanEditor(props: PlanEditorProps) {
       const row = latestWeeks.current.find((wk) => wk.num === wnum)
         ?.days.find((day) => day.dow === dow)
         ?.rows.find((item) => item.id === rowId)
-      if (editedNames.current.delete(key) && row && !row.exerciseId && row.name.trim()) {
+      if (editedNames.current.has(key) && row && !row.exerciseId && row.name.trim()) {
         // Strict resolver only: fuzzy inference is for import/paste, never for silent auto-bind.
-        const resolved = props.exerciseIndex?.resolveExact(row.name)
+        const resolved = props.exerciseIndex && splitTempoName(row.name,props.exerciseIndex)?.exercise
         if (resolved) {
           props.exerciseIndex?.bump(resolved.id)
-          bindRowAt({ wnum, dow, rowId }, resolved.id, resolved.name, false, null, resolved.name_en)
+          bindRowAt({ wnum, dow, rowId }, resolved.id, resolved.name, resolved.created_by_coach_id != null, null, resolved.name_en)
         }
       }
       setPop((current) => current.wnum === wnum && current.dow === dow && current.rowId === rowId
@@ -1885,7 +1915,7 @@ export function PlanEditor(props: PlanEditorProps) {
   const onPickHit = (hit: ExerciseHit) => {
     pickedName.current = { weekNumber: pop.wnum, dow: pop.dow, rowId: pop.rowId, field: 'name' }
     props.exerciseIndex?.bump(hit.id)
-    bindRowAt({ wnum: pop.wnum, dow: pop.dow, rowId: pop.rowId }, hit.id, hit.name, false, null, hit.name_en)
+    bindRowAt({ wnum: pop.wnum, dow: pop.dow, rowId: pop.rowId }, hit.id, hit.name, !!hit.custom, null, hit.name_en)
     setPop((p) => ({ ...p, visible: false }))
   }
   // Seed the create dialog's 分类 from the section the blank row lives in, so a
@@ -1940,12 +1970,15 @@ export function PlanEditor(props: PlanEditorProps) {
   const useExistingFromCreate = (hit: ExerciseHit) => {
     props.exerciseIndex?.bump(hit.id)
     if (createExercise.bindTarget) {
-      bindRowAt(createExercise.bindTarget, hit.id, hit.name, false, null, hit.name_en)
+      bindRowAt(createExercise.bindTarget, hit.id, hit.name, !!hit.custom, null, hit.name_en)
     }
     setCreateExercise({ open: false, initialName: '', bindTarget: null })
     setCreateExerciseError('')
   }
 
+  // Only a Tab from tempo to sets may retrace that step. A cross-row landing
+  // on sets must still reverse straight to the previous prescription.
+  const fromTempo = useRef<HTMLElement | null>(null)
   const historyVideoOpen = useRef(false)
   const handleNameKeyDown = (
     wnum: number,
@@ -1957,7 +1990,7 @@ export function PlanEditor(props: PlanEditorProps) {
     if (event.key === 'Escape' && historyVideoOpen.current) return
     if (event.nativeEvent.isComposing || event.keyCode === 229 || nameComposingRef.current) return
     if (!pop.visible || pop.wnum !== wnum || pop.dow !== dow || pop.rowId !== rowId || !pop.query.trim()) return
-    const hits = props.exerciseIndex?.search(pop.query) ?? []
+    const hits = editorHits(props.exerciseIndex,pop.query)
     const selectableCount = hits.length + (props.onCreateExercise ? 1 : 0)
     if (event.key === 'Escape') {
       event.preventDefault()
@@ -2359,9 +2392,15 @@ export function PlanEditor(props: PlanEditorProps) {
     if (props.embedded ? !props.embedded.active || saveShortcut : previousActive && !saveShortcut) return false
     const target = e.target instanceof HTMLElement ? e.target : null
     if (target?.closest('[data-target-control]') && e.key !== 'Tab' && e.key !== 'Escape') return false
+    if (target?.closest('.tempo-panel, .tempo-box') && (e.metaKey || e.ctrlKey) && ['z','y'].includes(e.key.toLowerCase()) && !readOnly) {
+      e.preventDefault()
+      if (e.shiftKey || e.key.toLowerCase() === 'y') redoWeeks()
+      else undoWeeks()
+      return true
+    }
     if (props.templateMode && e.key !== 'Tab' && e.key !== 'Escape' && !(!editable && (e.metaKey || e.ctrlKey) && ['z','y'].includes(e.key.toLowerCase()))) return false
     if (target?.closest('.block-history,[role="dialog"],[role="menu"],.block-topbar')) return false
-    const gridInput = !!target?.closest('[data-plan-cell-key]')
+    const gridInput = !!target?.closest('[data-plan-cell-key]') && !target?.matches('.tempo-box')
 
     // Escape only clears the inspection selection — allowed even on
     // read-only historical plans and while a selected grid input has focus.
@@ -2438,13 +2477,19 @@ export function PlanEditor(props: PlanEditorProps) {
     ) return false
     if ((e.key === 'Tab' || e.key === 'Enter') && target?.closest('.block-week-label.shows-copy')) return false
     const row = navigation && target?.closest<HTMLElement>('.exrow[data-rowid]')
-    const rowControl = row && (gridInput || target?.closest('[data-c="int"], [data-c="weight"]'))
+    const rowControl = row && (gridInput || target?.matches('.tempo-box') || target?.closest('[data-c="int"], [data-c="weight"]'))
     if (navigation && (!editable || gridInput || (e.key === 'Tab' && rowControl))) {
       e.preventDefault()
       if (e.key === 'Tab') {
         const cell = rowControl ? target : cellSelection && findPlanCell(weeksRef.current, cellSelection)
-        const adjacent = cell && adjacentRowInput(cell, e.shiftKey ? -1 : 1)
+        const adjacent = cell && e.shiftKey && cell === fromTempo.current
+          ? cell.closest('.exrow')?.querySelector<HTMLInputElement>('.tempo-box:enabled')
+          : cell && adjacentRowInput(cell, e.shiftKey ? -1 : 1)
         if (adjacent) {
+          if (!e.shiftKey && cell?.matches('.tempo-box')) {
+            fromTempo.current = adjacent
+            adjacent.addEventListener('blur', () => { fromTempo.current = null }, { once: true })
+          }
           adjacent.focus()
           setPop(current => current.visible ? { ...current, visible: false } : current)
           return true
@@ -2812,7 +2857,7 @@ export function PlanEditor(props: PlanEditorProps) {
     applyReconciledWeeks(res.weeks, sameContent, res.planWeeks ?? res.weeks.length)
   }
   const applySaveFailure = (error: unknown): string | null => {
-    if (error instanceof ApiException && error.code === 'PLAN_TARGETS_REQUIRE_UPDATE') return S.editor.targetsUpdate
+    if (error instanceof ApiException && requiresEditorUpdate(error.code)) return S.editor.targetsUpdate
     if (error instanceof ApiException && error.code === 'PLAN_NOT_DRAFT') return S.editor.alreadyPublishedAlert
     if (error instanceof ApiException && error.code === 'PARTIAL_PUBLICATION_UNAVAILABLE') return S.editor.partialPublicationUnavailable
     const overlap = planOverlapMessage(error)
@@ -2865,7 +2910,7 @@ export function PlanEditor(props: PlanEditorProps) {
         res.planWeeks ?? savedWeeks.length,
       )
       lastSavedDraftContent.current = savedContent
-      if (res.skippedRows === 0 && res.degradedRows === 0) markMirrorCovered(savedContent)
+      if (res.skippedRows === 0 && res.degradedRows === 0) markMirrorCovered(savedContent, savedWeeks)
       applySuccessfulSave(res, savedWeeks)
       if (res.skippedRows > 0 || res.degradedRows > 0) {
         // The tree write just advanced updated_at without covering half-filled or
@@ -3045,6 +3090,7 @@ export function PlanEditor(props: PlanEditorProps) {
     const invalid = inputIssues.filter((i) => (i.inputIssue?.reasons.length ?? 0) > 0).length
     const reasons = [...new Set(inputIssues.flatMap((i) => i.inputIssue?.reasons ?? []))]
     const parts = []
+    if (issues.some(i => i.kind === 'tempo')) parts.push(S.editor.tempo.invalid)
     if (issues.some(i => i.kind === 'missingTopSet')) parts.push(S.editor.missingTopSet)
     if (issues.some(i => i.kind === 'target')) parts.push(S.editor.pickSet + ' / ' + S.editor.pickLift)
     if (unbound) parts.push(S.editor.unboundIssue(unbound))
@@ -3066,7 +3112,8 @@ export function PlanEditor(props: PlanEditorProps) {
       rowEl.scrollIntoView?.({ block: 'center', inline: blockLayout === 'by-day' ? 'nearest' : 'center' })
       // For prescriptions, filled-but-invalid cells win over empty cells; the set-count
       // box is only the fallback when no editable prescription cell exists yet.
-      const input = issue.kind === 'unbound'
+      const input = issue.kind === 'tempo' ? rowEl.querySelector<HTMLInputElement>('.tempo-box')
+        : issue.kind === 'unbound'
         ? rowEl.querySelector<HTMLInputElement>('input:not([inputmode])')
         : rowEl.querySelector<HTMLInputElement>('[data-input-invalid="true"]')
           ?? [...rowEl.querySelectorAll<HTMLInputElement>('[data-guard-field]')].find((field) => field.value === '')
@@ -3165,7 +3212,7 @@ export function PlanEditor(props: PlanEditorProps) {
             // does not cover it until both skipped and degraded counts are zero.
             if (res.skippedRows === 0 && res.degradedRows === 0) {
               markMirrorCovered(mirrorContent(res.weeks, res.planStartDate ?? persistedPlanStart.current,
-                res.planWeeks ?? props.weeksCount))
+                res.planWeeks ?? props.weeksCount), savedWeeks)
               setRecoveryMirror(null)
             }
             applySuccessfulSave(res, savedWeeks)
@@ -3352,7 +3399,7 @@ export function PlanEditor(props: PlanEditorProps) {
       const overlap = planOverlapMessage(e)
       if (overlap) {
         await alert(overlap)
-      } else if (code === 'PLAN_TARGETS_REQUIRE_UPDATE') {
+      } else if (requiresEditorUpdate(code)) {
         await alert(S.editor.targetsUpdate)
       } else if (code === 'PLAN_PUBLISH_INCOMPLETE') {
         const n = Number(detail.empty_exercise_count ?? 0) || S.editor.several
@@ -3750,6 +3797,7 @@ export function PlanEditor(props: PlanEditorProps) {
                   setShiftTarget({ dayId: day.serverDayId!, anchor: event.currentTarget })
                 }}><ShiftArrow /></button>}
               renderDay={(wk, day, dx, dayNumber) => (
+                      <TempoContext.Provider value={tempoEditor}>
                       <DayColumn templateMode={props.templateMode}
                         editingWeights={editingWeights} onWeightChoice={chooseEmptyWeight}
                         feedbackMarker={feedbackDayMarker(day)}
@@ -3820,6 +3868,7 @@ export function PlanEditor(props: PlanEditorProps) {
                         actualsForRow={actualsForRow}
                         e1rmForRow={e1rmForRow}
                       />
+                      </TempoContext.Provider>
               )}
             />
             </ReferenceGrid>

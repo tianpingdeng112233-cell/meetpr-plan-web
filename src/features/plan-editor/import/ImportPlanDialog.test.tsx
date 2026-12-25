@@ -634,9 +634,9 @@ it.each([
 })
 
 it.each([
-  ['zh', '节奏 310、力竭这类写法，原样放在备注里'],
-  ['zh-Hant', '節奏 310、力竭這類寫法，原樣放在備註裡'],
-  ['en', 'Expressions such as tempo 310 and failure are kept in notes'],
+  ['zh', '力竭这类写法，原样放在备注里'],
+  ['zh-Hant', '力竭這類寫法，原樣放在備註裡'],
+  ['en', 'Expressions such as failure are kept in notes'],
 ] as const)('shows only note fallback examples in the %s import summary', async (locale, hint) => {
   setLocale(locale)
   ordinalWeeks(1, true)

@@ -1,3 +1,4 @@
+import { requiresEditorUpdate } from './saveFailure'
 import { mapRows, remapReferences, withRowKeys } from './references'
 import { planTarget } from './mapping'
 import { planOverlapMessage } from './planOverlap'
@@ -11,7 +12,7 @@ import type { Week, DayCol, ExerciseRow, OpaqueSetSpec } from './types'
 import { prescriptionRows, setCoachNote, isBoundNoSets, isContentfulUnbound, rowSetGridSignature, snapshotOpaqueSets } from './types'
 import type {
   PlanWithChildren, PlanDayResponse, PlanExerciseResponse, CreatePlanSetBody,
-  BatchPlanDayBody, BatchPlanDaysBody, SetType,
+  BatchPlanDayBody, BatchPlanDaysBody, SetType, Tempo,
 } from '../../api/types'
 import {
   getPlan, batchDays, deleteDay, createExercise, deleteExercise, createSet, patchPlan,
@@ -29,6 +30,7 @@ interface DesiredExercise {
   target?: string
   exercise_id: string
   is_main_lift: boolean
+  tempo: Tempo | null
   notes: string | null
   sets: CreatePlanSetBody[]
 }
@@ -275,6 +277,7 @@ export function rowToDesired(row: ExerciseRow): DesiredExercise | null {
     ...(row.planTarget ? { target: row.planTarget } : {}),
     exercise_id: row.exerciseId,
     is_main_lift: row.isMain,
+    tempo: row.tempoRaw ? null : row.tempo ?? null,
     notes: row.note || null,
     sets,
   }
@@ -315,6 +318,7 @@ function canonicalSet(source: CreatePlanSetBody | PlanExerciseResponse['sets'][n
 
 function canonDesiredOne(e: DesiredExercise): string {
   return JSON.stringify({
+    tempo: e.tempo?.map(({ seconds, phase }) => [seconds, phase]) ?? null,
     x: e.exercise_id, m: e.is_main_lift, n: e.notes ?? '', target: planTarget(e.target),
     s: e.sets.map(canonicalSet),
   })
@@ -322,6 +326,7 @@ function canonDesiredOne(e: DesiredExercise): string {
 
 function canonServerOne(e: PlanExerciseResponse): string {
   return JSON.stringify({
+    tempo: e.tempo?.map(({ seconds, phase }) => [seconds, phase]) ?? null,
     x: e.exercise_id, m: e.is_main_lift, n: e.notes ?? '', target: planTarget(e.target),
     s: [...e.sets].sort((a, b) => a.set_number - b.set_number)
       .map(canonicalSet),
@@ -690,7 +695,7 @@ async function postExercise(dayId: string, entry: DesiredEntry, sortOrder: numbe
     is_main_lift: entry.desired.is_main_lift,
     sort_order: sortOrder,
     ...(entry.desired.target ? { target: entry.desired.target } : {}),
-    notes: entry.desired.notes,
+    notes: entry.desired.notes, tempo: entry.desired.tempo,
   })
   for (const set of entry.desired.sets) await createSet(created.id, set)
   return created.id
@@ -707,7 +712,7 @@ function workToBatchDay(work: DayWork): BatchPlanDayBody {
       is_main_lift: entry.desired.is_main_lift,
       sort_order: sortOrder,
       ...(entry.desired.target ? { target: entry.desired.target } : {}),
-      notes: entry.desired.notes,
+      notes: entry.desired.notes, tempo: entry.desired.tempo,
       sets: entry.desired.sets.map((set) => ({
         ...referenceFields(set),
         set_number: set.set_number,
@@ -1009,7 +1014,7 @@ async function reconcileFromBaseline(
       onProgress?.(++done, progressTotal)
     }
   } catch (error) {
-    if (error instanceof ApiException && error.status === 409 && error.code !== 'PLAN_TARGETS_REQUIRE_UPDATE') {
+    if (error instanceof ApiException && error.status === 409 && !requiresEditorUpdate(error.code)) {
       const fresh = await getPlan(planId).catch(refreshError => {
         // A failed refresh must not hide the actionable overlap response.
         throw planOverlapMessage(error) ? error : refreshError

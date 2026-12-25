@@ -1184,3 +1184,16 @@ it('060 wraps referenced shorthand and puts the source next to the percentage or
     expect(getComputedStyle(code[3]).whiteSpace).toBe('nowrap')
   } finally { style.remove() }
 })
+
+it('138 keeps the tempo after long names with the full sentence on hover in both layouts', async () => {
+  const weeks = fixture(1)
+  Object.assign(weeks[0].days[0].rows[0], { name:'节奏罗马尼亚硬拉',hasLogs:true,
+    tempo:[{seconds:3,phase:'控制下降'},{seconds:1,phase:null},{seconds:0,phase:'拉起'}] })
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="学员" planName="Block" />))
+  for (const layout of ['按周排','按天排']) {
+    click(host.querySelector(`button[aria-label="${layout}"]`)!)
+    const brick = host.querySelector<HTMLElement>('.block-brick[data-rowid="w1-0-0"]')!
+    expect(brick.textContent).toContain('节奏罗马尼亚硬拉3-1-0')
+    expect(brick.title).toContain('控制下降3秒，拉起')
+  }
+})

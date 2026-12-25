@@ -404,6 +404,7 @@ export function mapExercise(ex: Omit<PlanExerciseResponse, 'sets' | 'plan_day_id
     return {
       id: ex.id, ...(ex.row_key ? { rowKey: ex.row_key } : {}), serverRowId: ex.id, serverSortOrder: ex.sort_order,
       hasLogs: ex.has_logs ?? false, conflictMessage: null,
+      ...(ex.tempo ? { tempo: ex.tempo.map(({ seconds, phase }) => ({ seconds, phase })) } : {}),
       ...(planTarget(ex.target) ? { planTarget: ex.target! } : {}), exerciseId: ex.exercise_id, name, ...(entry?.nameEn ? { nameEn: entry.nameEn } : {}), ku: !custom, custom, isMain: ex.is_main_lift,
       aux: true, reps: '—', mode: 'kg', intensity: null, weightMode: 'uniform', boxes: [], note: ex.notes ?? '',
     }
@@ -421,6 +422,7 @@ export function mapExercise(ex: Omit<PlanExerciseResponse, 'sets' | 'plan_day_id
   return withOpaqueSets({
     id: ex.id, ...(ex.row_key ? { rowKey: ex.row_key } : {}), serverRowId: ex.id, serverSortOrder: ex.sort_order,
     hasLogs: ex.has_logs ?? false, conflictMessage: null,
+    ...(ex.tempo ? { tempo: ex.tempo.map(({ seconds, phase }) => ({ seconds, phase })) } : {}),
     ...(planTarget(ex.target) ? { planTarget: ex.target! } : {}), exerciseId: ex.exercise_id, name, ...(entry?.nameEn ? { nameEn: entry.nameEn } : {}), ku: !custom, custom, isMain: ex.is_main_lift,
     aux: false, ...first, ...(backoffs.length ? { backoffs } : {}),
     note: ex.notes ?? '',

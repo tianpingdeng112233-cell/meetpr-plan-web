@@ -407,3 +407,15 @@ it('060 omits absent targets from snapshots and recovers old local and remote mi
   const recovered = parseDraftMirror(inflated, 'p')
   expect(recovered?.content.weeks[0].days[0].rows[0].opaqueSets?.[0].coach_note).toBe('顶组 -10 kg')
 })
+
+it('138 hashes phase, numbers and rejected text independently and restores them', () => {
+  const hashes = [ {}, {tempo:[{seconds:3,phase:'下'}]}, {tempo:[{seconds:3,phase:null}]},
+    {tempo:[{seconds:2,phase:null}]}, {tempoRaw:'310x'} ].map(fields => {
+    const data = content()
+    Object.assign(data.weeks[0].days[0].rows[0],fields)
+    const mirror = createDraftMirror('p',editorMirrorContent(data.weeks,data.planStartDate))
+    expect(parseDraftMirror(JSON.stringify(mirror),'p')?.content.weeks[0].days[0].rows[0]).toMatchObject(fields)
+    return mirror.contentHash
+  })
+  expect(new Set(hashes).size).toBe(5)
+})

@@ -41,3 +41,7 @@ export function classifySaveFailure(error: unknown): SaveFailure {
     ? safeDiagnostic(`${diagnosticError.name}: ${diagnosticError.message}`).slice(0, 80) : 'Unknown error'
   return { kind: network ? 'network' : 'internal', tech }
 }
+
+export function requiresEditorUpdate(code: string | undefined | null) {
+  return code === 'PLAN_TARGETS_REQUIRE_UPDATE' || code === 'PLAN_TEMPO_REQUIRES_UPDATE'
+}

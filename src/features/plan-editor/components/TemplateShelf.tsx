@@ -4,6 +4,7 @@ import { planTemplates } from '../../../api/planTemplates'
 import type { PlanTemplate, PlanTemplateSummary } from '../../../api/types'
 import { S } from '../../../i18n/strings'
 import { locateRows } from '../references'
+import { tempoDisplay, tempoText } from '../tempo'
 import { shorthand } from '../prescriptionShorthand'
 import { templateEditorWeeks, hasTemplateExercises, templateContent, templateTrainingDays, type WeekRange } from '../planTemplates'
 import type { BlockLayout } from '../blockGridModel'
@@ -61,7 +62,12 @@ function Overview({ template, layout, exerciseName, close, edit, pick, rail }: {
     {weeks[w].days[d].rows.map(row => {
       const display = shorthand(row, locations, target => exerciseName(target.exerciseId!))
       const name = exerciseName(row.exerciseId!)
-      return <div className="template-overview-row" key={row.id}><span title={name}>{name}</span><code title={display}>{display}</code></div>
+      const title = [name,row.tempo && tempoText(row.tempo)].filter(Boolean).join(' · ')
+      return <div className="template-overview-row" key={row.id}>
+        <span title={title} className={row.tempo && 'tempo-name'}>{row.tempo
+          ? <><span>{name}</span><small>{tempoDisplay(row.tempo)}</small></> : name}</span>
+        <code title={display}>{display}</code>
+      </div>
     })}
   </div>
   return createPortal(<section role="dialog" aria-label={S.block.templateOverview} className="template-overview"

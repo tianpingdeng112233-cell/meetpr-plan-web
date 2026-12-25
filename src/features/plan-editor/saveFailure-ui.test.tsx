@@ -66,8 +66,8 @@ describe('PlanEditor save failure reasons', () => {
     return onSave
   }
 
-  it('060 surfaces the refresh instruction on 409 and preserves the edited draft for retry', async () => {
-    const save = vi.fn().mockRejectedValueOnce(new ApiException(409,'PLAN_TARGETS_REQUIRE_UPDATE'))
+  it.each(['PLAN_TARGETS_REQUIRE_UPDATE','PLAN_TEMPO_REQUIRES_UPDATE'])('surfaces the refresh instruction on 409 %s and preserves the edited draft for retry', async code => {
+    const save = vi.fn().mockRejectedValueOnce(new ApiException(409,code))
       .mockImplementation(async (weeks:Week[]) => ({weeks,changedDays:1,degradedRows:0,skippedRows:0}))
     await act(async () => root.render(<PlanEditor initialWeeks={weeks()} weeksCount={1}
       studentName="学员" planName="计划" onSave={save}/>))

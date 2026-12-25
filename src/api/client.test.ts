@@ -27,7 +27,7 @@ describe('request 429 retry', () => {
     vi.stubGlobal('fetch', fetchMock)
     const result = await api.get<{ logs: { weight_kg: string | null }[] }>('/students/student/sets')
     expect(result.logs[0].weight_kg).toBeNull()
-    expect(fetchMock.mock.calls[0][1].headers['X-MeetPR-Caps']).toBe('set-weight-nullable')
+    expect(fetchMock.mock.calls[0][1].headers['X-MeetPR-Caps']).toBe('set-weight-nullable,tempo')
   })
 
   it('backs off on 429 then succeeds (write is not lost)', async () => {

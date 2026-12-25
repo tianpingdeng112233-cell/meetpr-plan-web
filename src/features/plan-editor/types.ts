@@ -1,6 +1,6 @@
 import { canonicalRange } from './ranges'
 import { STABLE_ZH } from '../../i18n/stable-zh'
-import type { LiftFamily, SetReferenceFields, IntensityModeWire, LoadModeWire, PctAnchorWire, SetType } from '../../api/types'
+import type { Tempo, LiftFamily, SetReferenceFields, IntensityModeWire, LoadModeWire, PctAnchorWire, SetType } from '../../api/types'
 
 export type IntensityMode = 'kg' | 'rpe' | 'bodyweight'
 
@@ -93,6 +93,11 @@ export type ImportDoubt = 'new_exercise' | 'note_fallback' | 'inferred' | 'no_da
 
 /** One exercise line inside a day. */
 export interface ExerciseRow extends ExerciseSegment {
+  tempo?: Tempo
+  /** Invalid input stays editable but never enters the plan tree. */
+  tempoRaw?: string
+  /** Selected phases before the first number. No implicit zero-second prescription. */
+  tempoDraft?: (string | null)[]
   rowKey?: string
   importDoubts?: ImportDoubt[]
   id: string
@@ -316,7 +321,7 @@ export function setCount(row: ExerciseRow): string {
  *  false: skipping them loses nothing. */
 export function isContentfulUnbound(row: ExerciseRow): boolean {
   if (row.exerciseId) return false
-  return !!row.backoffs?.length || row.name.trim() !== ''
+  return !!row.tempo || !!row.tempoRaw || !!row.tempoDraft || !!row.backoffs?.length || row.name.trim() !== ''
     || row.boxes.some((b) => !b.empty && b.val !== '')
     || row.intensityBoxes?.some((b) => !b.empty && b.val !== '') === true
     || !!row.intensity || !!row.weightRange

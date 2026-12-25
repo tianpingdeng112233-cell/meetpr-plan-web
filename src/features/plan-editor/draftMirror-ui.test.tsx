@@ -118,6 +118,12 @@ describe('PlanEditor local draft recovery', () => {
     expect(host.querySelector('.block-brick code')?.textContent).toContain('1×5 顶组−10\n1×5 顶组−10')
   })
 
+  it('138 marks snapshots without changing the shipped v3 hash', () => {
+    const mirror = createDraftMirror('plan', { weeks: weeks('shipped'), weeksCount: 1, planStartDate: '2026-01-01' })
+    expect(mirror.content).toMatchObject({ tempoAware: true })
+    expect(mirror.contentHash).toBe('fnv1a32:e3fda0b6')
+  })
+
   it('restores a shipped v3 snapshot and recognizes the same content after a server reload', async () => {
     const content = { weeks: weeks('shipped'), weeksCount: 1, planStartDate: '2026-01-01' }
     // Golden bytes from 94ee22c. Do not compute this signature with the implementation under test.
@@ -411,6 +417,128 @@ describe('PlanEditor local draft recovery', () => {
     expect(host.querySelector<HTMLButtonElement>('button[title*="暂存为占位"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent)
       .toContain('已自动保存 · 2 个动作待填全或需修正（内容已云端暂存）')
+  })
+
+  it.each(['local', 'remote'] as const)('138 restores unmarked %s tempo on unlocked and logged rows', async source => {
+    const server = weeks('server')
+    const snapshot = weeks('restored')
+    const tempo = [{ seconds: 2, phase: '停' }]
+    for (const data of [server, snapshot]) {
+      const rows = data[0].days[0].rows
+      Object.assign(rows[0], { name: '暂停深蹲', rowKey: 'stable', serverRowId: data === server ? 'new' : 'old' })
+      rows.push({ ...row('locked'), name: '暂停深蹲', hasLogs: true })
+      rows.push({ ...row('changed'), serverRowId: 'changed', rowKey: 'changed', exerciseId: data === server ? 'another' : 'exercise' })
+    }
+    const live = server[0].days[0].rows
+    live[0].tempo = tempo
+    live[1].tempo = [{ seconds: 4, phase: '慢停' }]
+    live[2].tempo = tempo
+    const candidate = createDraftMirror('plan', { weeks: snapshot, weeksCount: 1, planStartDate: '2026-01-01' })
+    Reflect.deleteProperty(candidate.content, 'tempoAware')
+    if (source === 'local') localStorage.setItem('meetpr.planEditor.draftMirror.plan', JSON.stringify(candidate))
+    else pendingApi.getPendingRevision.mockResolvedValue({
+      plan_id: 'plan', version: candidate.version, content_hash: candidate.contentHash,
+      content: candidate.content, saved_at: candidate.savedAt,
+    })
+    await act(async () => root.render(<PlanEditor initialWeeks={server} weeksCount={1}
+      planStartDate="2026-01-01" planUpdatedAt="2025-01-01" currentPlanId="plan"
+      studentName="A" planName="B" initialPublished={source === 'local'}/>))
+    if (source === 'local') act(() => click(host, '恢复'))
+    const restored = loadDraftMirror('plan')!.content.weeks[0].days[0].rows
+    expect(restored[0]).toMatchObject({ note: 'restored', tempo })
+    expect(restored[1]).toMatchObject({ hasLogs: true, tempo: live[1].tempo })
+    expect(restored[2].tempo).toBeUndefined()
+  })
+
+  it('138 matches a generated local key to an unkeyed server row without a false recovery', async () => {
+    const server = weeks('server')
+    const snapshot = weeks('server')
+    Object.assign(server[0].days[0].rows[0], { name: '暂停深蹲', tempo: [{ seconds: 2, phase: '停' }] })
+    Object.assign(snapshot[0].days[0].rows[0], { name: '暂停深蹲', rowKey: 'local-only' })
+    const candidate = createDraftMirror('plan', { weeks: snapshot, weeksCount: 1, planStartDate: '2026-01-01' })
+    Reflect.deleteProperty(candidate.content, 'tempoAware')
+    localStorage.setItem('meetpr.planEditor.draftMirror.plan', JSON.stringify(candidate))
+    await act(async () => root.render(<PlanEditor initialWeeks={server} weeksCount={1}
+      planStartDate="2026-01-01" currentPlanId="plan" studentName="A" planName="B"/>))
+    expect(host.querySelector('[data-testid="draft-mirror-banner"]')).toBeNull()
+  })
+
+  it('138 restores an explicit tempo clear from a marked snapshot', async () => {
+    const server = weeks('server')
+    Object.assign(server[0].days[0].rows[0], { name: '暂停深蹲', tempo: [{ seconds: 2, phase: '停' }] })
+    const snapshot = weeks('server')
+    snapshot[0].days[0].rows[0].name = '暂停深蹲'
+    saveDraftMirror('plan', { weeks: snapshot, weeksCount: 1, planStartDate: '2026-01-01' })
+    expect(loadDraftMirror('plan')?.content).toMatchObject({ tempoAware: true })
+    await act(async () => root.render(<PlanEditor initialWeeks={server} weeksCount={1}
+      planStartDate="2026-01-01" currentPlanId="plan" studentName="A" planName="B"/>))
+    act(() => click(host, '恢复'))
+    expect(openBlockDay(host).querySelector<HTMLInputElement>('.tempo-box')!.value).toBe('')
+    expect(loadDraftMirror('plan')!.content.weeks[0].days[0].rows[0].tempo).toBeUndefined()
+  })
+
+  it('138 flush after undo keeps the published tempo review baseline', async () => {
+    vi.useFakeTimers()
+    const original = weeks('baseline')
+    Object.assign(original[0].days[0].rows[0], { name: '节奏深蹲', tempoDraft: ['慢下'] })
+    await act(async () => root.render(<PlanEditor initialWeeks={original} weeksCount={1}
+      planStartDate="2026-01-01" currentPlanId="plan" studentName="A" planName="B" initialPublished onSave={vi.fn()}/>))
+    openBlockDay(host)
+    act(() => setInput(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!, 'undone'))
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })))
+    await act(async () => { window.dispatchEvent(new Event('beforeunload')) })
+    expect(loadDraftMirror('plan')?.content.weeks[0].days[0].rows[0]).toMatchObject({
+      note: 'baseline', tempoDraft: ['慢下'],
+    })
+  })
+
+  it('138 protects newer local and remote edits during a tempo review save', async () => {
+    vi.useFakeTimers()
+    const original = weeks('first')
+    original[0].days[0].rows[0].name = '节奏深蹲'
+    const first = deferred<void>()
+    const next = deferred<void>()
+    const onSave = vi.fn(async (saved: Week[]) => {
+      await (onSave.mock.calls.length === 1 ? first : next).promise
+      return { weeks: saved, changedDays: 1, degradedRows: 0, skippedRows: 0 }
+    })
+    await act(async () => root.render(<PlanEditor initialWeeks={original} weeksCount={1}
+      planStartDate="2026-01-01" currentPlanId="plan" studentName="A" planName="B" onSave={onSave}/>))
+    openBlockDay(host)
+    const field = host.querySelector<HTMLInputElement>('.tempo-box')!
+    act(() => setInput(field, '310x'))
+    await act(async () => vi.advanceTimersByTimeAsync(1500))
+    expect(onSave).toHaveBeenCalledOnce()
+    act(() => setInput(field, '410x'))
+    await act(async () => vi.advanceTimersByTimeAsync(900))
+    expect(loadDraftMirror('plan')?.content.weeks[0].days[0].rows[0].tempoRaw).toBe('410x')
+    await act(async () => first.resolve())
+    expect(loadDraftMirror('plan')?.content.weeks[0].days[0].rows[0].tempoRaw).toBe('410x')
+    await act(async () => vi.advanceTimersByTimeAsync(4000))
+    expect(pendingApi.putPendingRevision.mock.calls.at(-1)?.[1].content.weeks[0].days[0].rows[0].tempoRaw).toBe('410x')
+  })
+
+  it('138 keeps invalid tempo across a successful save and remount, then clears the snapshot on correction', async () => {
+    vi.useFakeTimers()
+    const original = weeks('untouched')
+    original[0].days[0].rows[0].name = '节奏深蹲'
+    const onSave = vi.fn(async (saved: Week[]) => ({weeks:saved,changedDays:1,degradedRows:0,skippedRows:0}))
+    const mount = async (key:string) => {
+      await act(async () => root.render(<PlanEditor key={key} initialWeeks={original} weeksCount={1}
+        planStartDate="2026-01-01" planUpdatedAt="2026-10-01T00:00:00Z" currentPlanId="plan" studentName="A" planName="B" onSave={onSave}/>))
+      openBlockDay(host)
+      return host.querySelector<HTMLInputElement>('.tempo-box')!
+    }
+    const field = await mount('first')
+    act(() => { field.focus(); setInput(field,'310x'); field.blur() })
+    await act(async () => vi.advanceTimersByTimeAsync(3000))
+    expect(onSave).toHaveBeenCalledOnce()
+    expect(loadDraftMirror('plan')?.content.weeks[0].days[0].rows[0].tempoRaw).toBe('310x')
+    const restored = await mount('second')
+    expect(restored.value).toBe('310x')
+    act(() => { restored.focus(); setInput(restored,'310'); restored.blur() })
+    await act(async () => vi.advanceTimersByTimeAsync(3000))
+    expect(loadDraftMirror('plan')).toBeNull()
   })
 
   it('labels degraded draft content as locally stashed when the remote PUT is unavailable', async () => {
