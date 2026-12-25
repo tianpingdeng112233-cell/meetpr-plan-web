@@ -98,6 +98,43 @@ describe('plan editor actual-set chips (SPEC-038)', () => {
 
   })
 
+  async function renderBodyweight(logs: StudentSetLog[]) {
+    const source = week()
+    source.days[0].rows[0] = { ...row(), name: '引体向上', mode: 'bodyweight', weightMode: 'uniform',
+      boxes: [0, 1, 2].map(() => ({ val: '', empty: true })) }
+    api.getStudentSetLogs.mockResolvedValue(logs)
+    await act(async () => root.render(
+      <PlanEditor initialWeeks={[source]} weeksCount={1} studentId="student-1" studentName="吕子豪"
+        planName="Monster" planStartDate="2026-07-27" />,
+    ))
+    return host.querySelector('.block-brick-summary code')!
+  }
+
+  it.each([
+    { loads: [null, null, null], text: '3×5 @8 · 自重', cells: ['自重×5@8', '自重×5@8', '自重×5@8'] },
+    { loads: ['5', '10'], text: '2×5 @8 · 自重+5/10', cells: ['自重+5×5@8', '自重+10×5@8'] },
+    { loads: [null, '0.00', '5', '10.00'], text: '4×5 @8 · 自重+0/0/5/10',
+      cells: ['自重×5@8', '自重×5@8', '自重+5×5@8', '自重+10×5@8'] },
+  ])('137 shows $text in BlockGrid and the recorded loads in individual cells', async ({ loads, text, cells }) => {
+    const summary = await renderBodyweight(loads.map((weight_kg, set_index) => log({ set_index, weight_kg })))
+    expect(summary.textContent).toBe(text)
+    expect(summary.querySelector('.actual-weight-off')).toBeNull()
+    expect(summary.querySelectorAll('wbr')).toHaveLength(text.split('/').length - 1)
+    openBlockDay(host)
+    const chips = [...host.querySelectorAll('[data-actuals="combined"] .actual-chip')]
+    expect(chips.map(chip => chip.textContent)).toEqual(cells)
+    if (loads.length > 3) expect(chips[3].classList.contains('tone-added')).toBe(true)
+  })
+
+  it('137 preserves per-set actual loads next to a system-filled prescription', async () => {
+    const summary = await renderBodyweight([
+      log({ weight_kg: null }), log({ set_index: 1, weight_kg: '10' }),
+      log({ set_index: 2, weight_kg: null, filled_by: 'hold' }),
+    ])
+    expect(summary.textContent).toContain(' · 自重/自重+10/自重')
+    expect(summary.querySelector('.system-filled')?.textContent).toBe('自重')
+  })
+
   it('compares sparse logs with their own set target, not their recorded-list position', async () => {
     api.getStudentSetLogs.mockResolvedValue([
       log({ set_index: 1, weight_kg: '95.00' }),
