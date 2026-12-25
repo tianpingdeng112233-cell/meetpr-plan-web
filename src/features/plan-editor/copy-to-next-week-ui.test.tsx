@@ -103,7 +103,7 @@ it('respects the rest-day write capability when a source plan already contains a
 it('copies every calendar day, independent prescriptions and per-set notes, then selects and reveals the next week', async () => {
   vi.useFakeTimers()
   const weeks = blockWeeks([[0, 4], []])
-  const source = blockRow('squat', { note: '控制离心', opaqueSets: [{ set_number: 1, target_reps: 3, target_reps_max: null,
+  const source = blockRow('squat', { tempo:[{seconds:3,phase:'控制下降'}], note: '控制离心', opaqueSets: [{ set_number: 1, target_reps: 3, target_reps_max: null,
     intensity_mode: 'weight', target_value: '120', set_type: 'working', rest_seconds: 180, coach_note: '组备注' }] })
   source.opaqueSetBaseline = rowSetGridSignature(source)
   weeks[0].days[0].rows = [source]
@@ -135,7 +135,8 @@ it('copies every calendar day, independent prescriptions and per-set notes, then
   const [original, next] = onSave.mock.calls[0][0]
   expect(original.days[0].rows[0].reps).toBe('5')
   expect(next.days[0].rows[0]).toMatchObject({ name: 'squat', reps: '3', boxes: source.boxes, opaqueSets: source.opaqueSets,
-    opaqueSetBaseline: source.opaqueSetBaseline, note: '控制离心' })
+    tempo: source.tempo, opaqueSetBaseline: source.opaqueSetBaseline, note: '控制离心' })
+  expect(next.days[0].rows[0].tempo?.[0]).not.toBe(source.tempo?.[0])
   expect(next.days[0].rows[0].id).not.toBe(source.id)
   expect(next.days[1]).toMatchObject({ rest: true, rows: [] })
   expect(next.days[2]).toMatchObject({ dayType: 'rest', rows: [] })

@@ -58,6 +58,7 @@ function templateExercise(row: ExerciseRow, sort_order: number, preserveReview: 
   const sets = desired.sets.map(templateSet)
   return {
     ...(row.rowKey ? { row_key: row.rowKey } : {}),
+    tempo: desired.tempo,
     exercise_id: desired.exercise_id, sort_order, is_main_lift: row.isMain, ...(row.planTarget ? {target: row.planTarget} : {}),
     needs_review: prescriptionRows(row).some(part => part.reference === null || part.pctLift === null)
       || sets.some(s => s.needsReview) || (preserveReview && activeImportDoubts(row.importDoubts).length > 0),

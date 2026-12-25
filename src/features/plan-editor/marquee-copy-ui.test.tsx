@@ -357,7 +357,7 @@ it('keeps position when cutting onto the original block and moves overlapping wh
 
 it('060 drops external references across students even with matching row keys, keeps lifts', async () => {
   const source = board()
-  Object.assign(source[0].days[0].rows[1], {topSetDrop:true,reference:{rowKey:'key-w1-0-0',setNumber:1},
+  Object.assign(source[0].days[0].rows[1], {tempo:[{seconds:2,phase:'底部暂停'}],topSetDrop:true,reference:{rowKey:'key-w1-0-0',setNumber:1},
     backoffs:[{mode:'kg',boxes:[{val:'',empty:true}],reps:'3',intensity:{mode:'pct',value:'80',high:''},pctLift:'squat'}]})
   render(source)
   click(brick('good morning'))
@@ -368,6 +368,7 @@ it('060 drops external references across students even with matching row keys, k
   const saved = await save()
   const copy = saved[2].days[0].rows.at(-1)!
   expect(copy.rowKey).not.toBe('key-good morning')
+  expect(copy.tempo).toEqual([{seconds:2,phase:'底部暂停'}])
   expect(copy.reference).toBeNull()
   expect(copy.backoffs?.[0].pctLift).toBe('squat')
 })

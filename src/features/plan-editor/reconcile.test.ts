@@ -1262,7 +1262,7 @@ describe('reconcilePlan — batch payload and errors', () => {
       upsert_days: [{
         week_number: 1, day_of_week: 1, sort_order: 0,
         exercises: [{
-          row_key: expect.stringMatching(/^[a-f0-9-]{36}$/), exercise_id: 'change-ex', is_main_lift: false, sort_order: 0, notes: null,
+          row_key: expect.stringMatching(/^[a-f0-9-]{36}$/), exercise_id: 'change-ex', is_main_lift: false, sort_order: 0, notes: null, tempo: null,
           sets: [{
             set_number: 1, target_reps: 5, target_reps_max: null, load_mode: null,
             target_pct: null, target_rpe: null, rir_target: null, rpe_low: null, rpe_high: null,
@@ -1825,4 +1825,42 @@ it('060 saves and rereads the middle sumo set as the source of the beltless dead
   expect(reread[0].days[0].rows[2].reference).toEqual({rowKey:'two',setNumber:1})
   vi.mocked(plans.getPlan).mockResolvedValue(saved)
   expect((await reconcilePlan('p',reread)).changedDays).toBe(0)
+})
+
+describe('138 tempo round trip', () => {
+  beforeEach(() => { vi.resetAllMocks(); mockBatchEcho() })
+  const tempo = [{seconds:3,phase:'控制下降'}]
+  it.each([false,true])('detects only tempo changes and clears explicitly (mixed %s)', async mixed => {
+    const ex = {...richerPerSetExercise(),tempo}
+    const plan = serverPlan([serverDay([ex,...(mixed ? [serverExercise('lock','other',1,'100',true)] : [])])])
+    vi.mocked(plans.getPlan).mockResolvedValue(plan)
+    vi.mocked(plans.createExercise).mockResolvedValue(ex)
+    const weeks = mapPlanToWeeks(plan,new Map())
+    const first = weeks[0].days[0].rows[0]
+    expect(first.tempo).toEqual(tempo)
+    expect((await reconcilePlan('p',weeks)).changedDays).toBe(0)
+    for (const edit of [[{seconds:3,phase:'下降'}],undefined]) {
+      first.tempo = edit
+      expect((await reconcilePlan('p',weeks)).changedDays).toBe(1)
+      if (mixed) expect(vi.mocked(plans.createExercise).mock.lastCall?.[1].tempo).toEqual(edit ?? null)
+      else {
+        const body = vi.mocked(plans.batchDays).mock.lastCall![1].upsert_days[0].exercises[0]
+        expect(body.tempo).toEqual(edit ?? null)
+        expect(body.sets.map(s => s.target_reps)).toEqual([5,4,3])
+      }
+    }
+  })
+  it('leaves pre-097 published history intact and sends null for invalid input on an edited row', async () => {
+    const plan = serverPlan([serverDay([serverExercise('pe','e',0),serverExercise('lock','other',1,'100',true)])])
+    vi.mocked(plans.getPlan).mockResolvedValue(plan)
+    const weeks = mapPlanToWeeks(plan,new Map())
+    expect((await reconcilePlan('p',weeks)).changedDays).toBe(0)
+    expect(plans.deleteExercise).not.toHaveBeenCalled()
+    const first = weeks[0].days[0].rows[0]
+    first.tempoRaw = 'bad'
+    first.note = 'edit'
+    vi.mocked(plans.createExercise).mockResolvedValue(serverExercise('new','e',0))
+    await reconcilePlan('p',weeks)
+    expect(plans.createExercise).toHaveBeenCalledWith('day1',expect.objectContaining({tempo:null,notes:'edit'}))
+  })
 })

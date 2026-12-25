@@ -460,7 +460,12 @@ export interface PlanSetResponse extends SetReferenceFields {
   coach_note: string | null
   created_at: string
 }
+export type Tempo = { seconds: number; phase: string | null }[]
+
 export interface PlanExerciseResponse {
+  tempo?: Tempo | null
+  tempo_label?: string | null
+  tempo_text?: string | null
   row_key?: string
   id: string
   plan_day_id: string
@@ -582,6 +587,7 @@ export interface CreatePlanBody {
   kind?: 'regular'
 }
 export interface CreatePlanExerciseBody {
+  tempo?: Tempo | null
   row_key?: string
   target?: string
   exercise_id: string
@@ -634,6 +640,7 @@ export interface BatchPlanSetBody extends SetReferenceFields {
   coach_note: string | null
 }
 export interface BatchPlanExerciseBody {
+  tempo?: Tempo | null
   row_key?: string
   target?: string
   exercise_id: string
@@ -690,6 +697,7 @@ export interface TemplateSet extends SetReferenceFields {
   target_rpe: number | null
 }
 export interface TemplateExercise {
+  tempo?: Tempo | null
   row_key?: string
   exercise_id: string
   sort_order: number
@@ -711,4 +719,10 @@ export interface PlanTemplateSummary {
 export interface PlanTemplate extends Omit<PlanTemplateSummary, 'training_days'> {
   created_at: string
   content: TemplateContent
+}
+
+export interface TempoHistoryItem {
+  exercise_id: string
+  count: number
+  phases: (string | null)[]
 }

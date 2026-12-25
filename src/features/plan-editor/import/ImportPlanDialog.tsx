@@ -14,7 +14,9 @@ import { createDraftMirror, saveDraftMirror } from '../draftMirror'
 import { putPendingRevision } from '../../../api/pendingRevision'
 import { reconcileImportedPlan } from '../reconcile'
 import { aiWeeksToParsed, defaultImportWeekdays, placeAIWeekdays } from './aiWeeks'
-import { buildWeeks, importStartDate } from './index'
+import { getTempoPhases } from '../../../api/tempo'
+import { tempoKind } from '../tempo'
+import { resolveImportName, buildWeeks, importStartDate } from './index'
 import { mmdd, planEndISO, weekdayIndex } from '../components/PlanCalendarControls'
 import { shiftISODate } from '../mapping'
 import { ApiException } from '../../../api/client'
@@ -224,7 +226,7 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
   }, [trainingDayCount])
   const weekdayCountValid = ordinalWeeks.every(w => w.days.filter(d => !d.rest).length === days.length)
   const exercises = goodWeeks.flatMap(w => w.days.flatMap(d => d.exercises))
-  const newNames = [...new Set(exercises.filter(e => !e.unbound && !p.exerciseIndex.resolve(e.name)).map(e => e.name.trim()))]
+  const newNames = [...new Set(exercises.filter(e => !e.unbound && !resolveImportName(e.name,p.exerciseIndex).exercise).map(e => e.name.trim()))]
   // One snapshot per recognition result. Resolving the same expression in
   // six exercises affects six prescriptions but must never reveal the text.
   useEffect(() => {
@@ -273,12 +275,14 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
         end_date: planEndISO(startDate, built.weeks.length), anchor_weekday: anchor + 1, source: 'coach', kind: 'regular',
       })
       for (const exercise of exercises) {
-        if (exercise.unbound || index.resolve(exercise.name)) continue
+        if (exercise.unbound || resolveImportName(exercise.name,index).exercise) continue
         const created = await createCustomExercise({ name: exercise.name.trim(), ...(exercise.family_guess ? { exerciseType: 'main_lift_variation' as const, mainLiftFamily: exercise.family_guess } : {}) })
         addedRef.current.push(created); index = index.withAdded(created)
       }
       // Rebind after custom exercises are created, including those retained by a retry.
-      built = buildWeeks(parsed, index, startDate)
+      const history = exercises.some(e => tempoKind(resolveImportName(e.name,index).exercise ?? e))
+        ? await getTempoPhases() : []
+      built = buildWeeks(parsed, index, startDate, history)
       const planId = createdRef.current.id
       const content = { weeks: built.weeks, planStartDate: startDate, weeksCount: built.weeks.length }
       // Persist the review metadata independently from the plan tree, including recovery after a partial save.

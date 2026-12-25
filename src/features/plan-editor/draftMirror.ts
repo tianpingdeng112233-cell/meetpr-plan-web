@@ -1,8 +1,43 @@
+import { mapRows } from './references'
+import { countImportDoubts } from './import/doubts'
+import { isTempo, isTempoDraft } from './tempo'
 import { canonicalEfforts, canonicalSegment } from './types'
 import { canonicalRange, isTargetRange } from './ranges'
 import type { Week } from './types'
 import { isRestDay } from './types'
 import { coachScheduleForWeek } from './mapping'
+
+// Review flags, invalid text and phases awaiting numbers only exist in the mirror.
+export function needsReviewMirror(weeks: Week[]) {
+  return countImportDoubts(weeks) > 0 || weeks.some(week => week.days.some(day =>
+    day.rows.some(row => row.tempoRaw || row.tempoDraft)))
+}
+
+export function treeContentHash(content: DraftMirrorContent) {
+  const weeks = content.weeks.map(week => ({
+    ...week, importDoubts:undefined,
+    days:week.days.map(day => ({
+      ...day,
+      rows:day.rows.map(row => ({...row,importDoubts:undefined,tempoRaw:undefined,tempoDraft:undefined})),
+    })),
+  }))
+  return draftContentHash({...content,weeks})
+}
+
+export function restoreReviewMetadata(weeks: Week[], snapshot: Week[]) {
+  return weeks.map(week => {
+    const source = snapshot.find(w => w.num === week.num)!
+    return {
+      ...week, importDoubts:source.importDoubts,
+      days:week.days.map(day => {
+        const rows = source.days.find(d => d.dow === day.dow)?.rows
+        return {...day, rows:day.rows.map((row,i) => ({
+          ...row, importDoubts:rows?.[i]?.importDoubts, tempoRaw:rows?.[i]?.tempoRaw, tempoDraft:rows?.[i]?.tempoDraft,
+        }))}
+      }),
+    }
+  })
+}
 
 export const DRAFT_MIRROR_VERSION = 3
 export const DRAFT_MIRROR_PREFIX = 'meetpr.planEditor.draftMirror.'
@@ -10,6 +45,7 @@ export const DRAFT_MIRROR_LIMIT = 5
 export const DRAFT_MIRROR_DELAY = 800
 
 export interface DraftMirrorContent {
+  tempoAware?: true
   weeks: Week[]
   planStartDate: string | null
   weeksCount: number
@@ -102,6 +138,9 @@ function isWeek(value: unknown): value is Week {
       && validPrescription(row)
       && (row.backoffs === undefined || (Array.isArray(row.backoffs) && row.backoffs.every(validPrescription)))
       && typeof row.note === 'string'
+      && (row.tempo == null || isTempo(row.tempo))
+      && (row.tempoRaw == null || typeof row.tempoRaw === 'string')
+      && (row.tempoDraft == null || isTempoDraft(row.tempoDraft))
     ))
   })
 }
@@ -163,6 +202,9 @@ function canonicalWeek(week: Week, preserveEmptyDays: boolean) {
           ...(row.autoLoadMode ? { autoLoadMode: true } : {}),
           boxes: row.boxes.map((box) => ({ val: box.val, empty: box.empty })),
           note: row.note,
+          tempo: row.tempo?.map(({ seconds, phase }) => [seconds, phase]),
+          tempoRaw: row.tempoRaw,
+          tempoDraft: row.tempoDraft,
           ...(row.importDoubts?.length ? { importDoubts: row.importDoubts } : {}),
         }
       }),
@@ -407,12 +449,31 @@ export function parseDraftMirror(value: unknown, expectedPlanId?: string): Draft
 }
 
 /** Build the wire/storage shape without touching localStorage. */
+/** Upgrade after validating the original hash, before comparing recovery candidates. */
+export function restoreLegacyTempo(mirror: DraftMirror | null, server: Week[]) {
+  if (!mirror || mirror.content.tempoAware === true) return mirror
+  const rows = server.flatMap(week => week.days.flatMap(day => day.rows))
+  const keyed = new Map(rows.filter(row => row.rowKey).map(row => [row.rowKey, row]))
+  const byId = new Map(rows.filter(row => row.serverRowId).map(row => [row.serverRowId, row]))
+  const weeks = mapRows(mirror.content.weeks, row => {
+    if (!row.exerciseId || row.tempo || row.tempoRaw || row.tempoDraft) return row
+    const sameId = byId.get(row.serverRowId)
+    // The editor can allocate a key before the server has persisted it.
+    const live = keyed.get(row.rowKey) ?? (row.rowKey && sameId?.rowKey ? undefined : sameId)
+    if (!live?.tempo || live.exerciseId !== row.exerciseId) return row
+    return { ...row, tempo: live.tempo }
+  })
+  const content = { ...mirror.content, weeks, tempoAware: true as const }
+  // Day deletion evidence remains tied to the original snapshot.
+  return { ...mirror, content, storedHash: mirror.contentHash, contentHash: draftContentHash(content) }
+}
+
 export function createDraftMirror(
   planId: string,
   content: DraftMirrorContent,
   now: () => Date = () => new Date(),
 ): DraftMirror {
-  const normalizedContent = normalizeContent(content)
+  const normalizedContent = normalizeContent({ ...content, tempoAware: true })
   return {
     version: DRAFT_MIRROR_VERSION,
     planId,

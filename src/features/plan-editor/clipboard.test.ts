@@ -318,3 +318,26 @@ it('060 text clipboard relinks only included sets and preserves the chosen lift'
   expect(target.reference).toEqual({rowKey:source.rowKey,setNumber:1})
   expect(parseClipboardRows(serializeRowsForClipboard([b]))![0].reference).toBeNull()
 })
+
+it('138 text clipboard carries phases verbatim, invalid text and backoff references', () => {
+  const tempo = [{seconds:3,phase:'觸胸"暫停"'},{seconds:0,phase:null}]
+  const first = blockRow('a',{name:'节奏卧推',tempo,rowKey:'key'})
+  const second = blockRow('b',{name:'暂停卧推',tempoRaw:'xxx',intensity:{mode:'pct',value:'90',high:''},reference:{rowKey:'key',setNumber:1},pctAnchor:'top_set'})
+  const rows = parseClipboardRows(serializeRowsForClipboard([first,second]))!
+  expect(rows[0].tempo).toEqual(tempo)
+  expect(rows[1].tempoRaw).toBe('xxx')
+  expect(rows[1].reference?.rowKey).toBe(rows[0].rowKey)
+})
+
+it('138 text clipboard preserves invalid numbers and pending phases together', () => {
+  const fields = { tempoRaw: '3x0', tempoDraft: ['离地', null, '下降'] }
+  const text = serializeRowsForClipboard([blockRow('a', { name: '节奏硬拉', ...fields })])
+  expect(parseClipboardRows(text)![0]).toMatchObject(fields)
+})
+
+it('138 keeps malformed pending phases out of the wire format', () => {
+  const row = blockRow('a',{name:'节奏卧推',tempoDraft:['x'.repeat(25)]})
+  const [parsed] = parseClipboardRows(serializeRowsForClipboard([row]))!
+  expect(parsed.tempoDraft).toBeUndefined()
+  expect(parsed.tempoRaw).toContain('x'.repeat(25))
+})

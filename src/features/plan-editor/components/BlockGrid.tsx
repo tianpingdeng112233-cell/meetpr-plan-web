@@ -1,6 +1,7 @@
 import { ReferenceContext, highlightReferences } from './ReferenceGrid'
 import { needsTarget, type RowLocations } from '../references'
 import { rowSetCount } from '../weeklySummary'
+import { tempoDisplay, tempoText } from '../tempo'
 import { shorthand } from '../prescriptionShorthand'
 import { activeImportDoubts } from '../import/doubts'
 import { actualShorthand, actualShorthandParts } from '../actualShorthand'
@@ -190,12 +191,14 @@ function BrickContent({ locations, row, weekNumber, day, actuals, readOnly, drag
         .prescribed.some(set => set.completed && actualWeightTone(row, set.set_index, set) === 'off'),
     }
   }, [row, actuals])
+  const detail = row.tempo && tempoText(row.tempo)
   const hint = [dragLocked ? S.editor.dayLockedForDrag : '', actual ? S.block.prescription(prescription) : ''].filter(Boolean).join(' · ')
   const summary = actual && recorded ? recorded.summary : prescription
   // On unlogged rows the overview toggle changes only the outer text color.
   // Reuse the prescription subtree, including its single interactive video badge.
   const labelAndSummary = useMemo(() => <>
-    <span>{(missingTop || missingTarget) && <b className="missing-top" title={missingTop ? S.editor.missingTopSet : undefined}>!</b>}{name}</span><div className="block-brick-summary">
+    <span className={row.tempo && 'tempo-name'}>{(missingTop || missingTarget) && <b className="missing-top" title={missingTop ? S.editor.missingTopSet : undefined}>!</b>}{row.tempo
+      ? <><span>{name}</span><small>{tempoDisplay(row.tempo)}</small></> : name}</span><div className="block-brick-summary">
       <code>{actual && recorded ? recorded.filled ? <FilledShorthand row={row} sets={actuals} />
         : <>{recorded.parts.setsAndEffort}{recorded.parts.weight != null && <> · <span className={recorded.weightOff ? 'actual-weight-off' : undefined}>{wrapActualLoad(recorded.parts.weight)}</span></>}</>
         : summary}</code>
@@ -211,7 +214,8 @@ function BrickContent({ locations, row, weekNumber, day, actuals, readOnly, drag
     onMouseEnter={event => highlightReferences(event.currentTarget, keys, true)}
     onMouseLeave={event => highlightReferences(event.currentTarget, keys, false)}
     data-rowid={row.id} data-import-doubt={activeImportDoubts(row.importDoubts).length ? 'true' : undefined}
-    data-locked={row.hasLogs} role="button" tabIndex={0} title={hint || `${name} ${summary}${row.hasLogs ? ' ✓' : ''}`} data-hint={hint || undefined}
+    data-locked={row.hasLogs} role="button" tabIndex={0} title={[hint || `${name} ${summary}${row.hasLogs ? ' ✓' : ''}`, detail].filter(Boolean).join(' · ')}
+    data-hint={hint ? [hint,detail].filter(Boolean).join(' · ') : undefined}
     onDragStart={event => event.preventDefault()}
     onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); event.currentTarget.click() } }}
     onClick={event => { event.stopPropagation(); onSelectRow(weekNumber, day, row.id, { toggle: event.metaKey || event.ctrlKey, range: event.shiftKey }) }}>
@@ -743,7 +747,7 @@ export function BlockGrid(props: Props) {
             {selected && !whole && !props.templateMode && (!props.readOnly || props.crossCycleFill) && <button type="button" className="block-fill-handle" aria-label={S.editor.blockFillHint} title={S.editor.blockFillHint}
               onMouseDown={event => startFill(event, cell)} onClick={event => event.stopPropagation()} />}
             {selectedCount > 1 && !props.highlightDays && <div className="block-selection-hint">{S.editor.blockRowsSelected(selectedCount)}</div>}
-            {preview && <div className="block-fill-ghost" aria-hidden="true">{fillRows.map(row => <div key={row.id} className="block-brick">{fmt.exerciseName({ name: row.name, name_en: row.nameEn, custom: row.custom })} <code>{shorthand(row)}</code></div>)}<small>{S.editor.blockFillPreview(incoming ? 1 : fill!.source.weekNumber + 1, incoming?.endWeek ?? fill!.endWeek, cell.dx + 1, fillRows.length)}</small></div>}
+            {preview && <div className="block-fill-ghost" aria-hidden="true">{fillRows.map(row => <div key={row.id} className="block-brick">{fmt.exerciseName({ name: row.name, name_en: row.nameEn, custom: row.custom })}{row.tempo && tempoDisplay(row.tempo)} <code>{shorthand(row)}</code></div>)}<small>{S.editor.blockFillPreview(incoming ? 1 : fill!.source.weekNumber + 1, incoming?.endWeek ?? fill!.endWeek, cell.dx + 1, fillRows.length)}</small></div>}
           </div>
         })}
         {insertGaps.map(({ before, after, dates }) => {
@@ -771,7 +775,7 @@ export function BlockGrid(props: Props) {
     })}
     {brickDrag && createPortal(<div aria-hidden="true" className={`block-brick brick-drag-ghost${brickDrag.drop ? '' : ' is-invalid'}`}
       style={{ left: brickDrag.left, top: brickDrag.top, width: brickDrag.width }}>
-      <span>{fmt.exerciseName({ name: brickDrag.row.name, name_en: brickDrag.row.nameEn, custom: brickDrag.row.custom }) || S.common.unnamed}</span>
+      <span>{fmt.exerciseName({ name: brickDrag.row.name, name_en: brickDrag.row.nameEn, custom: brickDrag.row.custom }) || S.common.unnamed}{brickDrag.row.tempo && tempoDisplay(brickDrag.row.tempo)}</span>
       <div className="block-brick-summary"><code>{shorthand(brickDrag.row)}</code></div>
     </div>, document.body)}
     {rectangle && <div className="block-marquee" style={rectangle} />}

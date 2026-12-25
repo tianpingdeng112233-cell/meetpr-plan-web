@@ -36,3 +36,13 @@ describe('mapPlanToWeeks history-lock wire compatibility', () => {
     expect(mapPlanToWeeks(plan(false), catalog)[0].days[0].rows[0]).not.toHaveProperty('target')
   })
 })
+
+it('138 reads tempo even on a zero-set placeholder without rewriting custom names or notes', () => {
+  const source = plan()
+  const ex = source.days[0].exercises[0]
+  const catalog = new Map([['ex',{ name:'节奏卧推 310', custom:true }]])
+  ex.notes = '节奏310'
+  expect(mapPlanToWeeks(source,catalog)[0].days[0].rows[0].tempo).toBeUndefined()
+  ex.tempo = [{ seconds:2, phase:'快推' }]
+  expect(mapPlanToWeeks(source,catalog)[0].days[0].rows[0]).toMatchObject({name:'节奏卧推 310',note:'节奏310',tempo:ex.tempo})
+})

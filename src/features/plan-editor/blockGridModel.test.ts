@@ -31,9 +31,13 @@ describe('block copy and dates', () => {
   it('fills one Dx, creates missing days, skips beyond the block, and preserves logged rows', () => {
     const weeks = fixture([[0, 2], [0], [0, 2]])
     weeks[2].days[2].rows = [row('locked', true, true), row('replace')]
+    weeks[0].days[2].rows[0].tempo = [{seconds:3,phase:'控制下降'}]
     const result = fillBlockDays(weeks, { weekNumber: 1, dx: 1 }, 6, '2026-10-19')
     expect(result[1].days[2].rows.map(r => r.name)).toEqual(['w1-2'])
     expect(result[2].days[2].rows.map(r => r.name)).toEqual(['locked', 'w1-2'])
+    result[1].days[2].rows[0].tempo![0].seconds = 5
+    expect(result[0].days[2].rows[0].tempo?.[0].seconds).toBe(3)
+    expect(result[2].days[2].rows[1].tempo?.[0].seconds).toBe(3)
     result[1].days[2].rows[0].boxes[0].val = '99'
     expect(result[0].days[2].rows[0].boxes[0].val).toBe('120')
     expect(result[2].days[2].rows[1].boxes[0].val).toBe('120')

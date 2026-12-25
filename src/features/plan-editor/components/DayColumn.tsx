@@ -1,3 +1,4 @@
+import { TempoField } from './TempoField'
 import { ReferenceContext, useReference } from './ReferenceGrid'
 import { needsTarget } from '../references'
 import { planOverlapMessage } from '../planOverlap'
@@ -783,6 +784,9 @@ const EditorExerciseRow = memo(function EditorExerciseRow({
   const [choices, setChoices] = useState<EmptyWeightChoice[]>([])
   const locked = readOnly || row.hasLogs
   const parts = blockView ? prescriptionRows(row) : [row]
+  const displayName = fmt.exerciseName({ name: row.name, name_en: row.nameEn, custom: row.custom })
+  // Native size estimates Latin character widths when field-sizing is unavailable.
+  const nameSize = Math.max(1, displayName.replace(/\p{Script=Han}/gu, 'xx').length)
   const grid = useContext(ReferenceContext)
   const missingTarget = grid && needsTarget(row, grid.locations)
   const addPicker = useReference({...row, reference:undefined}, parts.length,
@@ -813,7 +817,7 @@ const EditorExerciseRow = memo(function EditorExerciseRow({
       onMouseDown={e => events.current.startRowDrag(e, row.id)}
       onClickCapture={e => { if (events.current.suppressRowClick.current) { e.stopPropagation(); e.preventDefault() } }}
       onMouseDownCapture={(e) => {
-        if ((e.target as HTMLElement).closest('[data-video-marker]')) return
+        if ((e.target as HTMLElement).closest('[data-video-marker], .tempo-panel')) return
         if (blockView && (e.target as HTMLElement).closest('input,select,textarea')) return
         if (e.button === 0) events.current.onSelectRow?.(row.id, rowSelectionModifiers(e))
       }}
@@ -857,7 +861,7 @@ const EditorExerciseRow = memo(function EditorExerciseRow({
                   {!blockView && rowHandle}
                   {badgeLabel && <span className={`week-band-badge ${badgeTone}`}>{badgeLabel}</span>}
                   <input
-                    value={fmt.exerciseName({ name: row.name, name_en: row.nameEn, custom: row.custom })} placeholder={S.editor.exercisePlaceholder}
+                    title={displayName} value={displayName} size={nameSize} placeholder={S.editor.exercisePlaceholder}
                     disabled={readOnly || row.hasLogs}
                     onMouseDown={stop}
                     onClick={(event) => { stop(event); events.current.onSelectCell?.(row.id, 'name') }}
@@ -870,8 +874,9 @@ const EditorExerciseRow = memo(function EditorExerciseRow({
                     onCompositionStart={() => events.current.onNameCompositionStart?.(row.id)}
                     onCompositionEnd={() => events.current.onNameCompositionEnd?.(row.id)}
                     onBlur={() => events.current.onNameBlur(row.id)}
-                    style={{ ...baseInput, flex: 1, minWidth: 0, color: 'var(--txt)', fontWeight: aux ? 500 : 'var(--day-name-weight, 500)' }}
+                    style={{ ...baseInput, flex: blockView ? undefined : 1, minWidth: 0, color: 'var(--txt)', fontWeight: aux ? 500 : 'var(--day-name-weight, 500)' }}
                   />
+                  <TempoField row={row} disabled={!!readOnly || row.hasLogs} />
                   {missingTop || missingTarget ? <span className="row-mark missing-top" title={missingTop ? S.editor.missingTopSet : undefined}>!</span>
                       : row.ku && <span className="row-mark bound">✓</span>}
                   {row.custom && <span className="row-mark custom">{S.editor.customMark}</span>}

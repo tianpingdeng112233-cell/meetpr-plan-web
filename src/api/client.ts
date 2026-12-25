@@ -111,7 +111,7 @@ interface ReqOpts {
 }
 
 async function raw(path: string, opts: ReqOpts, session?: RequestSession): Promise<Response> {
-  const headers: Record<string, string> = { 'X-MeetPR-Locale': localeTag(), 'X-MeetPR-Caps': 'set-weight-nullable' }
+  const headers: Record<string, string> = { 'X-MeetPR-Locale': localeTag(), 'X-MeetPR-Caps': 'set-weight-nullable,tempo' }
   if (path.startsWith('/coach/plan-templates') || /^\/plans(?:[/?]|$)/.test(path) || /\/exercise-stats(?:\?|$)/.test(path)) {
     headers['X-MeetPR-Targets'] = '3'
   }

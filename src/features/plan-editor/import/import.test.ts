@@ -121,3 +121,28 @@ it('preserves custom dimensions for both exact and fallback AI bindings', () => 
   expect(rows[0]).toMatchObject({ exerciseId: 'custom', name: '合成自建練習', note: '原文 · （2cm)' })
   expect(rows[1]).toMatchObject({ exerciseId: 'exact', name: '合成自建練習（4cm)', note: '原文' })
 })
+
+it('138 splits exact tempo names and standalone notes only on new eligible imports', () => {
+  const index = new ExerciseIndex([exercise('t','节奏卧推'),exercise('s','卧推'),exercise('c','节奏卧推 500',{created_by_coach_id:'coach'})])
+  const inputs = [ai('节奏卧推310'),ai('节奏卧推 3-1-0'),ai('节奏卧推',{note:'节奏310；肘别外展'}),
+    ai('节奏卧推',{note:'肘别外展 · tempo 310'}),ai('节奏卧推 500'),ai('卧推',{note:'节奏310'}),
+    ai('节奏卧推',{note:'保持节奏310不变'}), ai('节奏卧推',{note:'节奏 61-1-0'})]
+  const rows = buildWeeks(parsed(inputs),index,'2025-12-29').weeks[0].days[0].rows
+  for (const [i,row] of rows.slice(0,4).entries()) expect(row).toMatchObject({
+    exerciseId:'t',name:'节奏卧推',note:i < 2 ? '' : '肘别外展',
+    tempo:[{seconds:3,phase:'控制下降'},{seconds:1,phase:'触胸暂停'},{seconds:0,phase:'推起'}],
+  })
+  expect(rows[4]).toMatchObject({exerciseId:'c',name:'节奏卧推 500'})
+  for (let i = 4; i < rows.length; ++i) {
+    expect(rows[i].tempo).toBeUndefined()
+    expect(rows[i].note).toBe(inputs[i].note)
+  }
+})
+
+it('138 removes duplicate imported tempos and preserves a conflicting note', () => {
+  const index = new ExerciseIndex([exercise('t','节奏卧推')])
+  const inputs = [ai('节奏卧推310',{note:'节奏 310；肘别外展'}),ai('节奏卧推310',{note:'节奏 500；再核对'})]
+  const rows = buildWeeks(parsed(inputs),index,'2025-12-29').weeks[0].days[0].rows
+  expect(rows.map(row => row.note)).toEqual(['肘别外展','节奏 500；再核对'])
+  expect(rows[1].tempo?.[0].seconds).toBe(3)
+})

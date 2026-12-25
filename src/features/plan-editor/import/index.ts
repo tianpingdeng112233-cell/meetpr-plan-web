@@ -1,4 +1,5 @@
-import type { ExerciseResponse } from '../../../api/types'
+import { splitTempoName, splitTempoNote, tempoLabel } from '../tempo'
+import type { ExerciseResponse, TempoHistoryItem } from '../../../api/types'
 import { freeWeightEnabled } from '../intensityModel'
 import { isValidReps } from '../inputGuard'
 import { newRowKey } from '../references'
@@ -150,8 +151,12 @@ function regroupDatedWeeks(weeks: ParsedWeek[]): ParsedWeek[] {
   return regrouped
 }
 
+export function resolveImportName(name: string, index: ExerciseIndex, history?: TempoHistoryItem[]) {
+  return splitTempoName(name, index, history) ?? { exercise: index.resolve(name), tempo:undefined }
+}
+
 export function buildWeeks(
-  parsed: ParsedWeek[], index: ExerciseIndex, startDate: string,
+  parsed: ParsedWeek[], index: ExerciseIndex, startDate: string, history: TempoHistoryItem[] = [],
 ): { weeks: Week[]; startDate: string; droppedSourceWeeks: number } {
   // Selection and AI interpretation happen before this binder; do not truncate source content.
   const sourceWeeks = parsed
@@ -168,9 +173,17 @@ export function buildWeeks(
     const days: DayCol[] = []
     for (let dow = 0; dow < DAYS; dow++) {
       const parsedDay = byDay.get(dow)
-      const rows = parsedDay?.exercises.map((exercise, rowIndex) => rowFromParsed(
-        exercise, exercise.unbound ? null : index.resolve(exercise.rawName), `imp-${weekNumber}-${dow}-${rowIndex}`,
-      )) ?? []
+      const rows = parsedDay?.exercises.map((source, rowIndex) => {
+        const match = source.unbound ? null : resolveImportName(source.rawName,index,history)
+        const exercise = match?.exercise ?? null
+        const extracted = exercise && splitTempoNote(source.note, exercise, history)
+        // A conflicting note is still useful to the coach. Only remove matching numbers.
+        const cleaned = extracted && (!match?.tempo || tempoLabel(match.tempo) === tempoLabel(extracted.tempo))
+          ? { ...source, note:extracted.note } : source
+        const row = rowFromParsed(cleaned, exercise, `imp-${weekNumber}-${dow}-${rowIndex}`)
+        const tempo = match?.tempo ?? extracted?.tempo
+        return tempo ? { ...row, tempo } : row
+      }) ?? []
       // Bind only after skips, split rows and calendar regrouping have fixed the day's order.
       parsedDay?.exercises.forEach((exercise, i) => {
         if (!exercise.referencePrevious) return

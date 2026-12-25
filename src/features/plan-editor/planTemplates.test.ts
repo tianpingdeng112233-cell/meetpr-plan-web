@@ -22,7 +22,7 @@ describe('save selected plan weeks as a template', () => {
     const weeks = blockWeeks([[0]])
     weeks[0].days[0].rows = [blockRow('lift', { note: 'private', ...data })]
     expect(templateContent(weeks, '2026-10-21')).toEqual({ weeks: [{ days: [{ day_of_week: 3, exercises: [{
-      exercise_id: 'lift', is_main_lift: true, sort_order: 0, needs_review: review,
+      exercise_id: 'lift', is_main_lift: true, sort_order: 0, tempo: null, needs_review: review,
       sets: [{ set_number: 1, target_reps: 3, target_reps_max: null, set_type: 'working', load_mode: mode ?? null, target_pct: null, target_rpe: null }],
     }] }] }] })
   })
@@ -173,4 +173,16 @@ it('060 templates keep lifts, rekey internal references twice and flag omitted s
   expect(omitted.sets[0].ref_row_key).toBeUndefined()
   const isolated = placeTemplate(cropped, weeks, 1, {rowPrefix:'isolated'}).weeks[0].days[0].rows[0]
   expect(isolated.reference).toBeNull()
+})
+
+it('138 carries tempo through save, editing, placement and clearing without notes', () => {
+  const weeks = blockWeeks([[0]])
+  const tempo = [{seconds:2,phase:'底部暂停'}]
+  weeks[0].days[0].rows = [blockRow('lift',{tempo,note:'私密'})]
+  const saved = templateContent(weeks)
+  expect(saved.weeks[0].days[0].exercises[0].tempo).toEqual(tempo)
+  const placed = placeTemplate(saved,blockWeeks([[]]),1,{rowPrefix:'test'}).weeks
+  expect(placed[0].days[0].rows[0]).toMatchObject({tempo,note:''})
+  placed[0].days[0].rows[0].tempo = undefined
+  expect(templateContent(placed).weeks[0].days[0].exercises[0].tempo).toBeNull()
 })

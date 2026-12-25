@@ -486,8 +486,8 @@
    invisible note mirror stay in flow so even tall rows keep their height. */
 .block-cell.is-editing { container-type: inline-size; }
 .block-cell .daygrid .exercise-row-main {
-  --note-width: clamp(92px, calc(100cqi - 750px), 170px);
-  grid-template-columns: 20px 176px minmax(0, 1fr) var(--note-width);
+  --note-width: clamp(68px, calc(100cqi - 774px), 146px);
+  grid-template-columns: 20px 200px minmax(0, 1fr) var(--note-width);
 }
 .block-cell .prescriptions { row-gap: 7px; }
 .block-cell .prescription-part + .prescription-part { padding-top: 7px; }

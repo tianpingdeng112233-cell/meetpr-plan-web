@@ -222,6 +222,7 @@ it('previews a pointer drop, confirms an extension and undoes it as one plan edi
 
 it('shows all six exercises in both overview layouts', async () => {
   const weeks = blockWeeks([[2]], 6)
+  weeks[0].days[2].rows[0].tempo = [{ seconds:2,phase:'触胸暂停' }]
   const template = {...record(), content:templateContent(weeks)}
   vi.spyOn(planTemplates, 'list').mockResolvedValue([{...template, training_days:templateTrainingDays(template.content)}])
   vi.spyOn(planTemplates, 'get').mockResolvedValue(template)
@@ -234,6 +235,8 @@ it('shows all six exercises in both overview layouts', async () => {
     const grid = document.querySelector<HTMLElement>('.template-overview-grid')!
     expect(grid.style.gridTemplateColumns).toContain(layout === '按周排' ? '26px' : '170px')
     expect(grid.querySelectorAll('.template-overview-row')).toHaveLength(6)
+    expect(grid.querySelector('.template-overview-row')?.textContent).toContain('2 秒')
+    expect(grid.querySelector('.template-overview-row [title]')?.getAttribute('title')).toContain('触胸暂停2秒')
   }
 })
 

@@ -2,6 +2,17 @@ import type { Translations } from './types'
 import { countUnit } from './plural'
 
 export const zhEditor = {
+  tempo: {
+    label: '节奏', seconds: '秒', invalid: '节奏请填 1–5 个数字，每个 0–60 秒，用横线分隔。无效的节奏不会保存。',
+    preview: '学员看到：', phase: '动作阶段', example: (text: string) => `如 ${text}`,
+    floor: '离地到膝盖', lockout: '锁定', lower: '下降', below: '膝下暂停',
+    numberAt: (n: number) => `第 ${n} 个数字`, phaseAt: (n: number) => `第 ${n} 个阶段`,
+    add: '加一个阶段', remove: (n: number) => `删掉第 ${n} 个阶段`,
+  },
+  tempoPhases: {
+    down: '控制下降', bottom: '底部暂停', chest: '触胸暂停', stand: '站起', press: '推起',
+    ascent: '站起途中暂停', halfwayDown: '下降到一半暂停', halfwayUp: '站到一半暂停', spoto: '不碰胸暂停',
+  },
   failureReps: '力竭',
   blockWeekday: '修改 Dx 星期',
   blockFull: '全部完成',
@@ -364,6 +375,17 @@ export const zhEditor = {
 } as const
 
 export const enEditor = {
+  tempo: {
+    label: 'Tempo', seconds: 's', invalid: 'Enter 1–5 numbers from 0 to 60 seconds, separated by hyphens. Invalid tempo will be omitted.',
+    preview: 'Athlete sees: ', phase: 'Phase', example: (text: string) => `e.g. ${text}`,
+    floor: 'Floor to knee', lockout: 'Lockout', lower: 'Lower', below: 'Pause below knee',
+    numberAt: (n: number) => `Seconds for phase ${n}`, phaseAt: (n: number) => `Phase ${n}`,
+    add: 'Add phase', remove: (n: number) => `Remove phase ${n}`,
+  },
+  tempoPhases: {
+    down: 'Controlled descent', bottom: 'Pause at the bottom', chest: 'Pause on the chest', stand: 'Stand up', press: 'Press up',
+    ascent: 'Pause on the way up', halfwayDown: 'Pause halfway down', halfwayUp: 'Pause halfway up', spoto: 'Pause above the chest',
+  },
   failureReps: 'To failure',
   blockWeekday: 'Change Dx weekday',
   blockFull: 'Fully completed',

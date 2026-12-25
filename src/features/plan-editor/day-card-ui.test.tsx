@@ -1,3 +1,5 @@
+import { installLocalStorageMock } from '../../test/localStorageMock'
+import { readFileSync } from 'node:fs'
 import { ExerciseIndex } from './exerciseIndex'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -661,4 +663,449 @@ it('060 reveals the highlighted set inside long strips on open, arrow navigation
   act(() => card.querySelector<HTMLButtonElement>('.set-reference')!.click())
   visible('.pick-previous', 9)
   expect([scroller.scrollLeft, scroller.scrollTop]).toEqual([75, 250])
+})
+
+function keyOn(input: HTMLElement, key: string, init: KeyboardEventInit = {}) {
+  act(() => { input.dispatchEvent(new KeyboardEvent('keydown',{ key,bubbles:true,cancelable:true,...init })) })
+}
+const tempoBox = () => host.querySelector<HTMLInputElement>('input[aria-label^="节奏 "]')!
+const phase = (n: number) => document.querySelector<HTMLInputElement>(`[aria-label="第 ${n} 个阶段"]`)!
+const numberAt = (n: number) => document.querySelector<HTMLInputElement>(`[aria-label="第 ${n} 个数字"]`)!
+
+it('138 fits the name beside a fixed tempo box, keeps marks right and expands for editing', async () => {
+  // jsdom has no font metrics. Check flex sizing in both states with the shipped styles.
+  const sheet = document.createElement('style')
+  sheet.textContent = readFileSync('src/features/plan-editor/components/tempo.css', 'utf8')
+  host.before(sheet)
+  try {
+    const weeks = blockWeeks([[0]], 2)
+    const long = '扶手安全杆暂停深蹲（加长动作名称）'
+    weeks[0].days[0].rows[0].name = '节奏深蹲'
+    weeks[0].days[0].rows[1].name = long
+    await act(async () => root.render(<PlanEditor initialWeeks={weeks} studentName="A" planName="Block" weeksCount={1}/>))
+    const fields = openBlockDay(host).querySelectorAll<HTMLInputElement>('[data-c=name] input:first-of-type')
+    expect(fields[1].title).toBe(long)
+    // Without field-sizing, the native character width must still follow the name.
+    expect(fields[0].size).toBeLessThan(fields[1].size)
+    expect(fields[0].size).toBeGreaterThanOrEqual(4)
+    expect(getComputedStyle(fields[1]).textOverflow).toBe('ellipsis')
+    expect(getComputedStyle(fields[0]).flexGrow).toBe('0')
+    expect(getComputedStyle(tempoBox()).flexShrink).toBe('0')
+    expect(getComputedStyle(tempoBox()).marginRight).toBe('auto')
+    expect(tempoBox().nextElementSibling?.textContent).toBe('✓')
+    act(() => fields[0].focus())
+    expect(getComputedStyle(fields[0]).flexGrow).toBe('1')
+  } finally {
+    sheet.remove()
+  }
+})
+
+it('138 tabs name to tempo to sets and back without intercepting cross-row Tab', async () => {
+  const weeks = blockWeeks([[0]], 2)
+  weeks[0].days[0].rows[1].name = '暂停深蹲'
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} studentName="A" planName="Block" weeksCount={1}/>))
+  const [first, second] = openBlockDay(host).querySelectorAll('.exrow')
+  const name = second.querySelector<HTMLInputElement>('[data-c=name] input')!
+  const sets = second.querySelector<HTMLInputElement>('[data-c=sets] input')!
+  const last = first.querySelector<HTMLInputElement>('[data-c=weight] input')!
+  act(() => name.focus())
+  for (const [next, reverse] of [[tempoBox(), false], [sets, false], [tempoBox(), true], [name, true]] as const) {
+    keyOn(document.activeElement as HTMLElement, 'Tab', { shiftKey: reverse })
+    expect(document.activeElement).toBe(next)
+  }
+  act(() => last.focus())
+  keyOn(last, 'Tab')
+  await act(async () => { await new Promise(done => setTimeout(done, 0)) })
+  expect(document.activeElement).toBe(sets)
+  keyOn(sets, 'Tab', { shiftKey: true })
+  await act(async () => { await new Promise(done => setTimeout(done, 0)) })
+  expect(document.activeElement).toBe(last)
+})
+
+it('138 previews on each input, formats on blur and tabs between name and sets, outside the grid selection', async () => {
+  const card = await open(1,false,vi.fn(),{name:'节奏深蹲'})
+  const name = card.querySelector<HTMLInputElement>('[data-c=name] input')!
+  await act(async () => name.focus())
+  keyOn(name,'Tab')
+  expect(tempoBox()).toBeTruthy()
+  expect(document.activeElement).toBe(tempoBox())
+  for (const [raw,preview] of [['310','控制下降3秒，底部暂停1秒，站起'],['500','控制下降5秒，底部不停，站起'],['020','下降，底部暂停2秒，站起']]) {
+    change(tempoBox(),raw)
+    expect(document.body.textContent).toContain('学员看到：'+preview)
+    expect(numberAt(2).value).toBe(raw[1])
+  }
+  keyOn(tempoBox(),'Tab')
+  expect(document.activeElement).toBe(card.querySelector('[data-c=sets] input'))
+  expect(tempoBox().value).toBe('0-2-0')
+  expect(phase(1)).toBeNull()
+  keyOn(document.activeElement as HTMLElement,'Tab',{shiftKey:true})
+  expect(tempoBox().value).toBe('020')
+  expect(tempoBox().selectionEnd).toBe(3)
+  keyOn(tempoBox(),'Escape')
+  expect(phase(1)).toBeNull()
+  expect(card.querySelector('.exrow')).toBeTruthy()
+})
+
+it('138 changes a paused bench from seconds to a full sequence and marks invalid input for review', async () => {
+  await open(1,false,vi.fn(),{name:'暂停卧推'})
+  act(() => tempoBox().focus())
+  change(tempoBox(),'2')
+  expect(document.body.textContent).toContain('触胸暂停2秒')
+  act(() => tempoBox().blur())
+  expect(tempoBox().value).toBe('2 秒')
+  act(() => tempoBox().focus())
+  change(tempoBox(),'320')
+  expect(document.body.textContent).toContain('控制下降3秒，触胸暂停2秒，推起')
+  change(tempoBox(),'320oops')
+  act(() => tempoBox().blur())
+  expect(tempoBox().value).toBe('320oops')
+  expect(tempoBox().getAttribute('aria-invalid')).toBe('true')
+  expect(host.textContent).toContain('1 处待核对')
+  act(() => tempoBox().focus())
+  change(tempoBox(),'')
+  expect(host.textContent).not.toContain('处待核对')
+})
+
+it.each(['2', '310'])('138 clearing all panel numbers removes %s and keeps explicit zero', async raw => {
+  const save = vi.fn(async weeks => ({ weeks, skippedRows: 0, degradedRows: 0, changedDays: 1 }))
+  vi.useFakeTimers()
+  await open(1, false, save, { name: '暂停卧推', tempo: [...raw].map(n => ({ seconds: Number(n), phase: '停' })) })
+  act(() => tempoBox().focus())
+  act(() => numberAt(1).focus())
+  change(numberAt(1), '')
+  expect(numberAt(1).value).toBe('')
+  if (raw.length > 1) {
+    expect(tempoBox().value).toBe('0-1-0')
+    act(() => numberAt(2).focus())
+    change(numberAt(2), '')
+    expect(tempoBox().value).toBe('0-0-0')
+    act(() => numberAt(3).focus())
+    change(numberAt(3), '')
+  }
+  expect(tempoBox().value).toBe('')
+  expect(document.querySelector('.tempo-preview')).toBeNull()
+  await act(async () => vi.advanceTimersByTimeAsync(2000))
+  expect(save.mock.calls[0][0][0].days[0].rows[0].tempo).toBeUndefined()
+})
+
+it('138 disables tempo on logged movements', async () => {
+  await open(1,true,vi.fn(),{name:'暂停卧推',tempo:[{seconds:2,phase:'触胸暂停'}]})
+  expect(tempoBox().disabled).toBe(true)
+  expect(tempoBox().value).toBe('2 秒')
+})
+
+it('138 empty deadlift examples stay gray and unsaved, Enter respects IME, add and remove keep seconds aligned', async () => {
+  const save = vi.fn()
+  await open(1,false,save,{name:'相扑节奏硬拉'})
+  act(() => tempoBox().focus())
+  expect(numberAt(1).placeholder).toBe('3')
+  expect(phase(1).placeholder).toBe('如 离地到膝盖')
+  expect(phase(1).value).toBe('')
+  expect(tempoBox().value).toBe('')
+  expect(save).not.toHaveBeenCalled()
+  change(tempoBox(),'300')
+  keyOn(tempoBox(),'Enter')
+  expect(document.activeElement).toBe(phase(1))
+  keyOn(phase(1),'Enter',{isComposing:true})
+  expect(document.activeElement).toBe(phase(1))
+  change(phase(1),'离地到膝盖')
+  keyOn(phase(1),'Enter')
+  expect(document.activeElement).toBe(phase(2))
+  change(phase(2),'快速锁定')
+  change(phase(3),'下降')
+  act(() => document.querySelector<HTMLButtonElement>('[aria-label="加一个阶段"]')!.click())
+  expect(document.activeElement).toBe(phase(4))
+  expect(tempoBox().value).toBe('3-0-0-0')
+  change(phase(4),'落地停')
+  change(numberAt(4),'1')
+  act(() => document.querySelector<HTMLButtonElement>('[aria-label="删掉第 2 个阶段"]')!.click())
+  expect(numberAt(3).value).toBe('1')
+  expect(phase(2).value).toBe('下降')
+  expect(document.body.textContent).toContain('离地到膝盖3秒，下降，落地停1秒')
+  act(() => phase(3).focus())
+  keyOn(phase(3),'Enter')
+  expect(phase(1)).toBeNull()
+})
+
+it('138 clears inferred weights only on the directly edited tempo row', async () => {
+  const weeks = blockWeeks([[0], [0], [0]])
+  weeks.forEach((week, i) => Object.assign(week.days[0].rows[0], {
+    name: '节奏硬拉', exerciseId: 'dl', importDoubts: ['inferred'],
+    tempo: [{ seconds: 2, phase: ['慢拉', '离地', '拉'][i] }],
+  }))
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} studentName="A" planName="Block" weeksCount={3}/>))
+  openBlockDay(host)
+  act(() => tempoBox().focus())
+  expect(host.textContent).toContain('3 处待核对')
+  change(phase(1), '慢拉 ')
+  expect(host.textContent).toContain('3 处待核对')
+  change(phase(1), '离地')
+  expect(host.textContent).toContain('2 处待核对')
+  expect(host.querySelector('.import-doubt-label')).toBeNull()
+})
+
+it('138 a phase edit affects matching unlocked rows together, a number edit stays local and undo restores both rows', async () => {
+  const weeks = blockWeeks([[0]],3)
+  weeks[0].days[0].rows.forEach((r,i) => Object.assign(r,{name:'节奏硬拉',exerciseId:'dl',hasLogs:i===2,
+    tempo:[{seconds:i+1,phase:'起'},{seconds:0,phase:'落'}]}))
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} studentName="A" planName="Block" weeksCount={1}/>))
+  openBlockDay(host)
+  const values = () => [...host.querySelectorAll<HTMLInputElement>('input[aria-label^="节奏 "]')].map(i => i.value)
+  act(() => tempoBox().focus())
+  change(numberAt(1),'5')
+  change(phase(2),'下降')
+  act(() => document.querySelector<HTMLButtonElement>('[aria-label="删掉第 1 个阶段"]')!.click())
+  expect(values()).toEqual(['0 秒','0 秒','3-0'])
+  keyOn(document.activeElement as HTMLElement,'z',{metaKey:true})
+  expect(values()).toEqual(['5-0','2-0','3-0'])
+  const second = host.querySelectorAll<HTMLInputElement>('input[aria-label^="节奏 "]')[1]
+  act(() => second.focus())
+  expect(phase(2).value).toBe('下降')
+  act(() => second.blur())
+  await blockKey('z',{metaKey:true})
+  act(() => second.focus())
+  expect(phase(2).value).toBe('落')
+})
+
+function tempoCatalog(names:string[]) {
+  return new ExerciseIndex(names.map(name => ({id:name,name,name_en:null,main_lift_family:null,
+    is_competition_lift:false,exercise_type:'main_lift_variation',muscle_groups:[],equipment:[],movement_pattern:[],
+    competition_stance:null,created_by_coach_id:name.endsWith('500') ? 'coach' : null,created_at:''})))
+}
+it('138 rebinding the same suffix keeps freshly edited local phases', async () => {
+  const weeks = blockWeeks([[0]])
+  const lift = '传统节奏硬拉'
+  Object.assign(weeks[0].days[0].rows[0], { name: lift, exerciseId: lift })
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="A"
+    planName="Block" exerciseIndex={tempoCatalog([lift])} onCreateExercise={vi.fn()}/>))
+  const name = openBlockDay(host).querySelector<HTMLInputElement>('[data-c=name] input')!
+  act(() => tempoBox().focus())
+  change(tempoBox(), '310')
+  change(phase(1), '离地')
+  change(phase(2), '锁定')
+  change(phase(3), '放下')
+  act(() => name.focus())
+  for (const suffix of ['4', '41', '410']) change(name, lift + suffix)
+  keyOn(name, 'Enter')
+  expect(tempoBox().value).toBe('4-1-0')
+  act(() => tempoBox().focus())
+  expect([1, 2, 3].map(n => phase(n).value)).toEqual(['离地', '锁定', '放下'])
+})
+
+it('138 binds a typed suffix on Enter or blur, respects custom names and rebinds phases on movement changes', async () => {
+  vi.useFakeTimers()
+  const index = tempoCatalog(['节奏卧推','节奏卧推 500','节奏深蹲','普通'])
+  await act(async () => root.render(<PlanEditor initialWeeks={blockWeeks([[0]])} weeksCount={1} studentName="A"
+    planName="Block" exerciseIndex={index} onCreateExercise={vi.fn()}/>))
+  const name = openBlockDay(host).querySelector<HTMLInputElement>('[data-c=name] input')!
+  const type = (value:string, enter=false) => {
+    act(() => name.focus())
+    change(name,value)
+    if (enter) keyOn(name,'Enter')
+    else {
+      act(() => name.blur())
+      act(() => vi.advanceTimersByTime(180))
+    }
+  }
+  type('节奏卧推 500')
+  expect(name.value).toBe('节奏卧推 500')
+  expect(tempoBox().value).toBe('')
+  type('节奏卧推310',true)
+  expect(name.value).toBe('节奏卧推')
+  expect(tempoBox().value).toBe('3-1-0')
+  type('节奏深蹲')
+  expect(tempoBox().value).toBe('3-1-0')
+  act(() => tempoBox().focus())
+  expect(phase(2).value).toBe('底部暂停')
+  type('普通')
+  expect(tempoBox()).toBeNull()
+  type('节奏卧推')
+  expect(tempoBox().value).toBe('')
+  type('节奏卧推 3-1-0')
+  expect(tempoBox().value).toBe('3-1-0')
+})
+
+it('138 offers local deadlift phases and remembers another plan’s phases without changing the numbers', async () => {
+  const weeks = blockWeeks([[0]],3)
+  const names = ['节奏罗马尼亚硬拉','传统节奏硬拉','相扑节奏硬拉']
+  weeks[0].days[0].rows.forEach((r,i) => Object.assign(r,{name:names[i],exerciseId:names[i]}))
+  weeks[0].days[0].rows[2].tempo = [{seconds:5,phase:'离地'},{seconds:2,phase:'锁定'},{seconds:1,phase:'下降'}]
+  installLocalStorageMock()
+  const fetch = vi.spyOn(globalThis,'fetch').mockResolvedValue(new Response(JSON.stringify({
+    items:[{exercise_id:names[1],count:3,phases:['拉','停','放']}],
+  })))
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="A" planName="Block" exerciseIndex={tempoCatalog(names)}/>))
+  openBlockDay(host)
+  await act(async () => {})
+  expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/coach/tempo-phases'))).toBe(true)
+  act(() => tempoBox().focus())
+  change(tempoBox(),'300')
+  const choice = [...document.querySelectorAll<HTMLButtonElement>('.tempo-choice')].find(b => b.textContent === '离地 · 锁定 · 下降')
+  act(() => choice!.click())
+  expect(document.body.textContent).toContain('离地3秒，锁定，下降')
+  const second = host.querySelectorAll<HTMLInputElement>('input[aria-label^="节奏 "]')[1]
+  act(() => second.focus())
+  change(second,'410')
+  expect(document.body.textContent).toContain('拉4秒，停1秒，放')
+})
+
+it('138 opening a published legacy plan with history and custom names does not create edits', async () => {
+  vi.useFakeTimers()
+  const weeks = blockWeeks([[0]],2)
+  weeks[0].days[0].rows[0].hasLogs = true
+  Object.assign(weeks[0].days[0].rows[1],{name:'节奏卧推 310',custom:true,note:'节奏310',ku:false})
+  const save = vi.fn()
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="A" planName="Block"
+    exerciseIndex={tempoCatalog(['节奏卧推','节奏卧推 310'])} initialPublished planStatus="published" onSave={save}/>))
+  const card = openBlockDay(host)
+  act(() => tempoBox().focus())
+  expect(tempoBox().value).toBe('')
+  expect(card.querySelector<HTMLTextAreaElement>('textarea:enabled')?.value).toBe('节奏310')
+  keyOn(tempoBox(),'Escape')
+  await blockKey('Escape')
+  await act(async () => vi.advanceTimersByTimeAsync(2000))
+  expect(host.textContent).toContain('节奏卧推 310')
+  expect(host.textContent).not.toContain('未发布的修改')
+  expect(save).not.toHaveBeenCalled()
+})
+
+it.each(['310','invalid'])('138 saves and publishes %s, preserving rejected text in the editor only',async value => {
+  const weeks = blockWeeks([[0]])
+  weeks[0].days[0].rows[0].name = '节奏深蹲'
+  const save = vi.fn(async (current:typeof weeks) => ({weeks:current,changedDays:1,skippedRows:0,degradedRows:0}))
+  const publish = vi.fn()
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="A" planName="Block"
+    onSave={save} onPublish={publish}/>))
+  openBlockDay(host)
+  act(() => tempoBox().focus())
+  change(tempoBox(),value)
+  act(() => tempoBox().blur())
+  await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === '发布给学员')!.click())
+  expect(publish).toHaveBeenCalledOnce()
+  const saved = save.mock.lastCall![0][0].days[0].rows[0]
+  if (value === '310') expect(saved.tempo?.map(s => s.seconds)).toEqual([3,1,0])
+  else {
+    expect(saved.tempo).toBeUndefined()
+    expect(saved.tempoRaw).toBe(value)
+  }
+})
+
+it('138 keeps 10 unambiguous during sequential typing and a real panel mouse down keeps the card open', async () => {
+  await open(1,false,vi.fn(),{name:'节奏深蹲'})
+  act(() => tempoBox().focus())
+  change(tempoBox(),'1')
+  change(tempoBox(),'10')
+  expect(numberAt(2)?.value).toBe('0')
+  act(() => { numberAt(1).dispatchEvent(new MouseEvent('mousedown',{bubbles:true})) })
+  expect(phase(1)).toBeTruthy()
+  act(() => phase(1).focus())
+  act(() => tempoBox().focus())
+  expect(tempoBox().selectionEnd).toBe(2)
+  expect(tempoBox().selectionStart).toBe(0)
+})
+
+it('138 selecting a combination before typing keeps the numbers empty until supplied', async () => {
+  const weeks = blockWeeks([[0]],2)
+  const names = ['传统节奏硬拉','相扑节奏硬拉']
+  weeks[0].days[0].rows.forEach((r,i) => Object.assign(r,{name:names[i],exerciseId:names[i]}))
+  weeks[0].days[0].rows[1].tempo = [{seconds:2,phase:'拉'},{seconds:1,phase:'放'}]
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} studentName="A" planName="Block" weeksCount={1}/>))
+  openBlockDay(host)
+  act(() => tempoBox().focus())
+  act(() => document.querySelector<HTMLButtonElement>('.tempo-choice')!.click())
+  expect(tempoBox().value).toBe('')
+  expect(numberAt(1).value).toBe('')
+  expect(phase(1).value).toBe('拉')
+  act(() => tempoBox().focus())
+  change(tempoBox(),'3')
+  change(tempoBox(),'30')
+  expect(document.body.textContent).toContain('拉3秒，放')
+})
+
+function delayedDeadliftHistory() {
+  installLocalStorageMock()
+  let resolve!: (value: Response) => void
+  vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise<Response>(done => { resolve = done }))
+  const lift = '传统节奏硬拉'
+  const respond = () => act(async () => resolve(new Response(JSON.stringify({
+    items: [{ exercise_id: lift, count: 3, phases: ['拉', '停', '放'] }],
+  }))))
+  return { lift, respond }
+}
+
+it.each(['suffix', 'box'])('138 keeps late phases while continuing to type after binding via %s', async mode => {
+  const { lift, respond } = delayedDeadliftHistory()
+  await act(async () => root.render(<PlanEditor initialWeeks={blockWeeks([[0]])} weeksCount={1} studentName="A"
+    planName="Block" exerciseIndex={tempoCatalog([lift])}/>))
+  const name = openBlockDay(host).querySelector<HTMLInputElement>('[data-c=name] input')!
+  act(() => name.focus())
+  change(name, mode === 'suffix' ? lift + '310' : lift)
+  keyOn(name, 'Enter')
+  act(() => tempoBox().focus())
+  if (mode === 'box') change(tempoBox(), '310')
+  expect(phase(1).value).toBe('')
+  await respond()
+  expect(phase(1).value).toBe('拉')
+  for (const value of ['4', '41', '410']) change(tempoBox(), value)
+  expect([1, 2, 3].map(n => phase(n).value)).toEqual(['拉', '停', '放'])
+})
+
+it('138 completes the pending binding even after closing the card', async () => {
+  const { lift, respond } = delayedDeadliftHistory()
+  const changes = vi.fn()
+  await act(async () => root.render(<PlanEditor initialWeeks={blockWeeks([[0]])} weeksCount={1} studentName="A"
+    planName="Block" exerciseIndex={tempoCatalog([lift])} onTemplateChange={changes}/>))
+  const name = openBlockDay(host).querySelector<HTMLInputElement>('[data-c=name] input')!
+  act(() => name.focus())
+  change(name, lift + '310')
+  keyOn(name, 'Enter')
+  await blockKey('Escape')
+  expect(host.querySelector('.is-editing')).toBeNull()
+  await respond()
+  expect(changes.mock.calls.at(-1)![0][0].days[0].rows[0].tempo[0]).toEqual({ seconds: 3, phase: '拉' })
+})
+
+it.each([false, true])('138 late history fills only the new binding, phase touched=%s', async touched => {
+  const { lift, respond } = delayedDeadliftHistory()
+  const weeks = blockWeeks([[0], [0]])
+  const previous = weeks[1].days[0].rows[0]
+  Object.assign(previous, { name: lift, exerciseId: lift, tempo: [3, 1, 0].map(seconds => ({ seconds, phase: null })) })
+  const changes = vi.fn()
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={2} studentName="A"
+    planName="Block" exerciseIndex={tempoCatalog([lift])} onTemplateChange={changes}/>))
+  const name = openBlockDay(host).querySelector<HTMLInputElement>('[data-c=name] input')!
+  act(() => name.focus())
+  change(name, lift + '310')
+  keyOn(name, 'Enter')
+  act(() => tempoBox().focus())
+  expect(phase(1).value).toBe('')
+  if (touched) {
+    change(phase(1), '手填')
+    change(phase(1), '')
+  } else change(numberAt(1), '4')
+  await respond()
+  expect([1, 2, 3].map(n => phase(n).value)).toEqual(touched ? ['', '', ''] : ['拉', '停', '放'])
+  expect(numberAt(1).value).toBe(touched ? '3' : '4')
+  expect(changes.mock.calls.at(-1)![0][1].days[0].rows[0].tempo).toEqual(previous.tempo)
+})
+
+it('138 honors phase history arriving after focus and propagates renames to a pending row without writing zeros', async () => {
+  const weeks = blockWeeks([[0]],2)
+  const [source,pending] = weeks[0].days[0].rows
+  for (const row of [source,pending]) Object.assign(row,{name:'传统节奏硬拉',exerciseId:'dl'})
+  pending.tempoDraft = [null,null,null]
+  installLocalStorageMock()
+  let resolve!: (value:Response) => void
+  vi.spyOn(globalThis,'fetch').mockReturnValue(new Promise<Response>(done => {resolve = done}))
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} studentName="A" planName="Block" weeksCount={1}/>))
+  openBlockDay(host)
+  act(() => tempoBox().focus())
+  await act(async () => resolve(new Response(JSON.stringify({items:[{exercise_id:'dl',count:3,phases:['拉','停','放']}]}))))
+  change(tempoBox(),'300')
+  expect(phase(1).value).toBe('拉')
+  change(phase(2),'锁定')
+  const second = host.querySelectorAll<HTMLInputElement>('.tempo-box')[1]
+  act(() => second.focus())
+  expect(phase(2).value).toBe('锁定')
+  expect(second.value).toBe('')
 })
