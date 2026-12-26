@@ -2,10 +2,11 @@ import { blockRow, blockWeeks } from './blockGridTestUtils'
 import { describe, expect, it } from 'vitest'
 import type { ExerciseResponse } from '../../api/types'
 import type { ExerciseRow } from './types'
+import { createClipboardStore } from './clipboardStore'
 import { ExerciseIndex } from './exerciseIndex'
 import {
   formatTranslatedDaysPasteStatus,
-  encodeGridClipboard,
+  encodeGridClipboard, removeCutRows,
   parseClipboardRows,
   serializeRowsForClipboard,
 } from './clipboard'
@@ -340,4 +341,25 @@ it('138 keeps malformed pending phases out of the wire format', () => {
   const [parsed] = parseClipboardRows(serializeRowsForClipboard([row]))!
   expect(parsed.tempoDraft).toBeUndefined()
   expect(parsed.tempoRaw).toContain('x'.repeat(25))
+})
+
+it('139 跨学员整天和多天剪贴保留独立调整，不复制定格，积木不覆盖整天', () => {
+  const weeks = blockWeeks([[0,1]])
+  const day = weeks[0].days[0]
+  day.warmupOverrides = {added:['m'],removed:['s'],order:['m','g']}
+  day.warmupFrozen = {names:['旧名'],done:true}
+  const item = {wnum:1,dow:0}
+  const single = encodeGridClipboard(weeks,[item],false)!.content
+  const multi = encodeGridClipboard(weeks,[item,{wnum:1,dow:1}],false)!.content
+  expect(single).toMatchObject({kind:'day',warmupOverrides:day.warmupOverrides})
+  expect(single).not.toHaveProperty('warmupFrozen')
+  expect(multi).toMatchObject({kind:'days',days:[{warmupOverrides:day.warmupOverrides},{}]})
+  let data = ''
+  const storage = () => ({getItem:()=>data,setItem:(_:string,s:string)=>{data=s}})
+  createClipboardStore(storage).write(single)
+  day.warmupOverrides.added.push('b')
+  expect(createClipboardStore(storage).read()).toEqual(single)
+  const partial = encodeGridClipboard(weeks,[{...item,rowIds:[day.rows[0].id]}],false)!.content
+  expect(partial.kind === 'row' && partial.warmupOverrides === undefined).toBe(true)
+  expect(removeCutRows({...day,warmupFrozen:undefined},item).warmupOverrides).toBeNull()
 })

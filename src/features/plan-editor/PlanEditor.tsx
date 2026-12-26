@@ -1,3 +1,5 @@
+import { WarmupProvider } from './components/WarmupProvider'
+import { normalizeOverrides, sameOverrides, warmupReceipt } from './warmups'
 import { editorHits, splitTempoName, tempoKind, tempoMovement } from './tempo'
 import { TempoContext, useTempoEditor } from './components/TempoField'
 import { requiresEditorUpdate } from './saveFailure'
@@ -83,7 +85,7 @@ import { dayMoveDisabledReason, moveDayInWeek } from './dayMove'
 import { useEditorEvent } from './useEditorEvent'
 import { WeekCapacity } from './components/WeekCapacitySummary'
 import {
-  needsReviewMirror, restoreLegacyTempo, restoreReviewMetadata, treeContentHash,
+  needsReviewMirror, restoreMirrorContent, restoreReviewMetadata, treeContentHash,
   clearDraftMirror, clearDraftMirrorIfHash, createDraftMirrorWriter, draftContentHash, editorMirrorContent as mirrorContent,
   loadDraftMirror, parseDraftMirror, saveDraftMirror, type DraftMirror, type DraftMirrorContent,
 } from './draftMirror'
@@ -354,11 +356,11 @@ export function findIssueRows(wks: Week[]): IssueRow[] {
 }
 
 type WeeksUpdate = Week[] | ((prev: Week[]) => Week[])
-interface DayClipboard { rows: ExerciseRow[]; dayType?: DayCol['dayType'] }
+type DayClipboard = Pick<DayCol, 'rows' | 'dayType' | 'warmupOverrides'>
 interface DayPlacementSource extends DayClipboard { offset: number; unused?: boolean }
 
 function cloneDayClipboard(day: DayCol): DayClipboard {
-  return { rows: cloneRows(day.rows, 'clip', row => row), dayType: day.dayType }
+  return { warmupOverrides: normalizeOverrides(day.warmupOverrides), rows: cloneRows(day.rows, 'clip', row => row), dayType: day.dayType }
 }
 
 function dayDisplay(week: Week, day: DayCol): string {
@@ -518,7 +520,7 @@ export function PlanEditor(props: PlanEditorProps) {
   // would redo both on every render; the values must still exist during the first render.
   const [mountedMirrorState] = useState(() => ({
     serverHash: draftContentHash(initialServerMirrorContent),
-    local: readOnly ? null : restoreLegacyTempo(loadDraftMirror(mirrorPlanId), initialServerMirrorContent.weeks),
+    local: readOnly ? null : restoreMirrorContent(loadDraftMirror(mirrorPlanId), initialServerMirrorContent.weeks),
   }))
   const serverMirrorHash = useRef(mountedMirrorState.serverHash)
   const mountedMirror = useRef<DraftMirror | null>(mountedMirrorState.local)
@@ -551,6 +553,7 @@ export function PlanEditor(props: PlanEditorProps) {
   useEffect(() => {
     if (readOnly) remoteWriter.current?.cancel()
   }, [readOnly])
+  const closeWarmup = useRef<(() => Promise<boolean>) | null>(null)
   const previousLeaveGuard = useRef<(() => Promise<boolean>) | null>(null)
   const setPreviousLeaveGuard = useCallback((guard: (() => Promise<boolean>) | null) => { previousLeaveGuard.current = guard }, [])
   // A transport mutex only: each editor keeps its own save controller and retries.
@@ -604,7 +607,7 @@ export function PlanEditor(props: PlanEditorProps) {
     void getPendingRevision(mirrorPlanId)
       .then((response) => {
         if (cancelled) return
-        let remote = response ? restoreLegacyTempo(pendingResponseMirror(mirrorPlanId, response), initialServerMirrorContent.weeks) : null
+        let remote = response ? restoreMirrorContent(pendingResponseMirror(mirrorPlanId, response), initialServerMirrorContent.weeks) : null
         // Metadata-only snapshots survive tree saves and publication timestamps. Restore only
         // review flags onto the current tree; never roll back server identity, logs or dates.
         const metadata = [remote, local].filter((m): m is DraftMirror => !!m)
@@ -1293,6 +1296,7 @@ export function PlanEditor(props: PlanEditorProps) {
             return {
               ...day,
               dayType: restoredType,
+              warmupOverrides: day.warmupFrozen ? day.warmupOverrides : mirroredDay.warmupOverrides,
               rows: mirroredDay.rows,
               releasedSortOrders: mirroredDay.releasedSortOrders,
               rest: restoredType ? restoredType === 'rest' : keepLegacyEmpty && removing ? false : mirroredDay.rest,
@@ -2067,8 +2071,10 @@ export function PlanEditor(props: PlanEditorProps) {
   const pasteDay = useCallback((day: DayCol, source: DayClipboard, prefix: string, copy: (row: ExerciseRow) => ExerciseRow): DayCol => {
     if (blockDayDeletionLocked(day) && source.dayType === 'rest' && day.dayType !== 'rest') return day
     const replaced = replaceUnlockedRows(day, source.rows, prefix, copy)
-    return { ...replaced, dayType: source.dayType ?? (props.restDaysEnabled ? 'training' : undefined), rest: source.dayType === 'rest' }
-  }, [props.restDaysEnabled])
+    return { ...replaced,
+      warmupOverrides: day.warmupFrozen ? day.warmupOverrides : props.templateMode ? undefined : normalizeOverrides(source.warmupOverrides),
+      dayType: source.dayType ?? (props.restDaysEnabled ? 'training' : undefined), rest: source.dayType === 'rest' }
+  }, [props.restDaysEnabled, props.templateMode])
 
   // A save may assign an ID while the question is open. Follow the same
   // source through that response, never a replacement at the same address.
@@ -2142,7 +2148,7 @@ export function PlanEditor(props: PlanEditorProps) {
     if (stale()) return
     const sources: ClipboardDay[] = external ? [{ offset: 0, partial: true, rows: external }]
       : !clipboard ? [] : clipboard.kind === 'days' ? clipboard.days
-      : [{ offset: 0, partial: clipboard.kind === 'row', rows: clipboard.rows, dayType: clipboard.dayType }]
+      : [{ offset: 0, partial: clipboard.kind === 'row', rows: clipboard.rows, dayType: clipboard.dayType, warmupOverrides: clipboard.warmupOverrides }]
     if (!sources.length) { notify(S.editor.nothingToPaste); return }
     if (!props.restDaysEnabled && sources.some(source => source.dayType === 'rest')) {
       notify(S.editor.restUnavailable)
@@ -2391,6 +2397,7 @@ export function PlanEditor(props: PlanEditorProps) {
     const saveShortcut = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && !e.altKey && !e.shiftKey
     if (props.embedded ? !props.embedded.active || saveShortcut : previousActive && !saveShortcut) return false
     const target = e.target instanceof HTMLElement ? e.target : null
+    if (target?.closest('.warmup-day') && !e.ctrlKey && !e.metaKey && e.key !== 'Escape') return false
     if (target?.closest('[data-target-control]') && e.key !== 'Tab' && e.key !== 'Escape') return false
     if (target?.closest('.tempo-panel, .tempo-box') && (e.metaKey || e.ctrlKey) && ['z','y'].includes(e.key.toLowerCase()) && !readOnly) {
       e.preventDefault()
@@ -2790,9 +2797,21 @@ export function PlanEditor(props: PlanEditorProps) {
   // Persist the same tier order the coach sees. Logged days retain their
   // server slots: reconciliation must never reorder training history.
   const orderWeeksForSave = (source: Week[]): Week[] => {
-    const ordered = source.map((week) => {
-      const days = week.days.map((day) => {
+    // The draft queue may drain again before React renders the preceding receipt.
+    const saved = published ? prescribedWeeks : lastSavedDraftContent.current.weeks
+    const warmupsChanged = source.some((week,i) => week.days.some((day,j) =>
+      !sameOverrides(day.warmupOverrides, saved[i]?.days[j]?.warmupOverrides)))
+    const ordered = source.map((week,i) => {
+      const days = week.days.map((current,j) => {
+        const baseline = saved[i]?.days[j]
+        const previous = baseline?.warmupOverrides
+        const day = current.warmupBaseline === previous ? current : { ...current, warmupBaseline: previous }
         if (day.rows.some((row) => row.hasLogs)) return day
+        // Old plans can have accessory rows before main lifts. A warm-up edit
+        // must not silently rewrite their persisted order or exercise IDs.
+        if (warmupsChanged && baseline && baseline.rows.length === day.rows.length
+          && day.rows.every((row,k) => row.serverRowId && row.serverRowId === baseline.rows[k].serverRowId
+            && row.exerciseId === baseline.rows[k].exerciseId && rowTier(row) === rowTier(baseline.rows[k]))) return day
         const rows = orderRowsForDisplay(day.rows, rowTier)
         return rows.every((row, index) => row === day.rows[index]) ? day : { ...day, rows }
       })
@@ -2848,6 +2867,16 @@ export function PlanEditor(props: PlanEditorProps) {
     historyDeletedDaysRef.current = historyDeletedDaysRef.current.map(rebind)
     redoDeletedDaysRef.current = redoDeletedDaysRef.current.map(rebind)
     const sameContent = latestWeeks.current === savedWeeks
+    const acceptWarmups = warmupReceipt(savedWeeks, res.weeks)
+    if (acceptWarmups) {
+      updateScheduleHistory(acceptWarmups)
+      if (!sameContent) {
+        // The autosave drain can read the next edit before React commits this update.
+        latestWeeks.current = acceptWarmups(latestWeeks.current)
+        skipNextScheduleAutosave.current = true
+        setWeeks(acceptWarmups)
+      }
+    }
     if (sameContent) {
       applyingSavedWeeks.current = true
       unsavedRef.current = false
@@ -2974,7 +3003,8 @@ export function PlanEditor(props: PlanEditorProps) {
   const skipFirstAutosave = useRef(true)
   const skipNextAutosave = useRef(false)
   useEffect(() => {
-    const weeksChanged = prevWeeksRef.current !== weeks
+    const previous = prevWeeksRef.current
+    const weeksChanged = previous !== weeks
     prevWeeksRef.current = weeks
     if (skipFirstAutosave.current) { skipFirstAutosave.current = false; return } // ignore the initial load
     if (applyingSavedWeeks.current) { applyingSavedWeeks.current = false; return }
@@ -2982,6 +3012,14 @@ export function PlanEditor(props: PlanEditorProps) {
     if (skipNextAutosave.current) { skipNextAutosave.current = false; return }
     // Only a real edit marks content unsaved — this effect also fires when `published`
     // flips (same weeks identity), which must not re-arm the guard.
+    if (weeksChanged && props.onSave && !draftSaveFailed && !saving && !pendingPlanStart.current
+      && weeks.some((week,i) => week !== previous[i] && week.days.some((day,j) =>
+        day.warmupOverrides !== previous[i]?.days[j]?.warmupOverrides))
+      && draftContentHash(mirrorContent(weeks, currentPlanStart.current)) === serverMirrorHash.current
+      && saver.current.discardIfIdle()) {
+      unsavedRef.current = false
+      return
+    }
     if (weeksChanged && props.onSave) unsavedRef.current = true
     if (published || readOnly || publishing.current || !props.onSave) { saver.current.cancelAutosave(); return }
     saveMode.current = 'auto'
@@ -3047,6 +3085,7 @@ export function PlanEditor(props: PlanEditorProps) {
     return true
   }
   const confirmLeave = async () => {
+    if (closeWarmup.current && !await closeWarmup.current()) return false
     if (previousLeaveGuard.current && !await previousLeaveGuard.current()) return false
     mirrorWriter.current.flush()
     remoteWriter.current?.flush()
@@ -3615,6 +3654,8 @@ export function PlanEditor(props: PlanEditorProps) {
           }} />)
 
   return (
+    <WarmupProvider create={props.onCreateExercise} close={closeWarmup} onOpen={closeBlockEditor} enabled={!props.templateMode && !props.samplePreview && !props.embedded && !!(props.coachId || props.onEditTemplate)}
+      index={props.exerciseIndex}>
     <div ref={rootRef} onClickCapture={event => activateCycle(event.target as HTMLElement)}
       onFocusCapture={event => activateCycle(event.target)} data-row-drag={rowDragState ?? undefined} onMouseDownCapture={event => {
       const target = event.target as HTMLElement
@@ -3799,6 +3840,8 @@ export function PlanEditor(props: PlanEditorProps) {
               renderDay={(wk, day, dx, dayNumber) => (
                       <TempoContext.Provider value={tempoEditor}>
                       <DayColumn templateMode={props.templateMode}
+                        warmupBaseline={prescribedWeeks.find(w => w.num === wk.num)?.days.find(d => d.dow === day.dow)?.warmupOverrides}
+                        onWarmupChange={warmupOverrides => patchSelDay(d => ({ ...d, warmupOverrides }))}
                         editingWeights={editingWeights} onWeightChoice={chooseEmptyWeight}
                         feedbackMarker={feedbackDayMarker(day)}
                         key={day.dow}
@@ -3939,5 +3982,6 @@ export function PlanEditor(props: PlanEditorProps) {
         onUseExisting={useExistingFromCreate}
       />
     </div>
+    </WarmupProvider>
   )
 }

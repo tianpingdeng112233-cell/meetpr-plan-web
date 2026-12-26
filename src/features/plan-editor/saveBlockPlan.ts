@@ -1,6 +1,7 @@
 import { ApiException } from '../../api/client'
 import { batchDays, getPlan } from '../../api/plans'
 import type { BatchPlanDayBody, PlanWithChildren } from '../../api/types'
+import { warmupWrite } from './warmups'
 import { syncPlanScheduleToWeeks } from './mapping'
 import { reconcilePlan, type ReconcileOptions, type SaveProgress, type SaveResult } from './reconcile'
 import type { Week } from './types'
@@ -34,7 +35,7 @@ export async function saveBlockPlan(planId: string, weeks: Week[], onProgress?: 
     // explicit empty card requests creation at an otherwise missing slot.
     if (day.rows.length || day.rest) continue
     if (!server.days.some(saved => saved.week_number === week.num && saved.day_of_week === day.dow + 1)) {
-      upsertDays.push({ week_number: week.num, day_of_week: day.dow + 1, sort_order: day.dow, exercises: [] })
+      upsertDays.push({ ...warmupWrite(server, day.warmupOverrides), week_number: week.num, day_of_week: day.dow + 1, sort_order: day.dow, exercises: [] })
     }
   }
   const explicitDeletes = new Set(options.deletedDayIds)
@@ -58,7 +59,7 @@ export async function saveBlockPlan(planId: string, weeks: Week[], onProgress?: 
 // A retained server placeholder stays editable at its original calendar position.
 function syncEmptyCards(weeks: Week[], server: PlanWithChildren): Week[] {
   const emptyIds = new Set(server.days.filter(day => day.exercises.length === 0 && !day.is_rest).map(day => day.id))
-  return syncPlanScheduleToWeeks(weeks, server).map(week => ({ ...week,
+  return syncPlanScheduleToWeeks(weeks, server, true).map(week => ({ ...week,
     days: week.days.map(day => day.serverDayId && emptyIds.has(day.serverDayId) ? { ...day, rest: false } : day),
   }))
 }

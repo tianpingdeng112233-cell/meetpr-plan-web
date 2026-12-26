@@ -186,3 +186,11 @@ it('138 carries tempo through save, editing, placement and clearing without note
   placed[0].days[0].rows[0].tempo = undefined
   expect(templateContent(placed).weeks[0].days[0].exercises[0].tempo).toBeNull()
 })
+
+it('139 计划模板不含热身，替换训练日后重新自动匹配', () => {
+  const weeks = blockWeeks([[0]])
+  weeks[0].days[0].warmupOverrides = {added:['manual'],removed:[],order:null}
+  const content = templateContent(weeks)
+  expect(JSON.stringify(content)).not.toContain('manual')
+  expect(placeTemplate(content,weeks,1,{startDate:'2026-10-19',rowPrefix:'copy'}).weeks[0].days[0].warmupOverrides).toBeNull()
+})

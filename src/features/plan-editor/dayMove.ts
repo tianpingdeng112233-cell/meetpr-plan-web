@@ -41,10 +41,11 @@ export function moveDayInWeek(week: Week, fromDow: number, toDow: number): Week 
 
   const targetHasTraining = !isRestDay(target) || target.rows.length > 0
   const nextSource: DayCol = clearShiftSnapshot(targetHasTraining
-    ? { ...source, rest: isRestDay(target), dayType: target.dayType, rows: target.rows, releasedSortOrders: [] }
-    : { ...source, rest: true, dayType: undefined, rows: [], releasedSortOrders: [] })
+    ? { ...source, warmupOverrides: target.warmupOverrides ?? null, rest: isRestDay(target), dayType: target.dayType, rows: target.rows, releasedSortOrders: [] }
+    : { ...source, warmupOverrides: null, rest: true, dayType: undefined, rows: [], releasedSortOrders: [] })
   const nextTarget: DayCol = clearShiftSnapshot({
     ...target,
+    warmupOverrides: source.warmupOverrides ?? null,
     dayType: source.dayType,
     rest: isRestDay(source),
     rows: source.rows,

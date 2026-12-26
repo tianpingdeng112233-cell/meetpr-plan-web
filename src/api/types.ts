@@ -479,6 +479,9 @@ export interface PlanExerciseResponse {
   sets: PlanSetResponse[]
 }
 export interface PlanDayResponse {
+  warmup_overrides?: WarmupOverrides | null
+  warmup_frozen?: boolean
+  warmup?: { keys: string[]; done_at: string | null } | null
   /** Coach-only slot reserved for future programming; absent on older servers. */
   is_placeholder?: boolean
   is_rest?: boolean
@@ -497,6 +500,7 @@ export interface PlanDayResponse {
   exercises: PlanExerciseResponse[]
 }
 export interface PlanWithChildren extends PlanResponse {
+  warmup_contents?: Record<string, { name: string; items: SavedWarmupItem[] }>
   rest_days_enabled?: boolean
   /** Server keeps empty training days coach-only after publication; absent on older servers. */
   partial_plan_publication_enabled?: boolean
@@ -650,6 +654,7 @@ export interface BatchPlanExerciseBody {
   sets: BatchPlanSetBody[]
 }
 export interface BatchPlanDayBody {
+  warmup_overrides?: WarmupOverrides | null
   is_rest?: boolean
   reset_date?: boolean
   week_number: number
@@ -658,6 +663,7 @@ export interface BatchPlanDayBody {
   exercises: BatchPlanExerciseBody[]
 }
 export interface BatchPlanDaysBody {
+  day_warmups?: { day_id: string; warmup_overrides: WarmupOverrides | null }[]
   day_types?: { day_id: string; is_rest: boolean }[]
   plan_patch?: {
     name?: string
@@ -725,4 +731,23 @@ export interface TempoHistoryItem {
   exercise_id: string
   count: number
   phases: (string | null)[]
+}
+
+export type WarmupFamily = LiftFamily | 'all'
+export interface WarmupOverrides {
+  added: string[]
+  removed: string[]
+  order: string[] | null
+}
+export type WarmupItem = { kind: 'heading'; text: string } | {
+  kind: 'exercise'; exercise_id: string; volume: string; note: string | null
+}
+export type SavedWarmupItem = WarmupItem & { name?: string; name_en?: string | null }
+export interface WarmupTemplate {
+  id: string
+  name: string
+  families: WarmupFamily[]
+  content: { items: SavedWarmupItem[] }
+  created_at: string
+  updated_at: string
 }

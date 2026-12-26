@@ -8,6 +8,7 @@ import { planOverlapMessage } from './planOverlap'
 // even one logged exercise is reconciled exercise-by-exercise so the immutable rows
 // and their set/history links are never touched.
 
+import { warmupWrite } from './warmups'
 import type { Week, DayCol, ExerciseRow, OpaqueSetSpec } from './types'
 import { prescriptionRows, setCoachNote, isBoundNoSets, isContentfulUnbound, rowSetGridSignature, snapshotOpaqueSets } from './types'
 import type {
@@ -814,6 +815,7 @@ async function reconcileFromBaseline(
 
   let skippedRows = 0
   let degradedRows = 0
+  const warmups: NonNullable<BatchPlanDaysBody['day_warmups']> = []
   const dayTypes: NonNullable<BatchPlanDaysBody['day_types']> = []
   const unlockedWorks: (DayWork & { resetDate: boolean })[] = []
   const mixedWorks: DayWork[] = []
@@ -860,6 +862,10 @@ async function reconcileFromBaseline(
         const resetDate = resetSlots.has(dow)
         // Swapping identical prescriptions can still change the schedule.
         if (!keysMoved && originalCanon === desiredCanon && !(explicitEmpty && !original) && !resetDate) {
+          const patch = warmupWrite(server, day?.warmupOverrides, original, day?.warmupBaseline)
+          if (original && patch.warmup_overrides !== undefined) {
+            warmups.push({ day_id: original.id, warmup_overrides: patch.warmup_overrides })
+          }
           if (typeChanged) dayTypes.push({ day_id: original!.id, is_rest: desiredRest })
           if (original) {
             const claims = claimBaseline(entries, original.exercises)
@@ -893,6 +899,7 @@ async function reconcileFromBaseline(
   const upsertWorks = unlockedWorks.filter(work => work.entries.length > 0 || !!work.day?.dayType)
   const upsertDays = upsertWorks.map(work => ({
     ...workToBatchDay(work),
+    ...warmupWrite(server, work.day?.warmupOverrides, work.original, work.day?.warmupBaseline),
     ...(work.resetDate ? { reset_date: true } : {}),
     ...(server.rest_days_enabled ? { is_rest: work.day?.dayType === 'rest' } : {}),
   }))
@@ -913,9 +920,10 @@ async function reconcileFromBaseline(
   }
   const hasBatchPrelude = prelude.plan_patch !== undefined || deleteDayIds.length > 0 || dayTypes.length > 0
   const batchChunks: BatchPlanDaysBody[] = []
-  for (let offset = 0; offset < Math.max(upsertDays.length, dayTypes.length); offset += CHUNK_DAYS) {
+  for (let offset = 0; offset < Math.max(upsertDays.length, dayTypes.length, warmups.length); offset += CHUNK_DAYS) {
     batchChunks.push({
       ...(offset === 0 && prelude.plan_patch ? { plan_patch: prelude.plan_patch } : {}),
+      ...(offset < warmups.length ? { day_warmups: warmups.slice(offset, offset + CHUNK_DAYS) } : {}),
       ...(offset < dayTypes.length ? { day_types: dayTypes.slice(offset, offset + CHUNK_DAYS) } : {}),
       delete_day_ids: deleteDayIds.filter(id => (deleteChunk.get(id) ?? 0) === batchChunks.length),
       upsert_days: upsertDays.slice(offset, offset + CHUNK_DAYS),
@@ -1027,7 +1035,7 @@ async function reconcileFromBaseline(
   for (const week of resultWeeks) for (const day of week.days) day.releasedSortOrders = []
 
   return {
-    changedDays: dayTypes.length + unlockedWorks.length + mixedWriteCount, skippedRows, degradedRows,
-    weeks: syncPlanScheduleToWeeks(resultWeeks, liveBaseline),
+    changedDays: new Set([...warmups, ...dayTypes].map(item => item.day_id)).size + unlockedWorks.length + mixedWriteCount, skippedRows, degradedRows,
+    weeks: syncPlanScheduleToWeeks(resultWeeks, liveBaseline, true),
   }
 }

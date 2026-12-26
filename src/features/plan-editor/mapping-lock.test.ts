@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PlanWithChildren } from '../../api/types'
-import { mapPlanToWeeks, type Catalog } from './mapping'
+import { mapPlanToWeeks, projectWeekSchedule, syncPlanScheduleToWeeks, type Catalog } from './mapping'
 
 function plan(hasLogs?: boolean): PlanWithChildren {
   return {
@@ -45,4 +45,16 @@ it('138 reads tempo even on a zero-set placeholder without rewriting custom name
   expect(mapPlanToWeeks(source,catalog)[0].days[0].rows[0].tempo).toBeUndefined()
   ex.tempo = [{ seconds:2, phase:'快推' }]
   expect(mapPlanToWeeks(source,catalog)[0].days[0].rows[0]).toMatchObject({name:'节奏卧推 310',note:'节奏310',tempo:ex.tempo})
+})
+
+it('139 读取手动调整和定格，撤销沿用服务端热身完成态', () => {
+  const source = plan()
+  const overrides = { added: ['m'], removed: [], order: null }
+  source.days[0].warmup_overrides = overrides
+  const old = mapPlanToWeeks(source, new Map())
+  expect(old[0].days[0].warmupOverrides).toEqual(overrides)
+  source.warmup_contents = { h: { name: '旧名字', items: [] } }
+  Object.assign(source.days[0], { warmup_frozen: true, warmup: { keys: ['h'], done_at: 'now' } })
+  const fresh = syncPlanScheduleToWeeks(old, source)
+  expect(projectWeekSchedule(old, fresh)[0].days[0].warmupFrozen).toEqual({ names: ['旧名字'], done: true })
 })

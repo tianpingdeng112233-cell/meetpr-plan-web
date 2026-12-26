@@ -2,10 +2,12 @@ import { answerPrompt, promptDialog, promptText } from '../../test/prompt'
 const measured = vi.hoisted(() => vi.fn())
 vi.mock('../../analytics/coach', () => ({ captureCoach: () => ({ track: measured, id: () => 'operation' }) }))
 
-import { openBlockDay } from './blockGridTestUtils'
+import { isReloadBlocked } from '../../reloadSafety'
+import { blockKey, openBlockDay } from './blockGridTestUtils'
 import { StrictMode, act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { warmupTemplates } from '../../api/warmups'
 import { ACCOUNT_SUSPENDED_EVENT } from '../../api/client'
 import { PlanEditor } from './PlanEditor'
 import { createDraftMirror, loadDraftMirror, saveDraftMirror } from './draftMirror'
@@ -116,6 +118,81 @@ describe('PlanEditor local draft recovery', () => {
       weeksCount={1} studentName="学员" planName="周期" planStartDate="2026-01-01" />))
     act(() => click(host, '恢复'))
     expect(host.querySelector('.block-brick code')?.textContent).toContain('1×5 顶组−10\n1×5 顶组−10')
+  })
+
+  it.each([true,false])('139 还原热身后不触发保存或离开保护，已发布 %s',async published => {
+    vi.useFakeTimers()
+    vi.spyOn(warmupTemplates,'list').mockResolvedValue([{ id:'g',name:'通用热身',families:['all'],
+      content:{items:[]},updated_at:'v1',created_at:'a' }])
+    const server = weeks('server')
+    server[0].days[0].rows.unshift({...row('aux'),isMain:false,aux:true,serverRowId:'aux'})
+    const onSave = vi.fn()
+    await act(async () => root.render(<PlanEditor coachId="me" initialWeeks={server} weeksCount={1} planStartDate="2026-01-01"
+      studentName="A" planName="计划" currentPlanId="plan" initialPublished={published} onSave={onSave}/>))
+    const card = openBlockDay(host)
+    const toggle = () => act(() => card.querySelector<HTMLButtonElement>('.warmup-chip')!.click())
+    toggle()
+    expect(isReloadBlocked()).toBe(true)
+    toggle()
+    await act(async () => vi.advanceTimersByTimeAsync(3100))
+    expect(isReloadBlocked()).toBe(false)
+    expect(pendingApi.putPendingRevision).not.toHaveBeenCalled()
+    expect(loadDraftMirror('plan')).toBeNull()
+    await act(async () => root.render(null))
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it.each(['empty','404','failed'])('139 已发布历史计划 %s 无热身界面，打开收起无本地或远端写入',async scenario => {
+    vi.useFakeTimers()
+    const list = vi.spyOn(warmupTemplates,'list').mockResolvedValue([])
+    if (scenario !== 'empty') list.mockRejectedValueOnce({status:scenario === '404' ? 404 : 503})
+    const server = weeks('server')
+    server[0].days[0].rows[0].hasLogs = true
+    if (scenario === 'failed') server[0].days[0].warmupOverrides = {added:['m'],removed:[],order:null}
+    const onSave = vi.fn()
+    await act(async () => root.render(<PlanEditor coachId="me" initialWeeks={server} weeksCount={1} planStartDate="2026-01-01"
+      studentName="A" planName="计划" currentPlanId="plan" initialPublished onSave={onSave}/>))
+    expect(openBlockDay(host).querySelector('.warmup-day')).toBeNull()
+    await blockKey('Escape')
+    await act(async () => vi.advanceTimersByTimeAsync(4000))
+    expect(isReloadBlocked()).toBe(false)
+    expect(pendingApi.putPendingRevision).not.toHaveBeenCalled()
+    expect(pendingApi.deletePendingRevision).not.toHaveBeenCalled()
+    expect(loadDraftMirror('plan')).toBeNull()
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it('139 发布计划只暂存热身，切学员回来恢复，更新保留辅助在前的服务端行序', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(warmupTemplates,'list').mockResolvedValue([{ id:'g',name:'通用热身',families:['all'],
+      content:{items:[]},updated_at:'v1',created_at:'a' }])
+    const server = weeks('server')
+    const first = server[0].days[0]
+    first.warmupOverrides = null
+    first.rows.unshift({...row('aux'),isMain:false,aux:true,serverRowId:'aux',serverSortOrder:0})
+    first.rows[1].serverSortOrder = 1
+    const onSave = vi.fn(async (saved: Week[]) => ({weeks:saved,changedDays:1,skippedRows:0,degradedRows:0}))
+    const mount = (id: string) => act(async () => root.render(<PlanEditor key={id} coachId="me" initialWeeks={server}
+      weeksCount={1} planStartDate="2026-01-01" studentName={id} planName="计划" currentPlanId={id} initialPublished onSave={onSave}/>))
+    await mount('plan')
+    const card = openBlockDay(host)
+    act(() => card.querySelector<HTMLButtonElement>('.warmup-chip')!.click())
+    await act(async () => vi.advanceTimersByTimeAsync(3100))
+    expect(onSave).not.toHaveBeenCalled()
+    const mirror = pendingApi.putPendingRevision.mock.calls[0][1]
+    expect(mirror.content.warmupAware).toBe(true)
+    expect(mirror.content.weeks[0].days[0].warmupOverrides.removed).toEqual(['g'])
+    await mount('other')
+    expect(host.querySelector('.warmup-summary')).not.toBeNull()
+    await mount('plan')
+    act(() => click(host,'恢复'))
+    expect(host.querySelector('.warmup-summary')).toBeNull()
+    await act(async () => click(host,'更新计划'))
+    expect(onSave).toHaveBeenCalledOnce()
+    const day = onSave.mock.calls[0][0][0].days[0]
+    expect(day.warmupOverrides?.removed).toEqual(['g'])
+    expect(day.rows.map(r => r.serverRowId)).toEqual(['aux','server-row'])
+    expect(loadDraftMirror('plan')).toBeNull()
   })
 
   it('138 marks snapshots without changing the shipped v3 hash', () => {
@@ -417,6 +494,25 @@ describe('PlanEditor local draft recovery', () => {
     expect(host.querySelector<HTMLButtonElement>('button[title*="暂存为占位"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="plan-save-status"]')?.textContent)
       .toContain('已自动保存 · 2 个动作待填全或需修正（内容已云端暂存）')
+  })
+
+  it.each(['local','remote','transition','clear'] as const)('139 恢复 %s 旧快照补回热身，新快照允许清空', async source => {
+    const server = weeks('server')
+    server[0].days[0].warmupOverrides = { added:['manual'],removed:['auto'],order:['manual'] }
+    const candidate = createDraftMirror('plan', { weeks:weeks('restored'), weeksCount:1, planStartDate:'2026-01-01' })
+    if (source === 'clear') candidate.content.weeks[0].days[0].warmupOverrides = null
+    if (source === 'local' || source === 'remote') Reflect.deleteProperty(candidate.content,'warmupAware')
+    if (source === 'remote') pendingApi.getPendingRevision.mockResolvedValue({
+      plan_id:'plan',version:candidate.version,content_hash:candidate.contentHash,content:candidate.content,saved_at:candidate.savedAt,
+    })
+    else localStorage.setItem('meetpr.planEditor.draftMirror.plan',JSON.stringify(candidate))
+    await act(async () => root.render(<PlanEditor initialWeeks={server} weeksCount={1}
+      planStartDate="2026-01-01" planUpdatedAt="2025-01-01" currentPlanId="plan"
+      studentName="A" planName="B" initialPublished={source !== 'remote'}/>))
+    if (source !== 'remote') act(() => click(host, '恢复'))
+    const restored = loadDraftMirror('plan')!.content
+    expect(restored.warmupAware).toBe(true)
+    expect(restored.weeks[0].days[0].warmupOverrides).toEqual(source === 'clear' ? null : server[0].days[0].warmupOverrides)
   })
 
   it.each(['local', 'remote'] as const)('138 restores unmarked %s tempo on unlocked and logged rows', async source => {

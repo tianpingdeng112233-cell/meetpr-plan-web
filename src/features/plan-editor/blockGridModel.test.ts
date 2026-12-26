@@ -1,3 +1,4 @@
+import { moveDayInWeek } from './dayMove'
 import { describe, expect, it } from 'vitest'
 import { byDayCardFit, byDayCardWidth, dayCardLeft, dayCardColumnCount, blockEditColumns, blockDayProgress, blockFillTargets, projectBlockGrid, insertBlockDay, blockInsertDates, deleteBlockDay, inferTrainingColumns, changeBlockPattern, buildBlockGrid, fillBlockDays, pasteBlockRows, changeBlockWeekday, changeBlockDate } from './blockGridModel'
 import { relabelWeeksForStartDate } from './mapping'
@@ -380,4 +381,17 @@ it('060 fill shifts last-week links and keeps the copied day linked to its own n
   expect(third[0].reference?.rowKey).toBe('b')
   expect(fourth[0].reference?.rowKey).toBe(third[0].rowKey)
   expect(fourth[1].reference?.rowKey).toBe(fourth[0].rowKey)
+})
+
+it('139 跨周填充和换日跟随手动调整，独立于来源', () => {
+  const weeks = fixture([[0],[0]])
+  const original = weeks[0].days[0]
+  original.warmupOverrides = {added:['m'],removed:[],order:['m','g']}
+  const filled = fillBlockDays(weeks,{weekNumber:1,dx:0},2,'2026-10-19')
+  expect(filled[1].days[0].warmupOverrides).toEqual(original.warmupOverrides)
+  expect(filled[1].days[0].warmupOverrides?.order).not.toBe(original.warmupOverrides.order)
+  const swapped = moveDayInWeek(weeks[0],0,1)
+  expect(swapped.days[1].warmupOverrides).toEqual(original.warmupOverrides)
+  expect(swapped.days[0].warmupOverrides).toBeNull()
+  expect(changeBlockDate(weeks,{weekNumber:1,dx:0},'2026-10-20','2026-10-19')[0].days[1].warmupOverrides).toEqual(original.warmupOverrides)
 })

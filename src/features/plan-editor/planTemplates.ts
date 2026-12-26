@@ -149,7 +149,7 @@ function copyTemplateWeek(source: TemplateContent['weeks'][number], week: Week, 
     }
     const templateDay = source.days.find(d => d.day_of_week === (first + day.dow) % 7 + 1)
     if (!templateDay?.exercises.length) return { dow: day.dow, dowLabel: day.dowLabel, dateLabel: day.dateLabel, rest: true, rows: [] }
-    return { ...day, rest: false, dayType: 'training', releasedSortOrders: undefined,
+    return { ...day, warmupOverrides: day.warmupFrozen ? day.warmupOverrides : null, rest: false, dayType: 'training', releasedSortOrders: undefined,
       rows: [...templateDay.exercises].sort((a,b) => a.sort_order - b.sort_order).map((ex,i) =>
         copyExercise(ex, `${rowPrefix}-${week.num}-${day.dow}-${i}`, catalog, blankMode)),
     }

@@ -372,3 +372,26 @@ it('060 drops external references across students even with matching row keys, k
   expect(copy.reference).toBeNull()
   expect(copy.backoffs?.[0].pctLift).toBe('squat')
 })
+
+it('139 整天剪切跨学员粘贴只带调整，同一计划剪切后清来源', async () => {
+  const source = board()
+  const value = {added:['m'],removed:['b'],order:['m','s']}
+  source[0].days[2].warmupOverrides = value
+  source[0].days[2].warmupFrozen = {names:['旧名'],done:true}
+  render(source)
+  click(cell(1,2))
+  await key('x')
+  const save = render(board(),'B')
+  click(cell(2,2))
+  await key('v')
+  const copy = (await save())[1].days[2]
+  expect(copy.warmupOverrides).toEqual(value)
+  expect(copy.warmupFrozen).toBeUndefined()
+  click(cell(2,2))
+  await key('x')
+  click(cell(2,1))
+  await key('v')
+  const moved = (await save())[1].days
+  expect(moved[1].warmupOverrides).toEqual(value)
+  expect(moved[2].warmupOverrides).toBeNull()
+})
