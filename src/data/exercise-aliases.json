@@ -71,6 +71,22 @@
     {"alias": "杠铃屈体划船", "canonical": "杠铃划船"},
     {"alias": "杠铃早安", "canonical": "早安式"},
     {"alias": "后脚抬高蹲", "canonical": "后脚抬高分腿蹲"},
-    {"alias": "哑铃后脚抬高蹲", "canonical": "后脚抬高分腿蹲"}
+    {"alias": "哑铃后脚抬高蹲", "canonical": "后脚抬高分腿蹲"},
+    { "alias": "死虫子", "canonical": "死虫" },
+    { "alias": "死虫式呼吸", "canonical": "死虫" },
+    { "alias": "鸟狗式呼吸", "canonical": "鸟狗式" },
+    { "alias": "宽距高位下拉", "canonical": "高位下拉" },
+    { "alias": "慢速保加利亚分腿蹲", "canonical": "保加利亚分腿蹲(自重)" },
+    { "alias": "停顿卧推", "canonical": "暂停卧推" },
+    { "alias": "壶铃甩摆", "canonical": "壶铃摆动" },
+    { "alias": "弓箭步拉伸髂腰肌", "canonical": "跪姿髋屈肌拉伸" },
+    { "alias": "髋屈肌弓步拉伸", "canonical": "跪姿髋屈肌拉伸" },
+    { "alias": "90/90髋关节活动", "canonical": "90/90 髋切换" },
+    { "alias": "前锯肌推地", "canonical": "肩胛俯卧撑" },
+    { "alias": "弹力带外旋", "canonical": "弹力带肩外旋" },
+    { "alias": "胸椎泡沫轴伸展", "canonical": "泡沫轴胸椎伸展" },
+    { "alias": "靠墙拉伸胸肌", "canonical": "胸肌靠墙拉伸" },
+    { "alias": "胸肌门框拉伸", "canonical": "胸肌靠墙拉伸" },
+    { "alias": "360°撑腹", "canonical": "仰卧腹式呼吸" }
   ]
 }
