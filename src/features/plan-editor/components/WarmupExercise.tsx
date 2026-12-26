@@ -18,6 +18,7 @@ export function WarmupExercise({ row, replace, index, create, created, pending }
   const input = useRef<HTMLInputElement>(null)
   const composing = useRef(false)
   const saving = useRef(false)
+  const focusAfterCreate = useRef<HTMLInputElement | null>(null)
   const [error, setError] = useState(false)
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
@@ -54,16 +55,28 @@ export function WarmupExercise({ row, replace, index, create, created, pending }
     menu.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({block:'nearest'})
   }, [active])
 
+  // pending(false) only schedules removal of the editor's inert attribute.
+  // Focus the original row once React has committed that change.
+  useLayoutEffect(() => {
+    const target = focusAfterCreate.current
+    if (!target || target.closest('[inert]')) return
+    focusAfterCreate.current = null
+    target.focus()
+  })
+
   async function pick(i: number) {
     if (saving.current || composing.current) return
     let hit: ExerciseHit | undefined = choices[i]
+    const volume = input.current?.parentElement?.nextElementSibling
     if (!hit && canCreate && create) {
       saving.current = true
       pending(true)
       try {
         hit = { ...await create({name:query,exerciseType:'accessory',movementPattern:'warm_up'}), custom:true }
         created.set(key,hit)
+        if (volume instanceof HTMLInputElement) focusAfterCreate.current = volume
       } catch {
+        focusAfterCreate.current = input.current
         setError(true)
         return
       } finally {
@@ -75,8 +88,7 @@ export function WarmupExercise({ row, replace, index, create, created, pending }
     setOpen(false)
     setError(false)
     replace({...row,exerciseId:hit.id,name:fmt.exerciseName(hit)})
-    const volume = input.current?.parentElement?.nextElementSibling
-    if (volume instanceof HTMLInputElement) volume.focus()
+    if (!focusAfterCreate.current && volume instanceof HTMLInputElement) volume.focus()
   }
   return <div className="warmup-name">
     <input ref={input} aria-label={S.warmup.exercise} placeholder={S.warmup.exercise} autoComplete="off"

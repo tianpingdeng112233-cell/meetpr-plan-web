@@ -39,6 +39,10 @@ function mountStyles(...sheets: string[]) {
   return style
 }
 
+function cssRules(style: HTMLStyleElement) {
+  return Array.from(style.sheet!.cssRules).filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule)
+}
+
 function inputValue(el: HTMLInputElement, value: string) {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(el,value)
   el.dispatchEvent(new Event('input',{bubbles:true}))
@@ -788,6 +792,7 @@ it('139 就地新建辅助热身动作、同名复用，拼音别名和输入法
     const next = document.activeElement as HTMLInputElement
     await type(value,next)
     await enter(next)
+    expect(document.activeElement).toBe(next.closest('.warmup-row')!.querySelector('[aria-label="容量"]'))
   }
   expect(onCreateExercise).toHaveBeenCalledOnce()
   expect(warmupDialog().querySelectorAll('.warmup-exercise')).toHaveLength(3)
@@ -892,16 +897,33 @@ it('139 鼠标拖小标题和胶囊，Tab 与 Enter 留给按钮，移回后未�
   }
 })
 
-it('139 窄窗口弹层限制在可见范围，长模板名省略、胶囊换行',async () => {
+it('139 窄窗口弹层限制在可见范围，七列热身可折两行、长名省略、胶囊换行',async () => {
   vi.stubGlobal('innerWidth',390)
   vi.stubGlobal('innerHeight',580)
   const list = ['a','b','c'].map(id => warmup(id,id.repeat(60)))
   vi.spyOn(warmupTemplates,'list').mockResolvedValue(list)
-  await openWarmupShelf()
-  const style = mountStyles('src/features/plan-editor/components/warmups.css')
+  await openWarmupShelf(blockWeeks([[0,1,2,3,4,5,6]]))
+  const style = mountStyles('src/features/plan-editor/components/block-grid.css','src/features/plan-editor/components/warmups.css')
   try {
     expect(getComputedStyle(host.querySelector('.warmup-card strong')!).textOverflow).toBe('ellipsis')
-    expect(getComputedStyle(host.querySelector('.warmup-summary span')!).textOverflow).toBe('ellipsis')
+    const summaries = host.querySelectorAll<HTMLElement>('.warmup-summary')
+    expect(summaries).toHaveLength(7)
+    const last = summaries[6]
+    expect(last.title).toBe(list.map(item => item.name).join(' + '))
+    expect(getComputedStyle(last).maxWidth).toBe('100%')
+    expect(getComputedStyle(last).overflow).toBe('hidden')
+    const names = getComputedStyle(last.querySelector('span')!)
+    expect(names.whiteSpace).toBe('normal')
+    expect(names.overflowWrap).toBe('anywhere')
+    expect(parseFloat(names.minWidth)).toBe(0)
+    expect(names.display).toBe('-webkit-box')
+    // jsdom omits vendor-prefixed declarations from computed styles.
+    const clamp = cssRules(style).find(rule => rule.style.getPropertyValue('-webkit-line-clamp')
+      && last.querySelector('span')!.matches(rule.selectorText))?.style
+    expect(clamp?.getPropertyValue('-webkit-box-orient')).toBe('vertical')
+    expect(clamp?.getPropertyValue('-webkit-line-clamp')).toBe('2')
+    expect(names.overflow).toBe('hidden')
+    expect(names.textOverflow).toBe('ellipsis')
     await editWarmup()
     const box = warmupDialog().style
     expect(parseFloat(box.right)+parseFloat(box.maxWidth)).toBeLessThan(window.innerWidth)
@@ -912,4 +934,118 @@ it('139 窄窗口弹层限制在可见范围，长模板名省略、胶囊换行
     expect(getComputedStyle(card.querySelector('.warmup-chip')!).maxWidth).toBe('100%')
     expect(getComputedStyle(card.querySelector('.warmup-chip span')!).textOverflow).toBe('ellipsis')
   } finally { style.remove() }
+})
+
+it.each(['成功','失败'])('139 就地新建%s在 inert 解除后恢复同一行焦点，接着输入不丢绑定', async outcome => {
+  let resolve!: (hit: {id:string; name:string}) => void
+  let reject!: (error:Error) => void
+  const request = new Promise<{id:string; name:string}>((ok,fail) => { resolve = ok; reject = fail })
+  vi.spyOn(warmupTemplates,'list').mockResolvedValue([])
+  const create = vi.spyOn(warmupTemplates,'create').mockImplementation(async (id,body) => ({...warmup(id),...body}))
+  vi.spyOn(warmupTemplates,'usage').mockResolvedValue({days:0})
+  await openWarmupShelf(undefined,{ onCreateExercise: () => request })
+  await act(async () => button('＋ 新建热身模板').click())
+  await act(async () => button('＋ 动作',warmupDialog()).click())
+  const row = warmupDialog().querySelector('.warmup-row:last-child')!
+  const name = row.querySelector<HTMLInputElement>('[aria-label="动作"]')!
+  const volume = row.querySelector<HTMLInputElement>('[aria-label="容量"]')!
+  await act(async () => inputValue(name,'新动作'))
+  // jsdom permits focus under inert. Record the actual DOM state at the instant of focus.
+  const focusEvents: [Element,boolean][] = []
+  row.addEventListener('focusin',event => {
+    const field = event.target as HTMLElement
+    focusEvents.push([field, !!field.closest('[inert]')])
+  })
+  await act(async () => name.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})))
+  expect(warmupDialog().hasAttribute('inert')).toBe(true)
+  act(() => name.blur())
+  const success = outcome === '成功'
+  await act(async () => success ? resolve({id:'custom',name:'新动作'}) : reject(new Error('offline')))
+  expect(warmupDialog().hasAttribute('inert')).toBe(false)
+  const target = success ? volume : name
+  expect(focusEvents).toEqual([[target,false]])
+  expect(document.activeElement).toBe(target)
+  if (!success) {
+    expect(name.value).toBe('新动作')
+    expect(row.querySelector('[role="alert"]')).not.toBeNull()
+    return
+  }
+  await act(async () => inputValue(document.activeElement as HTMLInputElement,'2 组'))
+  expect(name.value).toBe('新动作')
+  expect(row.textContent).not.toContain('待选')
+  await finishWarmup()
+  expect(create.mock.calls[0][1].content.items).toEqual([{kind:'exercise',exercise_id:'custom',volume:'2 组',note:null}])
+})
+
+it('139 热身面板在侧栏按钮样式下保留单层卡片、灰标签、白底虚线新建和无边分段',async () => {
+  vi.spyOn(warmupTemplates,'list').mockResolvedValue([warmup()])
+  await openWarmupShelf()
+  // jsdom uses source order for ties and higher specificity alike.
+  const style = mountStyles('src/features/plan-editor/components/block-history.css',
+    'src/features/chat/communication.css','src/features/plan-editor/components/templates.css',
+    'src/features/plan-editor/components/warmups.css')
+  try {
+    const rail = host.querySelector('.block-history')!
+    const card = rail.querySelector('.warmup-card')!
+    const pick = card.querySelector('button')!
+    const remove = card.querySelector('.warmup-delete')!
+    const label = pick.querySelector('span')!
+    const add = button('＋ 新建热身模板',rail)
+    const plan = button('计划',rail)
+    const selected = button('热身',rail)
+    // Verify each border also beats the later ".block-history button" in a browser.
+    const rules = cssRules(style)
+    for (const control of [plan,selected,pick,remove,add]) {
+      expect(rules.some(rule => rule.style.border && rule.selectorText.split(',').some(selector =>
+        selector.includes('.block-history ') && selector.includes('.warmup-') && control.matches(selector)))).toBe(true)
+    }
+    expect(getComputedStyle(card).background).toBe('var(--card-bg)')
+    expect(getComputedStyle(card).border).toBe('1px solid var(--line)')
+    expect(getComputedStyle(label).background).toBe('var(--tag-neutral-bg)')
+    expect(getComputedStyle(label).borderRadius).toBe('var(--r-pill)')
+    expect(getComputedStyle(add).background).toBe('var(--card-bg)')
+    expect(getComputedStyle(add).border).toBe('1px dashed var(--bd)')
+    expect(getComputedStyle(add).borderRadius).toBe('12px')
+    expect(getComputedStyle(selected).background).toBe('var(--card-bg)')
+    for (const control of [plan,pick,remove]) {
+      expect(getComputedStyle(control).backgroundColor).toBe('rgba(0, 0, 0, 0)')
+      expect(getComputedStyle(control).borderTopWidth).toBe('0px')
+    }
+    await editWarmup()
+    expect(getComputedStyle(card).borderColor).toBe('var(--ink)')
+  } finally { style.remove() }
+})
+
+it.each([true,false,null])('139 删除最后一套模板后，定格日保留当时名称和状态 %s，空日隐藏', async done => {
+  const weeks = blockWeeks([[0,1]])
+  weeks[0].days[0].warmupFrozen = {names:done === null ? [] : ['定格时的名字'],done:!!done}
+  vi.spyOn(warmupTemplates,'list').mockResolvedValue([warmup()])
+  vi.spyOn(warmupTemplates,'remove').mockResolvedValue()
+  await openWarmupShelf(weeks)
+  await act(async () => host.querySelector<HTMLButtonElement>('.warmup-card .warmup-delete')!.click())
+  expect(host.textContent).toContain('还没有热身模板')
+  const summaries = [...host.querySelectorAll<HTMLElement>('.warmup-summary')].map(el => el.title)
+  expect(summaries).toEqual(done === null ? [] : ['定格时的名字'])
+  const frozen = openBlockDay(host,1,0).querySelector('.warmup-day')
+  if (done === null) expect(frozen).toBeNull()
+  else {
+    expect(frozen?.textContent).toContain(done ? '✓ 已做' : '没做')
+    const chip = frozen?.querySelector<HTMLButtonElement>('.warmup-chip')
+    expect(chip?.textContent).toBe('定格时的名字')
+    expect(chip?.disabled).toBe(true)
+  }
+  await blockKey('Escape')
+  expect(openBlockDay(host,1,1).querySelector('.warmup-day')).toBeNull()
+})
+
+it('139 模板加载失败先隐藏，重试返回空列表后恢复定格热身', async () => {
+  const weeks = blockWeeks([[0]])
+  weeks[0].days[0].warmupFrozen = {names:['历史热身'],done:true}
+  vi.spyOn(warmupTemplates,'list').mockRejectedValueOnce(new ApiException(500,'error')).mockResolvedValue([])
+  await openWarmupShelf(weeks)
+  const card = openBlockDay(host)
+  expect(card.querySelector('.warmup-day')).toBeNull()
+  await act(async () => button('重试').click())
+  expect(card.querySelector('.warmup-chip')?.textContent).toBe('历史热身')
+  expect(card.querySelector('.warmup-day')?.textContent).toContain('✓ 已做')
 })

@@ -38,7 +38,7 @@ export function DayWarmups({ day, change, readOnly, baseline }: {
   const value = day.warmupOverrides
   const sort = useWarmupSort(ids, 'x', next => commit(orderWarmups(value, next,
     items.filter(t => ids.includes(t.id)).map(t => t.id), baseline)))
-  if (!items.length || (frozen ? !names.length : training.is_rest || training.is_placeholder)) return null
+  if (frozen ? !names.length : !items.length || training.is_rest || training.is_placeholder) return null
   const auto = effectiveWarmups(items, training)
   const choices = [...ids, ...items.map(t => t.id).filter(id => !ids.includes(id))]
   return <section className="warmup-day" onClick={e => e.stopPropagation()}>
