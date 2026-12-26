@@ -66,6 +66,22 @@ describe('document title on initial locale resolution', () => {
     expect(document.title).toBe(title)
   })
 
+  it.each([
+    ['/referral', true],
+    ['/referral/me', true],
+    ['/r/AB23CD', true],
+    ['/coach', false],
+    ['/i/ABCDEFGHJK', false],
+  ])('keeps the server title used by the share card on %s: %s', (pathname, kept) => {
+    const location = { hostname: 'meetpr.cn', search: '', pathname } as Location
+    Object.defineProperty(window, 'location', { value: location, writable: true })
+    document.title = '阿凯 推荐你用 MeetPR'
+    setLocale('zh')
+    expect(document.title).toBe(kept ? '阿凯 推荐你用 MeetPR' : 'MeetPR 计划编辑器')
+    setLocale('zh-Hant')
+    expect(document.documentElement.lang).toBe('zh-Hant')
+  })
+
   it('restores the existing title when resolving another locale after Traditional Chinese', () => {
     freshResolve('meetpr.cn', 'zh-TW')
     expect(document.title).toBe('MeetPR 課表編輯器')
