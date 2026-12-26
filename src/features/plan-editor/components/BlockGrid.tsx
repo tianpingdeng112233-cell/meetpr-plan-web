@@ -1,3 +1,4 @@
+import { WarmupSummary } from './DayWarmups'
 import { ReferenceContext, highlightReferences } from './ReferenceGrid'
 import { needsTarget, type RowLocations } from '../references'
 import { rowSetCount } from '../weeklySummary'
@@ -731,6 +732,7 @@ export function BlockGrid(props: Props) {
                   <path d="M5 1v8M1 5h8" />
                 </svg>
               </span>}
+              {day && !resting && !props.templateMode && <WarmupSummary day={day} />}
               {day && !resting && <DayBricks weekNumber={week.num} day={day} readOnly={props.readOnly}
                 actualsForRow={props.actualsForRow} rowTier={props.rowTier} videoGroups={videoGroups}
                 highlightedExerciseId={props.highlightedExerciseId} flashingExerciseId={props.flashingExerciseId}

@@ -14,6 +14,7 @@ afterEach(() => setLocale('zh'))
 it('covers every simplified key, preserves interpolation values, and contains no simplified-only characters', () => {
   setLocale('zh')
   const arrayArguments: Record<string, unknown[][]> = {
+    'warmup.match': [[['__A__']], [['__A__', '__B__']]],
     'sheetImport.blockSheets': [[['__A__']], [['__A__', '__B__']]],
     'sheetImport.skippedSheets': [[['__A__', '__B__']]],
     'admin.adoption.spellings': [[['__A__']], [['__A__', '__B__']]],
@@ -102,3 +103,16 @@ it('uses v2 reps terms only in repetition contexts', () => {
   expect(zhHant.stats.board.sessions(3)).toBe('3 次')
   expect(zhHant.stats.context.historyRecent(3, 2)).toContain('最近 2 次')
 })
+
+it.each([['zh','热身','卧推族'], ['zh-Hant','熱身','臥推族'], ['en','Warm-up','Bench family']] as const)(
+  '139 %s 热身文案覆盖全部字段和动态模板文案', (locale, title, bench) => {
+    setLocale('zh')
+    const keys = Object.keys(S.warmup)
+    setLocale(locale)
+    expect(Object.keys(S.warmup)).toEqual(keys)
+    expect(S.warmup.title).toBe(title)
+    expect(S.warmup.labels.bench).toBe(bench)
+    expect(S.warmup.match([S.warmup.lifts.squat,S.warmup.lifts.bench])).toContain(S.warmup.lifts.bench)
+    expect(S.warmup.updated(5)).toContain('5')
+    expect(S.warmup.create('A')).toContain('A')
+  })

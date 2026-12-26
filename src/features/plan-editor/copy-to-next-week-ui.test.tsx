@@ -246,3 +246,18 @@ it.each([
   copy(1, name)
   expect(receipt()).toContain(result)
 })
+
+it('139 复制到下一周保存调整，不复制已做', async () => {
+  vi.useFakeTimers()
+  const weeks = blockWeeks([[0],[]])
+  const source = weeks[0].days[0]
+  source.warmupOverrides = {added:['m'],removed:['s'],order:['m','g']}
+  source.warmupFrozen = {names:['旧名'],done:true}
+  const onSave = vi.fn(async (saved: Week[]) => ({weeks:saved,changedDays:1,degradedRows:0,skippedRows:0}))
+  render(weeks, { onSave })
+  copy()
+  await act(async () => vi.advanceTimersByTimeAsync(2000))
+  const target = onSave.mock.calls[0][0][1].days[0]
+  expect(target.warmupOverrides).toEqual(source.warmupOverrides)
+  expect(target.warmupFrozen).toBeUndefined()
+})

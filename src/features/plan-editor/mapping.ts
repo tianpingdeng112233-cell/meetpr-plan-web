@@ -220,8 +220,20 @@ export function applyShiftedDaysToWeeks(
   }, startDate))
 }
 
+function readWarmups(day: PlanDayResponse | undefined, plan: PlanWithChildren) {
+  if (!day) return {}
+  return {
+    warmupOverrides: day.warmup_overrides,
+    warmupBaseline: day.warmup_overrides,
+    warmupFrozen: day.warmup_frozen ? {
+      names: day.warmup?.keys.flatMap(key => plan.warmup_contents?.[key]?.name ?? []) ?? [],
+      done: !!day.warmup?.done_at,
+    } : undefined,
+  }
+}
+
 /** Reconcile only backend-owned schedule metadata after GET /plans/:id. */
-export function syncPlanScheduleToWeeks(weeks: Week[], plan: PlanWithChildren): Week[] {
+export function syncPlanScheduleToWeeks(weeks: Week[], plan: PlanWithChildren, afterSave = false): Week[] {
   const bySlot = new Map(plan.days.map((day) => [`${day.week_number}:${day.day_of_week - 1}`, day]))
   return weeks.map((week) => withEffectiveWeekRange({
     ...week,
@@ -236,6 +248,8 @@ export function syncPlanScheduleToWeeks(weeks: Week[], plan: PlanWithChildren): 
       )
       return {
         ...relabelled,
+        ...(serverDay?.warmup_frozen || (afterSave && serverDay?.warmup_overrides !== undefined)
+          ? readWarmups(serverDay, plan) : { warmupFrozen: undefined }),
         serverDayId: serverDay?.id ?? null,
         completedAt: serverDay?.completed_at ?? null,
       }
@@ -259,7 +273,9 @@ export function projectWeekSchedule(
         // A draft history slot from before an insertion must stay absent. Giving
         // it the newly saved ID would resurrect the day when the coach undoes.
         if (preserveDraftCalendar && day.rest && !day.rows.length && !day.serverDayId && !day.completedAt) return day
-        const identified = { ...day, serverDayId: schedule.serverDayId, completedAt: schedule.completedAt }
+        const identified = { ...day, warmupFrozen: schedule.warmupFrozen, warmupBaseline: schedule.warmupBaseline,
+          ...(schedule.warmupFrozen ? { warmupOverrides: schedule.warmupOverrides } : {}),
+          serverDayId: schedule.serverDayId, completedAt: schedule.completedAt }
         if (preserveDraftCalendar) return identified
         return {
           ...identified,
@@ -526,6 +542,7 @@ export function mapPlanToWeeks(plan: PlanWithChildren, catalog: Catalog): Week[]
       const serverDay = dayMap?.get(dow + 1)
       const exs = serverDay?.exercises
       const day: DayCol = {
+        ...readWarmups(serverDay, plan),
         dow,
         dowLabel: '',
         dateLabel: '',

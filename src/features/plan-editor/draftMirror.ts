@@ -1,5 +1,6 @@
 import { mapRows } from './references'
 import { countImportDoubts } from './import/doubts'
+import { normalizeOverrides, validOverrides } from './warmups'
 import { isTempo, isTempoDraft } from './tempo'
 import { canonicalEfforts, canonicalSegment } from './types'
 import { canonicalRange, isTargetRange } from './ranges'
@@ -46,6 +47,7 @@ export const DRAFT_MIRROR_DELAY = 800
 
 export interface DraftMirrorContent {
   tempoAware?: true
+  warmupAware?: true
   weeks: Week[]
   planStartDate: string | null
   weeksCount: number
@@ -116,7 +118,7 @@ function isWeek(value: unknown): value is Week {
     if (!isRecord(day) || typeof day.dow !== 'number' || typeof day.dowLabel !== 'string'
       || typeof day.dateLabel !== 'string' || typeof day.rest !== 'boolean'
       || (day.dayType !== undefined && day.dayType !== 'training' && day.dayType !== 'rest')
-      || !Array.isArray(day.rows)) return false
+      || !validOverrides(day.warmupOverrides) || !Array.isArray(day.rows)) return false
     if (day.releasedSortOrders !== undefined
       && (!Array.isArray(day.releasedSortOrders) || !day.releasedSortOrders.every((item) => typeof item === 'number'))) return false
     return day.rows.every((row) => (
@@ -165,6 +167,7 @@ function canonicalWeek(week: Week, preserveEmptyDays: boolean) {
     ...(week.importDoubts?.length ? { importDoubts: week.importDoubts } : {}),
     days: week.days.map((day) => ({
       dow: day.dow,
+      warmupOverrides: normalizeOverrides(day.warmupOverrides) ?? undefined,
       ...(day.dayType ? { dayType: day.dayType } : {}),
       rest: preserveEmptyDays && !day.rest ? false : isRestDay(day),
       rows: day.rows.map((row) => {
@@ -368,6 +371,8 @@ function normalizeContent(content: DraftMirrorContent, preserveEmptyDays = true)
       ...week,
       days: week.days.map((day) => ({
         ...day,
+        warmupFrozen: undefined,
+        warmupBaseline: undefined,
         rest: preserveEmptyDays && !day.rest ? false : isRestDay(day),
         rows: day.rows.map((row) => {
           const { target: _retiredTarget, ...normalized } = row as ExerciseRowWithLegacyTarget
@@ -448,10 +453,27 @@ export function parseDraftMirror(value: unknown, expectedPlanId?: string): Draft
   }
 }
 
-/** Build the wire/storage shape without touching localStorage. */
 /** Upgrade after validating the original hash, before comparing recovery candidates. */
-export function restoreLegacyTempo(mirror: DraftMirror | null, server: Week[]) {
-  if (!mirror || mirror.content.tempoAware === true) return mirror
+export function restoreMirrorContent(candidate: DraftMirror | null, server: Week[]) {
+  if (!candidate) return null
+  const mirror = restoreLegacyTempo(candidate, server)
+  const weeks = mirror.content.weeks.map(week => {
+    const live = server.find(w => w.num === week.num)
+    return { ...week, days: week.days.map(day => {
+      const slot = live?.days.find(d => d.dow === day.dow)
+      return { ...day, warmupFrozen: slot?.warmupFrozen,
+        warmupBaseline: slot?.warmupOverrides,
+        // A 139 client connected to a pre-098 server never received this slot.
+        warmupOverrides: !mirror.content.warmupAware || slot?.warmupFrozen || day.warmupOverrides === undefined
+          ? slot?.warmupOverrides : day.warmupOverrides }
+    }) }
+  })
+  const content = { ...mirror.content, weeks, warmupAware: true as const }
+  return { ...mirror, content, storedHash: candidate.contentHash, contentHash: draftContentHash(content) }
+}
+
+function restoreLegacyTempo(mirror: DraftMirror, server: Week[]) {
+  if (mirror.content.tempoAware === true) return mirror
   const rows = server.flatMap(week => week.days.flatMap(day => day.rows))
   const keyed = new Map(rows.filter(row => row.rowKey).map(row => [row.rowKey, row]))
   const byId = new Map(rows.filter(row => row.serverRowId).map(row => [row.serverRowId, row]))
@@ -464,8 +486,7 @@ export function restoreLegacyTempo(mirror: DraftMirror | null, server: Week[]) {
     return { ...row, tempo: live.tempo }
   })
   const content = { ...mirror.content, weeks, tempoAware: true as const }
-  // Day deletion evidence remains tied to the original snapshot.
-  return { ...mirror, content, storedHash: mirror.contentHash, contentHash: draftContentHash(content) }
+  return { ...mirror, content }
 }
 
 export function createDraftMirror(
@@ -473,7 +494,7 @@ export function createDraftMirror(
   content: DraftMirrorContent,
   now: () => Date = () => new Date(),
 ): DraftMirror {
-  const normalizedContent = normalizeContent({ ...content, tempoAware: true })
+  const normalizedContent = normalizeContent({ ...content, tempoAware: true, warmupAware: true })
   return {
     version: DRAFT_MIRROR_VERSION,
     planId,

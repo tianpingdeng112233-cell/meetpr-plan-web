@@ -5,6 +5,7 @@ vi.mock('../../analytics/coach', () => ({ captureCoach: () => ({ track: measured
 import { act, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { warmupTemplates } from '../../api/warmups'
 import { PlanEditor } from './PlanEditor'
 import { blockWeeks, blockRow, blockKey } from './blockGridTestUtils'
 import { relabelWeeksForStartDate } from './mapping'
@@ -15,6 +16,7 @@ import type { PlanResponse } from '../../api/types'
 vi.mock('../../api/coach', () => ({ getStudentSetLogs: vi.fn().mockResolvedValue([]), getExerciseStats: vi.fn().mockResolvedValue({ recent_sessions: [] }), getStudentFeedback: vi.fn().mockResolvedValue([]) }))
 let host: HTMLDivElement, root: Root
 beforeEach(() => {
+  vi.spyOn(warmupTemplates,'list').mockRejectedValue({status:404})
   vi.useFakeTimers(); vi.setSystemTime(new Date(2026, 10, 16, 12))
   installLocalStorageMock(); sessionStorage.clear()
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)

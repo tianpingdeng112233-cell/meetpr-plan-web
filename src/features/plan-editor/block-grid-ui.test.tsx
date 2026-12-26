@@ -2,6 +2,7 @@ import { answerPrompt, promptDialog, promptText } from '../../test/prompt'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { warmupTemplates } from '../../api/warmups'
 import { PlanEditor } from './PlanEditor'
 import { relabelWeeksForStartDate } from './mapping'
 import { readFileSync } from 'node:fs'
@@ -1196,4 +1197,20 @@ it('138 keeps the tempo after long names with the full sentence on hover in both
     expect(brick.textContent).toContain('节奏罗马尼亚硬拉3-1-0')
     expect(brick.title).toContain('控制下降3秒，拉起')
   }
+})
+
+it('139 七列、60 字三套热身在按周、按天、只读和上一周期显示完整悬停名', async () => {
+  const weeks = fixture(1)
+  for (const day of weeks[0].days) { day.rest = false; day.rows = [{...weeks[0].days[0].rows[0],id:String(day.dow)}] }
+  const list = ['a','b','c'].map(id => ({id,name:id.repeat(60),families:['all' as const],created_at:id,updated_at:id,content:{items:[]}}))
+  vi.spyOn(warmupTemplates,'list').mockResolvedValue(list)
+  const plan = {id:'prev',plan_weeks:1,start_date:'2026-10-19',status:'completed',name:'Old'} as const
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} studentName="A" coachId="coach"
+    previousCycle={{plan:plan as import('../../api/types').PlanWithChildren,weeks,onRetry:vi.fn()} as NonNullable<import('./PlanEditor').PlanEditorProps['previousCycle']>}
+    currentPlanId="current" weeksCount={1} planName="B" planStartDate="2026-10-19" readOnly />))
+  const title = list.map(t => t.name).join(' + ')
+  expect(host.querySelectorAll('.warmup-summary')).toHaveLength(14)
+  expect(host.querySelector('.previous-cycle .warmup-summary')?.getAttribute('title')).toBe(title)
+  act(() => host.querySelector<HTMLButtonElement>('[aria-label="按天排"]')!.click())
+  expect(host.querySelector('.warmup-summary')?.getAttribute('title')).toBe(title)
 })

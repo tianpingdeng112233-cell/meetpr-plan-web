@@ -1,3 +1,4 @@
+import { normalizeOverrides } from './warmups'
 import { copyToWeeks, copyTargets } from './references'
 import { rowSetCount } from './weeklySummary'
 import type { ActualSet, StudentAddedExercise } from './actuals'
@@ -282,7 +283,12 @@ export function fillBlockDaysFromSource(weeks: Week[], sourceDay: DayCol, target
   return targets.reduce((result, target) => {
     const day = blockTargetDay(grid, target, start)
     const copy = copyToWeeks(sourceDay.rows, result, () => target.weekNumber)
-    return day && (sourceDay.dayType !== 'rest' || !blockDayDeletionLocked(day)) ? writeDay(result, target.weekNumber, { ...replaceBlockDay(day, sourceDay.rows, copy), dayType: sourceDay.dayType, rest: sourceDay.dayType === 'rest' || !isBlockTrainingDay(sourceDay) }) : result
+    if (!day || (sourceDay.dayType === 'rest' && blockDayDeletionLocked(day))) return result
+    return writeDay(result, target.weekNumber, {
+      ...replaceBlockDay(day, sourceDay.rows, copy), dayType: sourceDay.dayType,
+      warmupOverrides: day.warmupFrozen ? day.warmupOverrides : normalizeOverrides(sourceDay.warmupOverrides),
+      rest: sourceDay.dayType === 'rest' || !isBlockTrainingDay(sourceDay),
+    })
   }, weeks)
 }
 
@@ -303,9 +309,9 @@ function moveToOffset(week: Week, source: DayCol, dow: number, start: string): W
   // An exception changes only one cell: never swap or overwrite an occupied date.
   if (target && isBlockOccupiedDay(target)) return week
   const date = addDays(start, (week.num - 1) * 7 + dow)
-  const moved: DayCol = { ...target, dow, rows: source.rows, rest: false, dayType: source.dayType, releasedSortOrders: [], dowLabel: dowLabel(date), dateLabel: mdLabel(date), shiftedToDate: null, shiftBadge: null }
+  const moved: DayCol = { ...target, dow, warmupOverrides: source.warmupOverrides ?? null, rows: source.rows, rest: false, dayType: source.dayType, releasedSortOrders: [], dowLabel: dowLabel(date), dateLabel: mdLabel(date), shiftedToDate: null, shiftBadge: null }
   const originalDate = addDays(start, (week.num - 1) * 7 + source.dow)
-  const empty: DayCol = { ...source, serverDayId: source.rows.length ? source.serverDayId : null, dowLabel: dowLabel(originalDate), dateLabel: mdLabel(originalDate), rest: true, dayType: undefined, rows: [], releasedSortOrders: [], shiftedToDate: null, shiftBadge: null }
+  const empty: DayCol = { ...source, warmupOverrides: null, serverDayId: source.rows.length ? source.serverDayId : null, dowLabel: dowLabel(originalDate), dateLabel: mdLabel(originalDate), rest: true, dayType: undefined, rows: [], releasedSortOrders: [], shiftedToDate: null, shiftBadge: null }
   return withEditedDays(week, [...week.days.filter(day => day.dow !== source.dow && day.dow !== dow), empty, moved].sort((a, b) => a.dow - b.dow))
 }
 
@@ -398,6 +404,7 @@ export function changeBlockPattern(weeks: Week[], pattern: readonly number[], st
       const date = addDays(start, (week.num - 1) * 7 + dow)
       const dayType = incoming?.day.dayType ?? (schedule ? (add || incoming ? 'training' : 'rest') : undefined)
       return { ...existing, serverDayId: !schedule && !incoming && !existing?.rows.length ? null : existing?.serverDayId, dow, dowLabel: dowLabel(date), dateLabel: mdLabel(date),
+        warmupOverrides: incoming?.day.warmupOverrides ?? null,
         rows: incoming?.day.rows ?? [], dayType, rest: dayType ? dayType === 'rest' : !incoming, releasedSortOrders: [], shiftedToDate: null, shiftBadge: null }
     }).filter((day): day is DayCol => !!day)
     if (days.length === week.days.length && days.every((day, i) => day === week.days[i])) result.push(week)

@@ -2,6 +2,7 @@ import * as uploads from '../../api/uploads'
 import { readFileSync } from 'node:fs'
 import { acknowledge, answerPrompt, promptDialog, promptText } from '../../test/prompt'
 import * as planImports from '../../api/planImports'
+import { warmupTemplates } from '../../api/warmups'
 import { planTemplates } from '../../api/planTemplates'
 import * as importDialog from '../plan-editor/import/ImportPlanDialog'
 import { setLocale } from '../../i18n/strings'
@@ -27,6 +28,7 @@ vi.mock('../../analytics/coach', () => ({
 
 const api = vi.hoisted(() => ({
   realEditor: false,
+  realCatalog: false,
   shiftPlan: vi.fn(), undoPlanShift: vi.fn(),
   getPendingRevision: vi.fn(), putPendingRevision: vi.fn(), deletePendingRevision: vi.fn(),
   deletePlan: vi.fn(),
@@ -187,20 +189,17 @@ vi.mock('../plan-editor/PlanEditor', async importOriginal => {
     )
   },
 })})
-vi.mock('../catalog/CatalogPage', () => ({
-  CatalogPage: ({
-    onUseExercise,
-    commandExerciseId,
-  }: {
-    onUseExercise: () => void
-    commandExerciseId?: string | null
-  }) => (
-    <>
-      <button type="button" onClick={onUseExercise}>使用动作并返回编辑器</button>
-      <span data-testid="command-exercise">{commandExerciseId}</span>
-    </>
-  ),
-}))
+vi.mock('../catalog/CatalogPage', async importOriginal => {
+  const real = await importOriginal<typeof import('../catalog/CatalogPage')>()
+  return {
+    CatalogPage: (props: Parameters<typeof real.CatalogPage>[0]) => api.realCatalog ? <real.CatalogPage {...props} /> : (
+      <>
+        <button type="button" onClick={() => props.onUseExercise(props.exerciseList[0])}>使用动作并返回编辑器</button>
+        <span data-testid="command-exercise">{props.commandExerciseId}</span>
+      </>
+    ),
+  }
+})
 
 import { VipProvider } from '../vip/VipWorkspace'
 import { VipContext } from '../vip/context'
@@ -444,14 +443,51 @@ describe('PlanWorkspace editor remount', () => {
     api.getPlan.mockResolvedValue(trained)
     const realCoach = await vi.importActual<typeof import('../../api/coach')>('../../api/coach')
     api.getStudentFeedback.mockImplementation(realCoach.getStudentFeedback)
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ items: [{
-      id: 'feedback', student_id: 'student', day_date: '2026-01-06', plan_exercise_id: null, video_id: null,
-      text: '第一屏反馈', posted_at: '2026-01-07T00:00:00Z', read_at: null,
-    }] }), { status: 200 }))
+    // The first screen also fetches warm-ups. Each endpoint has its own one-use response.
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
+      if (url === '/api/warmup-templates') return new Response('[]')
+      if (url !== '/api/students/student/feedback') return new Response(null, { status: 404 })
+      return new Response(JSON.stringify({ items: [{
+        id: 'feedback', student_id: 'student', day_date: '2026-01-06', plan_exercise_id: null, video_id: null,
+        text: '第一屏反馈', posted_at: '2026-01-07T00:00:00Z', read_at: null,
+      }] }))
+    })
     await act(async () => { root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle() })
+    expect(fetchSpy).toHaveBeenCalledWith('/api/warmup-templates', expect.anything())
     expect(fetchSpy).toHaveBeenCalledWith('/api/students/student/feedback', expect.anything())
     expect(host.querySelector('[data-day-feedback-marker="day"]')?.textContent).toContain('已反馈')
     expect(host.querySelector('[data-feedback-toggle]')).not.toBeNull()
+  })
+
+  it('139 从热身模板新建动作，保存后动作库显示同一条自建动作', async () => {
+    api.realEditor = true
+    api.realCatalog = true
+    api.getPlan.mockResolvedValue(plan('计划'))
+    vi.spyOn(planTemplates,'list').mockResolvedValue([])
+    vi.spyOn(warmupTemplates,'list').mockResolvedValue([])
+    const create = vi.spyOn(warmupTemplates,'create').mockImplementation(async (id,body) =>
+      ({...body,id,created_at:'a',updated_at:'b'}))
+    vi.spyOn(warmupTemplates,'usage').mockResolvedValue({days:0})
+    const name = '新建肩胛激活'
+    api.createCustomExercise.mockResolvedValue({...exercise,id:'new',name,exercise_type:'accessory',
+      main_lift_family:null,is_competition_lift:false,movement_pattern:['warm_up'],created_by_coach_id:me.id})
+    await act(async () => { root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />); await settle() })
+    for (const label of ['模板','热身','新建热身模板']) await act(async () => clickButton(host,label))
+    const dialog = document.querySelector<HTMLElement>('.warmup-editor')!
+    const input = dialog.querySelector<HTMLInputElement>('[role=combobox]')!
+    await act(async () => {
+      input.focus()
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,name)
+      input.dispatchEvent(new Event('input',{bubbles:true}))
+    })
+    await act(async () => document.querySelector<HTMLButtonElement>('.warmup-options button')!.click())
+    await act(async () => clickButton(dialog,'完成'))
+    expect(api.createCustomExercise).toHaveBeenCalledTimes(1)
+    expect(api.createCustomExercise).toHaveBeenCalledWith({name,exerciseType:'accessory',movementPattern:'warm_up'})
+    expect(create.mock.calls[0][1].content.items).toMatchObject([{exercise_id:'new'}])
+    await act(async () => { clickNav(host,'动作库'); await settle() })
+    expect(document.querySelector('.warmup-editor')).toBeNull()
+    expect(host.querySelector('.catalog-table')?.textContent).toContain(name)
   })
 
   it('020 topbar preserves the open edit card and the history level through real pointer events', async () => {
@@ -960,6 +996,7 @@ describe('PlanWorkspace editor remount', () => {
     api.putPendingRevision.mockImplementation(async (id, mirror) => ({ plan_id: id, version: 1, content_hash: mirror.contentHash, saved_at: new Date().toISOString() }))
     api.deletePendingRevision.mockResolvedValue(undefined)
     api.realEditor = false
+    api.realCatalog = false
     api.getStudentSetLogs.mockResolvedValue([])
     api.markVideoViewed.mockResolvedValue(undefined)
     host = document.createElement('div')

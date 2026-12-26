@@ -8,6 +8,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as pending from '../../api/pendingRevision'
 import { loadDraftMirror } from './draftMirror'
+import { warmupTemplates } from '../../api/warmups'
+import type { WarmupTemplate } from '../../api/types'
 import { planTemplates } from '../../api/planTemplates'
 import { ApiException } from '../../api/client'
 import type { PlanTemplate } from '../../api/types'
@@ -35,6 +37,10 @@ function mountStyles(...sheets: string[]) {
   style.textContent = sheets.map(path => readFileSync(path, 'utf8')).join('\n')
   host.before(style)
   return style
+}
+
+function cssRules(style: HTMLStyleElement) {
+  return Array.from(style.sheet!.cssRules).filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule)
 }
 
 function inputValue(el: HTMLInputElement, value: string) {
@@ -601,4 +607,445 @@ it('shows an old empty Saturday as inactive in the overview and its card after l
   const grid = document.querySelector<HTMLElement>('.template-overview-grid')!
   expect(grid.style.gridTemplateColumns).toBe('32px 26px 26px minmax(0,1fr) 26px 26px 26px 26px')
   expect(host.querySelectorAll('.template-card-pick [data-training]')).toHaveLength(1)
+})
+
+function warmup(id = 'g', name = '通用热身'): WarmupTemplate {
+  return {id,name,families:['all'],created_at:id,updated_at:'v1',content:{items:[
+    {kind:'heading',text:'激活'},{kind:'exercise',exercise_id:'x',name:'死虫',volume:'5 次',note:'慢'},
+  ]}}
+}
+
+async function openWarmupShelf(weeks = blockWeeks([[0]]), props: Partial<import('./PlanEditor').PlanEditorProps> = {}) {
+  installLocalStorageMock()
+  vi.spyOn(planTemplates,'list').mockResolvedValue([])
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={weeks.length} studentName="A"
+    planName="Plan" coachId="me" onEditTemplate={vi.fn()} renderCommunication={() => <div/>} {...props} />))
+  await act(async () => button('模板').click())
+  expect(button('计划').getAttribute('aria-pressed')).toBe('true')
+  await act(async () => button('热身').click())
+}
+
+it('139 删模板与 6 秒撤销同步周格，手动和先后仍在', async () => {
+  vi.useFakeTimers()
+  const weeks = blockWeeks([[0]])
+  weeks[0].days[0].warmupOverrides = {added:['m'], removed:[],order:['m','g']}
+  const manual = {...warmup('m','自选'),families:[]}
+  vi.spyOn(warmupTemplates,'list').mockResolvedValue([warmup(),manual])
+  vi.spyOn(warmupTemplates,'remove').mockResolvedValue()
+  const restore = vi.spyOn(warmupTemplates,'restore').mockResolvedValue(manual)
+  await openWarmupShelf(weeks)
+  expect(host.querySelector('.warmup-summary')?.textContent).toContain('自选 + 通用热身')
+  expect(host.querySelector('.warmup-card')?.textContent).toContain('1 项')
+  const remove = () => host.querySelector<HTMLButtonElement>('[aria-label="删除「自选」"]')!.click()
+  await act(async () => remove())
+  expect(host.querySelector('.warmup-summary')?.textContent).not.toContain('自选')
+  expect(host.textContent).toContain('已删除「自选」')
+  await act(async () => vi.advanceTimersByTimeAsync(5999))
+  await act(async () => button('撤销').click())
+  expect(restore).toHaveBeenCalledWith('m')
+  expect(host.querySelector('.warmup-summary')?.textContent).toContain('自选 + 通用热身')
+  await act(async () => remove())
+  await act(async () => vi.advanceTimersByTimeAsync(6000))
+  expect(host.textContent).not.toContain('已删除「自选」')
+})
+
+it.each(['404','empty','retry'])('139 %s 带历史已发布老计划打开收起不保存', async scenario => {
+  vi.useFakeTimers()
+  const list = vi.spyOn(warmupTemplates,'list').mockResolvedValue([])
+  if (scenario !== 'empty') list.mockRejectedValueOnce(new ApiException(scenario === '404' ? 404 : 500,'error'))
+  const weeks = blockWeeks([[0]])
+  weeks[0].days[0].rows[0].hasLogs = true
+  const onSave = vi.fn()
+  if (scenario === '404') {
+    vi.spyOn(planTemplates,'list').mockResolvedValue([])
+    await act(async () => root.render(<PlanEditor initialWeeks={weeks} weeksCount={1} studentName="A"
+      planName="Plan" coachId="me" onSave={onSave} initialPublished onEditTemplate={vi.fn()} renderCommunication={() => <div/>} />))
+    await act(async () => button('模板').click())
+    expect(host.textContent).not.toContain('热身')
+  } else {
+    await openWarmupShelf(weeks, { onSave,initialPublished:true })
+    if (scenario === 'retry') await act(async () => button('重试').click())
+    expect(host.textContent).toContain('还没有热身模板')
+  }
+  const card = openBlockDay(host)
+  expect(card.querySelector('.warmup-day')).toBeNull()
+  await blockKey('Escape')
+  await act(async () => vi.advanceTimersByTimeAsync(4000))
+  expect(host.textContent).not.toContain('未更新')
+  expect(onSave).not.toHaveBeenCalled()
+})
+
+const warmupDialog = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="热身模板"]')!
+const warmupInput = (label: string) => warmupDialog().querySelector<HTMLInputElement>('[aria-label="'+label+'"]')!
+const finishWarmup = () => act(async () => button('完成',warmupDialog()).click())
+const editWarmup = async () => act(async () => host.querySelector<HTMLButtonElement>('.warmup-card button')!.click())
+
+it('139 新建空白 Esc 不留模板，三族与通用互斥，800ms 整份存，完成提示 usage', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(warmupTemplates,'list').mockResolvedValue([])
+  const create = vi.spyOn(warmupTemplates,'create').mockImplementation(async (id,body) => ({...warmup(id),...body}))
+  const usage = vi.spyOn(warmupTemplates,'usage').mockResolvedValue({days:7})
+  await openWarmupShelf()
+  await act(async () => button('＋ 新建热身模板').click())
+  expect(document.activeElement).toBe(warmupInput('模板名称'))
+  await blockKey('Escape')
+  expect(warmupDialog()).toBeNull()
+  expect(create).not.toHaveBeenCalled()
+  await act(async () => button('＋ 新建热身模板').click())
+  for (const label of ['硬拉族','通用','深蹲族','卧推族']) await act(async () => button(label,warmupDialog()).click())
+  expect(warmupDialog().textContent).toContain('排了深蹲、卧推或其变式的训练日，自动带上这套热身。')
+  await act(async () => vi.advanceTimersByTimeAsync(799))
+  expect(create).not.toHaveBeenCalled()
+  await act(async () => vi.advanceTimersByTimeAsync(1))
+  expect(create).toHaveBeenCalledWith(expect.any(String),{name:'未命名热身',families:['squat','bench'],content:{items:[]}})
+  await finishWarmup()
+  expect(usage).toHaveBeenCalledWith(create.mock.calls[0][0])
+  expect(host.textContent).toContain('已更新 7 个还没练的训练日')
+})
+
+it('139 模板预览连续编号、待选行不存，小标题键盘排序，关闭等待在途保存', async () => {
+  vi.useFakeTimers()
+  const item = warmup()
+  let ack!: (value: WarmupTemplate) => void
+  vi.spyOn(warmupTemplates,'list').mockResolvedValue([item])
+  vi.spyOn(warmupTemplates,'usage').mockResolvedValue({days:0})
+  const update = vi.spyOn(warmupTemplates,'update').mockImplementationOnce(() => new Promise(resolve => { ack = resolve }))
+    .mockResolvedValueOnce({...item,updated_at:'v3'})
+  await openWarmupShelf()
+  await editWarmup()
+  expect(warmupDialog().textContent).toContain('5 次 · 慢')
+  await act(async () => warmupDialog().querySelector('button[draggable]')!.dispatchEvent(
+    new KeyboardEvent('keydown',{key:'ArrowDown',altKey:true,bubbles:true})))
+  expect(warmupDialog().querySelector('.warmup-phone h3')?.textContent).toBe('通用热身')
+  await act(async () => vi.advanceTimersByTimeAsync(850))
+  expect(update.mock.calls[0][1].content.items[0].kind).toBe('exercise')
+  await act(async () => button('＋ 动作',warmupDialog()).click())
+  await act(async () => inputValue(document.activeElement as HTMLInputElement,'没绑定'))
+  await act(async () => inputValue(warmupInput('容量'),'每侧 6 次'))
+  expect(warmupDialog().querySelector('.warmup-phone')?.textContent).not.toContain('没绑定')
+  await finishWarmup()
+  expect(warmupDialog()).toBeTruthy()
+  await act(async () => ack({...item,updated_at:'v2'}))
+  expect(update.mock.calls.map(([,body,version]) => [body.content.items.length,version])).toEqual([[2,'v1'],[2,'v2']])
+  expect(warmupDialog()).toBeNull()
+  expect(host.textContent).toContain('1 行没选动作，未保存')
+})
+
+it.each(['conflict','retry'])('139 保存失败关前重试，冲突 %s 不覆盖不丢本地内容', async scenario => {
+  vi.useFakeTimers()
+  vi.spyOn(warmupTemplates,'list').mockResolvedValue([warmup()])
+  vi.spyOn(warmupTemplates,'usage').mockResolvedValue({days:0})
+  const update = vi.spyOn(warmupTemplates,'update').mockRejectedValue(scenario === 'conflict'
+    ? new ApiException(409,'warmup_template_conflict') : new Error('offline'))
+  await openWarmupShelf()
+  await editWarmup()
+  await act(async () => inputValue(warmupInput('模板名称'),'本地改动'))
+  await act(async () => vi.advanceTimersByTimeAsync(900))
+  await finishWarmup()
+  expect(warmupInput('模板名称').value).toBe('本地改动')
+  expect(isReloadBlocked()).toBe(true)
+  if (scenario === 'conflict') {
+    expect(update).toHaveBeenCalledOnce()
+    expect(warmupDialog().textContent).toContain('请刷新')
+  } else {
+    expect(update).toHaveBeenCalledTimes(2)
+    update.mockResolvedValue({...warmup(),name:'本地改动',updated_at:'v2'})
+    await act(async () => button('保存失败，重试',warmupDialog()).click())
+    await finishWarmup()
+    expect(warmupDialog()).toBeNull()
+    expect(host.textContent).toContain('本地改动')
+  }
+})
+
+it('139 就地新建辅助热身动作、同名复用，拼音别名和输入法回车，右下角避边', async () => {
+  const exercise = (id:string,name:string,custom=false) => ({
+    id,name,name_en:null,exercise_type:'accessory' as const,main_lift_family:null,is_competition_lift:false,
+    muscle_groups:[],equipment:[],movement_pattern:[],competition_stance:null,created_by_coach_id:custom?'me':null,created_at:'',
+  })
+  const index = new ExerciseIndex([exercise('mine','死虫',true),exercise('system','死虫'),exercise('bench','竞技卧推')])
+  const onCreateExercise = vi.fn(async ({name}:{name:string}) => ({id:'fresh',name}))
+  vi.spyOn(warmupTemplates,'list').mockResolvedValue([])
+  const create = vi.spyOn(warmupTemplates,'create').mockImplementation(async (id,body) => ({...warmup(id),...body}))
+  vi.spyOn(warmupTemplates,'usage').mockResolvedValue({days:0})
+  await openWarmupShelf(undefined,{exerciseIndex:index,onCreateExercise})
+  await act(async () => button('＋ 新建热身模板').click())
+  const field = warmupInput('动作')
+  vi.spyOn(field,'getBoundingClientRect').mockReturnValue(new DOMRect(window.innerWidth-30,window.innerHeight-35,25,28))
+  const type = async (value:string, input = field) => act(async () => {input.focus(); inputValue(input,value)})
+  const enter = async (input:HTMLInputElement,isComposing = false) => act(async () => {
+    input.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'Enter',isComposing}))
+  })
+  await type('卧推')
+  const menu = document.querySelector<HTMLElement>('.warmup-options')!
+  expect(menu.textContent).toContain('竞技卧推')
+  expect(parseFloat(menu.style.left)).toBeLessThan(window.innerWidth-235)
+  expect(parseFloat(menu.style.top)).toBeLessThan(window.innerHeight-70)
+  await type('sichong')
+  expect(menu.textContent).toContain('死虫')
+  await type('猫式新动作')
+  await enter(field,true)
+  expect(onCreateExercise).not.toHaveBeenCalled()
+  await enter(field)
+  expect(onCreateExercise).toHaveBeenCalledWith({name:'猫式新动作',exerciseType:'accessory',movementPattern:'warm_up'})
+  for (const value of ['猫式新动作','死虫']) {
+    await act(async () => button('＋ 动作',warmupDialog()).click())
+    const next = document.activeElement as HTMLInputElement
+    await type(value,next)
+    await enter(next)
+    expect(document.activeElement).toBe(next.closest('.warmup-row')!.querySelector('[aria-label="容量"]'))
+  }
+  expect(onCreateExercise).toHaveBeenCalledOnce()
+  expect(warmupDialog().querySelectorAll('.warmup-exercise')).toHaveLength(3)
+  await finishWarmup()
+  expect(create.mock.calls[0][1].content.items.map(row => row.kind === 'exercise' && row.exercise_id)).toEqual(['fresh','fresh','mine'])
+})
+
+it('139 首次创建回包丢失后用同 id 重试，收到旧版本再保存最新编辑',async () => {
+  vi.useFakeTimers()
+  vi.spyOn(warmupTemplates,'list').mockResolvedValue([])
+  const first = {...warmup('g','第一次'),families:[],content:{items:[]}}
+  const create = vi.spyOn(warmupTemplates,'create').mockRejectedValueOnce(new Error('offline'))
+    .mockImplementationOnce(async id => ({...first,id}))
+  const update = vi.spyOn(warmupTemplates,'update').mockResolvedValue({...first,name:'最新',updated_at:'v2'})
+  vi.spyOn(warmupTemplates,'usage').mockResolvedValue({days:0})
+  await openWarmupShelf()
+  await act(async () => button('＋ 新建热身模板').click())
+  await act(async () => inputValue(warmupInput('模板名称'),'第一次'))
+  await act(async () => vi.advanceTimersByTimeAsync(800))
+  await act(async () => inputValue(warmupInput('模板名称'),'最新'))
+  await finishWarmup()
+  expect(create.mock.calls[1][0]).toBe(create.mock.calls[0][0])
+  expect(update).toHaveBeenCalledWith(create.mock.calls[0][0],{name:'最新',families:[],content:{items:[]}},'v1')
+})
+
+it('139 连续新建深蹲、卧推、通用三套，周格实时匹配，容量待选不进模板', async () => {
+  const weeks = blockWeeks([[0,1]])
+  const index = new ExerciseIndex((['squat','bench'] as const).map((family,i) => ({
+    id:weeks[0].days[i].rows[0].exerciseId!,name:family,name_en:null,main_lift_family:family,exercise_type:'main_lift',
+    is_competition_lift:false,muscle_groups:[],equipment:[],movement_pattern:[],competition_stance:null,created_by_coach_id:null,created_at:'',
+  })))
+  vi.spyOn(warmupTemplates,'list').mockResolvedValue([])
+  let sequence = 0
+  const create = vi.spyOn(warmupTemplates,'create').mockImplementation(async (id,body) =>
+    ({...warmup(id),...body,created_at:String(++sequence)}))
+  vi.spyOn(warmupTemplates,'usage').mockResolvedValue({days:0})
+  await openWarmupShelf(weeks,{exerciseIndex:index})
+  for (const name of ['深蹲族','卧推族','通用']) {
+    await act(async () => button('＋ 新建热身模板').click())
+    expect(warmupInput('模板名称').value).toBe('')
+    await act(async () => inputValue(warmupInput('模板名称'),name+'热身'))
+    await act(async () => button(name,warmupDialog()).click())
+  }
+  await act(async () => inputValue(warmupInput('容量'),'两组'))
+  expect(warmupDialog().textContent).toContain('待选')
+  await finishWarmup()
+  expect(create.mock.calls.map(([,b])=>b.content.items)).toEqual([[],[],[]])
+  expect([...host.querySelectorAll<HTMLElement>('.warmup-summary')].map(s=>s.title)).toEqual(['深蹲族热身 + 通用热身','卧推族热身 + 通用热身'])
+})
+
+it('139 100 套时提示上限，并发达到上限后允许保留草稿删除其他模板再存', async () => {
+  vi.useFakeTimers()
+  const items = Array.from({length:100},(_,i) => warmup(String(i),'热身'+i))
+  vi.spyOn(warmupTemplates,'list').mockResolvedValue(items)
+  vi.spyOn(warmupTemplates,'remove').mockResolvedValue()
+  const create = vi.spyOn(warmupTemplates,'create').mockRejectedValueOnce(new ApiException(409,'warmup_template_limit'))
+    .mockImplementationOnce(async (id,body) => ({...warmup(id),...body}))
+  vi.spyOn(warmupTemplates,'usage').mockResolvedValue({days:0})
+  await openWarmupShelf()
+  expect(button('＋ 新建热身模板').disabled).toBe(true)
+  const remove = () => act(async () => host.querySelector<HTMLButtonElement>('.warmup-delete')!.click())
+  await remove()
+  await act(async () => button('＋ 新建热身模板').click())
+  await act(async () => inputValue(warmupInput('模板名称'),'新稿'))
+  await act(async () => vi.advanceTimersByTimeAsync(800))
+  expect(warmupDialog().textContent).toContain('已有 100 套')
+  await remove()
+  expect(warmupInput('模板名称').value).toBe('新稿')
+  await finishWarmup()
+  expect(host.textContent).toContain('新稿')
+  expect(create).toHaveBeenCalledTimes(2)
+})
+
+it('139 鼠标拖小标题和胶囊，Tab 与 Enter 留给按钮，移回后未改',async () => {
+  vi.spyOn(warmupTemplates,'list').mockResolvedValue([warmup(),warmup('m','激活')])
+  await openWarmupShelf()
+  const drag = (from: Element, to: Element) => {
+    for (const type of ['dragstart','dragover','drop']) {
+      const e = new MouseEvent(type,{bubbles:true,cancelable:true,clientX:1,clientY:1})
+      Object.defineProperty(e,'dataTransfer',{value:{setData:vi.fn()}})
+      act(() => (type === 'dragstart' ? from : to).dispatchEvent(e))
+    }
+  }
+  await editWarmup()
+  const rows = () => warmupDialog().querySelectorAll('.warmup-row')
+  const move = () => drag(rows()[0].querySelector('button')!,rows()[1])
+  move()
+  expect(warmupDialog().querySelector('.warmup-phone h3')?.textContent).toBe('通用热身')
+  move()
+  expect(warmupDialog().querySelector('.warmup-phone h3')?.textContent).toBe('激活')
+  await finishWarmup()
+  const card = openBlockDay(host)
+  const chips = () => card.querySelectorAll<HTMLButtonElement>('.warmup-chip')
+  drag(chips()[0],chips()[1])
+  expect(chips()[0].title).toBe('激活')
+  drag(chips()[0],chips()[1])
+  expect(chips()[0].title).toBe('通用热身')
+  for (const key of ['Tab','Enter','Backspace','Delete']) {
+    const event = new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true})
+    act(() => chips()[0].dispatchEvent(event))
+    expect(event.defaultPrevented).toBe(false)
+  }
+})
+
+it('139 窄窗口弹层限制在可见范围，七列热身可折两行、长名省略、胶囊换行',async () => {
+  vi.stubGlobal('innerWidth',390)
+  vi.stubGlobal('innerHeight',580)
+  const list = ['a','b','c'].map(id => warmup(id,id.repeat(60)))
+  vi.spyOn(warmupTemplates,'list').mockResolvedValue(list)
+  await openWarmupShelf(blockWeeks([[0,1,2,3,4,5,6]]))
+  const style = mountStyles('src/features/plan-editor/components/block-grid.css','src/features/plan-editor/components/warmups.css')
+  try {
+    expect(getComputedStyle(host.querySelector('.warmup-card strong')!).textOverflow).toBe('ellipsis')
+    const summaries = host.querySelectorAll<HTMLElement>('.warmup-summary')
+    expect(summaries).toHaveLength(7)
+    const last = summaries[6]
+    expect(last.title).toBe(list.map(item => item.name).join(' + '))
+    expect(getComputedStyle(last).maxWidth).toBe('100%')
+    expect(getComputedStyle(last).overflow).toBe('hidden')
+    const names = getComputedStyle(last.querySelector('span')!)
+    expect(names.whiteSpace).toBe('normal')
+    expect(names.overflowWrap).toBe('anywhere')
+    expect(parseFloat(names.minWidth)).toBe(0)
+    expect(names.display).toBe('-webkit-box')
+    // jsdom omits vendor-prefixed declarations from computed styles.
+    const clamp = cssRules(style).find(rule => rule.style.getPropertyValue('-webkit-line-clamp')
+      && last.querySelector('span')!.matches(rule.selectorText))?.style
+    expect(clamp?.getPropertyValue('-webkit-box-orient')).toBe('vertical')
+    expect(clamp?.getPropertyValue('-webkit-line-clamp')).toBe('2')
+    expect(names.overflow).toBe('hidden')
+    expect(names.textOverflow).toBe('ellipsis')
+    await editWarmup()
+    const box = warmupDialog().style
+    expect(parseFloat(box.right)+parseFloat(box.maxWidth)).toBeLessThan(window.innerWidth)
+    expect(parseFloat(box.top)+parseFloat(box.maxHeight)).toBeLessThan(window.innerHeight)
+    await finishWarmup()
+    const card = openBlockDay(host)
+    expect(getComputedStyle(card.querySelector('.warmup-day > div')!).flexWrap).toBe('wrap')
+    expect(getComputedStyle(card.querySelector('.warmup-chip')!).maxWidth).toBe('100%')
+    expect(getComputedStyle(card.querySelector('.warmup-chip span')!).textOverflow).toBe('ellipsis')
+  } finally { style.remove() }
+})
+
+it.each(['成功','失败'])('139 就地新建%s在 inert 解除后恢复同一行焦点，接着输入不丢绑定', async outcome => {
+  let resolve!: (hit: {id:string; name:string}) => void
+  let reject!: (error:Error) => void
+  const request = new Promise<{id:string; name:string}>((ok,fail) => { resolve = ok; reject = fail })
+  vi.spyOn(warmupTemplates,'list').mockResolvedValue([])
+  const create = vi.spyOn(warmupTemplates,'create').mockImplementation(async (id,body) => ({...warmup(id),...body}))
+  vi.spyOn(warmupTemplates,'usage').mockResolvedValue({days:0})
+  await openWarmupShelf(undefined,{ onCreateExercise: () => request })
+  await act(async () => button('＋ 新建热身模板').click())
+  await act(async () => button('＋ 动作',warmupDialog()).click())
+  const row = warmupDialog().querySelector('.warmup-row:last-child')!
+  const name = row.querySelector<HTMLInputElement>('[aria-label="动作"]')!
+  const volume = row.querySelector<HTMLInputElement>('[aria-label="容量"]')!
+  await act(async () => inputValue(name,'新动作'))
+  // jsdom permits focus under inert. Record the actual DOM state at the instant of focus.
+  const focusEvents: [Element,boolean][] = []
+  row.addEventListener('focusin',event => {
+    const field = event.target as HTMLElement
+    focusEvents.push([field, !!field.closest('[inert]')])
+  })
+  await act(async () => name.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})))
+  expect(warmupDialog().hasAttribute('inert')).toBe(true)
+  act(() => name.blur())
+  const success = outcome === '成功'
+  await act(async () => success ? resolve({id:'custom',name:'新动作'}) : reject(new Error('offline')))
+  expect(warmupDialog().hasAttribute('inert')).toBe(false)
+  const target = success ? volume : name
+  expect(focusEvents).toEqual([[target,false]])
+  expect(document.activeElement).toBe(target)
+  if (!success) {
+    expect(name.value).toBe('新动作')
+    expect(row.querySelector('[role="alert"]')).not.toBeNull()
+    return
+  }
+  await act(async () => inputValue(document.activeElement as HTMLInputElement,'2 组'))
+  expect(name.value).toBe('新动作')
+  expect(row.textContent).not.toContain('待选')
+  await finishWarmup()
+  expect(create.mock.calls[0][1].content.items).toEqual([{kind:'exercise',exercise_id:'custom',volume:'2 组',note:null}])
+})
+
+it('139 热身面板在侧栏按钮样式下保留单层卡片、灰标签、白底虚线新建和无边分段',async () => {
+  vi.spyOn(warmupTemplates,'list').mockResolvedValue([warmup()])
+  await openWarmupShelf()
+  // jsdom uses source order for ties and higher specificity alike.
+  const style = mountStyles('src/features/plan-editor/components/block-history.css',
+    'src/features/chat/communication.css','src/features/plan-editor/components/templates.css',
+    'src/features/plan-editor/components/warmups.css')
+  try {
+    const rail = host.querySelector('.block-history')!
+    const card = rail.querySelector('.warmup-card')!
+    const pick = card.querySelector('button')!
+    const remove = card.querySelector('.warmup-delete')!
+    const label = pick.querySelector('span')!
+    const add = button('＋ 新建热身模板',rail)
+    const plan = button('计划',rail)
+    const selected = button('热身',rail)
+    // Verify each border also beats the later ".block-history button" in a browser.
+    const rules = cssRules(style)
+    for (const control of [plan,selected,pick,remove,add]) {
+      expect(rules.some(rule => rule.style.border && rule.selectorText.split(',').some(selector =>
+        selector.includes('.block-history ') && selector.includes('.warmup-') && control.matches(selector)))).toBe(true)
+    }
+    expect(getComputedStyle(card).background).toBe('var(--card-bg)')
+    expect(getComputedStyle(card).border).toBe('1px solid var(--line)')
+    expect(getComputedStyle(label).background).toBe('var(--tag-neutral-bg)')
+    expect(getComputedStyle(label).borderRadius).toBe('var(--r-pill)')
+    expect(getComputedStyle(add).background).toBe('var(--card-bg)')
+    expect(getComputedStyle(add).border).toBe('1px dashed var(--bd)')
+    expect(getComputedStyle(add).borderRadius).toBe('12px')
+    expect(getComputedStyle(selected).background).toBe('var(--card-bg)')
+    for (const control of [plan,pick,remove]) {
+      expect(getComputedStyle(control).backgroundColor).toBe('rgba(0, 0, 0, 0)')
+      expect(getComputedStyle(control).borderTopWidth).toBe('0px')
+    }
+    await editWarmup()
+    expect(getComputedStyle(card).borderColor).toBe('var(--ink)')
+  } finally { style.remove() }
+})
+
+it.each([true,false,null])('139 删除最后一套模板后，定格日保留当时名称和状态 %s，空日隐藏', async done => {
+  const weeks = blockWeeks([[0,1]])
+  weeks[0].days[0].warmupFrozen = {names:done === null ? [] : ['定格时的名字'],done:!!done}
+  vi.spyOn(warmupTemplates,'list').mockResolvedValue([warmup()])
+  vi.spyOn(warmupTemplates,'remove').mockResolvedValue()
+  await openWarmupShelf(weeks)
+  await act(async () => host.querySelector<HTMLButtonElement>('.warmup-card .warmup-delete')!.click())
+  expect(host.textContent).toContain('还没有热身模板')
+  const summaries = [...host.querySelectorAll<HTMLElement>('.warmup-summary')].map(el => el.title)
+  expect(summaries).toEqual(done === null ? [] : ['定格时的名字'])
+  const frozen = openBlockDay(host,1,0).querySelector('.warmup-day')
+  if (done === null) expect(frozen).toBeNull()
+  else {
+    expect(frozen?.textContent).toContain(done ? '✓ 已做' : '没做')
+    const chip = frozen?.querySelector<HTMLButtonElement>('.warmup-chip')
+    expect(chip?.textContent).toBe('定格时的名字')
+    expect(chip?.disabled).toBe(true)
+  }
+  await blockKey('Escape')
+  expect(openBlockDay(host,1,1).querySelector('.warmup-day')).toBeNull()
+})
+
+it('139 模板加载失败先隐藏，重试返回空列表后恢复定格热身', async () => {
+  const weeks = blockWeeks([[0]])
+  weeks[0].days[0].warmupFrozen = {names:['历史热身'],done:true}
+  vi.spyOn(warmupTemplates,'list').mockRejectedValueOnce(new ApiException(500,'error')).mockResolvedValue([])
+  await openWarmupShelf(weeks)
+  const card = openBlockDay(host)
+  expect(card.querySelector('.warmup-day')).toBeNull()
+  await act(async () => button('重试').click())
+  expect(card.querySelector('.warmup-chip')?.textContent).toBe('历史热身')
+  expect(card.querySelector('.warmup-day')?.textContent).toContain('✓ 已做')
 })

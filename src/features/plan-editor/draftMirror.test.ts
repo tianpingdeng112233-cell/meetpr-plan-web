@@ -419,3 +419,21 @@ it('138 hashes phase, numbers and rejected text independently and restores them'
   })
   expect(new Set(hashes).size).toBe(5)
 })
+
+it('139 只散列手动调整，新旧无热身快照同散列，拒绝损坏的调整', () => {
+  const initial = content()
+  const original = draftContentHash(initial)
+  const day = initial.weeks[0].days[0]
+  day.warmupFrozen = { names:['旧名'], done:true }
+  day.warmupOverrides = null
+  const saved = createDraftMirror('p',initial)
+  expect(saved.content.warmupAware).toBe(true)
+  expect(saved.contentHash).toBe(original)
+  expect(saved.content.weeks[0].days[0].warmupFrozen).toBeUndefined()
+  day.warmupOverrides = {added:['m'], removed:[], order:null}
+  const changed = createDraftMirror('p', initial)
+  expect(changed.contentHash).not.toEqual(original)
+  expect(parseDraftMirror(changed)?.content.weeks[0].days[0].warmupOverrides).toEqual(day.warmupOverrides)
+  Object.assign(saved.content.weeks[0].days[0], {warmupOverrides:{added:[], removed:[], order:'bad'}})
+  expect(parseDraftMirror(saved)).toBeNull()
+})

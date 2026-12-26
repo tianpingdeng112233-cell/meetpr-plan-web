@@ -1,3 +1,4 @@
+import { DayWarmups } from './DayWarmups'
 import { TempoField } from './TempoField'
 import { ReferenceContext, useReference } from './ReferenceGrid'
 import { needsTarget } from '../references'
@@ -46,6 +47,8 @@ export interface WeekBandDayView {
 
 interface Props {
   templateMode?: boolean
+  warmupBaseline?: DayCol['warmupOverrides']
+  onWarmupChange?: (value: NonNullable<DayCol['warmupOverrides']> | null) => void
   editingWeights?: ReadonlyMap<string, EmptyWeightChoice>
   onWeightChoice?: (rowId: string, choice: EmptyWeightChoice) => void
   feedbackMarker?: React.ReactNode
@@ -394,7 +397,7 @@ function TierHeader({ label, accent, width, summary }: { label: string; accent?:
 
 export function DayColumn({
   feedbackMarker, videoMarker, videoGroups, onOpenVideo, addedVideoMarker, highlightedVideo, highlightedExerciseId, flashingExerciseId,
-  templateMode, blockView, editingWeights, onWeightChoice,
+  templateMode, warmupBaseline, onWarmupChange, blockView, editingWeights, onWeightChoice,
   weekNumber = 0,
   columnLetter,
   day,
@@ -628,6 +631,7 @@ export function DayColumn({
 
       {!blockView && day.rows.some(row => activeImportDoubts(row.importDoubts).length) && <small className="import-review-hint">{S.sheetImport.reviewedHint}</small>}
       <div ref={cardBody} className={`daygrid${!blockView && day.rows.some(row => activeImportDoubts(row.importDoubts).length) ? ' has-import-doubts' : ''}`} style={{ width: total, fontVariantNumeric: 'tabular-nums' }}>
+        {!templateMode && onWarmupChange && <DayWarmups day={day} baseline={warmupBaseline} readOnly={readOnly} change={onWarmupChange} />}
         {!blockView && <div className="gridhead" style={{ display: 'flex', alignItems: 'stretch', background: 'var(--card-bg)', borderBottom: '1px solid var(--line)' }}>
           {weekBand && <div className="gcell week-band-frozen week-band-index" data-c="index" style={{ width: 28, padding: '4px 3px', textAlign: 'center', ...head }}>#</div>}
           <div className={`gcell${weekBand ? ' week-band-frozen' : ''}`} data-c="name" style={{ width: colW.name, padding: '4px 6px', ...head }}>{S.common.action}</div>

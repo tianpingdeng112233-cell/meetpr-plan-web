@@ -5,6 +5,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { TemplateEditor } from './TemplateEditor'
+import { warmupTemplates } from '../../api/warmups'
 import { planTemplates } from '../../api/planTemplates'
 import { templateContent } from './planTemplates'
 import { PlanEditor } from './PlanEditor'
@@ -1108,4 +1109,130 @@ it('138 honors phase history arriving after focus and propagates renames to a pe
   act(() => second.focus())
   expect(phase(2).value).toBe('锁定')
   expect(second.value).toBe('')
+})
+
+const warmupList = ['通用热身','早安','手动'].map((name,i) => ({
+  id:String(i),name,families:i < 2 ? ['all' as const] : [],created_at:name,updated_at:name,content:{items:[]},
+}))
+it('139 单日摘加和键盘调序仅改当天，撤销重做、保存，无预览', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(warmupTemplates,'list').mockResolvedValue(warmupList)
+  const weeks = blockWeeks([[0,1]])
+  const onSave = vi.fn(async (saved: typeof weeks) => ({weeks:saved,changedDays:1,degradedRows:0,skippedRows:0}))
+  await act(async () => root.render(<PlanEditor coachId="coach" initialWeeks={weeks} studentName="A" planName="B" weeksCount={1} onSave={onSave}/>))
+  const card = openBlockDay(host)
+  const chips = () => [...card.querySelectorAll<HTMLButtonElement>('.warmup-chip')]
+  expect(chips().map(b => b.textContent)).toEqual(['通用热身自动×','早安自动×','＋ 手动'])
+  expect(card.textContent).not.toMatch(/预览|学员看到的/)
+  act(() => chips()[0].click())
+  act(() => chips().find(c => c.textContent?.includes('手动'))!.click())
+  act(() => chips()[1].dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',altKey:true,bubbles:true})))
+  expect(chips()[0].textContent).toContain('手动')
+  await blockKey('z',{metaKey:true})
+  expect(chips()[0].textContent).toContain('早安')
+  await blockKey('z',{metaKey:true,shiftKey:true})
+  await act(async () => vi.advanceTimersByTimeAsync(2000))
+  expect(onSave.mock.calls[0][0][0].days[0].warmupOverrides).toEqual({added:['2'],removed:['0'],order:['2','1']})
+  expect(onSave.mock.calls[0][0][0].days[1].warmupOverrides).toBeUndefined()
+})
+it.each([true,false,null])('139 定格当时的名字与已做状态 %s，旧历史不显示', async done => {
+  vi.spyOn(warmupTemplates,'list').mockResolvedValue(warmupList)
+  const weeks = blockWeeks([[0]])
+  weeks[0].days[0].warmupFrozen = {names: done === null ? [] : ['原名'],done:!!done}
+  await act(async () => root.render(<PlanEditor coachId="coach" initialWeeks={weeks} studentName="A" planName="B" weeksCount={1}/>))
+  const card = openBlockDay(host)
+  if (done === null) expect(card.querySelector('.warmup-day')).toBeNull()
+  else {
+    expect(card.textContent).toContain(done ? '✓ 已做' : '没做')
+    expect(card.querySelector('.warmup-chip')?.textContent).toBe('原名')
+    expect(card.querySelector<HTMLButtonElement>('.warmup-chip')?.disabled).toBe(true)
+  }
+})
+
+it('139 新增卧推变式与换掉主项即时重算，未绑定行不触发匹配', async () => {
+  const weeks = blockWeeks([[0]])
+  const index = new ExerciseIndex((['squat','bench','deadlift'] as const).map((family,i) => ({
+    id:family,name:['深蹲','窄握卧推','传统硬拉'][i],name_en:null,exercise_type:'main_lift_variation',main_lift_family:family,
+    is_competition_lift:false,created_by_coach_id:null,created_at:'',competition_stance:null,muscle_groups:[],equipment:[],movement_pattern:[],
+  })))
+  Object.assign(weeks[0].days[0].rows[0],{exerciseId:'squat',name:'深蹲'})
+  vi.spyOn(warmupTemplates,'list').mockResolvedValue([warmupList[0],
+    {...warmupList[1],name:'深蹲热身',families:['squat']},{...warmupList[2],name:'卧推热身',families:['bench']}])
+  await act(async () => root.render(<PlanEditor coachId="me" initialWeeks={weeks} weeksCount={1} studentName="A" planName="B" exerciseIndex={index}/>))
+  const card = openBlockDay(host)
+  const active = () => [...card.querySelectorAll('.warmup-chip[aria-pressed=true] span')].map(c => c.textContent)
+  expect(active()).toEqual(['通用热身','深蹲热身'])
+  act(() => card.querySelector<HTMLButtonElement>('[data-add-tier="main"]')!.click())
+  const name = card.querySelectorAll<HTMLInputElement>('[data-c=name] input')[1]
+  act(() => name.focus())
+  change(name,'窄握卧推')
+  expect(active()).toEqual(['通用热身','深蹲热身'])
+  keyOn(name,'Enter')
+  expect(active()).toEqual(['通用热身','深蹲热身','卧推热身'])
+  act(() => name.focus())
+  change(name,'传统硬拉')
+  keyOn(name,'Enter')
+  expect(active()).toEqual(['通用热身','深蹲热身'])
+})
+
+it('139 暂删模板仍占用 100 个名额时阻止超长调整，快照仍可用', async () => {
+  vi.spyOn(warmupTemplates,'list').mockResolvedValue(warmupList)
+  const weeks = blockWeeks([[0]])
+  weeks[0].days[0].warmupOverrides = {added: Array.from({length:100},(_,i)=>'old'+i),removed:[],order:null}
+  await act(async () => root.render(<PlanEditor coachId="me" initialWeeks={weeks} weeksCount={1} studentName="A" planName="B"/>))
+  const card = openBlockDay(host)
+  const chip = card.querySelector<HTMLButtonElement>('.warmup-chip[aria-pressed=false]')!
+  act(() => chip.click())
+  expect(chip.getAttribute('aria-pressed')).toBe('false')
+  expect(host.textContent).toContain('已达 100 项')
+})
+
+it('139 第一次自动保存中还原热身，第二次写入用刚确认的调整作基线',async () => {
+  vi.useFakeTimers()
+  vi.spyOn(warmupTemplates,'list').mockResolvedValue(warmupList)
+  const weeks = blockWeeks([[0]])
+  weeks[0].days[0].warmupOverrides = null
+  weeks[0].days[0].warmupBaseline = null
+  let finish!: () => void
+  const onSave = vi.fn(async (saved: typeof weeks) => {
+    if (saved[0].days[0].warmupOverrides) await new Promise<void>(done => { finish = done })
+    return {weeks:saved,changedDays:1,degradedRows:0,skippedRows:0}
+  })
+  await act(async () => root.render(<PlanEditor coachId="coach" initialWeeks={weeks} studentName="A" planName="B" weeksCount={1} onSave={onSave}/>))
+  const card = openBlockDay(host)
+  const toggle = () => act(() => card.querySelector<HTMLButtonElement>('[title="通用热身"]')!.click())
+  toggle()
+  await act(async () => vi.advanceTimersByTimeAsync(1800))
+  toggle()
+  await act(async () => finish())
+  expect(onSave).toHaveBeenCalledTimes(2)
+  const latest = onSave.mock.calls[1][0][0].days[0]
+  expect(latest.warmupOverrides).toBeNull()
+  expect(latest.warmupBaseline?.removed).toEqual(['0'])
+})
+
+it('139 保存中继续编辑或撤销其他天，保留回包里其他页面新增的热身',async () => {
+  vi.useFakeTimers()
+  vi.spyOn(warmupTemplates,'list').mockResolvedValue(warmupList)
+  const weeks = blockWeeks([[0,1]])
+  const remote = {added:['2'],removed:[],order:null}
+  Object.assign(weeks[0].days[1], {warmupOverrides:null,warmupBaseline:null})
+  let finish!: () => void
+  const onSave = vi.fn(async (saved:typeof weeks) => {
+    if (!finish) await new Promise<void>(done => { finish = done })
+    const copy = structuredClone(saved)
+    Object.assign(copy[0].days[1],{warmupOverrides:remote,warmupBaseline:remote})
+    return {weeks:copy,changedDays:1,degradedRows:0,skippedRows:0}
+  })
+  await act(async () => root.render(<PlanEditor coachId="coach" initialWeeks={weeks} studentName="A" planName="B" weeksCount={1} onSave={onSave}/>))
+  const card = openBlockDay(host)
+  const removeFirst = () => act(() => card.querySelector<HTMLButtonElement>('.warmup-chip')!.click())
+  removeFirst()
+  await act(async () => vi.advanceTimersByTimeAsync(1800))
+  removeFirst()
+  await act(async () => finish())
+  expect(onSave.mock.calls[1][0][0].days[1].warmupOverrides).toEqual(remote)
+  await blockKey('z',{metaKey:true})
+  await act(async () => vi.advanceTimersByTimeAsync(1800))
+  expect(onSave.mock.calls[2][0][0].days[1].warmupOverrides).toEqual(remote)
 })

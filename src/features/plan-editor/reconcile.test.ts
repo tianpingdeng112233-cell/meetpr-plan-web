@@ -1864,3 +1864,63 @@ describe('138 tempo round trip', () => {
     expect(plans.createExercise).toHaveBeenCalledWith('day1',expect.objectContaining({tempo:null,notes:'edit'}))
   })
 })
+
+describe('139 训练日热身', () => {
+  beforeEach(() => vi.clearAllMocks())
+  const overrides = { added: ['m'], removed: [], order: ['m','g'] }
+  const day = { ...serverDay([serverExercise('pe', 'ex', 0)]), warmup_overrides: overrides, warmup_frozen: false }
+  const base = serverPlan([day])
+  it.each([true,false])('139 未碰热身时保留另一页面新写的调整，处方改动 %s', async edited => {
+    const weeks = mapPlanToWeeks(serverPlan([{...day,warmup_overrides:null}]), new Map())
+    if (edited) weeks[0].days[0].rows[0].note = 'revised'
+    vi.mocked(plans.getPlan).mockResolvedValue(base)
+    vi.mocked(plans.batchDays).mockResolvedValue(base)
+    const result = await reconcilePlan('p', weeks)
+    expect(plans.batchDays).toHaveBeenCalledTimes(Number(edited))
+    if (edited) expect(vi.mocked(plans.batchDays).mock.calls[0][1].upsert_days[0]).not.toHaveProperty('warmup_overrides')
+    expect(result.weeks[0].days[0].warmupOverrides).toEqual(overrides)
+  })
+  it('只改热身只发 day_warmups，显式清空，保留动作和日 ID', async () => {
+    const weeks = mapPlanToWeeks(base, new Map())
+    weeks[0].days[0].warmupOverrides = null
+    vi.mocked(plans.getPlan).mockResolvedValue(base)
+    vi.mocked(plans.batchDays).mockResolvedValue(serverPlan([{...day,warmup_overrides:null}]))
+    const result = await reconcilePlan('p', weeks, undefined, {published:true})
+    expect(plans.batchDays).toHaveBeenCalledWith('p', {
+      delete_day_ids: [], upsert_days: [], day_warmups: [{day_id:'day1', warmup_overrides:null}],
+    })
+    expect(result.changedDays).toBe(1)
+    expect(result.weeks[0].days[0]).toMatchObject({serverDayId:'day1', rows:[{serverRowId:'pe'}]})
+  })
+})
+
+it('139 同改处方走 upsert_days，重建与新增日都带调整，旧后端省略', async () => {
+  vi.clearAllMocks()
+  const day = { ...serverDay([serverExercise('pe', 'ex', 0)]), warmup_overrides: null }
+  const server = {...serverPlan([day]), warmup_contents:{}}
+  const weeks = mapPlanToWeeks(server, new Map())
+  const overrides = { added: ['m'], removed: [], order: null }
+  const monday = weeks[0].days[0]
+  monday.warmupOverrides = overrides
+  monday.rows[0].note = 'edited'
+  weeks[0].days[1] = {...monday, dow:1, rows:[boundRow('new',null,'ex')]}
+  vi.mocked(plans.getPlan).mockResolvedValueOnce(server).mockResolvedValueOnce(serverPlan([]))
+  mockBatchEcho()
+  await reconcilePlan('p', weeks)
+  const first = vi.mocked(plans.batchDays).mock.calls[0][1]
+  expect(first.day_warmups).toBeUndefined()
+  expect(first.upsert_days.map(d => d.warmup_overrides)).toEqual([overrides,overrides])
+  await reconcilePlan('p', weeks)
+  expect(vi.mocked(plans.batchDays).mock.calls[1][1].upsert_days[0]).not.toHaveProperty('warmup_overrides')
+})
+
+it('139 学员保存前先练了，接受定格回包，不写调整', async () => {
+  vi.clearAllMocks()
+  const day = { ...serverDay([serverExercise('pe', 'ex', 0)]), warmup_overrides: null }
+  const weeks = mapPlanToWeeks(serverPlan([day]), new Map())
+  weeks[0].days[0].warmupOverrides = { added:['m'], removed:[], order:null }
+  vi.mocked(plans.getPlan).mockResolvedValue(serverPlan([{...day,warmup_frozen:true}]))
+  const result = await reconcilePlan('p', weeks)
+  expect(plans.batchDays).not.toHaveBeenCalled()
+  expect(result.weeks[0].days[0]).toMatchObject({ warmupFrozen:{ names:[], done:false }, warmupOverrides:null })
+})

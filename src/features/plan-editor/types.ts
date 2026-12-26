@@ -1,6 +1,6 @@
 import { canonicalRange } from './ranges'
 import { STABLE_ZH } from '../../i18n/stable-zh'
-import type { Tempo, LiftFamily, SetReferenceFields, IntensityModeWire, LoadModeWire, PctAnchorWire, SetType } from '../../api/types'
+import type { WarmupOverrides, Tempo, LiftFamily, SetReferenceFields, IntensityModeWire, LoadModeWire, PctAnchorWire, SetType } from '../../api/types'
 
 export type IntensityMode = 'kg' | 'rpe' | 'bodyweight'
 
@@ -259,6 +259,11 @@ export function hasOpaqueSetSettings(row: ExerciseRow): boolean {
 }
 
 export interface DayCol {
+  warmupOverrides?: WarmupOverrides | null
+  /** Last server value for this slot. Never copied or serialized with the draft. */
+  warmupBaseline?: WarmupOverrides | null
+  /** Server-owned. Empty names mean training predated warmups. */
+  warmupFrozen?: { names: string[]; done: boolean }
   dow: number          // 0=Mon … 6=Sun
   dowLabel: string
   dateLabel: string

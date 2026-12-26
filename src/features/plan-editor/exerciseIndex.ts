@@ -69,6 +69,12 @@ export class ExerciseIndex {
     this.aliasToCanonical.set(names.pauseDeadlift, opts.deadliftStyle === 'sumo' ? names.sumoPauseDeadlift : names.conventionalPauseDeadlift)
   }
 
+  /** Warm-up entry prefers the coach's own exact match, regardless of catalog order. */
+  customByName(input: string): ExerciseResponse | undefined {
+    const key = normalizeLookupName(input)
+    return this.catalog.find(e => e.created_by_coach_id != null && normalizeLookupName(e.name) === key)
+  }
+
   /** Strict resolve: exact catalog name or exact alias only — safe for auto-binding on blur. */
   resolveExact(input: string): ExerciseResponse | null {
     const t = input.trim()

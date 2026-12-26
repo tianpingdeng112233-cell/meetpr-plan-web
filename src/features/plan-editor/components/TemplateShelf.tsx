@@ -1,5 +1,6 @@
 import { useMemo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useWarmups, WarmupShelf } from './WarmupProvider'
 import { planTemplates } from '../../../api/planTemplates'
 import type { PlanTemplate, PlanTemplateSummary } from '../../../api/types'
 import { S } from '../../../i18n/strings'
@@ -113,6 +114,19 @@ function playTemplateDemo(card: HTMLElement, cell: HTMLElement, highlight: () =>
 }
 
 export function TemplateShelf(props: TemplateShelfProps) {
+  const library = useWarmups()
+  const [warmup, setWarmup] = useState(false)
+  useEffect(() => { if (props.selecting) setWarmup(false) }, [props.selecting])
+  return <>
+    {library && <div className="warmup-switch">
+      <button aria-pressed={!warmup} onClick={async () => { if (await library.close()) setWarmup(false) }}>{S.warmup.plan}</button>
+      <button aria-pressed={warmup} onClick={() => { props.cancel(); setWarmup(true) }}>{S.warmup.title}</button>
+    </div>}
+    {library && warmup ? <WarmupShelf library={library} /> : <PlanShelf {...props} />}
+  </>
+}
+
+function PlanShelf(props: TemplateShelfProps) {
   const [items, setItems] = useState<PlanTemplateSummary[] | null>(null)
   const [demoItem, setDemoItem] = useState<PlanTemplateSummary | null>()
   const [error, setError] = useState('')

@@ -4,6 +4,7 @@ import { enImport, zhImport } from './strings-import'
 
 import { traditionalExerciseName } from './exercise-names'
 import { zhHant } from './strings-zh-hant'
+import { enWarmup, zhWarmup } from './strings-warmup'
 import { enBlock, zhBlock } from './strings-block'
 import { resolveLocale } from './locale'
 import { enApp, zhApp } from './strings-app'
@@ -23,6 +24,7 @@ const zh = {
   importQuestions: zhImportQuestions,
   weekdayQuestions: zhWeekdayQuestions,
   sheetImport: zhImport,
+  warmup: zhWarmup,
   block: zhBlock,
   app: zhApp,
   common: zhCommon,
@@ -41,6 +43,7 @@ const en = {
   importQuestions: enImportQuestions,
   weekdayQuestions: enWeekdayQuestions,
   sheetImport: enImport,
+  warmup: enWarmup,
   block: enBlock,
   app: enApp,
   common: enCommon,

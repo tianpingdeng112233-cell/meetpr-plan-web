@@ -1,3 +1,4 @@
+import { normalizeOverrides } from './warmups'
 import { isTempo, isTempoDraft } from './tempo'
 import { copyTargets, newRowKey } from './references'
 import type { ClipboardDay, EditorClipboard } from './clipboardStore'
@@ -316,14 +317,14 @@ export function encodeGridClipboard(
     headings.push(`# W${week.num2} ${day.dowLabel} ${day.dateLabel}`)
     const offset = absoluteDayIndex(item) - absoluteDayIndex(sources[0])
     const dayType = showRestDays && isRestDay(day) ? 'rest' : day.dayType
-    return [{ offset, rows: cloneRows(rows, `clip-${offset}`, row => row), ...(rowIds ? { partial: true } : { dayType }) }]
+    return [{ offset, rows: cloneRows(rows, `clip-${offset}`, row => row), ...(rowIds ? { partial: true } : { dayType, warmupOverrides: normalizeOverrides(day.warmupOverrides) }) }]
   })
   if (!days.length) return null
   const batch = days.flatMap(day => day.rows)
   const lines = days.map((day, i) => headings[i] + '\n' + serializeRowsForClipboard(day.rows, batch))
   if (days.length > 1) return { sources, content: { kind: 'days', days, text: lines.join('\n') } }
-  const { rows, dayType, partial } = days[0]
-  return { sources, content: { kind: partial ? 'row' : 'day', rows, dayType, text: serializeRowsForClipboard(rows) } }
+  const { rows, dayType, partial, warmupOverrides } = days[0]
+  return { sources, content: { kind: partial ? 'row' : 'day', rows, dayType, warmupOverrides, text: serializeRowsForClipboard(rows) } }
 }
 
 export function removeSelectedRows(day: DayCol, source: GridSelectionItem): DayCol {
@@ -333,8 +334,9 @@ export function removeSelectedRows(day: DayCol, source: GridSelectionItem): DayC
     if (row.serverSortOrder != null) released.add(row.serverSortOrder)
     return false
   })
-  if (rows.length === day.rows.length) return day
-  return { ...day, rows, releasedSortOrders: [...released].sort((a, b) => a - b) }
+  const clearWarmup = !source.rowIds && !day.warmupFrozen && !!day.warmupOverrides
+  if (rows.length === day.rows.length && !clearWarmup) return day
+  return { ...day, ...(clearWarmup ? { warmupOverrides: null } : {}), rows, releasedSortOrders: [...released].sort((a, b) => a - b) }
 }
 
 export function removeCutRows(day: DayCol, source: GridSelectionItem): DayCol {

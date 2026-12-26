@@ -18,6 +18,7 @@ export interface SaveController {
   saveNow: () => Promise<boolean>
   flush: () => Promise<boolean>
   cancelAutosave: () => boolean
+  discardIfIdle: () => boolean
 }
 
 export function createSaveController(opts: { delay: number; persist: () => Promise<boolean> }): SaveController {
@@ -60,5 +61,13 @@ export function createSaveController(opts: { delay: number; persist: () => Promi
     return scheduled
   }
 
-  return { scheduleAutosave, saveNow, flush, cancelAutosave }
+  // A change reverted before the debounce fired needs no write, even on unmount.
+  // An in-flight write may advance the baseline, so keep its follow-up queued.
+  const discardIfIdle = () => {
+    if (draining) return false
+    clearTimer()
+    dirty = false
+    return true
+  }
+  return { scheduleAutosave, saveNow, flush, cancelAutosave, discardIfIdle }
 }

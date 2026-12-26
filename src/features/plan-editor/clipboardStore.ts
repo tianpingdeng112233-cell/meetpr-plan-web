@@ -1,10 +1,11 @@
+import { validOverrides } from './warmups'
 import { validPrescription } from './draftMirror'
 import type { DayCol, ExerciseRow } from './types'
 
-export interface ClipboardDay { offset: number; partial?: boolean; rows: ExerciseRow[]; dayType?: DayCol['dayType'] }
+export interface ClipboardDay { warmupOverrides?: DayCol['warmupOverrides']; offset: number; partial?: boolean; rows: ExerciseRow[]; dayType?: DayCol['dayType'] }
 
 export type EditorClipboard = { text: string; scope?: string } & (
-  | { kind: 'row' | 'day'; rows: ExerciseRow[]; dayType?: DayCol['dayType'] }
+  | { kind: 'row' | 'day'; warmupOverrides?: DayCol['warmupOverrides']; rows: ExerciseRow[]; dayType?: DayCol['dayType'] }
   | { kind: 'days'; days: ClipboardDay[] }
 )
 
@@ -42,11 +43,11 @@ function parseClipboard(raw: string | null): EditorClipboard | null {
     if (!isRecord(value) || value.version !== 1 || !isRecord(value.content)) return null
     const content = value.content
     if (typeof content.text !== 'string') return null
-    if ((content.kind === 'row' || content.kind === 'day') && isRows(content.rows)) {
-      return { ...(typeof content.scope === 'string' ? {scope: content.scope} : {}), kind: content.kind, text: content.text, rows: content.rows, ...(content.dayType === 'rest' || content.dayType === 'training' ? { dayType: content.dayType } : {}) }
+    if ((content.kind === 'row' || content.kind === 'day') && isRows(content.rows) && validOverrides(content.warmupOverrides)) {
+      return { ...(typeof content.scope === 'string' ? {scope: content.scope} : {}), kind: content.kind, warmupOverrides: content.warmupOverrides, text: content.text, rows: content.rows, ...(content.dayType === 'rest' || content.dayType === 'training' ? { dayType: content.dayType } : {}) }
     }
     if (content.kind === 'days' && Array.isArray(content.days)
-      && content.days.every(day => isRecord(day) && Number.isInteger(day.offset)
+      && content.days.every(day => isRecord(day) && validOverrides(day.warmupOverrides) && Number.isInteger(day.offset)
         && (day.partial === undefined || typeof day.partial === 'boolean')
         && (day.dayType === undefined || day.dayType === 'training' || day.dayType === 'rest')
         && (day.offset as number) >= 0 && isRows(day.rows))) {
