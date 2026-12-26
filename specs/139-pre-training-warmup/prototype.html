@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<title>练前热身 · 教练网页稿</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;background:#E9EBEE}
+body{font-family:"IBM Plex Sans",-apple-system,"PingFang SC","Helvetica Neue",sans-serif;color:#111827;-webkit-text-size-adjust:100%}
+#wrap{position:relative;overflow:hidden;margin:0 auto}
+#stage{position:absolute;left:0;top:0;width:1280px;height:800px;transform-origin:0 0;background:#F5F6F8;display:flex;flex-direction:column;overflow:hidden}
+button{font-family:inherit;color:inherit;cursor:pointer}
+input{font-family:inherit;color:inherit}
+.mono{font-family:"IBM Plex Mono","SF Mono",Menlo,monospace}
+.top{height:52px;flex:none;background:#fff;border-bottom:1px solid #E5E7EB;display:flex;align-items:center;gap:12px;padding:0 16px;font-size:13px}
+.pill{border:1px solid #E5E7EB;border-radius:8px;padding:6px 10px;background:#fff;white-space:nowrap}
+.body{flex:1;min-height:0;display:flex}
+.students{width:56px;flex:none;background:#fff;border-right:1px solid #E5E7EB;display:flex;flex-direction:column;align-items:center;gap:10px;padding-top:14px}
+.av{width:32px;height:32px;border-radius:50%;background:#F3F4F6;display:grid;place-items:center;font-size:13px;font-weight:600;color:#374151}
+.av.on{background:#111827;color:#fff}
+main{position:relative;flex:1;min-width:0;display:flex;flex-direction:column}
+.toolbar{display:flex;align-items:center;gap:8px;padding:10px 16px 6px;font-size:12px;color:#6B7280}
+.iconbtn{width:30px;height:30px;border:1px solid #E5E7EB;background:#fff;border-radius:8px;display:grid;place-items:center;padding:0}
+.scroll{flex:1;min-height:0;overflow:auto;padding:4px 16px 80px;position:relative}
+.grid{display:grid;gap:8px;position:relative}
+.hd{font-size:11px;color:#9CA3AF;padding:0 2px 2px}
+.hd.on{color:#6B7280}
+.wl{font-size:13px;font-weight:700;padding-top:6px;display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.wl small{font-weight:400;color:#6B7280;font-size:11px}
+.wl.done{color:#9CA3AF}
+.cell{background:#fff;border:1px solid #E5E7EB;border-radius:10px;min-height:44px;padding:6px 7px;display:flex;flex-direction:column;gap:3px;position:relative;cursor:pointer}
+.cell:hover{border-color:#9CA3AF}
+.cell.rest{padding:0;cursor:default;border-color:#E5E7EB}
+.cell.done{opacity:.55}
+.cell.anchor{outline:2px solid #111827;outline-offset:-1px;opacity:1}
+.cell .dh{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#6B7280;height:16px}
+.brick{display:flex;justify-content:space-between;gap:6px;background:#F3F4F6;border-radius:6px;padding:3px 7px;line-height:18px;font-size:12px}
+.brick span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brick span:last-child{font-family:"IBM Plex Mono","SF Mono",Menlo,monospace;color:#6B7280;font-size:10px;white-space:nowrap}
+/* 格子里的热身行：白底细框，和动作砖区分 */
+.brick.wu{background:#fff;box-shadow:inset 0 0 0 1px #E5E7EB}
+.brick.wu span:first-child{color:#6B7280;flex:none}
+.brick.wu span:last-child{font-family:inherit;font-size:11px;color:#111827;overflow:hidden;text-overflow:ellipsis}
+/* 右侧栏 */
+.rail{width:320px;flex:none;background:#fff;border-left:1px solid #E5E7EB;display:flex;flex-direction:column;min-height:0}
+.tabs{display:flex;align-items:center;gap:4px;padding:10px 12px;border-bottom:1px solid #F1F2F4}
+.tab{border:0;background:transparent;padding:6px 12px;border-radius:999px;font-size:13px;color:#6B7280}
+.tab.on{background:#111827;color:#fff;font-weight:600}
+.rail-body{flex:1;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:#F3F4F6;border-radius:9px;padding:3px}
+.seg button{border:0;background:transparent;border-radius:7px;height:28px;font-size:13px;color:#4B5563}
+.seg button.on{background:#fff;color:#111827;font-weight:600;box-shadow:0 1px 2px rgba(17,24,39,.12)}
+.hint{margin:0;padding:2px 2px 0;font-size:12px;line-height:1.5;color:#4B5563}
+.auto{font-size:12px;color:#6B7280}
+.lab{font-size:12px;color:#6B7280;white-space:nowrap;margin-left:4px}
+.pop-s{margin:0;padding:0 18px 12px;font-size:12px;color:#4B5563}
+.wchip small{font-size:10px;font-weight:500;opacity:.7;border:1px solid currentColor;border-radius:999px;padding:0 7px;line-height:15px}
+.tcard{border:1px solid #E5E7EB;border-radius:12px;padding:10px 12px 12px;background:#fff;display:flex;flex-direction:column;gap:8px}
+.toast button{border:0;background:#fff;color:#111827;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:600;margin-right:-8px}
+.tdel{border:0;background:none;color:#9CA3AF;font-size:16px;line-height:1;padding:0 2px;margin:-2px -4px -2px 2px;opacity:0}
+.tcard:hover .tdel,.tdel:focus-visible{opacity:1}.tdel:hover{color:#111827}
+.rail-body .tnew{width:100%;margin:0;height:38px;border-radius:12px;text-align:center}
+.tcard.click{cursor:pointer}.tcard.click:hover{border-color:#9CA3AF}
+.tcard.on{border:1.5px solid #111827;padding:9.5px 11.5px 11.5px}
+.tcard .row{display:flex;align-items:center;gap:6px}
+.thumb{display:grid;grid-template-columns:repeat(7,8px);gap:2px}
+.thumb i{width:8px;height:8px;border-radius:2px;background:#EEF0F2}
+.thumb i.on{background:#9CC3F5}
+.badge{font-size:11px;background:#F3F4F6;color:#374151;border-radius:999px;padding:2px 9px;font-weight:600}
+.empty{color:#9CA3AF;font-size:13px;padding:30px 8px;text-align:center}
+.btn-black{border:0;background:#111827;color:#fff;border-radius:999px;padding:8px 20px;font-size:13px;font-weight:600}
+.chip{border:1px solid #D9DBE0;background:#fff;border-radius:999px;padding:4px 10px;white-space:nowrap;font-size:12px;color:#4B5563}
+.chip.on{background:#111827;color:#fff;border-color:#111827;font-weight:600}
+.saved{font-size:12px;color:#9CA3AF;min-width:52px;text-align:right}
+.toast{display:flex;align-items:center;gap:14px;position:absolute;left:50%;bottom:22px;transform:translateX(-50%);background:#111827;color:#fff;border-radius:999px;padding:10px 18px;font-size:13px;z-index:50;white-space:nowrap;box-shadow:0 14px 30px -12px rgba(17,24,39,.6)}
+/* 单日编辑卡（照 spec 041，动作行只画到看得出是哪一天） */
+.nc{position:absolute;z-index:30;width:700px;display:flex;flex-direction:column;background:#fff;border-radius:14px;box-shadow:0 0 0 1.5px #111827,0 24px 48px -20px rgba(17,24,39,.45);font-size:13px;padding-bottom:8px}
+.nc-head{display:flex;align-items:center;gap:8px;height:42px;padding:0 12px 0 14px;border-bottom:1px solid #E9EBEE}
+.nc-head strong{font-size:15px}
+.nc-head span{color:#6B7280;font-size:12px}
+.nc-close{border:0;background:none;color:#5C6371;font-size:12px;margin-left:auto}
+.nc-tier{display:flex;align-items:center;gap:6px;height:28px;padding:6px 14px 0}
+.nc-tier i{width:3px;height:11px;border-radius:2px;background:#111827}
+.nc-tier.aux i{background:#C4C8CF}
+.nc-tier.wu i{background:#D97706}
+.nc-tier b{font-size:12px}
+.did{margin-left:auto;font-size:12px;color:#9CA3AF;display:flex;align-items:center;gap:5px}
+.did.ok{color:#15803D;font-weight:600}
+.did i{width:16px;height:16px;border-radius:50%;background:#15803D;color:#fff;display:grid;place-items:center;font-size:10px;font-style:normal}
+.nc-add{display:block;width:calc(100% - 16px);height:26px;margin:2px 8px 4px;padding:0 10px;border:1px dashed #E1E4E8;border-radius:10px;background:none;color:#5C6371;font-size:12px;text-align:left}
+.nc-add:hover{border-color:#9CA3AF;color:#111827}
+.nc-row{display:grid;grid-template-columns:20px 172px minmax(0,1fr);column-gap:8px;align-items:center;margin:3px 8px;padding:6px 8px;border:1px solid #E9EBEE;border-radius:10px;background:#F7F7F5;min-height:38px}
+.nc-idx{color:#9CA3AF;font-size:11px;text-align:center}
+.nc-row b{font-size:13px}
+.nc-row .mono{font-size:12px;color:#4B5563}
+/* 热身层：一排模板，点一下挂上或摘掉 */
+.wchips{display:flex;flex-wrap:wrap;gap:6px;padding:4px 14px 8px}
+.wchip{height:28px;border-radius:999px;padding:0 12px;font-size:12px;border:1px solid #E1E4E8;background:#fff;color:#9CA3AF;display:flex;align-items:center;gap:6px}
+.wchip.m{border-color:#111827;color:#111827;font-weight:600}
+.wchip.on{background:#FEF3C7;border-color:#F3E3B3;color:#111827;font-weight:600}
+.wchip i{font-style:normal;opacity:.7;font-size:13px;line-height:1}
+.wchip:disabled{cursor:default}
+.wchip:not(:disabled):not(.on):hover{border-color:#111827;color:#111827}
+/* 热身模板编辑浮层 */
+.pop{position:absolute;right:321px;top:68px;width:910px;max-height:716px;background:#F5F6F8;border:1px solid #E5E7EB;border-radius:16px;box-shadow:0 28px 56px -24px rgba(17,24,39,.5);display:flex;flex-direction:column;overflow:hidden;z-index:40}
+.pop-h{display:flex;align-items:center;gap:8px;padding:14px 16px 10px}
+.pop-h input{border:1px solid #E5E7EB;border-radius:8px;padding:6px 10px;font-size:15px;font-weight:700;width:150px;background:#fff;outline:none}
+.pop-b{overflow:auto;padding:0 16px 14px}
+.er{position:relative;display:grid;grid-template-columns:20px minmax(0,1.25fr) 124px minmax(0,1fr) 22px;column-gap:6px;align-items:center;margin-bottom:4px;padding:5px 6px 5px 4px;border:1px solid #E9EBEE;border-radius:10px;background:#fff}
+.er.h{grid-template-columns:20px minmax(0,1fr) 22px;background:transparent;border-color:transparent;margin-top:8px}
+.er.h:first-child{margin-top:0}
+.er input{height:28px;width:100%;border:1px solid transparent;border-radius:6px;background:transparent;padding:0 7px;font-size:13px;outline:none}
+.er input:hover{border-color:#E1E4E8}
+.er input:focus{border-color:#111827;box-shadow:0 0 0 1px #111827;background:#fff}
+.er.h input{font-weight:700;font-size:12px;color:#4B5563}
+.er .nm{position:relative}
+.er .nm input{font-weight:600}
+.er .ds{font-family:"IBM Plex Mono","SF Mono",Menlo,"PingFang SC",monospace;font-size:12px!important}
+.er .nt{color:#4B5563}
+.er .idx{color:#9CA3AF;font-size:11px;text-align:center}
+.er .del{border:0;background:none;color:#9CA3AF;font-size:15px;padding:0;opacity:0}
+.er:hover .del{opacity:1}
+.dd{position:absolute;left:0;top:31px;z-index:5;width:240px;background:#fff;border:1px solid #E5E7EB;border-radius:10px;padding:4px;box-shadow:0 14px 32px -12px rgba(17,24,39,.35);display:flex;flex-direction:column}
+.dd button{border:0;background:transparent;text-align:left;padding:7px 9px;border-radius:7px;font-size:13px}
+.dd button:hover{background:#F3F4F6}
+.dd button.new{color:#111827;font-weight:600;border-top:1px solid #F1F2F4;border-radius:0 0 7px 7px}
+.eadd{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+.eadd .nc-add{width:100%;margin:0;height:30px;background:#fff}
+
+/* 学员看到的样子：一台手机，里面是学员端的热身清单 */
+.cap{display:block;font-size:11px;color:#6B7280;margin:0 0 12px 6px}
+.ph{width:264px;height:520px;border-radius:30px;background:#F5F6F8;box-shadow:0 0 0 7px #16181d;overflow:hidden;display:flex;flex-direction:column;font-family:"IBM Plex Sans","PingFang SC",-apple-system,sans-serif;color:#111827}
+.ph-t{padding:20px 3px 0;font-size:24px;font-weight:900;line-height:1.1}
+.ph-b{flex:1;overflow:auto;padding:0 12px 16px;scrollbar-width:none}.ph-b::-webkit-scrollbar{display:none}
+.ph-d{flex:none;padding:9px 14px 14px;border-top:1px solid #E5E7EB}.ph-d span{display:flex;align-items:center;justify-content:center;gap:6px;height:38px;border-radius:99px;background:#FBF8F1;color:#8A3F05;box-shadow:inset 0 0 0 1.5px #D97706,0 6px 14px -6px rgba(17,24,39,.2);font-size:13px;font-weight:600}
+.ph-i{margin:6px 3px 0;font-size:11.5px;line-height:1.55;color:#4B5563}
+.ph .wg{margin:16px 3px 7px;font-size:11px;font-weight:600;color:#4B5563}
+.ph .wc{display:flex;align-items:center;gap:10px;min-height:50px;padding:8px 11px 8px 10px;border-radius:11px;background:#fff;box-shadow:0 1px 2px rgba(17,24,39,.05),0 4px 14px -8px rgba(17,24,39,.18)}.ph .wc+.wc{margin-top:6px}
+.ph .wc>i{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#F1DFD1;color:#8A4A17;font:600 10px "IBM Plex Mono",Menlo,monospace}
+.ph .wc>div{flex:1;min-width:0}.ph .wc b{display:block;font-size:13px;font-weight:600;line-height:1.35}.ph .wc p{margin:2px 0 0;font-size:11px;line-height:1.45;color:#4B5563}
+/* 拖动调换顺序 */
+.grip{cursor:grab}.er:hover .grip{color:#111827}
+.er.da{box-shadow:0 -3px 0 -1px #111827}.er.db{box-shadow:0 3px 0 -1px #111827}
+.wchip.on:not(:disabled){cursor:grab}.wchip.da{box-shadow:-4px 0 0 -1.5px #111827}.wchip.db{box-shadow:4px 0 0 -1.5px #111827}
+.dragging{opacity:.4}
+.ph .none{padding:60px 10px;text-align:center;font-size:12px;color:#9CA3AF}
+.pop-2{flex:1;min-height:0;display:flex}
+.pop-2 .pop-b{flex:1;min-width:0}
+.pvcol{flex:none;padding:0 22px 22px 14px}
+</style>
+</head>
+<body>
+<div id="wrap"><div id="stage"></div></div>
+<script>
+(() => {
+const WD = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const FAM = [['squat', '深蹲族'], ['bench', '卧推族'], ['deadlift', '硬拉族'], ['all', '通用']];
+const famName = k => FAM.find(x => x[0] === k)[1];
+
+// 计划：许诺 · 冬季力量期 · 6 周；W1、W2 已练完。f = 这个动作属于哪一族（主项或变式才有）
+const R = (n, spec, f, aux) => ({ n, spec, f, aux });
+const week = i => { const p = 75 + i * 2.5; return [
+  [R('竞技深蹲', '4×3 · ' + p + '%', 'squat'), R('暂停深蹲', '3×5 @7', 'squat'), R('哑铃罗马尼亚硬拉', '3×10 · 40kg', null, 1), R('悬垂举腿', '3×12', null, 1)],
+  null,
+  [R('竞技卧推', '4×4 · ' + (p - 2.5) + '%', 'bench'), R('暂停卧推', '3×5 @7', 'bench'), R('杠铃划船', '4×8 · 70kg', null, 1)],
+  null,
+  [R('相扑硬拉', '4×3 @7.5', 'deadlift'), R('窄握卧推', '3×6 @7', 'bench'), R('腿举', '3×12 · 190kg', null, 1), R('高位下拉', '4×10 · 60kg', null, 1)],
+  null, null]; };
+const PLAN = [0, 1, 2, 3, 4, 5].map(week), DONE = 2;
+const START = new Date(2026, 10, 30);
+const dateOf = (w, d = 0) => { const t = new Date(START); t.setDate(t.getDate() + w * 7 + d); return (t.getMonth() + 1) + '/' + t.getDate(); };
+
+// 热身模板：h 小标题；n 动作、d 容量、c 备注
+const H = h => ({ h }), W = (n, d, c = '') => ({ n, d, c });
+const TPL = [
+  { id: 'g', name: '通用热身', fam: ['all'], items: [H('呼吸与腹内压'), W('90/90 呼吸', '5 次呼吸'), W('死虫', '每侧 4–6 次', '呼气时肋骨下沉，腰腹收紧'), W('鸟狗', '每侧 4–6 次')] },
+  { id: 's', name: '深蹲热身', fam: ['squat'], items: [H('灵活度'), W('泡沫轴放松', '简单松解', '竖脊肌、单侧臀、股二头、阔筋膜张肌'), W('最伟大拉伸', '2 组 × 10'), W('猫式伸展', '2 组 × 10'), W('靠墙拉伸胸肌', '1 组 × 10'), W('90/90 髋切换', '2 组 × 10'), W('哑铃压脚踝', '1 组 × 8'), W('大猩猩蹲', '1 组 × 12'), H('激活'), W('弹力带绕肩', '2 组 × 10'), W('宽距高位下拉', '2 组 × 10'), W('死虫', '2 组 × 15'), W('鸟狗', '2 组 × 15'), W('弹力带螃蟹步', '2 组 × 12'), W('单腿臀桥', '2 组 × 12'), W('保加利亚分腿蹲', '2 组 × 8', '慢速'), W('哥本哈根侧平板支撑', '2 组 × 10 秒'), H('杠上'), W('髋部飞机', '1 组 × 10'), W('早安式', '1 组 × 10', '空杆')] },
+  { id: 'b', name: '卧推热身', fam: ['bench'], items: [H('灵活度'), W('泡沫轴胸椎伸展', '2 组 × 10'), W('猫式伸展', '2 组 × 10'), W('弓箭步拉伸髂腰肌', '2 组 × 10'), H('激活'), W('宽距高位下拉', '2 组 × 10'), W('弹力带绕肩', '2 组 × 10'), W('弹力带肩外旋', '2 组 × 10'), W('招财猫', '2 组 × 10'), W('弹力带推胸', '2 组 × 10', '胸前、背后各一轮'), H('起桥'), W('眼镜蛇式', '2 组 × 30 秒'), W('桥式', '2 组 × 30 秒')] },
+  { id: 'd', name: '硬拉热身', fam: ['deadlift'], items: [H('灵活度'), W('90/90 髋切换', '2 组 × 10'), H('激活'), W('死虫', '2 组 × 15'), W('鸟狗', '2 组 × 15'), W('弹力带螃蟹步', '2 组 × 12'), W('单腿臀桥', '2 组 × 12'), W('腘绳弯举', '1 组 × 10'), W('罗马尼亚硬拉', '1 组 × 10', '慢速'), H('相扑硬拉开胯'), W('动态青蛙趴', '2 组 × 10', '深蹲后练硬拉，只做这两个'), W('动态左右开胯', '2 组 × 12')] }
+];
+const PLAN_TPL = [['备赛 4 周 · 深蹲侧重', 4, [0, 2, 4, 5]], ['基础力量', 6, [0, 2, 4]], ['卧推专项', 3, [0, 1, 3, 5]], ['减载', 1, [0, 3]]];
+// 动作库（稿里只放一小部分，用来演示搜索和就地新建）
+const CAT = ['最伟大拉伸', '猫式伸展', '猫牛式', '90/90 髋切换', '90/90 呼吸', '大猩猩蹲', '死虫', '鸟狗', '弹力带螃蟹步', '弹力带蚌式开合', '单腿臀桥', '臀桥', '髋部飞机', '早安式', '哥本哈根侧平板支撑', '保加利亚分腿蹲', '宽距高位下拉', '弹力带绕肩', '弹力带肩外旋', '弹力带面拉', '绳索面拉', '绳索肩外旋', '招财猫', '弹力带推胸', '眼镜蛇式', '桥式', '泡沫轴放松', '泡沫轴胸椎伸展', '四足胸椎旋转', '半跪姿帕洛夫推', '腘绳弯举', '罗马尼亚硬拉', '动态青蛙趴', '动态左右开胯', '靠墙拉伸胸肌', '哑铃压脚踝', '弓箭步拉伸髂腰肌'];
+
+// 哪天挂了哪些模板；已练完的日子学员做没做
+// 已练完的日子留当时的样子；还没练的日子 = 按规则自动匹配的 + 教练手动挂的 − 教练在这天摘掉的
+const ATT = { '0-0': ['s'], '0-2': ['b'], '0-4': ['d'], '1-0': ['s'], '1-2': ['b'], '1-4': ['d'] };
+const MAN = {}, RM = {}, ORD = {};
+const famsOf = d => [...new Set(d.map(r => r.f).filter(Boolean))];
+const hit = (t, fams) => t.fam.includes('all') || t.fam.some(f => fams.includes(f));
+function eff(w, k) {
+  const key = w + '-' + k;
+  if (w < DONE) return ATT[key] || [];
+  const fams = famsOf(PLAN[w][k]), man = MAN[key] || [], rm = RM[key] || [];
+  const ids = TPL.filter(t => (man.includes(t.id) || hit(t, fams)) && !rm.includes(t.id)).map(t => t.id), o = ORD[key], at = id => o.indexOf(id) < 0 ? 99 : o.indexOf(id);
+  return o ? ids.sort((a, b) => at(a) - at(b)) : ids;
+}
+const DID = { '0-0': 1, '0-2': 1, '0-4': 1, '1-0': 1, '1-2': 0, '1-4': 1 };
+
+const S = { tab: 'tpl', seg: 'wu', card: null, edit: null, toast: null, dirty: false };
+let nextId = 1, toastTimer = null;
+const GONE = {};
+const T = id => TPL.find(t => t.id === id) || GONE[id];
+const count = t => t.items.filter(x => x.h == null).length;
+// 一套模板自动用在哪：编辑时的整句
+const ruleText = t => t.fam.includes('all') ? '每个训练日，自动带上这套热身。' : t.fam.length ? `排了${t.fam.map(f => famName(f).replace('族', '')).join('、')}或其变式的训练日，自动带上这套热身。` : '不自动带上，需要时在训练日里手动添加。';
+
+// 学员端的热身清单（和 student.html 同一套结构）：几套模板依次排，多于一套时各自带模板名
+function phoneHTML(tpls) {
+  const secs = [];
+  tpls.forEach(t => { let c = null; t.items.forEach(x => { if (x.h != null) { if (x.h.trim()) secs.push(c = { t: x.h, items: [] }); } else if (x.n.trim()) { if (!c) secs.push(c = { t: t.name, items: [] }); c.items.push(x); } }); });
+  const list = secs.filter(x => x.items.length);
+  let k = 0;
+  const body = list.length ? list.map(c => `<h3 class="wg">${esc(c.t)}</h3>${c.items.map(x => `<div class="wc"><i>${++k}</i><div><b>${esc(x.n)}</b><p>${[x.d, x.c].filter(Boolean).map(esc).join(' · ')}</p></div></div>`).join('')}`).join('') : '<div class="none">还没有动作</div>';
+  return `<div class="ph-b"><div class="ph-t">热身</div><p class="ph-i">热身也是训练的一部分，热身做到位，<br>正式组才能更好地发上力</p>${body}</div><div class="ph-d"><span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M7.8 12.3 10.8 15.2 16.2 9.3"/></svg>热身完成</span></div>`;
+}
+const stage = document.getElementById('stage');
+function fit() {
+  const sc = Math.min(1, window.innerWidth / 1280);
+  stage.style.transform = 'scale(' + sc + ')';
+  const wrap = document.getElementById('wrap');
+  wrap.style.width = 1280 * sc + 'px'; wrap.style.height = 800 * sc + 'px';
+}
+window.addEventListener('resize', fit);
+
+function gridHTML() {
+  const used = WD.map((_, k) => PLAN.some(w => w[k]));
+  const cols = '52px ' + used.map(u => u ? 'minmax(0,1fr)' : '26px').join(' ');
+  let h = `<div class="grid" style="grid-template-columns:${cols}"><span class="hd"></span>` + WD.map((t, k) => used[k] ? `<span class="hd on">${t}</span>` : `<span class="hd" style="text-align:center">${t.slice(1)}</span>`).join('');
+  PLAN.forEach((w, wi) => {
+    const done = wi < DONE;
+    h += `<div class="wl${done ? ' done' : ''}"><span>W${wi + 1}</span><small>${dateOf(wi)}</small></div>`;
+    w.forEach((d, k) => {
+      if (!d) { h += '<div class="cell rest"></div>'; return; }
+      const n = w.slice(0, k + 1).filter(Boolean).length, att = eff(wi, k);
+      const on = S.card && S.card.w === wi && S.card.k === k;
+      h += `<div class="cell${done ? ' done' : ''}${on ? ' anchor' : ''}" data-act="openCard" data-w="${wi}" data-k="${k}"><div class="dh"><span>D${n}</span></div>${att.length ? `<div class="brick wu"><span>热身</span><span>${att.map(id => esc(T(id).name)).join(' + ')}</span></div>` : ''}${d.map(r => `<div class="brick"><span>${esc(r.n)}</span><span>${esc(r.spec)}</span></div>`).join('')}</div>`;
+    });
+  });
+  return h + '</div>';
+}
+
+function cardHTML() {
+  const { w, k } = S.card, d = PLAN[w][k], key = w + '-' + k, done = w < DONE, att = eff(w, k);
+  const fams = famsOf(d);
+  const match = t => hit(t, fams);
+  // 排序：已挂的 → 对得上这天主项的 → 其他；已练完的日子只留已挂的
+  const list = done ? att.map(T) : att.map(T).concat(TPL.filter(t => !att.includes(t.id)).sort((a, b) => match(b) - match(a)));
+  const chips = list.map(t => { const on = att.includes(t.id); return `<button class="wchip${on ? ' on' : match(t) ? ' m' : ''}" data-act="att" data-v="${t.id}" ${done ? 'disabled' : ''}${on && !done ? ' draggable="true" title="拖动调换先后"' : ''} aria-pressed="${on}">${on ? '' : '＋ '}${esc(t.name)}${on && !done && match(t) ? '<small>自动</small>' : ''}${on && !done ? '<i>×</i>' : ''}</button>`; }).join('');
+  const did = done && att.length ? (DID[key] ? '<span class="did ok"><i>✓</i>已做</span>' : '<span class="did">没做</span>') : '';
+  const main = d.filter(r => !r.aux), aux = d.filter(r => r.aux);
+  const rows = (a, o) => a.map((r, i) => `<div class="nc-row"><span class="nc-idx">${o + i + 1}</span><b>${esc(r.n)}</b><span class="mono">${esc(r.spec)}</span></div>`).join('');
+  const n = PLAN[w].slice(0, k + 1).filter(Boolean).length;
+  const left = Math.min(120 + k * 20, 190), top = Math.min(96 + w * 38, 240);
+  return `<div class="nc" role="dialog" aria-label="单日编辑" style="left:${left}px;top:${top}px"><div class="nc-head"><strong>W${w + 1} D${n}</strong><span>${WD[k]} · ${dateOf(w, k)}</span><button class="nc-close" data-act="closeCard">关闭</button></div>
+  ${done && !att.length ? '' : `<div class="nc-tier wu"><i></i><b>热身</b>${did}</div><div class="wchips">${chips}</div>`}
+  <div class="nc-tier"><i></i><b>主项</b></div>${rows(main, 0)}
+  ${aux.length ? `<div class="nc-tier aux"><i></i><b>辅助</b></div>${rows(aux, main.length)}` : ''}
+  ${done ? '' : '<button class="nc-add" data-act="addEx">＋ 添加动作</button>'}</div>`;
+}
+
+function railHTML() {
+  if (S.tab !== 'tpl') return `<div class="empty">${S.tab === 'chat' ? '和许诺的沟通' : '历史计划'}（本稿不涉及）</div>`;
+  const seg = `<div class="seg" role="tablist"><button class="${S.seg === 'plan' ? 'on' : ''}" data-act="seg" data-v="plan">计划</button><button class="${S.seg === 'wu' ? 'on' : ''}" data-act="seg" data-v="wu">热身</button></div>`;
+  if (S.seg === 'plan') return seg + PLAN_TPL.map(([n, wk, days]) => `<div class="tcard"><div class="row"><b style="font-size:13px;flex:1">${n}</b><span style="font-size:12px;color:#4B5563">${wk} 周</span></div><div class="thumb">${Array.from({ length: wk }, () => WD.map((_, k) => `<i class="${days.includes(k) ? 'on' : ''}"></i>`).join('')).join('')}</div></div>`).join('');
+  const rule = '<p class="hint">写计划时，热身按当天的动作自动带上，不用逐天添加。</p>';
+  return seg + rule + (TPL.length ? TPL.map(t => `<div class="tcard click${S.edit === t.id ? ' on' : ''}" data-act="editTpl" data-v="${t.id}"><div class="row"><b style="font-size:13px;flex:1">${esc(t.name)}</b><span style="font-size:12px;color:#4B5563">${count(t)} 项</span><button class="tdel" data-act="delTpl" data-v="${t.id}" aria-label="删除「${esc(t.name)}」" title="删除">×</button></div>${t.fam.length ? `<div class="row">${t.fam.map(f => `<span class="badge">${famName(f)}</span>`).join('')}</div>` : ''}</div>`).join('') : '<div class="empty">还没有热身模板</div>') + '<button class="nc-add tnew" data-act="newTpl">＋ 新建热身模板</button>';
+}
+
+function editorHTML() {
+  const t = T(S.edit); let n = 0;
+  const rows = t.items.map((x, i) => x.h != null
+    ? `<div class="er h" data-row="${i}"><span class="idx grip" draggable="true" data-drag="${i}" title="拖动调换顺序">⠿</span><input data-i="${i}" data-f="h" value="${esc(x.h)}" placeholder="小标题" aria-label="小标题"><button class="del" data-act="delRow" data-v="${i}" aria-label="删除">×</button></div>`
+    : `<div class="er" data-row="${i}"><span class="idx grip" draggable="true" data-drag="${i}" title="拖动调换顺序">${++n}</span><span class="nm"><input data-i="${i}" data-f="n" value="${esc(x.n)}" placeholder="动作" aria-label="动作" autocomplete="off"></span><input class="ds" data-i="${i}" data-f="d" value="${esc(x.d)}" placeholder="容量" aria-label="容量"><input class="nt" data-i="${i}" data-f="c" value="${esc(x.c)}" placeholder="备注" aria-label="备注"><button class="del" data-act="delRow" data-v="${i}" aria-label="删除">×</button></div>`).join('');
+  return `<div class="pop" role="dialog" aria-label="热身模板"><div class="pop-h"><input data-f="name" value="${esc(t.name)}" aria-label="模板名称" placeholder="模板名称"><span class="lab">自动用于</span>${FAM.map(([k, l]) => `<button class="chip${t.fam.includes(k) ? ' on' : ''}" data-act="fam" data-v="${k}" aria-pressed="${t.fam.includes(k)}">${l}</button>`).join('')}<span style="flex:1"></span><span class="saved" id="saved">${S.dirty ? '已保存' : ''}</span><button class="btn-black" data-act="closeEd">完成</button></div>
+  <p class="pop-s">${ruleText(t)}</p><div class="pop-2"><div class="pop-b" id="edBody"><div>${rows}</div><div class="eadd"><button class="nc-add" data-act="addRow">＋ 动作</button><button class="nc-add" data-act="addHead">＋ 小标题</button></div></div><div class="pvcol"><span class="cap">学员看到的</span><div class="ph" id="pv">${phoneHTML([t])}</div></div></div></div>`;
+}
+
+function render(focusLast) {
+  const y = document.getElementById('edBody')?.scrollTop || 0, gy = document.getElementById('planScroll')?.scrollTop || 0;
+  stage.innerHTML = `<header class="top"><b style="font-size:16px;letter-spacing:.5px">MEETPR</b><span style="color:#6B7280">学员</span><b>许诺 ▾</b><span class="pill">周期 <b>冬季力量期 · 6 周 · 11/30 起</b> ▾</span><span style="flex:1"></span><span class="pill">学员进度 7/19 · W3D1</span></header>
+  <div class="body"><nav class="students"><span class="av">林</span><span class="av">沈</span><span class="av on">许</span><span class="av">陈</span><span class="av">苏</span></nav>
+  <main><div class="toolbar"><button class="iconbtn" data-act="noop" aria-label="按周排"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#111827" stroke-width="1.6" stroke-linecap="round"><path d="M2 3h10M2 7h10M2 11h10"/></svg></button><span>按周排</span></div>
+  <div class="scroll" id="planScroll">${gridHTML()}</div>${S.card ? cardHTML() : ''}</main>
+  <aside class="rail"><div class="tabs"><button class="tab${S.tab === 'chat' ? ' on' : ''}" data-act="tab" data-v="chat">沟通</button><button class="tab${S.tab === 'hist' ? ' on' : ''}" data-act="tab" data-v="hist">历史</button><button class="tab${S.tab === 'tpl' ? ' on' : ''}" data-act="tab" data-v="tpl">模板</button><span style="flex:1"></span></div><div class="rail-body">${railHTML()}</div></aside></div>
+  ${S.edit ? editorHTML() : ''}${S.toast ? `<div class="toast" role="status">${esc(S.toast)}${S.undo ? '<button data-act="undo">撤销</button>' : ''}</div>` : ''}`;
+  const b = document.getElementById('edBody'); if (b) b.scrollTop = focusLast ? b.scrollHeight : y;
+  const g = document.getElementById('planScroll'); if (g) g.scrollTop = gy;
+  if (focusLast) { const a = stage.querySelectorAll('.er input[data-f="' + focusLast + '"]'); a[a.length - 1]?.focus(); }
+}
+function say(t, undo) { S.toast = t; S.undo = undo || null; render(); clearTimeout(toastTimer); toastTimer = setTimeout(() => { S.toast = null; S.undo = null; render(); }, undo ? 6000 : 2600); }
+const touch = () => { S.dirty = true; const el = document.getElementById('saved'); if (el) el.textContent = '已保存'; };
+
+const act = {
+  noop() {},
+  tab(v) { S.tab = v; render(); },
+  seg(v) { S.seg = v; if (v !== 'wu') S.edit = null; render(); },
+  openCard(_, el) { const w = +el.dataset.w, k = +el.dataset.k; S.card = S.card && S.card.w === w && S.card.k === k ? null : { w, k }; render(); },
+  closeCard() { S.card = null; render(); },
+  // 稿里点「添加动作」会加一个别族的主项变式，用来看热身怎么跟着自动带上
+  addEx() { const d = PLAN[S.card.w][S.card.k], fams = famsOf(d), c = [['暂停深蹲', '3×5 @7', 'squat'], ['窄握卧推', '3×6 @7', 'bench'], ['罗马尼亚硬拉', '3×8 @7', 'deadlift']].find(x => !fams.includes(x[2])); d.push(c ? R(c[0], c[1], c[2]) : R('平板支撑', '3×45 秒', null, 1)); render(); },
+  att(v) { const { w, k } = S.card, key = w + '-' + k, man = MAN[key] || (MAN[key] = []), rm = RM[key] || (RM[key] = []), drop = (a, x) => a.splice(a.indexOf(x), 1);
+    if (eff(w, k).includes(v)) { man.includes(v) && drop(man, v); eff(w, k).includes(v) && rm.push(v); } else { rm.includes(v) && drop(rm, v); eff(w, k).includes(v) || man.push(v); }
+    render(); },
+  editTpl(v) { S.card = null; S.edit = S.edit === v ? null : v; S.dirty = false; render(); },
+  delTpl(v) { const i = TPL.findIndex(t => t.id === v), t = TPL.splice(i, 1)[0]; GONE[v] = t; if (S.edit === v) { S.edit = null; S.dirty = false; } say(`已删除「${t.name || '未命名热身'}」`, { t, i }); },
+  undo() { const u = S.undo; if (!u) return; delete GONE[u.t.id]; TPL.splice(u.i, 0, u.t); clearTimeout(toastTimer); S.toast = null; S.undo = null; render(); },
+  newTpl() { const id = 'n' + nextId++; TPL.push({ id, name: '', fam: [], items: [W('', '')] }); S.card = null; S.edit = id; S.dirty = false; render(); stage.querySelector('.pop-h input')?.focus(); },
+  fam(v) { const t = T(S.edit), on = t.fam.includes(v); t.fam = v === 'all' ? (on ? [] : ['all']) : (on ? t.fam.filter(f => f !== v) : [...t.fam.filter(f => f !== 'all'), v]); S.dirty = true; render(); },
+  addRow() { T(S.edit).items.push(W('', '')); S.dirty = true; render('n'); },
+  addHead() { T(S.edit).items.push(H('')); S.dirty = true; render('h'); },
+  delRow(v) { T(S.edit).items.splice(+v, 1); S.dirty = true; render(); },
+  closeEd() {
+    const id = S.edit, t = T(id), dirty = S.dirty;
+    if (!t.name.trim()) t.name = '未命名热身';
+    let n = 0; PLAN.forEach((wk, w) => wk.forEach((d, k) => { if (d && w >= DONE && eff(w, k).includes(id)) n++; }));
+    S.edit = null; S.dirty = false;
+    dirty && n ? say(`已更新 ${n} 个还没练的训练日`) : render();
+  }
+};
+stage.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]'); if (!el || el.disabled) return;
+  act[el.dataset.act](el.dataset.v, el);
+});
+// 动作名：从动作库里搜；搜不到就地新建
+function dropdown(el) {
+  stage.querySelector('.dd')?.remove();
+  const q = el.value.trim(); if (!q) return;
+  const hits = CAT.filter(n => n.toLowerCase().includes(q.toLowerCase())).slice(0, 6);
+  const box = document.createElement('div'); box.className = 'dd';
+  box.innerHTML = hits.map(n => `<button data-pick="${esc(n)}">${esc(n)}</button>`).join('') + (CAT.includes(q) ? '' : `<button class="new" data-pick="${esc(q)}" data-new="1">新建「${esc(q)}」</button>`);
+  el.parentNode.appendChild(box);
+}
+stage.addEventListener('input', e => {
+  const el = e.target, f = el.dataset.f; if (!f || !S.edit) return;
+  const t = T(S.edit);
+  if (f === 'name') t.name = el.value; else t.items[+el.dataset.i][f] = el.value;
+  touch(); if (f === 'n') dropdown(el);
+  const pv = document.getElementById('pv'); if (pv) { const y = pv.querySelector('.ph-b').scrollTop; pv.innerHTML = phoneHTML([t]); pv.querySelector('.ph-b').scrollTop = y; }
+});
+stage.addEventListener('mousedown', e => {
+  const b = e.target.closest('[data-pick]'); if (!b) return;
+  e.preventDefault();
+  const inp = b.closest('.nm').querySelector('input'), v = b.dataset.pick;
+  if (b.dataset.new && !CAT.includes(v)) CAT.push(v);
+  inp.value = v; T(S.edit).items[+inp.dataset.i].n = v; touch(); document.getElementById('pv').innerHTML = phoneHTML([T(S.edit)]);
+  b.parentNode.remove(); inp.closest('.er').querySelector('.ds').focus();
+});
+stage.addEventListener('focusout', e => { if (e.target.dataset?.f === 'n') setTimeout(() => stage.querySelector('.dd')?.remove(), 120); });
+stage.addEventListener('focusin', e => { if (e.target.dataset?.f === 'n' && !CAT.includes(e.target.value.trim())) dropdown(e.target); });
+// 拖动调换顺序：模板里的行（抓序号上下拖），和单日卡里已带上的热身（左右拖，只改这一天的先后）
+let DR = null;
+const clearMarks = () => stage.querySelectorAll('.da,.db').forEach(x => x.classList.remove('da', 'db'));
+const move = (a, from, to) => { const x = a.splice(from, 1)[0]; a.splice(to > from ? to - 1 : to, 0, x); };
+const target = e => { const row = DR.kind === 'row', el = e.target.closest?.(row ? '.er[data-row]' : '.wchip.on[draggable]'); if (!el) return null; const r = el.getBoundingClientRect(); return { el, after: row ? e.clientY > r.top + r.height / 2 : e.clientX > r.left + r.width / 2 }; };
+stage.addEventListener('dragstart', e => {
+  const g = e.target.closest?.('[data-drag]'), c = e.target.closest?.('.wchip.on[draggable]');
+  if (g) { DR = { kind: 'row', i: +g.dataset.drag }; const row = g.closest('.er'); e.dataTransfer.setDragImage(row, 12, 16); setTimeout(() => row.classList.add('dragging')); }
+  else if (c) { DR = { kind: 'chip', id: c.dataset.v }; setTimeout(() => c.classList.add('dragging')); }
+  else return;
+  e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', '');
+});
+stage.addEventListener('dragover', e => { if (!DR) return; const t = target(e); clearMarks(); if (!t) return; e.preventDefault(); t.el.classList.add(t.after ? 'db' : 'da'); });
+stage.addEventListener('drop', e => {
+  if (!DR) return; const t = target(e); if (!t) return; e.preventDefault();
+  if (DR.kind === 'row') { move(T(S.edit).items, DR.i, +t.el.dataset.row + (t.after ? 1 : 0)); S.dirty = true; }
+  else { const { w, k } = S.card, ids = eff(w, k); move(ids, ids.indexOf(DR.id), ids.indexOf(t.el.dataset.v) + (t.after ? 1 : 0)); ORD[w + '-' + k] = ids; }
+  DR = null; render();
+});
+stage.addEventListener('dragend', () => { DR = null; clearMarks(); stage.querySelectorAll('.dragging').forEach(x => x.classList.remove('dragging')); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (stage.querySelector('.dd')) stage.querySelector('.dd').remove(); else if (S.edit) act.closeEd(); else if (S.card) act.closeCard(); } });
+
+fit(); S.card = { w: 2, k: 2 }; render();
+})();
+</script>
+</body></html>
