@@ -1,0 +1,555 @@
+import { act } from 'react'
+import { beforeAll, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import App from '../../App'
+import { confirmLoginTerms, consentSession } from '../auth/consent'
+import { setTokens } from '../../api/client'
+import { ui, reply, failure } from './testUI'
+
+const { render, wait, host, requests, fetcher, click, fill, input, button } = ui()
+beforeAll(() => {
+  const style = document.createElement('style')
+  style.textContent = readFileSync('src/features/referral/referral.css', 'utf8')
+  document.head.append(style)
+  return () => style.remove()
+})
+const quota = { total: 23, left: 12 }
+const campaign = { enabled: true, quota }
+function session(role: string) {
+  const data = {
+    accessToken: crypto.randomUUID(),
+    refreshToken: crypto.randomUUID(),
+    user: { id: 'fixture', role },
+  }
+  setTokens(data)
+  localStorage.setItem('mpw.user', JSON.stringify(data.user))
+  confirmLoginTerms()
+}
+async function visit(path: string, label: string) {
+  window.history.replaceState(null, '', path)
+  await render(<App key={path} />)
+  await wait(label)
+}
+it.each(['', 'coached_student', 'coach'])('N3 公开详情仅取活动，按钮随登录态 %s', async (role) => {
+  if (role) session(role)
+  fetcher.mockResolvedValueOnce(reply(campaign))
+  const label = role ? '看我的推荐码' : '拿我的推荐码'
+  await visit('/referral', label)
+  expect(button(label).getAttribute('href')).toBe('/referral/me')
+  expect(host.textContent).toContain('上线限时 · 前 23 位')
+  expect(host.textContent).toContain('还剩 12 个名额')
+  expect(host.querySelectorAll('li')).toHaveLength(6)
+  expect(requests.map((r) => r.path)).toEqual(['/public/referral'])
+  expect(new Headers(requests[0].opts.headers).has('authorization')).toBe(false)
+})
+function expectPhoneNotice() {
+  expect(host.querySelector('img[alt="MeetPR"]')?.getAttribute('src')).toBe('/meetpr-wordmark.svg')
+  expect(parseFloat(getComputedStyle(host.querySelector('p')!).marginTop)).toBeGreaterThanOrEqual(30)
+}
+it('N3 请求失败可重试，关闭只留登录', async () => {
+  fetcher.mockRejectedValueOnce(new Error()).mockResolvedValueOnce(reply({ enabled: false }))
+  await visit('/referral', '加载失败')
+  expectPhoneNotice()
+  expect(host.textContent).not.toContain('活动暂未开放')
+  await click('重试')
+  expect(host.textContent).toBe('活动暂未开放登录')
+  expectPhoneNotice()
+  expect(getComputedStyle(button('登录')).textDecoration).toContain('underline')
+  expect(button('登录').getAttribute('href')).toBe('/referral/me')
+})
+it('/i 保持邀请落地页', async () => {
+  fetcher.mockResolvedValue(reply({ valid: true }))
+  await visit('/i/AB23CD4567', 'AB23 CD4 567')
+  expect(requests.some((r) => r.path.includes('referral'))).toBe(false)
+})
+
+const account = 'fixture@example.invalid'
+const phone = '1' + '0'.repeat(10)
+const password = () => crypto.randomUUID()
+const mine = {
+  ...campaign,
+  visible: true,
+  code: 'AB23CD',
+  link: 'https://example.invalid/r/AB23CD',
+  payout: null,
+  rewards: [],
+  totals: { pendingCents: 0, paidCents: 0 },
+}
+function loginResponse(role: string) {
+  return reply({
+    user: { id: 'fixture', role },
+    accessToken: crypto.randomUUID(),
+    refreshToken: crypto.randomUUID(),
+  })
+}
+const me = '/referral/me'
+const codePath = '/coach/vip/code'
+const refPath = '/public/referral/AB23CD'
+const claim = '/r/AB23CD'
+const invite = { valid: true, referrerName: '样例', quota }
+const sendEmail = '/auth/email/register/code'
+function mock(overrides: Record<string, () => Response> = {}) {
+  fetcher.mockImplementation((path) => {
+    if (overrides[path]) return overrides[path]()
+    switch (path) {
+      case '/app/config':
+        return reply({ coachSelfSignup: true })
+      case '/public/referral':
+        return reply(campaign)
+      case me:
+        return reply(mine)
+      case refPath:
+        return reply(invite)
+      case codePath:
+        return reply({ type: 'referral', referrerName: '样例' })
+      case '/coach/entitlement':
+        return reply({ status: 'trial', until: '2027-01-25' })
+      case '/auth/coach/sms':
+        return reply({ trialAvailable: true })
+      case sendEmail:
+        return new Response(null, { status: 204 })
+      case '/auth/email/register':
+        return loginResponse('coached_student')
+      default:
+        return loginResponse('coach')
+    }
+  })
+}
+const calls = (path: string) => requests.filter((r) => r.path === path)
+async function agree() {
+  await act(async () => input('agreed').click())
+}
+async function loginAs(name: string) {
+  await fill('account', name)
+  await fill('password', password())
+  expect(button('登录').disabled).toBe(true)
+  await agree()
+  await click('登录')
+}
+it.each(['coach', 'coached_student'])('N3b 邮箱登录不传角色 %s 直达 N5', async (role) => {
+  mock({ '/auth/email/login': () => loginResponse(role) })
+  await visit(me, '登录后拿你的推荐码')
+  await loginAs(account)
+  await wait('我的推荐码')
+  expect(calls('/auth/email/login')[0].body.role).toBeUndefined()
+  expect(consentSession()).toBeTruthy()
+  expect(button('活动详情').getAttribute('href')).toBe('/referral')
+  expect(new Headers(calls(me)[0].opts.headers).get('accept')).not.toBe('text/html')
+  if (role === 'coach') expect(host.textContent).toContain('用电脑打开 app.meetpr.cn 开始排计划')
+  else {
+    expect(host.textContent).toContain('教练付费后，返现记在这里')
+    await click('下载 App')
+    expect(host.textContent).toContain('iPhone')
+    expect(host.textContent).toContain('安卓')
+  }
+  await click('退出登录')
+  await wait('登录后拿你的推荐码')
+})
+it('N5 学员展开 iPhone 安装步骤时序号内缩、按钮有间距并限宽', async () => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('iPhone')
+  vi.stubEnv('VITE_CN_TESTFLIGHT_URL', 'https://example.invalid/install')
+  try {
+    session('coached_student')
+    mock()
+    await visit(me, '下载 App')
+    await click('下载 App')
+    const list = host.querySelector('ol')!
+    expect(parseFloat(getComputedStyle(list).paddingLeft)).toBeGreaterThanOrEqual(20)
+    const options = button('下载 App').parentElement!.nextElementSibling!
+    expect(parseFloat(getComputedStyle(options).marginTop)).toBeGreaterThanOrEqual(12)
+    for (const action of list.querySelectorAll('a,button')) {
+      expect(getComputedStyle(action).width).toBe('100%')
+      expect(parseFloat(getComputedStyle(action).minHeight)).toBeGreaterThanOrEqual(44)
+    }
+    expect(list.querySelectorAll('a,button')).toHaveLength(2)
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})
+it.each(['coach', 'student', 'suspended', 'invalid'])('N3b 手机登录 %s', async (scenario) => {
+  mock({
+    '/auth/login': () => {
+      if (scenario === 'suspended') return failure('ACCOUNT_SUSPENDED', 403)
+      if (scenario === 'coach') return loginResponse('coach')
+      if (scenario === 'student' && calls('/auth/login').length === 2) return loginResponse('coached_student')
+      return failure('AUTH_INVALID_CREDENTIALS', 401)
+    },
+  })
+  await visit(me, '登录后拿你的推荐码')
+  await loginAs(phone)
+  await wait(scenario === 'invalid' ? '账号或密码不正确' : scenario === 'suspended' ? '停用' : '我的推荐码')
+  expect(calls('/auth/login').map((r) => r.body.role)).toEqual(
+    ['coach', 'suspended'].includes(scenario) ? ['coach'] : ['coach', 'student'],
+  )
+})
+it.each(['closed', 'failed'])('N3b 活动 %s 只留登录', async (state) => {
+  mock({ '/public/referral': () => (state === 'closed' ? reply({ enabled: false }) : failure('OFF', 500)) })
+  await visit(me, '登录后拿你的推荐码')
+  expect(host.textContent).not.toContain('注册')
+  expect(input('account')).toBeTruthy()
+})
+it('N5 关闭无记录只有未开放', async () => {
+  session('coached_student')
+  mock({ [me]: () => reply({ visible: false }) })
+  await visit(me, '活动暂未开放')
+  expect(host.textContent).toBe('活动暂未开放')
+  expectPhoneNotice()
+})
+it('N5 加载失败保留字标与间距，重试回到我的推荐', async () => {
+  session('coached_student')
+  mock({ [me]: () => (calls(me).length === 1 ? failure('OFF', 503) : reply(mine)) })
+  await visit(me, '加载失败')
+  expectPhoneNotice()
+  await click('重试')
+  await wait('我的推荐码')
+  expect(calls(me)).toHaveLength(2)
+})
+it('学员随后打开 /coach 清会话不清草稿', async () => {
+  mock()
+  session('coached_student')
+  const key = 'meetpr.planEditor.draftMirror.fixture'
+  localStorage.setItem(key, 'draft')
+  await visit(me, '我的推荐码')
+  await visit('/coach', '忘记密码')
+  expect(consentSession()).toBeNull()
+  expect(localStorage.getItem(key)).toBe('draft')
+})
+async function registerFields(coach = false) {
+  await fill(coach ? 'phone' : 'email', coach ? phone : account)
+  await click('发送验证码')
+  await fill('code', '000000')
+  const pass = password()
+  await fill('password', pass)
+  await fill('confirmation', pass)
+  await fill('displayName', ' 示例 ')
+  await agree()
+}
+it('N4a 发码、改邮箱重置、注册学员后直达我的推荐', async () => {
+  mock({ '/app/config': () => reply({ coachSelfSignup: false }) })
+  await visit(me, '注册')
+  await click('注册')
+  expect(host.textContent).not.toContain('我是教练')
+  await fill('email', 'another@example.invalid')
+  await click('发送验证码')
+  expect(host.textContent).toContain('60 秒后重发')
+  await fill('code', '123456')
+  await fill('email', account)
+  expect(input('code').value).toBe('')
+  expect(button('发送验证码').disabled).toBe(false)
+  await registerFields()
+  await click('注册')
+  await wait('下载 App')
+  expect(calls(sendEmail)[1].body).toEqual({ email: account })
+  expect(calls('/auth/email/register')[0].body).toMatchObject({
+    email: account,
+    code: '000000',
+    role: 'coached_student',
+    displayName: '示例',
+    timezone: expect.any(String),
+  })
+})
+it.each([
+  ['AUTH_INVALID_SIGNUP_CODE', '验证码不对或已过期，请重新获取'],
+  ['AUTH_EMAIL_TAKEN', '这个邮箱已经注册过了，请直接登录'],
+  ['CONTENT_BLOCKED', '这个称呼不能用，请换一个'],
+])('N4a 学员注册拒绝 %s', async (code, message) => {
+  mock({ '/auth/email/register': () => failure(code) })
+  await visit(me, '注册')
+  await click('注册')
+  await registerFields()
+  await click('注册')
+  expect(host.textContent).toContain(message)
+  if (code === 'AUTH_EMAIL_TAKEN') {
+    await click('去登录')
+    expect(input('account')).toBeTruthy()
+  }
+})
+it('N4a 校验密码和确认密码', async () => {
+  mock()
+  await visit(me, '注册')
+  await click('注册')
+  await registerFields()
+  await fill('password', 'x')
+  await click('注册')
+  expect(host.textContent).toContain('请输入 8–72 位密码')
+  await fill('password', '字'.repeat(25))
+  await click('注册')
+  expect(host.textContent).toContain('请输入 8–72 位密码')
+  await fill('password', password())
+  await click('注册')
+  expect(host.textContent).toContain('两次输入的密码不一致')
+  expect(calls('/auth/email/register')).toHaveLength(0)
+})
+it('N4b 复用教练短信注册、协议及试用，直达我的推荐', async () => {
+  mock()
+  await visit(me, '注册')
+  await click('注册')
+  await click('我是教练')
+  await registerFields(true)
+  await click('注册并开始试用')
+  await wait('复制网址')
+  expect(calls('/auth/coach/register')[0].body).toMatchObject({
+    phone: '+86' + phone,
+    displayName: '示例',
+    agreed: true,
+  })
+  expect(consentSession()).toBeTruthy()
+})
+const accept = '接受推荐，开始试用'
+it.each(['教练示例', '学员示例', null])('8/9 领取页姓名 %s，已登录教练接受', async (referrerName) => {
+  session('coach')
+  mock({
+    [refPath]: () => reply({ ...invite, referrerName }),
+    [codePath]: () => reply({ type: 'referral', referrerName }),
+  })
+  await visit(claim, accept)
+  expect(host.textContent).toContain((referrerName || '你的朋友') + ' 推荐你用 MeetPR')
+  expect(calls(codePath)).toHaveLength(0)
+  await click(accept)
+  expect(host.textContent).toContain('✓')
+  expect(host.textContent).toContain('已接受' + (referrerName || '你的朋友') + '的推荐')
+  expect(host.textContent).toContain('试用到 1 月 25 日')
+  expect(calls(codePath)[0].body).toEqual({ code: 'AB23CD', source: 'link' })
+})
+it('10 满额仍确认关系，失败静默', async () => {
+  session('coach')
+  mock({
+    [refPath]: () => reply({ ...invite, quota: { total: 23, left: 0 } }),
+    [codePath]: () => failure('REFERRAL_ALREADY_SET', 409),
+  })
+  await visit(claim, '推荐折扣的 23 个名额已满')
+  await click('开始试用')
+  expect(calls(codePath)).toHaveLength(1)
+  expect(host.textContent).toContain('试用已开始')
+  expect(host.textContent).toContain('✓')
+  expect(host.textContent).not.toContain('8 折')
+})
+it.each(['invalid', 'offline'])('10 无效或关闭或失败按普通试用 %s', async (state) => {
+  session('coach')
+  mock({ [refPath]: () => (state === 'offline' ? failure('OFF', 503) : reply({ valid: false })) })
+  await visit(claim, '开始试用')
+  expect(host.textContent).not.toMatch(/推荐|名额/)
+  expect(parseFloat(getComputedStyle(host.querySelector('h1')!).marginTop)).toBeCloseTo(70, -1)
+  await click('已有账号，登录')
+  expect(calls(codePath)).toHaveLength(0)
+})
+it.each([
+  ['REFERRAL_OWN_CODE', '不能接受自己的推荐'],
+  ['REFERRAL_ALREADY_SET', '已有推荐人，不能更换'],
+  ['REFERRAL_ALREADY_PAID', '已付过费，不能再接受推荐'],
+])('9 拒绝 %s 不承诺折扣', async (reason, title) => {
+  session('coach')
+  mock({ [codePath]: () => failure(reason), '/coach/entitlement': () => reply({ status: 'vip' }) })
+  await visit(claim, accept)
+  await click(accept)
+  expect(host.textContent).toContain(title)
+  expect(host.textContent).not.toMatch(/8 折|试用到|✓/)
+  const heading = host.querySelector('h1')!
+  expect(heading.textContent).toBe(title)
+  const marker = getComputedStyle(heading.previousElementSibling!)
+  expect(marker.visibility).toBe('hidden')
+  expect(marker.height).toBe('56px')
+})
+it('9 网络失败留页重试，免费月按权益显示', async () => {
+  session('coach')
+  mock({
+    [codePath]: () => {
+      if (calls(codePath).length === 1) throw new TypeError()
+      return reply({ type: 'referral' })
+    },
+    '/coach/entitlement': () => reply({ status: 'legacy_free', until: '2027-02-11' }),
+  })
+  await visit(claim, accept)
+  await click(accept)
+  expect(host.textContent).not.toContain('已接受')
+  await click('重试')
+  expect(host.textContent).toContain('已接受')
+  expect(host.textContent).toContain('试用到 2 月 11 日')
+})
+it('8 注册教练直接接受', async () => {
+  mock()
+  await visit(claim, accept)
+  await click(accept)
+  await registerFields(true)
+  await click('注册并开始试用')
+  expect(host.textContent).toContain('已接受')
+  expect(calls(codePath)[0].body.source).toBe('link')
+})
+it('8 手机号占用转登录不丢码，找回密码新标签', async () => {
+  mock({ '/auth/coach/sms': () => failure('COACH_PHONE_TAKEN') })
+  await visit(claim, accept)
+  await click(accept)
+  await fill('phone', phone)
+  await click('发送验证码')
+  await click('去登录')
+  expect(button('忘记密码？').getAttribute('target')).toBe('_blank')
+  await loginAs(account)
+  expect(window.location.pathname).toBe(claim)
+  expect(calls(codePath)[0].body.code).toBe('AB23CD')
+})
+it('8 学员登录不接受推荐', async () => {
+  mock({ '/auth/email/login': () => loginResponse('coached_student') })
+  await visit(claim, accept)
+  await click('已有账号，登录后接受')
+  await loginAs(account)
+  expect(host.textContent).toContain('请使用教练账号登录')
+  expect(calls(codePath)).toHaveLength(0)
+})
+
+it.each([me, claim])('登录请求中不能切换注册或返回 %s', async (path) => {
+  mock()
+  await visit(path, path === me ? '注册' : accept)
+  if (path === claim) await click('已有账号，登录后接受')
+  let resolve!: (response: Response) => void
+  fetcher.mockReturnValueOnce(
+    new Promise<Response>((done) => {
+      resolve = done
+    }),
+  )
+  await loginAs(account)
+  expect(button('注册').disabled).toBe(true)
+  if (path === claim) expect(button('‹').disabled).toBe(true)
+  await act(async () => resolve(loginResponse('coach')))
+  await wait(path === me ? '我的推荐码' : '已接受')
+})
+it('11 活动关闭后手机仍展示历史和收款入口', async () => {
+  session('coached_student')
+  mock({
+    [me]: () =>
+      reply({
+        ...mine,
+        enabled: false,
+        rewards: [
+          { id: 'ok', friend: '甲**', nth: 1, status: 'paid', paidOn: '2027-01-13', rewardCents: 6392 },
+        ],
+        totals: { pendingCents: 0, paidCents: 6392 },
+      }),
+  })
+  await visit(me, '确认收款方式')
+  expect(host.textContent).toContain('甲** · 第 1 次付费1 月 13 日已到账¥63.92')
+  expect(host.textContent).not.toContain('还剩')
+  expect(button('活动详情').getAttribute('href')).toBe('/referral')
+})
+it('8 手机学员登录只提示使用教练账号，不留学员会话', async () => {
+  mock({
+    '/auth/login': () =>
+      calls('/auth/login').length === 1
+        ? failure('AUTH_INVALID_CREDENTIALS', 401)
+        : loginResponse('coached_student'),
+  })
+  await visit(claim, accept)
+  await click('已有账号，登录后接受')
+  await loginAs(phone)
+  expect(host.textContent).toContain('请使用教练账号登录')
+  expect(calls(codePath)).toHaveLength(0)
+  expect(localStorage.getItem('mpw.accessToken')).toBeNull()
+})
+
+it.each(['确认', '权益'])('领取期间%s回包晚于切号，不显示旧结果', async (stage) => {
+  session('coach')
+  mock()
+  await visit(claim, accept)
+  let complete!: (r: Response) => void
+  if (stage === '权益') fetcher.mockResolvedValueOnce(reply({ type: 'referral' }))
+  fetcher.mockReturnValueOnce(
+    new Promise<Response>((resolve) => {
+      complete = resolve
+    }),
+  )
+  await click(accept)
+  session('coach')
+  act(() => {
+    window.dispatchEvent(new Event('storage'))
+  })
+  expect(button(accept).disabled).toBe(false)
+  await act(async () => complete(reply({ type: 'referral', status: 'trial', until: '2027-02-02' })))
+  expect(host.textContent).not.toMatch(/已接受|试用已开始|重试|复制网址/)
+  expect(calls('/coach/entitlement')).toHaveLength(stage === '权益' ? 1 : 0)
+  expect(button(accept).disabled).toBe(false)
+})
+it('领取重试点下前已切号，即使未收到 storage 也不替新账号确认', async () => {
+  session('coach')
+  mock({ [codePath]: () => failure('OFF', 503) })
+  await visit(claim, accept)
+  await click(accept)
+  session('coach')
+  await click('重试')
+  expect(calls(codePath)).toHaveLength(1)
+  expect(button(accept).disabled).toBe(false)
+})
+it('领取完成切号或退出清结果，同会话令牌轮换不清', async () => {
+  session('coach')
+  mock()
+  await visit(claim, accept)
+  await click(accept)
+  localStorage.setItem('mpw.accessToken', crypto.randomUUID())
+  act(() => {
+    window.dispatchEvent(new Event('storage'))
+  })
+  expect(host.textContent).toContain('已接受')
+  localStorage.clear()
+  act(() => {
+    window.dispatchEvent(new Event('storage'))
+  })
+  expect(button(accept).disabled).toBe(false)
+  expect(host.textContent).not.toContain('已接受')
+})
+
+it.each([codePath, '/coach/entitlement'])('领取 %s 鉴权失效回登录，不显示领取成功', async (path) => {
+  session('coach')
+  mock({
+    [path]: () => failure('AUTH_INVALID_TOKEN', 401),
+    '/auth/refresh': () => failure('AUTH_INVALID_REFRESH', 401),
+  })
+  await visit(claim, accept)
+  await click(accept)
+  expect(input('account')).toBeTruthy()
+  expect(host.textContent).not.toMatch(/已接受|复制网址|试用已开始/)
+  expect(consentSession()).toBeNull()
+})
+it('领取已确认后权益失败只重试权益', async () => {
+  session('coach')
+  mock({
+    '/coach/entitlement': () =>
+      calls('/coach/entitlement').length === 1
+        ? failure('OFF', 503)
+        : reply({ status: 'trial', until: '2027-01-25' }),
+  })
+  await visit(claim, accept)
+  await click(accept)
+  expect(host.textContent).not.toMatch(/已接受|复制网址/)
+  await click('重试')
+  expect(calls(codePath)).toHaveLength(1)
+  expect(host.textContent).toContain('已接受')
+  expect(host.textContent).toContain('试用到 1 月 25 日')
+})
+it.each(['trial', 'legacy_free', 'expired', 'vip'])('领取中码失效按权益显示普通完成页 %s', async (status) => {
+  session('coach')
+  mock({
+    [codePath]: () => failure('INVALID_CODE'),
+    '/coach/entitlement': () => reply({ status, until: '2027-02-20' }),
+  })
+  await visit(claim, accept)
+  await click(accept)
+  const trial = status === 'trial' || status === 'legacy_free'
+  expect(host.querySelector('h1')?.textContent).toBe(trial ? '试用已开始' : '登录成功')
+  expect(host.textContent).toContain('之后每月¥249 起')
+  expect(host.textContent).not.toMatch(/8 折|9 折|已接受/)
+})
+it('注册开关读取失败时仍在页内注册，不丢推荐码', async () => {
+  mock({ '/app/config': () => new Response('{}', { status: 503 }) })
+  await visit(claim, accept)
+  await click(accept)
+  expect(host.querySelector('#coach-phone')).toBeTruthy()
+  expect(window.location.pathname).toBe(claim)
+})
+it.each([true, false])('自助注册关闭时开始试用及登录页注册走既有入口 valid=%s', async (valid) => {
+  mock({
+    '/app/config': () => reply({ coachSelfSignup: false }),
+    [refPath]: () => reply(valid ? invite : { valid: false }),
+  })
+  await visit(claim, '开始试用')
+  expect(button(valid ? accept : '开始试用').getAttribute('href')).toBe('/coach/register')
+  await click(valid ? '已有账号，登录后接受' : '已有账号，登录')
+  expect(button('注册').getAttribute('href')).toBe('/coach/register')
+})

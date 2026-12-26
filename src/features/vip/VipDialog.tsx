@@ -232,6 +232,7 @@ export function VipDialog({ entitlement: e, initial, gate, onClose, onDone, onPa
   const [page, setPage] = useState<'pick' | 'pay' | 'account' | 'capacity' | 'sent' | 'received' | 'result'>(
     initial === 'upgrade' ? 'pay' : initial,
   )
+  const [referral, setReferral] = useState(false)
   const [coupon, applyCoupon] = useState('')
   const [channel, switchChannel] = useState<Channel>('wechat')
   const [receipt, setReceipt] = useState<Receipt | null>(null)
@@ -250,7 +251,7 @@ export function VipDialog({ entitlement: e, initial, gate, onClose, onDone, onPa
     capacity: '50 人以上',
     account: '我的 VIP',
     result: resultTitle,
-    pay: { open: '付款', renew: '续费', upgrade: '升档' }[kind],
+    pay: referral ? '付款' : { open: '付款', renew: '续费', upgrade: '升档' }[kind],
     pick: kind === 'open' ? '开通 VIP' : '续费',
   }
   const layouts = {
@@ -270,7 +271,7 @@ export function VipDialog({ entitlement: e, initial, gate, onClose, onDone, onPa
   return (
     <dialog
       ref={dialog}
-      className={'pm pm--' + layouts[page]}
+      className={'pm pm--' + layouts[page] + (page === 'pay' && referral ? ' pm-referral' : '')}
       aria-label={titles[page]}
       onCancel={(ev) => {
         ev.preventDefault()
@@ -308,6 +309,7 @@ export function VipDialog({ entitlement: e, initial, gate, onClose, onDone, onPa
           switchChannel={switchChannel}
           session={session}
           coupon={coupon}
+          onReferralLayout={setReferral}
           applyCoupon={applyCoupon}
           onReceived={() => {
             setPage('received')
