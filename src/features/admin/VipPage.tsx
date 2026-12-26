@@ -1,9 +1,11 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useRef, useState, type FormEvent } from 'react'
 import { api } from '../../api/client'
 import { getAdminUsers, type AdminUser } from '../../api/admin'
 import { money, tierName, type Entitlement, type PaymentRow } from '../../api/vip'
 import { useResource } from './useAdminResource'
 import './vip-admin.css'
+
+const ReferralRewards = lazy(() => import('./ReferralRewards'))
 
 interface Grant {
   vip_tier: keyof typeof tierName | null
@@ -507,7 +509,7 @@ export function VipPage() {
     <section className="vip-admin">
       <h1 className="text-[26px] font-bold">VIP</h1>
       <div className="vip-admin-actions">
-        {['教练权益', '优惠码', '订单'].map((name) => (
+        {['教练权益', '优惠码', '订单', '返现'].map((name) => (
           <button
             key={name}
             aria-pressed={tab === name}
@@ -518,10 +520,12 @@ export function VipPage() {
           </button>
         ))}
       </div>
-      <section className="rounded-[10px] border border-border bg-s1 p-5">
-        <h2>{tab}</h2>
-        {users.error && tab !== '优惠码' && <Retry retry={users.retry} />}
-        {tab === '教练权益' ? (
+      <section className={tab === '返现' ? 'referral-batch' : 'rounded-[10px] border border-border bg-s1 p-5'}>
+        {tab !== '返现' && <h2>{tab}</h2>}
+        {users.error && tab !== '优惠码' && tab !== '返现' && <Retry retry={users.retry} />}
+        {tab === '返现' ? (
+          <Suspense fallback={null}><ReferralRewards /></Suspense>
+        ) : tab === '教练权益' ? (
           <Entitlements coaches={coaches} id={coach} select={select} />
         ) : tab === '优惠码' ? (
           <Coupons />

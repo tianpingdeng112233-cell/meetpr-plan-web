@@ -1,6 +1,7 @@
+import { ReferralBoundary } from '../referral/ReferralBoundary'
 import { WorkspaceVipEntry } from '../vip/VipWorkspace'
 import { Wordmark } from '../../components/Wordmark'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AuthUser } from '../../api/types'
 import { ChangePasswordDialog } from './ChangePasswordDialog'
 import {
@@ -12,6 +13,8 @@ import { usePersistentCollapse } from './usePersistentCollapse'
 import { useGlobalKeyboardHandler } from './globalKeyboard'
 import { countNewOverviewItems } from './overviewBoard'
 import { fmt, S } from '../../i18n/strings'
+
+const ReferralEntry = lazy(() => import('../referral/ReferralEntry'))
 
 export type CoachView = 'board' | 'editor' | 'catalog' | 'tracking' | 'template'
 
@@ -282,6 +285,7 @@ function CoachTopBar({
         <span>{S.workspace.commandPlaceholder}</span>
         <kbd>⌘K</kbd>
       </button>
+      <ReferralBoundary><ReferralEntry/></ReferralBoundary>
       <WorkspaceVipEntry/>
       {alertBell}
       <div className="coach-account" ref={accountRef}>
