@@ -182,6 +182,7 @@ it('registers with consent and opens the new coach overview', async () => {
   })
   await open('/coach/register')
   expect(host.querySelector('h1')?.textContent).toBe('注册教练账号')
+  expect(host.textContent).toContain('根据隐私政策，计划只归你所有，我们和其他教练都无权查看')
   fill('phone', '138 0013 8000')
   await click('获取验证码')
   fill('code', '123456')
