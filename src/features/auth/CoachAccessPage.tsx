@@ -190,6 +190,7 @@ export function CoachAccessPage(props: Props) {
       {(registering || purpose === 'login') && <Agreement checked={agreed} disabled={busy} onChange={setAgreed} />}
       {fieldError('form') && <p className="au-err" role="alert">{fieldError('form')}</p>}
       <button className="au-btn" disabled={!ready || busy}>{screen.submit}</button>
+      {registering && <p className="au-own"><span>根据隐私政策，计划只归你所有，</span><span>我们和其他教练都无权查看</span></p>}
       {purpose === 'reset' && <button className="au-link" type="button" disabled={busy} onClick={() => setEmailRecovery(true)}>用邮箱找回</button>}
     </form>
   </CoachAccessFrame>
