@@ -189,7 +189,8 @@
 
 /* Public pages share their controls and reading order across both layouts. */
 .rf .wtop{display:flex;align-items:center;gap:10px;flex:none}
-.rf .wtop .logo{height:20px;margin-right:auto}
+.rf .wtop .home{margin-right:auto;line-height:0}
+.rf .wtop .logo{height:20px}
 .rf-phone .w2,.rf-phone .wl,.rf-phone .wr,.rf-phone .wa,.rf-phone .wrules{display:flex;flex-direction:column}
 .rf.rf-phone .campaign h1{margin-top:6px;font-size:27px}
 .rf.rf-phone .campaign .deal{margin-top:10px}
@@ -245,5 +246,4 @@
 .rf-web .mine .subhead{margin:0 0 18px}
 .rf-web .mine .subhead h2{font-size:20px;font-weight:600}
 .rf-web .mine .payrow{width:auto;margin-top:14px}
-.rf-web .mine .bottom>.btn{margin-top:18px}
 .rf-web .mine .rf-h{flex-wrap:wrap;row-gap:12px}
