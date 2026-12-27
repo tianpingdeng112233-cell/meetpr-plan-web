@@ -2281,6 +2281,7 @@ describe('PlanWorkspace editor remount', () => {
     for (let i = 0; i < headings.length; i++) {
       const tour = host.querySelector('[role="dialog"][aria-label="首次引导"]')!
       expect(tour?.querySelector('h3')?.textContent).toBe(headings[i])
+      if (i === 0) expect(tour.querySelector('p')?.textContent).toBe('一眼看清所有学员的进度。')
       expect(tour.textContent).toContain(`${i + 1} / 5`)
       expect(host.querySelector('.coach-nav-item[aria-current=page]')?.textContent).toContain(i === 4 ? '总览' : headings[i])
       if (i === 4) expect(host.querySelector('.overview-page .overview-invite')).not.toBeNull()
