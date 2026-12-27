@@ -420,6 +420,7 @@ it.each([
     })
     await click('去付款')
     expect(host.textContent).toContain(note)
+    expect(host.textContent?.match(/原到期日/g) ?? []).toHaveLength(state === 'vip' ? 1 : 0)
     expect(host.textContent).toContain(until === '2027-03-28' ? '2027 年 3 月 28 日' : '2027 年 2 月 28 日')
     expect(requests.at(-1)?.body.kind).toBe(kind)
     status = 'paid'

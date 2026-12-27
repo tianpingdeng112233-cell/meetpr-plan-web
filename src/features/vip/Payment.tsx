@@ -327,26 +327,18 @@ export function Payment({
             {tierName[tier]} · {seats[tier]} 人
           </b>
         </div>
-        {quote && (validRenew || kind === 'upgrade' || coupon || referral) && (
+        {quote && (kind === 'upgrade' || coupon || referral) && (
           <div className="pm-calc">
-            {(kind === 'upgrade' || coupon || referral) && (
-              <div className="pm-sl">
-                <span>{tierName[tier]} 一个月</span>
-                <b>¥{money(quote.listCents)}</b>
-              </div>
-            )}
+            <div className="pm-sl">
+              <span>{tierName[tier]} 一个月</span>
+              <b>¥{money(quote.listCents)}</b>
+            </div>
             {kind === 'upgrade' && (
               <div className="pm-sl">
                 <span>
                   {e.tier && tierName[e.tier]}剩 {quote.creditDays} 天抵扣
                 </span>
                 <b className="minus">− ¥{money(quote.creditCents)}</b>
-              </div>
-            )}
-            {validRenew && !applied && (
-              <div className="pm-sl">
-                <span>原到期日</span>
-                <b>{dateLabel(e.until)}</b>
               </div>
             )}
             {applied && (

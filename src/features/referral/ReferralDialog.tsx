@@ -233,8 +233,12 @@ export default function ReferralDialog({
           ) : (
             <>
               {home}
-              {(student || mobile) && (
-                <div className="bottom">
+              <div className="bottom">
+                {!student && desktop ? (
+                  <a className="btn" href="/coach">
+                    进入工作台
+                  </a>
+                ) : (
                   <div className="payrow">
                     {student ? (
                       <>
@@ -252,18 +256,18 @@ export default function ReferralDialog({
                       </>
                     )}
                   </div>
-                  {install && (
-                    <div className="rf-install">
-                      <InstallOptions />
-                    </div>
-                  )}
-                  {mobile && (
-                    <a className="alt" href="/referral">
-                      活动详情
-                    </a>
-                  )}
-                </div>
-              )}
+                )}
+                {install && (
+                  <div className="rf-install">
+                    <InstallOptions />
+                  </div>
+                )}
+                {mobile && (
+                  <a className="alt" href="/referral">
+                    活动详情
+                  </a>
+                )}
+              </div>
             </>
           )}
         </div>

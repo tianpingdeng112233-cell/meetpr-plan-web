@@ -679,7 +679,7 @@ it.each(['accepted', 'rejected', 'retry'])('W2 %s 状态保留双栏和单一动
     state === 'retry' ? '首月免费' : state === 'rejected' ? '不能接受自己的推荐' : '已接受',
   )
   expect(host.querySelector('.wr .tl')).toBeTruthy()
-  expect(host.querySelector('.wa')?.textContent).toContain(state === 'retry' ? '重试' : '复制网址')
+  expect(host.querySelector('.wa')?.textContent).toContain(state === 'retry' ? '重试' : '进入工作台')
   if (state === 'rejected') expect(host.textContent).not.toMatch(/✓|8 折|9 折/)
 })
 
@@ -754,7 +754,9 @@ it.each(['coach', 'coached_student'])('W4 %s 推荐卡内看规则和海报，�
   expect(host.querySelector('.wcard .cash')?.textContent).toContain('10%')
   expect(host.querySelectorAll('.wcard .deal > div')).toHaveLength(3)
   expect(host.querySelector('.wcard .quota')?.textContent).toContain('还剩 12 个名额')
-  expect(host.textContent).not.toMatch(/用电脑打开|打开工作台|保存海报/)
+  expect(host.textContent).not.toMatch(/用电脑打开|复制网址|保存海报/)
+  if (role === 'coach') expect(button('进入工作台').getAttribute('href')).toBe('/coach')
+  else expect(host.textContent).not.toContain('进入工作台')
   if (role === 'coached_student') {
     expect(host.textContent).toContain('用同一个账号登录 App')
     await click('下载 App')
@@ -821,7 +823,7 @@ it('W4 历史表、合计与收款卡共用数据，跨断点保留未保存的�
   expect(host.querySelector('table')).toBeNull()
   expect(host.querySelector('.m-row')?.textContent).toContain('1 月 20 日发放')
 })
-it('W2 无试用的拒绝也保留左侧复制操作，右栏仅展示已有的网址指引', async () => {
+it('W2 无试用的拒绝只留标题和进入工作台，不出空的右栏', async () => {
   viewport(960)
   session('coach')
   mock({
@@ -830,8 +832,10 @@ it('W2 无试用的拒绝也保留左侧复制操作，右栏仅展示已有的�
   })
   await visit(claim, accept)
   await click(accept)
-  expect(host.querySelector('.wr')?.textContent).toContain('app.meetpr.cn')
-  expect(host.querySelector('.wa')?.textContent).toBe('复制网址')
+  expect(host.querySelector('.wa')?.textContent).toBe('进入工作台')
+  expect(button('进入工作台').getAttribute('href')).toBe('/coach')
+  expect(host.textContent).not.toMatch(/用电脑打开|复制网址/)
+  expect(host.querySelector('.wr')).toBeNull()
   expect(host.textContent).not.toMatch(/免费|8 折|9 折|✓/)
 })
 

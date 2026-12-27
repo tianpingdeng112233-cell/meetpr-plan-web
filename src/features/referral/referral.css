@@ -226,7 +226,6 @@
 .rf-web .claim .done:empty{display:none}
 .rf-web .claim .wa [role=alert]{margin-top:26px}
 .rf-web .claim .wa [role=alert] button{text-decoration:underline}
-.rf-web .claim .wr .url{margin:0;border:0;padding:0}
 
 .rf .wcard.access{display:flex;flex-direction:column}
 .rf-phone .access h1.h{margin-top:30px;font-size:26px}
@@ -246,4 +245,5 @@
 .rf-web .mine .subhead{margin:0 0 18px}
 .rf-web .mine .subhead h2{font-size:20px;font-weight:600}
 .rf-web .mine .payrow{width:auto;margin-top:14px}
+.rf-web .mine .bottom>.btn{margin-top:18px}
 .rf-web .mine .rf-h{flex-wrap:wrap;row-gap:12px}

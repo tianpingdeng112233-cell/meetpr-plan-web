@@ -174,33 +174,46 @@ export default function Claim({ code }: { code: string }) {
     if (result.trial) steps.push(['首月，到 ' + dateLabel(result.trial), '免费'])
     if (result.outcome === 'accepted') steps.push(...deal)
     else if (result.outcome === 'ordinary') steps.push(...regular)
-    const address = (
-      <div className="url">
-        <small className="l">用电脑打开，开始排计划</small>
-        <b>app.meetpr.cn</b>
-      </div>
-    )
     return (
       <ReferralPage>
-        <div className="w2 claim result">
-          <div className="wl">
-            <div className="done">{result.outcome !== 'rejected' && '✓'}</div>
-            <h1 className="h">{result.title}</h1>
-          </div>
-          <div className="wr">{steps.length ? <Timeline steps={steps} /> : address}</div>
-          <div className="wa">
-            {!!steps.length && address}
-            <div className="bottom">
-              <button
-                className="btn block big ghost"
-                onClick={() => copy('https://app.meetpr.cn', '网址已复制')}
-              >
-                复制网址
-              </button>
+        {(desktop) => (
+          <>
+            <div className="w2 claim result">
+              <div className="wl">
+                <div className="done">{result.outcome !== 'rejected' && '✓'}</div>
+                <h1 className="h">{result.title}</h1>
+              </div>
+              {!!steps.length && (
+                <div className="wr">
+                  <Timeline steps={steps} />
+                </div>
+              )}
+              <div className="wa">
+                {desktop ? (
+                  <a className="btn big" href="/coach">
+                    进入工作台
+                  </a>
+                ) : (
+                  <>
+                    <div className="url">
+                      <small className="l">用电脑打开，开始排计划</small>
+                      <b>app.meetpr.cn</b>
+                    </div>
+                    <div className="bottom">
+                      <button
+                        className="btn block big ghost"
+                        onClick={() => copy('https://app.meetpr.cn', '网址已复制')}
+                      >
+                        复制网址
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
-          </div>
-        </div>
-        {toast}
+            {toast}
+          </>
+        )}
       </ReferralPage>
     )
   }
