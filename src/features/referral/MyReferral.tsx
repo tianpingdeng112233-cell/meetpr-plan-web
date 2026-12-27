@@ -34,7 +34,7 @@ function Access({ onLogin }: { onLogin: React.ComponentProps<typeof CoachLoginPa
   return (
     <Phone>
       <h1 className="h" style={{ marginTop: 30, fontSize: 26 }}>
-        登录后拿你的推荐码
+        登录后获取你的推荐码
       </h1>
       {enabled && (
         <div className="seg">

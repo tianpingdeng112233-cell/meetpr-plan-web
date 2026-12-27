@@ -165,13 +165,13 @@ export default function Claim({ code }: { code: string }) {
   }
   const startLabel = offered ? '接受推荐，开始试用' : '开始试用'
   const deal: [string, string][] = [
-    ['第 1 次付费', '8 折'],
-    ['第 2 次付费', '9 折'],
+    ['次月', '8 折'],
+    ['第三个月', '9 折'],
   ]
-  const regular: [string, string][] = [['之后每月', '¥249 起']]
+  const regular: [string, string][] = [['之后', '原价']]
   if (result) {
     const steps: [string, string][] = []
-    if (result.trial) steps.push(['试用到 ' + dateLabel(result.trial), '¥0'])
+    if (result.trial) steps.push(['首月，到 ' + dateLabel(result.trial), '免费'])
     if (result.outcome === 'accepted') steps.push(...deal)
     else if (result.outcome === 'ordinary') steps.push(...regular)
     return (
@@ -204,9 +204,9 @@ export default function Claim({ code }: { code: string }) {
       <h1 className="h" style={invite.valid ? undefined : { marginTop: 70 }}>
         带学员练力量举，
         <br />
-        先免费用 30 天
+        首月免费
       </h1>
-      <Timeline steps={[['试用 30 天', '¥0'], ...(offered ? deal : regular)]} />
+      <Timeline steps={[['首月', '免费'], ...(offered ? deal : regular)]} />
       {invite.valid &&
         (offered ? (
           <QuotaBar mobile quota={invite.quota} />

@@ -81,7 +81,7 @@ it('4 首付按报价展示推荐减额与试用顺延，锁定应付', async ()
   expect(host.textContent).toContain(
     '成长版 一个月¥449.00好友推荐 · 第 1 次付费 8 折− ¥89.80使用优惠码应付¥359.20',
   )
-  expect(host.textContent).toContain('试用到 1 月 20 日，之后一个月')
+  expect(host.textContent).toContain('开通后，VIP 有效期至2099 年 2 月 20 日试用 1 月 20 日结束')
   expect(orders()[0].body.expectedPayableCents).toBe(35920)
 })
 it('4b 推荐叠优惠码并可移除', async () => {
@@ -99,7 +99,7 @@ it('4b 推荐叠优惠码并可移除', async () => {
 it('5 先用优惠码再填推荐码，保留优惠码重新报价', async () => {
   pricing({ ...base, referralCodeAllowed: true })
   await render(<Pay status="legacy_free" />)
-  expect(host.textContent).toContain('免费期到 1 月 20 日，之后一个月')
+  expect(host.textContent).toContain('免费期 1 月 20 日结束')
   await fill('推荐码或优惠码', 'save20')
   pricing(
     { ...base, referralCodeAllowed: true, payableCents: 35920, discountCents: 8980, couponPercentOff: 20 },
@@ -134,8 +134,10 @@ it('6 二次续费只显示一次当前有效期', async () => {
   pricing({ ...applied, nth: 2, referralPercentOff: 10, referralDiscountCents: 4490, payableCents: 40410 })
   await render(<Pay status="vip" />)
   expect(host.textContent).toContain('第 2 次付费 9 折− ¥44.90使用优惠码应付¥404.10')
-  expect(host.textContent?.match(/当前有效期至/g)).toHaveLength(1)
-  expect(host.textContent).toContain('当前有效期至 2 月 20 日，顺延一个月')
+  expect(host.textContent?.match(/原到期日/g)).toHaveLength(1)
+  expect(host.textContent).toContain('续费后，VIP 有效期至')
+  expect(host.textContent).toContain('原到期日 2 月 20 日')
+  expect(host.textContent).not.toMatch(/顺延|一个月后|加一个月|当前有效期/)
 })
 it('升档先抵扣再展示推荐与优惠', async () => {
   pricing({
@@ -182,7 +184,7 @@ it.each([undefined, 1])('老后端或双关保留旧付款 nth=%s', async (nth) 
   pricing({ ...base, nth, periodStart: undefined })
   await render(<Pay status="expired" />)
   expect(host.textContent).toContain('使用优惠码应付¥449.00')
-  expect(host.textContent).toContain('从今天起一个月')
+  expect(host.textContent).toContain('今天起生效')
   expect(host.textContent).not.toContain('推荐')
   expect(orders()[0].body.expectedPayableCents).toBe(nth ? 44900 : undefined)
 })

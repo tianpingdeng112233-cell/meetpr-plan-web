@@ -37,7 +37,7 @@ async function poster({ code, link, quota }: Referral) {
   ctx.fillText('上线限时 · 前 ' + quota.total + ' 位', 29, 83)
   ctx.font = '800 38px ' + sans
   ctx.letterSpacing = '-0.5px'
-  const lines = ['免费用 30 天', '第 1 次付费 ', '第 2 次付费 ']
+  const lines = ['首月免费', '次月 ', '第三个月 ']
   lines.forEach((line, i) => {
     const y = 119 + 43.7 * i
     ctx.fillStyle = ink

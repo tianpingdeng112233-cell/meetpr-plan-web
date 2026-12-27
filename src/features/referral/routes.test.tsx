@@ -1,6 +1,6 @@
 import { act } from 'react'
 import { beforeAll, expect, it, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import App from '../../App'
 import { confirmLoginTerms, consentSession } from '../auth/consent'
 import { setTokens } from '../../api/client'
@@ -25,6 +25,7 @@ function session(role: string) {
   localStorage.setItem('mpw.user', JSON.stringify(data.user))
   confirmLoginTerms()
 }
+const approved = 'specs/065-referral-rebate/approved/'
 async function visit(path: string, label: string) {
   window.history.replaceState(null, '', path)
   await render(<App key={path} />)
@@ -33,12 +34,23 @@ async function visit(path: string, label: string) {
 it.each(['', 'coached_student', 'coach'])('N3 公开详情仅取活动，按钮随登录态 %s', async (role) => {
   if (role) session(role)
   fetcher.mockResolvedValueOnce(reply(campaign))
-  const label = role ? '看我的推荐码' : '拿我的推荐码'
+  const label = role ? '看我的推荐码' : '获取我的推荐码'
   await visit('/referral', label)
   expect(button(label).getAttribute('href')).toBe('/referral/me')
   expect(host.textContent).toContain('上线限时 · 前 23 位')
   expect(host.textContent).toContain('还剩 12 个名额')
   expect(host.querySelectorAll('li')).toHaveLength(6)
+  expect(host.textContent).toContain('教练享专属折扣，你享现金返现教练首次付费起，连续 3 次付费，你每次得实付金额的 10% 返现')
+  expect(host.textContent).toContain('获取你的推荐码把链接发给教练教练付费后，返现打到你的收款码')
+  // The mock is the wording source; only the place count is live.
+  const board = readdirSync(approved).find((name) => name.includes('屏幕稿'))!
+  const page = new DOMParser().parseFromString(readFileSync(approved + board, 'utf8'), 'text/html')
+  const rules = [...page.querySelectorAll('.pm ol.rules li')].map((li) => li.textContent)
+  expect(rules).toHaveLength(6)
+  expect([...host.querySelectorAll('li')].map((li) => li.textContent!.replaceAll('23 位', '20 位'))).toEqual(rules)
+  // The only amounts on the page are in rule 5.
+  host.querySelectorAll('li').forEach((li) => li.remove())
+  expect(host.textContent).not.toContain('¥')
   expect(requests.map((r) => r.path)).toEqual(['/public/referral'])
   expect(new Headers(requests[0].opts.headers).has('authorization')).toBe(false)
 })
@@ -128,7 +140,7 @@ async function loginAs(name: string) {
 }
 it.each(['coach', 'coached_student'])('N3b 邮箱登录不传角色 %s 直达 N5', async (role) => {
   mock({ '/auth/email/login': () => loginResponse(role) })
-  await visit(me, '登录后拿你的推荐码')
+  await visit(me, '登录后获取你的推荐码')
   await loginAs(account)
   await wait('我的推荐码')
   expect(calls('/auth/email/login')[0].body.role).toBeUndefined()
@@ -143,7 +155,7 @@ it.each(['coach', 'coached_student'])('N3b 邮箱登录不传角色 %s 直达 N5
     expect(host.textContent).toContain('安卓')
   }
   await click('退出登录')
-  await wait('登录后拿你的推荐码')
+  await wait('登录后获取你的推荐码')
 })
 it('N5 学员展开 iPhone 安装步骤时序号内缩、按钮有间距并限宽', async () => {
   vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('iPhone')
@@ -175,7 +187,7 @@ it.each(['coach', 'student', 'suspended', 'invalid'])('N3b 手机登录 %s', asy
       return failure('AUTH_INVALID_CREDENTIALS', 401)
     },
   })
-  await visit(me, '登录后拿你的推荐码')
+  await visit(me, '登录后获取你的推荐码')
   await loginAs(phone)
   await wait(scenario === 'invalid' ? '账号或密码不正确' : scenario === 'suspended' ? '停用' : '我的推荐码')
   expect(calls('/auth/login').map((r) => r.body.role)).toEqual(
@@ -184,7 +196,7 @@ it.each(['coach', 'student', 'suspended', 'invalid'])('N3b 手机登录 %s', asy
 })
 it.each(['closed', 'failed'])('N3b 活动 %s 只留登录', async (state) => {
   mock({ '/public/referral': () => (state === 'closed' ? reply({ enabled: false }) : failure('OFF', 500)) })
-  await visit(me, '登录后拿你的推荐码')
+  await visit(me, '登录后获取你的推荐码')
   expect(host.textContent).not.toContain('注册')
   expect(input('account')).toBeTruthy()
 })
@@ -308,7 +320,8 @@ it.each(['教练示例', '学员示例', null])('8/9 领取页姓名 %s，已登
   await click(accept)
   expect(host.textContent).toContain('✓')
   expect(host.textContent).toContain('已接受' + (referrerName || '你的朋友') + '的推荐')
-  expect(host.textContent).toContain('试用到 1 月 25 日')
+  expect(host.textContent).toContain('首月，到 1 月 25 日免费次月8 折第三个月9 折')
+  expect(host.textContent).not.toContain('¥')
   expect(calls(codePath)[0].body).toEqual({ code: 'AB23CD', source: 'link' })
 })
 it('10 满额仍确认关系，失败静默', async () => {
@@ -318,6 +331,8 @@ it('10 满额仍确认关系，失败静默', async () => {
     [codePath]: () => failure('REFERRAL_ALREADY_SET', 409),
   })
   await visit(claim, '推荐折扣的 23 个名额已满')
+  expect(host.textContent).toContain('首月免费之后原价')
+  expect(host.textContent).not.toMatch(/¥|折(?!扣)/)
   await click('开始试用')
   expect(calls(codePath)).toHaveLength(1)
   expect(host.textContent).toContain('试用已开始')
@@ -328,7 +343,8 @@ it.each(['invalid', 'offline'])('10 无效或关闭或失败按普通试用 %s',
   session('coach')
   mock({ [refPath]: () => (state === 'offline' ? failure('OFF', 503) : reply({ valid: false })) })
   await visit(claim, '开始试用')
-  expect(host.textContent).not.toMatch(/推荐|名额/)
+  expect(host.textContent).not.toMatch(/推荐|名额|¥|折/)
+  expect(host.textContent).toContain('首月免费之后原价')
   expect(parseFloat(getComputedStyle(host.querySelector('h1')!).marginTop)).toBeCloseTo(70, -1)
   await click('已有账号，登录')
   expect(calls(codePath)).toHaveLength(0)
@@ -364,7 +380,7 @@ it('9 网络失败留页重试，免费月按权益显示', async () => {
   expect(host.textContent).not.toContain('已接受')
   await click('重试')
   expect(host.textContent).toContain('已接受')
-  expect(host.textContent).toContain('试用到 2 月 11 日')
+  expect(host.textContent).toContain('首月，到 2 月 11 日免费')
 })
 it('8 注册教练直接接受', async () => {
   mock()
@@ -521,7 +537,7 @@ it('领取已确认后权益失败只重试权益', async () => {
   await click('重试')
   expect(calls(codePath)).toHaveLength(1)
   expect(host.textContent).toContain('已接受')
-  expect(host.textContent).toContain('试用到 1 月 25 日')
+  expect(host.textContent).toContain('首月，到 1 月 25 日免费次月8 折第三个月9 折')
 })
 it.each(['trial', 'legacy_free', 'expired', 'vip'])('领取中码失效按权益显示普通完成页 %s', async (status) => {
   session('coach')
@@ -533,7 +549,7 @@ it.each(['trial', 'legacy_free', 'expired', 'vip'])('领取中码失效按权益
   await click(accept)
   const trial = status === 'trial' || status === 'legacy_free'
   expect(host.querySelector('h1')?.textContent).toBe(trial ? '试用已开始' : '登录成功')
-  expect(host.textContent).toContain('之后每月¥249 起')
+  expect(host.textContent).toContain('之后原价')
   expect(host.textContent).not.toMatch(/8 折|9 折|已接受/)
 })
 it('注册开关读取失败时仍在页内注册，不丢推荐码', async () => {

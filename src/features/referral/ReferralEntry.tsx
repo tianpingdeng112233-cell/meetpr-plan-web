@@ -2,6 +2,7 @@ import { lazy, useEffect, useState } from 'react'
 import { myReferral, type Referral } from '../../api/referral'
 import { money } from '../../api/vip'
 import { ReferralBoundary } from './ReferralBoundary'
+import { maxRewardCents } from './offer'
 import './entry.css'
 
 // React.lazy caches a rejected import. Give each opening a fresh attempt.
@@ -28,7 +29,7 @@ export default function ReferralEntry() {
   return (
     <>
       <button className="rf-entry" onClick={() => setDialog(loadDialog)}>
-        <em>¥</em>推荐返现<u>{due > 0 ? '待发放 ¥' + money(due) : '得 10%'}</u>
+        <em>¥</em>推荐返现<u>{due > 0 ? '待发放 ¥' + money(due) : '每位最高 ¥' + money(maxRewardCents)}</u>
       </button>
       {Dialog && (
         <ReferralBoundary onFailure={close}>

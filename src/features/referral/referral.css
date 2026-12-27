@@ -28,8 +28,6 @@
 .rf .deal div{border:1px solid var(--line);border-radius:14px;padding:12px 14px}
 .rf .deal small{display:block;font-size:12px;color:var(--mute)}
 .rf .deal b{display:block;font:600 22px/1.2 var(--mono);margin-top:4px}
-.rf .deal .me{background:var(--gold-soft);border-color:transparent}
-.rf .deal .me small{color:var(--gold-text)}
 .rf .quota{display:flex;align-items:center;gap:12px;margin-top:14px;font-size:13px;color:var(--body)}
 .rf .quota b{font:600 14px var(--mono);color:var(--ink)}
 .rf .meter{flex:1;height:6px;border-radius:999px;background:var(--soft);overflow:hidden}
@@ -180,3 +178,11 @@
 .rf .rf-install h2{margin-bottom:8px;font-weight:600;color:var(--ink)}
 .rf .rf-install img{max-width:100%;height:auto}
 .rf .fld input:focus{border-color:var(--ink)}
+.rf .cash{margin-top:12px;background:var(--gold-soft);border-radius:14px;padding:12px 14px}
+.rf .lead2{font-size:16px;line-height:1.5;font-weight:600;color:var(--ink)}
+.rf .lead2 em{font-style:normal;font-weight:700;font-size:20px;color:var(--gold-text)}
+.rf.rf-dialog .lead2 br{display:none}
+.rf.rf-phone .lead2{font-size:15px}
+.rf.rf-phone .h+.cash{margin-top:18px}
+.rf.rf-phone .cash+.deal{margin-top:10px}
+.rf.rf-phone .m-code+.cash,.rf.rf-phone .cash+.left{margin-top:16px}

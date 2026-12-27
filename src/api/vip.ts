@@ -4,6 +4,8 @@ export const tiers = ['starter', 'growth', 'senior'] as const
 export type Tier = (typeof tiers)[number]
 export const tierName = { starter: '入门版', growth: '成长版', senior: '资深版', custom: '定制档' }
 export const seats = { starter: 10, growth: 25, senior: 50 }
+/** List price of the largest tier, for copy shown before any quote. Checkout prices come from the server. */
+export const topTierListCents = 79900
 export type Channel = 'wechat' | 'alipay'
 export type Kind = 'open' | 'upgrade' | 'renew'
 export interface Entitlement {

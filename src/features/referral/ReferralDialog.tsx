@@ -2,7 +2,7 @@ import { lazy, Suspense, useRef, useState, useEffect } from 'react'
 import { type Referral, type Reward, payoutLabel } from '../../api/referral'
 import { money, dateLabel } from '../../api/vip'
 import { QrImage, InstallOptions } from '../onboarding/install'
-import { Deals, QuotaBar, Rules, useToast } from './Shared'
+import { Deals, Highlight, QuotaBar, Rules, useToast } from './Shared'
 
 const Payout = lazy(() => import('./Payout'))
 const Poster = lazy(() => import('./Poster'))
@@ -145,6 +145,7 @@ export default function ReferralDialog({ data, close, onChange, student = false 
               {qr}
               {actions}
             </div>
+            {data.enabled && !has && <Highlight />}
             {data.enabled && <QuotaBar mobile quota={quota} />}
             {has ? (
               <>
@@ -171,7 +172,7 @@ export default function ReferralDialog({ data, close, onChange, student = false 
                 {payment}
               </>
             ) : (
-              <div className="empty">{student ? '教练' : '好友'}付费后，返现记在这里</div>
+              <div className="empty">教练付费后，返现记在这里</div>
             )}
             <div className="bottom">
               <div className="payrow">
@@ -234,7 +235,12 @@ export default function ReferralDialog({ data, close, onChange, student = false 
             </div>
             {qr}
           </div>
-          {data.enabled && !has && <Deals />}
+          {data.enabled && !has && (
+            <>
+              <Highlight />
+              <Deals />
+            </>
+          )}
           {data.enabled && <QuotaBar quota={quota} />}
           {has ? (
             <>
@@ -258,7 +264,7 @@ export default function ReferralDialog({ data, close, onChange, student = false 
               <RewardTable rewards={rewards} />
             </>
           ) : (
-            <div className="empty">好友付费后，返现记在这里</div>
+            <div className="empty">教练付费后，返现记在这里</div>
           )}
           <div className="foot">
             <button onClick={() => go('rules')}>活动规则</button>

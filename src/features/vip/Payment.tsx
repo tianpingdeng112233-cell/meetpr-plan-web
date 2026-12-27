@@ -23,6 +23,7 @@ import { QrImage } from '../onboarding/install'
 
 export const upgradeSupport = '这次升档需要客服处理，请联系 support@meetpr.cn'
 const channelName = { wechat: '微信支付', alipay: '支付宝' }
+const actionName = { open: '开通', renew: '续费', upgrade: '升档' }
 function ChannelIcon({ channel }: { channel: Channel }) {
   return (
     <img
@@ -344,7 +345,7 @@ export function Payment({
             )}
             {validRenew && !applied && (
               <div className="pm-sl">
-                <span>当前有效期至</span>
+                <span>原到期日</span>
                 <b>{dateLabel(e.until)}</b>
               </div>
             )}
@@ -439,20 +440,14 @@ export function Payment({
               </b>
             </div>
             <div className="pm-until2">
-              <small>VIP 有效期至</small>
+              <small>{actionName[kind]}后，VIP 有效期至</small>
               <b>{dateLabel(quote.until, true)}</b>
               <span>
                 {deferred
-                  ? (e.status === 'legacy_free' ? '免费期到 ' : '试用到 ') +
-                    dateLabel(quote.periodStart!) +
-                    '，之后一个月'
+                  ? (e.status === 'legacy_free' ? '免费期 ' : '试用 ') + dateLabel(quote.periodStart!) + '结束'
                   : validRenew
-                    ? applied
-                      ? '当前有效期至 ' + dateLabel(e.until) + '，顺延一个月'
-                      : '在原有效期后顺延一个月'
-                    : kind === 'upgrade'
-                      ? '升档立即生效，从今天起一个月'
-                      : '从今天起一个月'}
+                    ? '原到期日 ' + dateLabel(e.until)
+                    : '今天起生效'}
               </span>
             </div>
           </>
