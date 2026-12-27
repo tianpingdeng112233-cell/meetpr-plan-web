@@ -74,6 +74,8 @@ interface Batch {
   batchDate: string
   dueCents: number
   payeeCount: number
+  laterCents?: number
+  laterGroups?: RewardGroup[]
   quota: { used: number; total: number }
   groups: RewardGroup[]
 }
