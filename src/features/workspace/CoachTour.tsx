@@ -5,7 +5,7 @@ import type { CoachView } from './CoachShell'
 import './coach-tour.css'
 
 const steps: { view: CoachView; title: string; body: string }[] = [
-  { view: 'board', title: '总览', body: '每位学员的完成率、提醒和 e1RM 都在这里，需要注意的排在最前。' },
+  { view: 'board', title: '总览', body: '一眼看清所有学员的进度。' },
   { view: 'editor', get title() { return S.workspace.nav.editor }, body: '按周给学员写计划，写完点「发布给学员」，学员在 App 里收到。' },
   { view: 'catalog', title: '动作库', body: '写计划用的动作都在这里，也可以新建自己的动作。' },
   { view: 'tracking', title: '追踪', body: '查看每位学员的 e1RM、容量和 RPE 趋势。' },
