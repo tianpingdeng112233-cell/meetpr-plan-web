@@ -281,3 +281,18 @@ it('保存期间防止并行改收款方式，切号终止后续写入', async (
   await act(async () => resolve(new Response(null, { headers: { ETag: 'tag' } })))
   expect(requests.some((r) => r.path === '/referral/payout')).toBe(false)
 })
+
+it('W4 复用不改变工作台弹层的标题、关闭按钮与各页宽度', async () => {
+  await open(empty)
+  const dialog = host.querySelector('dialog')!
+  expect(dialog.style.width).toBe('640px')
+  expect(dialog.querySelector('header')?.textContent).toBe('推荐返现×')
+  expect(dialog.querySelector('.wcard')).toBeNull()
+  await click('活动规则')
+  expect(dialog.style.width).toBe('520px')
+  await click('‹')
+  await click('二维码海报')
+  expect(dialog.style.width).toBe('460px')
+  await click('×')
+  expect(host.querySelector('dialog')).toBeNull()
+})
