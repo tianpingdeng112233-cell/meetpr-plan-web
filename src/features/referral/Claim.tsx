@@ -7,7 +7,7 @@ import { CoachAccessPage } from '../auth/CoachAccessPage'
 import { CoachLoginPage } from '../auth/CoachLoginPage'
 import { confirmLoginTerms, consentSession } from '../auth/consent'
 import type { AuthUser } from '../../api/types'
-import { Phone, Timeline, useAccount } from './Phone'
+import { AccessCard, ReferralPage, Timeline, useAccount } from './Phone'
 import { QuotaBar, useToast } from './Shared'
 
 const rejection: Record<string, string> = {
@@ -133,7 +133,7 @@ export default function Claim({ code }: { code: string }) {
   if (page === 'login' || page === 'register') {
     const registering = page === 'register'
     return (
-      <Phone>
+      <AccessCard>
         <div className="claim-title">
           <button className="x" disabled={busy} onClick={() => go('claim')} aria-label="返回">
             ‹
@@ -160,7 +160,7 @@ export default function Claim({ code }: { code: string }) {
             {registering ? '登录' : '注册'}
           </button>
         )}
-      </Phone>
+      </AccessCard>
     )
   }
   const startLabel = offered ? '接受推荐，开始试用' : '开始试用'
@@ -175,68 +175,100 @@ export default function Claim({ code }: { code: string }) {
     if (result.outcome === 'accepted') steps.push(...deal)
     else if (result.outcome === 'ordinary') steps.push(...regular)
     return (
-      <Phone>
-        <div className="done">{result.outcome !== 'rejected' && '✓'}</div>
-        <h1 className="h" style={{ marginTop: 22 }}>
-          {result.title}
-        </h1>
-        {!!steps.length && <Timeline steps={steps} margin={22} />}
-        <div className="url">
-          <small className="l">用电脑打开，开始排计划</small>
-          <b>app.meetpr.cn</b>
-        </div>
-        <div className="bottom">
-          <button className="btn block ghost" onClick={() => copy('https://app.meetpr.cn', '网址已复制')}>
-            复制网址
-          </button>
-        </div>
-        {toast}
-      </Phone>
+      <ReferralPage>
+        {(desktop) => (
+          <>
+            <div className="w2 claim result">
+              <div className="wl">
+                <div className="done">{result.outcome !== 'rejected' && '✓'}</div>
+                <h1 className="h">{result.title}</h1>
+              </div>
+              {!!steps.length && (
+                <div className="wr">
+                  <Timeline steps={steps} />
+                </div>
+              )}
+              <div className="wa">
+                {desktop ? (
+                  <a className="btn big" href="/coach">
+                    进入工作台
+                  </a>
+                ) : (
+                  <>
+                    <div className="url">
+                      <small className="l">用电脑打开，开始排计划</small>
+                      <b>app.meetpr.cn</b>
+                    </div>
+                    <div className="bottom">
+                      <button
+                        className="btn block big ghost"
+                        onClick={() => copy('https://app.meetpr.cn', '网址已复制')}
+                      >
+                        复制网址
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+            {toast}
+          </>
+        )}
+      </ReferralPage>
     )
   }
   return (
-    <Phone>
-      {invite.valid && (
-        <div className="who">
-          <b>{name}</b> 推荐你用 MeetPR
+    <ReferralPage
+      login={
+        page === 'retry'
+          ? undefined
+          : {
+              label: offered ? '已有账号，登录后接受' : '已有账号，登录',
+              disabled: page === 'busy',
+              onClick: () => start('login'),
+            }
+      }
+    >
+      <div className="w2 claim">
+        <div className="wl">
+          {invite.valid && (
+            <div className="who">
+              <b>{name}</b> 推荐你用 MeetPR
+            </div>
+          )}
+          <h1 className={invite.valid ? 'h' : 'h ordinary'}>
+            带学员练力量举，
+            <br />
+            首月免费
+          </h1>
         </div>
-      )}
-      <h1 className="h" style={invite.valid ? undefined : { marginTop: 70 }}>
-        带学员练力量举，
-        <br />
-        首月免费
-      </h1>
-      <Timeline steps={[['首月', '免费'], ...(offered ? deal : regular)]} />
-      {invite.valid &&
-        (offered ? (
-          <QuotaBar mobile quota={invite.quota} />
-        ) : (
-          <div className="left">
-            <span className="tag">推荐折扣的 {invite.quota.total} 个名额已满</span>
-          </div>
-        ))}
-      <div className="bottom">
-        {page === 'retry' ? (
-          <p role="alert">
-            请求失败，<button onClick={() => void accept(pending.current?.session ?? null)}>重试</button>
-          </p>
-        ) : (
-          <>
-            {signup === false && user?.role !== 'coach' ? (
-              <a className="btn block" href="/coach/register">
-                {startLabel}
-              </a>
+        <div className="wr">
+          <Timeline steps={[['首月', '免费'], ...(offered ? deal : regular)]} />
+          {invite.valid &&
+            (offered ? (
+              <QuotaBar mobile quota={invite.quota} />
             ) : (
-              <button className="btn block" disabled={page === 'busy'} onClick={() => start('register')}>
-                {startLabel}
-              </button>
-            )}
-            <button className="alt" disabled={page === 'busy'} onClick={() => start('login')}>
-              已有账号，{offered ? '登录后接受' : '登录'}
+              <div className="left">
+                <span className="tag">推荐折扣的 {invite.quota.total} 个名额已满</span>
+              </div>
+            ))}
+        </div>
+        <div className="wa bottom">
+          {page === 'retry' ? (
+            <p role="alert">
+              请求失败，<button onClick={() => void accept(pending.current?.session ?? null)}>重试</button>
+            </p>
+          ) : signup === false && user?.role !== 'coach' ? (
+            <a className="btn block big" href="/coach/register">
+              {startLabel}
+            </a>
+          ) : (
+            <button className="btn block big" disabled={page === 'busy'} onClick={() => start('register')}>
+              {startLabel}
             </button>
-          </>
-        )}
+          )}
+        </div>
       </div>
-    </Phone>
+    </ReferralPage>
   )
 }

@@ -6,7 +6,7 @@ import { CoachAccessPage } from '../auth/CoachAccessPage'
 import StudentRegistration from './StudentRegistration'
 import { CoachLoginPage } from '../auth/CoachLoginPage'
 import { confirmLoginTerms } from '../auth/consent'
-import { LoadFailure, Phone, useAccount } from './Phone'
+import { LoadFailure, AccessCard, ReferralPage, useAccount } from './Phone'
 import ReferralDialog from './ReferralDialog'
 
 function Access({ onLogin }: { onLogin: React.ComponentProps<typeof CoachLoginPage>['onLogin'] }) {
@@ -32,10 +32,8 @@ function Access({ onLogin }: { onLogin: React.ComponentProps<typeof CoachLoginPa
     }
   }, [])
   return (
-    <Phone>
-      <h1 className="h" style={{ marginTop: 30, fontSize: 26 }}>
-        登录后获取你的推荐码
-      </h1>
+    <AccessCard>
+      <h1 className="h">登录后获取你的推荐码</h1>
       {enabled && (
         <div className="seg">
           {[false, true].map((signup) => (
@@ -87,12 +85,13 @@ function Access({ onLogin }: { onLogin: React.ComponentProps<typeof CoachLoginPa
       ) : (
         <CoachLoginPage onBusy={setBusy} embedded="any" smsEnabled={false} onLogin={onLogin} />
       )}
-    </Phone>
+    </AccessCard>
   )
 }
 
 function AccountPage({ student, logout }: { student: boolean; logout: () => void }) {
   const [data, setData] = useState<Referral>()
+  const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)
   const [attempt, retry] = useState(0)
   useEffect(() => {
@@ -116,14 +115,23 @@ function AccountPage({ student, logout }: { student: boolean; logout: () => void
   if (!data) return null
   if (!data.visible)
     return (
-      <Phone>
+      <ReferralPage logout={logout} closed>
         <p className="rf-notice">活动暂未开放</p>
-      </Phone>
+      </ReferralPage>
     )
   return (
-    <Phone logout={logout}>
-      <ReferralDialog student={student} data={data} onChange={setData} />
-    </Phone>
+    <ReferralPage logout={logout} saving={saving}>
+      {(desktop) => (
+        <ReferralDialog
+          desktop={desktop}
+          student={student}
+          data={data}
+          onChange={setData}
+          saving={saving}
+          onSaving={setSaving}
+        />
+      )}
+    </ReferralPage>
   )
 }
 export default function MyReferral() {
