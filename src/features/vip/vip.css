@@ -148,3 +148,25 @@
 
 .pm-method a.pm-btn { display:inline-flex; align-items:center; text-decoration:none }
 .communication-video-list em.vip-video-label { display:inline-flex; align-items:center; gap:3px; color:#795821; background:#fdf4e3; border-radius:999px; padding:1px 6px }
+
+/* 065 applies only to referral quotes. */
+.pm.pm-referral{zoom:1;max-height:calc(100vh - 12px);max-width:calc(100vw - 12px);font-family:var(--sans);line-height:normal;--mono:"Archivo","SF Pro Display",-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+.pm-referral header{margin-bottom:18px}
+.pm-referral h3{font-size:20px}
+.pm-referral .pm-paygrid{grid-template-columns:300px 1fr;gap:22px}
+.pm-referral .pm-sum{min-height:372px}
+.pm-referral .pm-sl b{white-space:nowrap}
+.pm-referral .pm-calc+.pm-cpl,.pm-referral .pm-calc+.pm-cp{margin-top:-8px}
+.pm-referral .pm-btn.sm{height:34px;padding:0 16px;font-size:13px}
+.pm-referral .pm-cperr{margin-top:-10px}
+.pm-referral .pm-code{margin:0 2px}
+.pm-referral .pm-amt b{font-size:30px}
+.pm-referral .pm-amt em{font-size:16px;vertical-align:5px}
+.pm-referral .pm-tabs button{font-size:14px;padding:8px 0}
+.pm-referral .pm-qr img{width:208px;height:208px}
+.pm-referral .pm-qrt{font-size:15px}
+.pm-referral .pi{display:none}
+.pm-referral::backdrop{background:rgba(17,24,39,.42)}
+.pm-referral .pm-back{font-size:18px;padding:0}
+.pm-referral .pm-sl .pm-tag{white-space:nowrap}
+.pm-referral em.pm-cpx{color:var(--body);font-size:13px;margin-left:2px}

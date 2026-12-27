@@ -41,10 +41,11 @@ export async function login(
   phone: string,
   password: string,
   expectedRole?: AuthUser['role'],
+  role: 'coach' | 'student' = 'coach',
 ): Promise<AuthUser> {
   const res = await request<LoginResponse>('/auth/login', {
     method: 'POST',
-    body: { phone, password, role: 'coach' },
+    body: { phone, password, role },
     auth: false,
   })
   return persistLogin(res, expectedRole)
@@ -111,8 +112,9 @@ export function clearSession(): void {
   try { localStorage.removeItem(USER_KEY) } catch { /* ditto */ }
 }
 
-export function logout(): void {
+export function logout(options?: { preserveDrafts?: boolean }): void {
   clearSession()
+  if (options?.preserveDrafts) return
   try { clearAllDraftMirrors() } catch { /* ditto */ }
 }
 
@@ -121,4 +123,12 @@ export function currentUser(): AuthUser | null {
   const raw = localStorage.getItem(USER_KEY)
   if (!raw) return null
   try { return JSON.parse(raw) as AuthUser } catch { return null }
+}
+
+export async function registerStudent(body: { email: string; password: string; displayName: string; code: string }) {
+  const result = await request<LoginResponse>('/auth/email/register', {
+    method: 'POST', auth: false, retryRateLimit: false,
+    body: { ...body, role: 'coached_student', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai' },
+  })
+  return persistLogin(result, 'coached_student')
 }

@@ -11,12 +11,15 @@ import { CoachAccessPage } from './CoachAccessPage'
 import { isValidLoginEmail } from './validation'
 
 interface Props {
+  onBusy?: (busy: boolean) => void
+  switchMode?: (mode: 'login'|'register') => void
+  embedded?: 'any' | 'coach'
   initiallySuspended?: boolean
   smsEnabled: boolean
   onLogin: (user: AuthUser) => void
 }
 
-export function CoachLoginPage({ smsEnabled, onLogin, initiallySuspended = false }: Props) {
+export function CoachLoginPage({ smsEnabled, embedded, onBusy, switchMode, onLogin, initiallySuspended = false }: Props) {
   const [recovering, setRecovering] = useState(false)
   const [sms, setSms] = useState(false)
   const [account, setAccount] = useState('')
@@ -28,7 +31,7 @@ export function CoachLoginPage({ smsEnabled, onLogin, initiallySuspended = false
   const pending = useRef(false)
   useEffect(() => { clearLoginNotice() }, [])
   const header = (locked: boolean) => <>
-    <h1>登录</h1>
+    {!embedded && <h1>登录</h1>}
     {notice && <p role="status" className="au-note">{notice}</p>}
     {smsEnabled && <div className="au-tabs">
       {[false, true].map(mode => <button key={String(mode)} className={sms === mode ? 'on' : ''} type="button"
@@ -50,7 +53,7 @@ export function CoachLoginPage({ smsEnabled, onLogin, initiallySuspended = false
     }}
   />
 
-  if (smsEnabled && sms) return <CoachAccessPage purpose="login" header={header} onLogin={onLogin} />
+  if (smsEnabled && sms) return <CoachAccessPage embedded={switchMode} onBusy={onBusy} purpose="login" header={header} onLogin={onLogin} />
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -61,30 +64,41 @@ export function CoachLoginPage({ smsEnabled, onLogin, initiallySuspended = false
     }
     pending.current = true
     setBusy(true)
+    onBusy?.(true)
     setError('')
     try {
-      onLogin(email ? await emailLogin(account, password, 'coach', smsEnabled) : await login('+86' + account, password, 'coach'))
+      const expected = embedded === 'any' ? undefined : 'coach'
+      if (email) onLogin(await emailLogin(account, password, expected, !embedded && smsEnabled))
+      else {
+        const phone = '+86' + account
+        const user = await login(phone, password, expected).catch(failure => {
+          if (embedded && failure instanceof ApiException && failure.status === 401 && !isAccountSuspended(failure))
+            return login(phone, password, expected, 'student')
+          throw failure
+        })
+        onLogin(user)
+      }
     } catch (failure) {
       if (isAccountSuspended(failure)) setError(S.auth.suspended + ' ' + S.auth.suspendedContact)
       else if (failure instanceof AuthRoleError) setError('请使用教练账号登录')
       else if (failure instanceof ApiException && failure.status === 401) setError('账号或密码不正确')
       else setError('登录失败，请重试')
-    } finally { pending.current = false; setBusy(false) }
+    } finally { pending.current = false; setBusy(false); onBusy?.(false) }
   }
 
-  return <CoachAccessFrame action="signup">
-    <form className="au-card" onSubmit={submit}>
+  const accountLabel = embedded === 'any' ? '邮箱或手机号' : '手机号或邮箱'
+  const form = <form className={embedded ? 'rf-auth' : 'au-card'} onSubmit={submit}>
       {header(busy)}
-      <Field name="account" label="手机号或邮箱" placeholder="手机号或邮箱" autoComplete="username" autoCapitalize="none"
+      <Field name="account" label={embedded === 'any' ? '账号' : accountLabel} placeholder={accountLabel} autoComplete="username" autoCapitalize="none"
         spellCheck={false} disabled={busy} value={account} onChange={e => { setAccount(e.target.value.replace(/\s/g, '')); setError('') }} />
       <Field name="password" label="密码" placeholder="密码" autoComplete="current-password" type="password"
         disabled={busy} value={password} onChange={e => { setPassword(e.target.value); setError('') }} />
-      <Agreement checked={agreed} disabled={busy} onChange={setAgreed} />
+      <Agreement compact={!!embedded} checked={agreed} disabled={busy} onChange={setAgreed} />
       {error && <p className="au-err" role="alert">{error}</p>}
       <button className="au-btn" disabled={!agreed || !account || !password || busy}>登录</button>
-      {smsEnabled
+      {embedded ? <a className="au-link" href="/coach/reset" target="_blank" rel="noreferrer">忘记密码？</a> : smsEnabled
         ? <a className="au-link" href="/coach/reset">忘记密码？</a>
         : <button className="au-link" type="button" disabled={busy} onClick={() => setRecovering(true)}>忘记密码？</button>}
     </form>
-  </CoachAccessFrame>
+  return embedded ? form : <CoachAccessFrame action="signup">{form}</CoachAccessFrame>
 }

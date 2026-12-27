@@ -8,10 +8,9 @@ import { CoachLoginPage } from './features/auth/CoachLoginPage'
 import { CoachAccessPage } from './features/auth/CoachAccessPage'
 import { coachSelfSignupEnabled } from './api/coachSignupConfig'
 import { ACCOUNT_SUSPENDED_EVENT, listenForSuspensionInOtherTabs, ApiException, PHONE_STATUS_EVENT, request } from './api/client'
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { LoginScreen } from './features/auth/LoginScreen'
 import { PlanWorkspace } from './features/workspace/PlanWorkspace'
-import { AdminWorkspace } from './features/admin/AdminWorkspace'
 import { PlanEditor } from './features/plan-editor/PlanEditor'
 import { buildWeeks } from './features/plan-editor/sampleData'
 import { clearSession, currentUser, logout, setLoginNotice } from './api/auth'
@@ -25,6 +24,11 @@ type EntryProps = { path: string; navigate: Navigate; suspended: boolean }
 
 type View = 'login' | 'workspace' | 'sample'
 
+const AdminWorkspace = lazy(() => import('./features/admin/AdminWorkspace').then(({ AdminWorkspace }) => ({ default: AdminWorkspace })))
+const Claim = lazy(() => import('./features/referral/Claim'))
+const MyReferral = lazy(() => import('./features/referral/MyReferral'))
+const Campaign = lazy(() => import('./features/referral/Campaign'))
+
 export default function App() {
   const [navigation, setNavigation] = useState({ suspended: false })
   const navigate = useCallback((to: string, suspended = false) => {
@@ -35,6 +39,9 @@ export default function App() {
   if (path === '/') return <Redirect to={'/coach' + window.location.search + window.location.hash} navigate={navigate} />
   if (path === '/coach/welcome') return <Redirect to="/coach" navigate={navigate} />
   if (path === '/coach/set-password') return <WorkspaceApp path={path} navigate={navigate} suspended={false} enabled={false} />
+  if (/^\/r\/[^/]+$/.test(path)) return <Suspense fallback={null}><Claim key={path} code={path.slice(3).toUpperCase()} /></Suspense>
+  if (path === '/referral/me') return <Suspense fallback={null}><MyReferral /></Suspense>
+  if (path === '/referral') return <Suspense fallback={null}><Campaign /></Suspense>
   if (path.startsWith('/i/')) return <InviteLandingPage code={path.slice(3).toUpperCase()} />
   return <CoachEntry path={path} navigate={navigate} suspended={navigation.suspended} />
 }
@@ -85,16 +92,15 @@ function WorkspaceApp({ enabled, path, navigate, suspended }: EntryProps & { ena
     const cached = currentUser()
     if (!cached) return null
     if (cached.role === 'coach' || cached.role === 'admin') return consentSession() ? cached : null
-    // Clear a stale student session written by an older client version rather
-    // than entering the coach workspace with an unusable token.
-    logout()
+    // A referral login can belong to a student. Preserve the coach's unsynced drafts.
+    logout({ preserveDrafts: true })
     return null
   })
   const [view, setView] = useState<View>(() => (user?.role === 'coach' || user?.role === 'admin' ? 'workspace' : 'login'))
 
   useEffect(() => {
     if (!user || user.role === 'coach' || user.role === 'admin') return
-    logout()
+    logout({ preserveDrafts: true })
     setUser(null)
     setView('login')
   }, [user])
@@ -162,7 +168,7 @@ function WorkspaceApp({ enabled, path, navigate, suspended }: EntryProps & { ena
       setView('login')
       navigate('/coach')
     }
-    if (user.role === 'admin') content = <AdminWorkspace onLogout={onLogout} />
+    if (user.role === 'admin') content = <Suspense fallback={null}><AdminWorkspace onLogout={onLogout} /></Suspense>
     else if (user.role === 'coach') content = <CoachSession key={user.id} enabled={enabled} me={user} onLogout={onLogout} />
     else content = null
   } else if (path === '/coach' || requireCoachLogin) {

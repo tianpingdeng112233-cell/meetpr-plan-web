@@ -34,6 +34,8 @@ export function setLocale(locale: Locale | undefined): void {
   cachedLocale = locale
   if (locale && typeof document !== 'undefined') {
     document.documentElement.lang = locale === 'zh' ? 'zh-Hans' : locale
+    // The server titles the referral pages for their share card; WeChat reads the live title.
+    if (/^\/(?:referral|r)(?:\/|$)/.test(window.location.pathname)) return
     // Keep the existing HTML title for Simplified Chinese and English.
     document.title = locale === 'zh-Hant' ? 'MeetPR 課表編輯器' : 'MeetPR 计划编辑器'
   }
