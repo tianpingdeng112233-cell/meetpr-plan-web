@@ -161,8 +161,10 @@
 .rf .scan img{width:150px;height:150px;object-fit:contain}
 .vip-admin .referral-batch{width:900px;max-width:100%;grid-template-columns:minmax(0,1fr);background:#fff;border:1px solid #d6d3cd;border-radius:14px;padding:22px 24px 24px}
 .rf.rf-admin .grp td{overflow-wrap:anywhere}
-.rf.rf-admin .kpis{min-width:650px}
-.rf.rf-admin table{min-width:760px}
+.rf.rf-admin .kpis,.rf.rf-admin table{min-width:760px}
+.rf.rf-admin .empty{padding:18px 0 22px}
+.rf.rf-admin h2{font-size:14px;font-weight:600;margin:6px 0 4px}
+.rf.rf-admin :is(table,.scan)+h2{margin-top:26px}
 .rf .rf-auth .au-check:checked{border-color:var(--gold)}
 .rf .rf-auth .au-err button{color:var(--ink);text-decoration:underline}
 .rf.rf-phone .au-tabs{margin-bottom:18px}

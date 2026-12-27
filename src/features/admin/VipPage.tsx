@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { api } from '../../api/client'
 import { getAdminUsers, type AdminUser } from '../../api/admin'
 import { money, tierName, type Entitlement, type PaymentRow } from '../../api/vip'
@@ -67,7 +67,7 @@ function useWrite() {
       setBusy(false)
     }
   }
-  return { busy, run, message }
+  return { busy, run, message, clearMessage: () => setMessage(''), isPending: () => lock.current }
 }
 function Retry({ retry }: { retry: () => void }) {
   return (
@@ -358,12 +358,104 @@ function Coupons() {
     </>
   )
 }
+function orderAmount(order: AdminOrder) {
+  return '¥' + money(order.payable_cents) + ' · ' + (order.channel === 'wechat' ? '微信支付' : '支付宝')
+}
+function RefundDialog({
+  order,
+  trigger,
+  coach,
+  busy,
+  error,
+  onCancel,
+  onConfirm,
+}: {
+  order: AdminOrder
+  trigger: HTMLButtonElement
+  coach: string
+  busy: boolean
+  error: string
+  onCancel: () => void
+  onConfirm: (note: string) => void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const [note, setNote] = useState('')
+  function showDialog() {
+    const element = dialog.current
+    if (!element?.isConnected) return
+    if (!element.open) {
+      if (typeof element.showModal === 'function') element.showModal()
+      else element.open = true
+    }
+    input.current?.focus()
+  }
+  useEffect(() => {
+    showDialog()
+    return () => {
+      if (trigger.isConnected) trigger.focus()
+    }
+  }, [trigger])
+  return (
+    <dialog
+      ref={dialog}
+      className="admin-review-dialog refund-dialog"
+      aria-modal="true"
+      aria-labelledby="refund-title"
+      aria-describedby="refund-description"
+      closedby={busy ? 'none' : 'closerequest'}
+      onCancel={(ev) => {
+        ev.preventDefault()
+        onCancel()
+      }}
+      // 正常取消和成功会卸载弹窗。连续 Esc 强制关闭尚在提交的弹窗时恢复它。
+      onClose={showDialog}
+    >
+      <h2 id="refund-title">标记已退款</h2>
+      <dl>
+        <dt>教练</dt><dd>{coach}</dd>
+        <dt>金额</dt><dd>{orderAmount(order)}</dd>
+        <dt>订单号</dt><dd>{order.out_trade_no}</dd>
+      </dl>
+      <p id="refund-description">请先在商户后台原路退款。这里只改订单状态，权益需单独修改。</p>
+      <form
+        onSubmit={(ev) => {
+          ev.preventDefault()
+          if (note.trim()) onConfirm(note.trim())
+        }}
+      >
+        <label>
+          退款备注
+          <input
+            ref={input}
+            name="note"
+            aria-label="退款备注"
+            value={note}
+            onChange={(ev) => setNote(ev.target.value)}
+            required
+            maxLength={1000}
+            disabled={busy}
+          />
+        </label>
+        {error && <p role="alert">{error}</p>}
+        <footer>
+          <button className="admin-secondary" type="button" disabled={busy} onClick={onCancel}>
+            取消
+          </button>
+          <button className="admin-primary" disabled={busy || !note.trim()}>
+            确认标记
+          </button>
+        </footer>
+      </form>
+    </dialog>
+  )
+}
 function Orders({ coaches, edit }: { coaches: AdminUser[]; edit: (id: string) => void }) {
   const [coach, select] = useState(''),
     [status, setStatus] = useState(''),
     [offset, go] = useState(0)
-  const [target, setTarget] = useState<AdminOrder | null>(null),
-    [note, setNote] = useState('')
+  const [target, setTarget] = useState<{ order: AdminOrder; trigger: HTMLButtonElement } | null>(null)
+  const coachName = (id: string) => coaches.find((c) => c.id === id)?.displayName || id
   const query = new URLSearchParams({
     offset: String(offset),
     ...(coach && { coach_user_id: coach }),
@@ -422,12 +514,10 @@ function Orders({ coaches, edit }: { coaches: AdminUser[]; edit: (id: string) =>
                 <td>
                   {o.out_trade_no}
                   <br />
-                  {coaches.find((c) => c.id === o.coach_user_id)?.displayName || o.coach_user_id}
+                  {coachName(o.coach_user_id)}
                 </td>
                 <td>{tierName[o.tier]}</td>
-                <td>
-                  ¥{money(o.payable_cents)} · {o.channel === 'wechat' ? '微信支付' : '支付宝'}
-                </td>
+                <td>{orderAmount(o)}</td>
                 <td>
                   {orderStatus[o.status]}
                   {o.needs_refund && ' · 待退款'}
@@ -438,9 +528,9 @@ function Orders({ coaches, edit }: { coaches: AdminUser[]; edit: (id: string) =>
                     <button
                       disabled={write.busy}
                       className="admin-secondary"
-                      onClick={() => {
-                        setTarget(o)
-                        setNote('')
+                      onClick={(ev) => {
+                        write.clearMessage()
+                        setTarget({ order: o, trigger: ev.currentTarget })
                       }}
                     >
                       标记已退款
@@ -456,39 +546,27 @@ function Orders({ coaches, edit }: { coaches: AdminUser[]; edit: (id: string) =>
         </table>
       )}
       {target && (
-        <form
-          onSubmit={(ev) => {
-            ev.preventDefault()
-            if (!note.trim()) return
+        <RefundDialog
+          order={target.order}
+          trigger={target.trigger}
+          coach={coachName(target.order.coach_user_id)}
+          busy={write.busy}
+          error={write.message}
+          onCancel={() => {
+            if (write.isPending()) return
+            write.clearMessage()
+            setTarget(null)
+          }}
+          onConfirm={(note) => {
             void write.run(async () => {
-              await api.post('/admin/vip/orders/' + target.id + '/refund', { note: note.trim() })
+              await api.post('/admin/vip/orders/' + target.order.id + '/refund', { note })
               setTarget(null)
               list.retry()
             })
           }}
-        >
-          <p>请确认已在商户后台原路退款。此操作仅标记订单 {target.out_trade_no}，权益需单独修改。</p>
-          <fieldset disabled={write.busy}>
-            <label>
-              退款备注
-              <input
-                aria-label="退款备注"
-                value={note}
-                onChange={(ev) => setNote(ev.target.value)}
-                required
-                maxLength={1000}
-              />
-            </label>
-            <button className="admin-primary" disabled={!note.trim()}>
-              确认标记
-            </button>
-            <button className="admin-secondary" type="button" onClick={() => setTarget(null)}>
-              取消
-            </button>
-          </fieldset>
-        </form>
+        />
       )}
-      <p role="status">{write.message}</p>
+      {!target && <p role="status">{write.message}</p>}
       <Pager
         offset={offset}
         length={list.data?.orders.length ?? 0}

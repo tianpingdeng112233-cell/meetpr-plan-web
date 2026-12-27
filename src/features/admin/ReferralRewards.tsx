@@ -47,7 +47,7 @@ function Scan({ group, close }: { group: RewardGroup; close: () => void }) {
 export default function ReferralRewards() {
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
-  const [selectedId, select] = useState<string>()
+  const [selection, select] = useState<{ section: 'current' | 'later'; id: string }>()
   const { toast, show } = useToast()
   const exportSession = useRef<string>()
   const { data, error, loading, retry } = useResource('referral', async () => {
@@ -73,8 +73,12 @@ export default function ReferralRewards() {
     exportSession.current = session
     retry()
   }
-  const selected = data?.groups.find(
-    (group) => group.referrer.id === selectedId && group.payout && payable(group, data.batchDate).length > 0,
+  const scanningLater = selection?.section === 'later'
+  const selected = data && selection && (scanningLater ? data.laterGroups : data.groups)?.find(
+    (group) =>
+      group.referrer.id === selection.id &&
+      group.payout &&
+      (scanningLater || payable(group, data.batchDate).length > 0),
   )
   useEffect(() => {
     if (!loading && !selected) select(undefined)
@@ -97,6 +101,9 @@ export default function ReferralRewards() {
     }
   }
   const groups = data?.groups.slice().sort((a, b) => Number(b.hasAttention) - Number(a.hasAttention))
+  const scan = selected && !loading && !error && (
+    <Scan key={selected.referrer.id} group={selected} close={() => select(undefined)} />
+  )
   return (
     <div className="rf rf-admin">
       {message && <p role="alert">{message}</p>}
@@ -117,6 +124,10 @@ export default function ReferralRewards() {
               <b>{data.payeeCount}</b>
             </div>
             <div>
+              <small>之后待发</small>
+              <b>¥{money(data.laterCents ?? 0)}</b>
+            </div>
+            <div>
               <small>名额</small>
               <b>
                 {data.quota.used} / {data.quota.total}
@@ -128,93 +139,130 @@ export default function ReferralRewards() {
               </button>
             </div>
           </div>
-          <table>
-            <thead>
-              <tr>
-                <th>好友</th>
-                <th>付费</th>
-                <th>付款日</th>
-                <th className="n">实付</th>
-                <th className="n">返现</th>
-                <th>可发日</th>
-                <th />
-              </tr>
-            </thead>
-            {groups?.map((group) => {
-              const { referrer, payout, rewards } = group
-              const pending = payable(group, data.batchDate)
-              const paid = rewards.find((r) => r.status === 'paid')
-              return (
-                <tbody key={referrer.id}>
-                  <tr className="grp">
-                    <td colSpan={4}>
-                      {nameOf(group)}
-                      <span>
-                        {payout && referrer.id ? (
-                          <button
-                            className="link"
-                            disabled={disabled || !pending.length}
-                            onClick={() => select(referrer.id!)}
-                          >
-                            {method(payout)}
-                            {pending.length > 0 && ' · 点开扫码'}
-                          </button>
-                        ) : (
-                          '还没传收款码，留到下一批'
-                        )}
-                      </span>
-                    </td>
-                    <td className="n">¥{money(group.totalCents)}</td>
-                    <td />
-                    <td className="n">
-                      {payout &&
-                        referrer.id &&
-                        (pending.length ? (
-                          <button
-                            className="btn sm"
-                            disabled={disabled}
-                            onClick={() => void mark(referrer.id!, pending)}
-                          >
-                            标记已打款
-                          </button>
-                        ) : (
-                          paid && <span className="paid">已打款 · {day(paid.rewardPaidAt)}</span>
-                        ))}
-                    </td>
-                  </tr>
-                  {rewards.map((r) => (
-                    <tr key={r.id}>
-                      <td>{mask(r.coachDisplayName)}</td>
-                      <td>
-                        第 {r.nth} 次 · {kinds[r.kind]}
-                        {tierName[r.tier]}
-                      </td>
-                      <td>{day(r.paidAt)}</td>
-                      <td className="n">¥{money(r.paidCents)}</td>
-                      <td className="n">
-                        <b>¥{money(r.rewardCents)}</b>
-                      </td>
-                      <td>{dateLabel(r.payableOn)}</td>
-                      <td className="n">
-                        {r.status === 'needs_attention' ? (
-                          <span className="tag gold">需人工处理</span>
-                        ) : (
-                          r.status === 'paid' &&
-                          !!pending.length && <span className="paid">已打款 · {day(r.rewardPaidAt)}</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              )
-            })}
-          </table>
-          {selected && !loading && !error && (
-            <Scan key={selected.referrer.id} group={selected} close={() => select(undefined)} />
+          {groups?.length ? (
+            <RewardTable
+              groups={groups}
+              disabled={disabled}
+              onScan={(id) => select({ section: 'current', id })}
+              batch={{ date: data.batchDate, mark }}
+            />
+          ) : (
+            <div className="empty">本周没有要发的返现</div>
+          )}
+          {!scanningLater && scan}
+          {!!data.laterGroups?.length && (
+            <>
+              <h2>之后待发</h2>
+              <RewardTable
+                groups={data.laterGroups}
+                disabled={disabled}
+                onScan={(id) => select({ section: 'later', id })}
+              />
+              {scanningLater && scan}
+            </>
           )}
         </>
       )}
       {toast}
     </div>
+  )
+}
+
+function RewardTable({
+  groups,
+  disabled,
+  onScan,
+  batch,
+}: {
+  groups: RewardGroup[]
+  disabled: boolean
+  onScan: (id: string) => void
+  batch?: { date: string; mark: (id: string, pending: string[]) => void }
+}) {
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th>好友</th>
+          <th>付费</th>
+          <th>付款日</th>
+          <th className="n">实付</th>
+          <th className="n">返现</th>
+          <th>可发日</th>
+          {batch && <th />}
+        </tr>
+      </thead>
+      {groups.map((group) => {
+        const { referrer: { id }, payout, rewards } = group
+        const pending = batch ? payable(group, batch.date) : []
+        const canScan = !batch || pending.length > 0
+        const paid = rewards.find((r) => r.status === 'paid')
+        return (
+          <tbody key={id}>
+            <tr className="grp">
+              <td colSpan={4}>
+                {nameOf(group)}
+                <span>
+                  {payout && id ? (
+                    <button className="link" disabled={disabled || !canScan} onClick={() => onScan(id)}>
+                      {method(payout)}
+                      {canScan && ' · 点开扫码'}
+                    </button>
+                  ) : batch ? (
+                    '还没传收款码，留到下一批'
+                  ) : (
+                    '还没传收款码'
+                  )}
+                </span>
+              </td>
+              <td className="n">¥{money(group.totalCents)}</td>
+              <td />
+              {batch && (
+                <td className="n">
+                  {payout &&
+                    id &&
+                    (pending.length ? (
+                      <button
+                        className="btn sm"
+                        disabled={disabled}
+                        onClick={() => void batch.mark(id, pending)}
+                      >
+                        标记已打款
+                      </button>
+                    ) : (
+                      paid && <span className="paid">已打款 · {day(paid.rewardPaidAt)}</span>
+                    ))}
+                </td>
+              )}
+            </tr>
+            {rewards.map((r) => (
+              <tr key={r.id}>
+                <td>{mask(r.coachDisplayName)}</td>
+                <td>
+                  第 {r.nth} 次 · {kinds[r.kind]}
+                  {tierName[r.tier]}
+                </td>
+                <td>{day(r.paidAt)}</td>
+                <td className="n">¥{money(r.paidCents)}</td>
+                <td className="n">
+                  <b>¥{money(r.rewardCents)}</b>
+                </td>
+                <td>{dateLabel(r.payableOn)}</td>
+                {batch && (
+                  <td className="n">
+                    {r.status === 'needs_attention' ? (
+                      <span className="tag gold">需人工处理</span>
+                    ) : (
+                      r.status === 'paid' &&
+                      !!pending.length && <span className="paid">已打款 · {day(r.rewardPaidAt)}</span>
+                    )}
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        )
+      })}
+    </table>
   )
 }
