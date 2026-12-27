@@ -599,7 +599,7 @@ it.each([1000, 1280, 1440])('W1 桌面 %i 顶栏登录、双栏活动和双列�
   const resize = viewport(width)
   mock()
   await visit('/referral', '获取我的推荐码')
-  expect(host.querySelector('header a')?.getAttribute('href')).toBe(me)
+  expect(host.querySelector('header a:not(.home)')?.getAttribute('href')).toBe(me)
   expect(styleOf('header').height).toBe('64px')
   expect(styleOf('.w2').display).toBe('grid')
   expect(styleOf('.w2').gridTemplateColumns).toMatch(/440px$/)
@@ -615,10 +615,10 @@ it.each([1000, 1280, 1440])('W1 桌面 %i 顶栏登录、双栏活动和双列�
   expect(host.querySelectorAll('ol li')).toHaveLength(6)
   resize(900)
   expect(styleOf('.in').maxWidth).toBe('375px')
-  expect(host.querySelector('header a')).toBeNull()
+  expect(host.querySelector('header a:not(.home)')).toBeNull()
   resize(375)
   expect(styleOf('h1').fontSize).toBe('27px')
-  expect(host.querySelectorAll('a')).toHaveLength(1)
+  expect(host.querySelectorAll('a:not(.home)')).toHaveLength(1)
   expect(calls('/public/referral')).toHaveLength(1)
 })
 it('W1 登录后顶栏没有额外登录入口', async () => {
@@ -627,7 +627,7 @@ it('W1 登录后顶栏没有额外登录入口', async () => {
   mock()
   await visit('/referral', '看我的推荐码')
   expect(host.querySelector('header img')).toBeTruthy()
-  expect(host.querySelectorAll('a')).toHaveLength(1)
+  expect(host.querySelectorAll('a:not(.home)')).toHaveLength(1)
   expect(button('看我的推荐码').getAttribute('href')).toBe(me)
 })
 
@@ -719,7 +719,7 @@ it.each(['/referral', me])('电脑未开放和加载失败 %s 有顶栏、居中
   await visit(path, '加载失败')
   expect(host.querySelector('header img')).toBeTruthy()
   expect(styleOf('.rf-notice').textAlign).toBe('center')
-  const nav = path === me ? '活动详情退出登录' : '登录'
+  const nav = path === me ? '返回工作台活动详情退出登录' : '登录'
   expect(host.querySelector('header')?.textContent).toBe(nav)
   await click('重试')
   await wait('活动暂未开放')
@@ -728,8 +728,9 @@ it.each(['/referral', me])('电脑未开放和加载失败 %s 有顶栏、居中
   expect(styleOf('.rf-notice').textAlign).toBe('center')
   if (path === '/referral') {
     expect(button('登录').getAttribute('href')).toBe(me)
-    expect(host.querySelectorAll('a')).toHaveLength(1)
+    expect(host.querySelectorAll('a')).toHaveLength(2)
   }
+  expect(host.querySelector('header .logo')?.closest('a')?.getAttribute('href')).toBe('https://meetpr.cn/')
 })
 
 // Switching layouts moves the QR image and starts a fresh async SVG render.
@@ -746,7 +747,8 @@ it.each(['coach', 'coached_student'])('W4 %s 推荐卡内看规则和海报，�
   await visit(me, '我的推荐码')
   expect(host.querySelector('dialog')).toBeNull()
   expect(styleOf('.wcard').width).toBe('640px')
-  expect(host.querySelector('header a')?.getAttribute('href')).toBe('/referral')
+  expect(host.querySelector('header .logo')?.closest('a')?.getAttribute('href')).toBe('https://meetpr.cn/')
+  expect(button('活动详情').closest('header')).toBeTruthy()
   expect(button('退出登录').closest('header')).toBeTruthy()
   expect(host.querySelectorAll('a[href="/referral"]')).toHaveLength(1)
   expect(host.querySelector('.wcard .rf-code')?.textContent).toBe(mine.code)
@@ -755,8 +757,12 @@ it.each(['coach', 'coached_student'])('W4 %s 推荐卡内看规则和海报，�
   expect(host.querySelectorAll('.wcard .deal > div')).toHaveLength(3)
   expect(host.querySelector('.wcard .quota')?.textContent).toContain('还剩 12 个名额')
   expect(host.textContent).not.toMatch(/用电脑打开|复制网址|保存海报/)
-  if (role === 'coach') expect(button('进入工作台').getAttribute('href')).toBe('/coach')
-  else expect(host.textContent).not.toContain('进入工作台')
+  expect(host.textContent).not.toContain('进入工作台')
+  if (role === 'coach') {
+    expect(button('返回工作台').getAttribute('href')).toBe('/coach')
+    expect(button('返回工作台').closest('header')).toBeTruthy()
+    expect(host.querySelector('.wcard .bottom')).toBeNull()
+  } else expect(host.textContent).not.toContain('返回工作台')
   if (role === 'coached_student') {
     expect(host.textContent).toContain('用同一个账号登录 App')
     await click('下载 App')
@@ -774,7 +780,7 @@ it.each(['coach', 'coached_student'])('W4 %s 推荐卡内看规则和海报，�
   expect(host.textContent).toContain('保存海报')
   if (role === 'coach') expect(host.textContent).toContain('用电脑打开 app.meetpr.cn 开始排计划')
   expect(host.querySelectorAll('a[href="/referral"]')).toHaveLength(1)
-  expect(host.querySelector('header a')).toBeNull()
+  expect(host.querySelector('header a:not(.home)')).toBeNull()
   expect(calls(me)).toHaveLength(1)
 })
 const payoutAccount = {
@@ -857,6 +863,8 @@ it('W4 保存中两端禁用导航，失败和重试成功后恢复', async () =
     expect(details.hasAttribute('href')).toBe(false)
     details.focus()
     expect(document.activeElement).not.toBe(details)
+    expect(button('返回工作台').hasAttribute('href')).toBe(false)
+    expect(host.querySelector('header .logo')?.closest('a')?.hasAttribute('href')).toBe(false)
     await click('活动详情')
     resize(375)
     expect(button('退出登录').disabled).toBe(true)
@@ -878,7 +886,7 @@ it('W1 已登录但活动未开放时顶栏仍提供登录链接', async () => {
   session('coach')
   fetcher.mockResolvedValueOnce(reply({ enabled: false }))
   await visit('/referral', '活动暂未开放')
-  expect(host.querySelector('header a')?.textContent).toBe('登录')
+  expect(host.querySelector('header')?.textContent).toBe('返回工作台登录')
   expect(button('登录').getAttribute('href')).toBe(me)
   resize(375)
   expect(host.textContent).toBe('活动暂未开放登录')
@@ -918,4 +926,19 @@ it.each([
   expect(document.activeElement).toBe(button(mobile))
   await resizeWithQr(resize, 960)
   expect(document.activeElement).toBe(button(desktop))
+})
+
+it.each([
+  ['coach', 1440, true],
+  ['coach', 375, false],
+  ['coached_student', 1440, false],
+  [null, 1440, false],
+] as const)('活动详情 %s 在 %i 宽时能离开：字标回官网，教练可返回工作台', async (role, width, workspace) => {
+  viewport(width)
+  if (role) session(role)
+  mock()
+  await visit('/referral', '活动规则')
+  expect(host.querySelector('.logo')?.closest('a')?.getAttribute('href')).toBe('https://meetpr.cn/')
+  if (workspace) expect(button('返回工作台').getAttribute('href')).toBe('/coach')
+  else expect(host.textContent).not.toContain('返回工作台')
 })

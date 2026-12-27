@@ -34,6 +34,7 @@ export function ReferralPage({
   closed = false,
   tools,
   login,
+  workspace = false,
 }: {
   children: ReactNode | ((desktop: boolean) => ReactNode)
   logout?: () => void
@@ -41,6 +42,8 @@ export function ReferralPage({
   closed?: boolean
   tools?: ReactNode
   login?: { label: string; disabled: boolean; onClick: () => void }
+  /** Coaches plan on a computer, so the way back only shows on wide screens. */
+  workspace?: boolean
 }) {
   const [media] = useState(() => window.matchMedia?.('(min-width: 960px)'))
   const [desktop, setDesktop] = useState(() => !!media?.matches)
@@ -77,7 +80,18 @@ export function ReferralPage({
     <main className={desktop ? 'rf rf-web' : 'rf rf-phone'} lang="zh-CN">
       <div className="in">
         <header className="wtop">
-          <img className="logo" src="/meetpr-wordmark.svg" alt="MeetPR" />
+          <a className="home" href={saving ? undefined : 'https://meetpr.cn/'} aria-disabled={saving || undefined}>
+            <img className="logo" src="/meetpr-wordmark.svg" alt="MeetPR" />
+          </a>
+          {desktop && workspace && (
+            <a
+              className={logout ? 'btn sm' : 'btn sm ghost'}
+              href={saving ? undefined : '/coach'}
+              aria-disabled={saving || undefined}
+            >
+              返回工作台
+            </a>
+          )}
           {desktop && tools}
           {desktop && logout && (
             <a className="btn sm ghost" href={saving ? undefined : '/referral'} aria-disabled={saving || undefined}>
@@ -108,13 +122,15 @@ export function LoadFailure({
   retry,
   logout,
   tools,
+  workspace,
 }: {
   retry: () => void
   logout?: () => void
   tools?: ReactNode
+  workspace?: boolean
 }) {
   return (
-    <ReferralPage logout={logout} tools={tools}>
+    <ReferralPage logout={logout} tools={tools} workspace={workspace}>
       <p className="rf-notice" role="alert">
         加载失败{' '}
         <button className="link" onClick={retry}>

@@ -111,16 +111,16 @@ function AccountPage({ student, logout }: { student: boolean; logout: () => void
       active = false
     }
   }, [attempt])
-  if (failed) return <LoadFailure logout={logout} retry={() => retry((n) => n + 1)} />
+  if (failed) return <LoadFailure logout={logout} workspace={!student} retry={() => retry((n) => n + 1)} />
   if (!data) return null
   if (!data.visible)
     return (
-      <ReferralPage logout={logout} closed>
+      <ReferralPage logout={logout} workspace={!student} closed>
         <p className="rf-notice">活动暂未开放</p>
       </ReferralPage>
     )
   return (
-    <ReferralPage logout={logout} saving={saving}>
+    <ReferralPage logout={logout} workspace={!student} saving={saving}>
       {(desktop) => (
         <ReferralDialog
           desktop={desktop}

@@ -28,11 +28,12 @@ export default function Campaign() {
       登录
     </a>
   )
-  if (failed) return <LoadFailure tools={login} retry={() => retry((n) => n + 1)} />
+  const workspace = !!user && user.role !== 'coached_student' && user.role !== 'self_train_student'
+  if (failed) return <LoadFailure tools={login} workspace={workspace} retry={() => retry((n) => n + 1)} />
   if (!data) return null
   if (!data.enabled)
     return (
-      <ReferralPage tools={login}>
+      <ReferralPage tools={login} workspace={workspace}>
         {(desktop) => (
           <>
             <p className="rf-notice">活动暂未开放</p>
@@ -47,7 +48,7 @@ export default function Campaign() {
     )
   const { total } = data.quota
   return (
-    <ReferralPage tools={login}>
+    <ReferralPage tools={login} workspace={workspace}>
       <div className="w2 campaign">
         <div className="wl">
           <div className="k2">上线限时 · 前 {total} 位</div>
