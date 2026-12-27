@@ -4,6 +4,8 @@ export const tiers = ['starter', 'growth', 'senior'] as const
 export type Tier = (typeof tiers)[number]
 export const tierName = { starter: '入门版', growth: '成长版', senior: '资深版', custom: '定制档' }
 export const seats = { starter: 10, growth: 25, senior: 50 }
+/** List price of the largest tier, for copy shown before any quote. Checkout prices come from the server. */
+export const topTierListCents = 79900
 export type Channel = 'wechat' | 'alipay'
 export type Kind = 'open' | 'upgrade' | 'renew'
 export interface Entitlement {
@@ -25,6 +27,14 @@ export interface Selection {
   coupon?: string
 }
 export interface Quote {
+  nth?: number
+  referralState?: 'applied' | 'quota_full' | 'none'
+  referralPercentOff?: number
+  referralDiscountCents?: number
+  referralCodeAllowed?: boolean
+  quotaTotal?: number
+  quotaLeft?: number
+  periodStart?: string
   listCents: number
   creditCents: number
   creditDays: number
@@ -65,10 +75,16 @@ export interface TierCard {
   listCents: number
 }
 const root = '/coach/vip'
+type CodeResult =
+  | { type: 'referral'; referrerName: string | null }
+  | { type: 'coupon'; couponPercentOff: number }
+export const submitVipCode = (code: string, source?: 'link') =>
+  api.post<CodeResult>('/coach/vip/code', { code, source })
+
 export const getVipTiers = () => api.get<{ tiers: TierCard[] }>(root + '/tiers')
 export const quoteVip = (selection: Selection) => api.post<Quote>(root + '/quote', selection)
-export const checkoutVip = (selection: Selection, channel: Channel) =>
-  api.post<Checkout>(root + '/orders', { ...selection, channel })
+export const checkoutVip = (selection: Selection, channel: Channel, expectedPayableCents?: number) =>
+  api.post<Checkout>(root + '/orders', { ...selection, channel, expectedPayableCents })
 export const lookupOrder = (id: string, refresh: boolean) =>
   api.get<Receipt>(root + '/orders/' + encodeURIComponent(id) + (refresh ? '?refresh=true' : ''), {
     retryRateLimit: false,

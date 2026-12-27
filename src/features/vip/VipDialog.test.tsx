@@ -401,9 +401,9 @@ it('does not generate an order when upgrade credit needs support', async () => {
   expect(host.textContent).not.toContain('支付宝')
 })
 it.each([
-  ['trial', 'open', '2027-02-28', '从今天起一个月', 'VIP 已开通'],
-  ['vip', 'renew', '2027-03-28', '在原有效期后顺延一个月', '已续费'],
-  ['expired', 'renew', '2027-02-28', '从今天起一个月', '已续费'],
+  ['trial', 'open', '2027-02-28', '今天起生效', 'VIP 已开通'],
+  ['vip', 'renew', '2027-03-28', '原到期日', '已续费'],
+  ['expired', 'renew', '2027-02-28', '今天起生效', '已续费'],
 ] as const)(
   'uses the quoted period for %s and the settled period for success',
   async (state, kind, until, note, title) => {
