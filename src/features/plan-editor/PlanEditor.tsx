@@ -25,7 +25,7 @@ import { ReferenceGrid } from './components/ReferenceGrid'
 import { liftChoice, copyToWeeks, copyTargets, newRowKey, withRowKeys, locateRows, needsTarget, followSetEdits } from './references'
 import { prescriptionRows, missingTopSet, editSegment, COL_DEFAULTS, COL_MIN, isContentfulUnbound, isRestDay } from './types'
 import { isValidReps, isValidIntensityValue, getBoundRowInputIssue, type BoundRowInputIssue } from './inputGuard'
-import { groupActualsByExercise, groupStudentAddedByDay, type ActualSet, type StudentAddedExercise } from './actuals'
+import { groupActualsByExercise, groupStudentAddedByDay, planDisplayActuals, type ActualSet, type StudentAddedExercise } from './actuals'
 import { getStudentSetLogs } from '../../api/coach'
 import { getPlan, shiftPlan, undoPlanShift } from '../../api/plans'
 import {
@@ -869,13 +869,17 @@ export function PlanEditor(props: PlanEditorProps) {
   }
   useImperativeHandle(props.feedbackRef, () => ({ openFeedbackVideo }))
   const addedVideoMarker = (dayId: string | null | undefined, exerciseId: string) => <VideoMarker group={dayId ? videoFeedback.studentAdded.get(dayId)?.get(exerciseId) : undefined} onOpen={openFeedbackVideo} />
-  const actualsForRow = useCallback((row: ExerciseRow): ActualSet[] | null => (
-    row.serverRowId ? actualsByExercise.get(row.serverRowId) ?? null : null
-  ), [actualsByExercise])
+  // Shifts refresh completion independently of the saved prescription. Keep the lookup
+  // stable across keystrokes so unrelated days can skip rendering.
+  const completedDayKey = useMemo(() => weeks.flatMap(week => week.days.flatMap(day =>
+    day.serverDayId && day.completedAt ? [day.serverDayId] : [])).join(','), [weeks])
+  const { actualsForRow, visibleAddedByDay } = useMemo(
+    () => planDisplayActuals(prescribedWeeks, actualsByExercise, studentAddedByDay, new Set(completedDayKey.split(','))),
+    [prescribedWeeks, actualsByExercise, studentAddedByDay, completedDayKey])
   const logsReady = props.embedded?.logsReady ?? ownLogsReady
   const dayProgress = useMemo(() => logsReady
-    ? blockDayProgress(prescribedWeeks, actualsForRow, studentAddedByDay, !!props.pastPlan) : undefined,
-  [logsReady, prescribedWeeks, actualsForRow, studentAddedByDay, props.pastPlan])
+    ? blockDayProgress(prescribedWeeks, actualsForRow, visibleAddedByDay, !!props.pastPlan) : undefined,
+  [logsReady, prescribedWeeks, actualsForRow, visibleAddedByDay, props.pastPlan])
   const activeDay = editingDay && displayWeeks.find(week => week.num === editingDay.wnum)
     ?.days.find(day => day.dow === editingDay.dow)
   const viewedDay = activeDay?.serverDayId
@@ -3770,7 +3774,7 @@ export function PlanEditor(props: PlanEditorProps) {
               canCopyWeekToNext={canCopyWeekToNext} onCopyWeekToNext={copyWeekToNext}
               selectedDays={daySelection.days} selectedRows={selectedRowIds} readOnly={readOnly}
               rowTier={rowTier} onClose={closeBlockEditor} onReorderRow={reorderRow} onRowDragState={setRowDragState}
-              dayProgress={dayProgress} actualsForRow={actualsForRow} studentAddedByDay={studentAddedByDay}
+              dayProgress={dayProgress} actualsForRow={actualsForRow} studentAddedByDay={visibleAddedByDay}
               exerciseName={id => { const names = props.exerciseIndex?.namesById(id); return names ? fmt.exerciseName(names) : id }}
               feedbackDayMarker={feedbackDayMarker} highlightedDayId={feedback ? hoveredFeedbackDay ?? feedback.dayId : null}
               onHoverDay={id => { if (feedback) setHoveredFeedbackDay(id) }}
@@ -3903,7 +3907,8 @@ export function PlanEditor(props: PlanEditorProps) {
                           weekdayLabel: day.dowLabel,
                         }}
                         videoGroups={videoFeedback.rows} onOpenVideo={openFeedbackVideo} addedVideoMarker={id => addedVideoMarker(day.serverDayId, id)} highlightedVideo={highlightedVideo} highlightedExerciseId={noteHighlight} flashingExerciseId={noteFlash}
-                        studentAdded={day.serverDayId ? studentAddedByDay.get(day.serverDayId) : undefined}
+                        studentAdded={day.serverDayId ? visibleAddedByDay.get(day.serverDayId) : undefined}
+                        hasStudentAddedLogs={!!(day.serverDayId && studentAddedByDay.get(day.serverDayId)?.length)}
                         exerciseName={(id) => {
                           const names = props.exerciseIndex?.namesById(id)
                           return names ? fmt.exerciseName(names) : id

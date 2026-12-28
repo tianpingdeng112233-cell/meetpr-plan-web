@@ -634,12 +634,14 @@ export function SetTable({ segment: segmentIndex = 0, setOffset = 0, showActuals
   const count = row?.boxes.length ?? 0
   const prescribed = row?.opaqueSets?.length ?? count
   const { prescribed: logged, extra } = splitActualSets(actuals, prescribed)
+  const extraSlots: ActualSet[] = []
+  extra.forEach((set, index) => { extraSlots[set.extraColumn ?? index] = set })
   const wide = row && !!(rowWeightRange(row)?.perSet || displayedRowIntensity(row)?.perSet)
   const bandSize = wide ? 3 : 6
   const perSet = wide || row && ((isSingleValueIntensity(displayedRowIntensity(row)) && inferredIntensityMode(row) === 'per_set')
     || cardWeightMode(row, emptyChoice) === 'per_set')
   const plannedColumns = withActuals ? prescribed : count
-  const columns = Math.max(1, perSet || highlightedSetIndex != null ? plannedColumns : 0, withActuals ? prescribed + extra.length : 0)
+  const columns = Math.max(1, perSet || highlightedSetIndex != null ? plannedColumns : 0, withActuals ? prescribed + extraSlots.length : 0)
   const fieldProps = (field: PrescriptionField) => ({
     selectedCell: (index?: number) => selectedCell?.(field, index) ?? false,
     selectCell: (index?: number) => selectCell?.(field, index),
@@ -669,7 +671,7 @@ export function SetTable({ segment: segmentIndex = 0, setOffset = 0, showActuals
           {Array.from({ length: end - start }, (_, offset) => {
             const index = start + offset
             const added = index >= prescribed
-            const set = added ? extra[index - prescribed] : logged.find(item => item.set_index === index)
+            const set = added ? extraSlots[index - prescribed] : logged.find(item => item.set_index === index)
             return set ? <ActualCell key={index} row={added ? undefined : row} set={set} weightReps={actualWeightReps(row, set)} e1rm={e1rm}
               highlighted={set.set_index === highlightedSetIndex} /> : <span key={index} />
           })}
