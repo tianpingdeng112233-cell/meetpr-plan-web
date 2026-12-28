@@ -4,7 +4,8 @@ import { openBlockDay } from './blockGridTestUtils'
 import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { PlanWithChildren } from '../../api/types'
+import type { PlanWithChildren, StudentSetLog } from '../../api/types'
+import * as coach from '../../api/coach'
 import { ApiException } from '../../api/client'
 import { setLocale } from '../../i18n/locale'
 import { PlanEditor } from './PlanEditor'
@@ -564,6 +565,28 @@ describe('coach plan shift UI', () => {
 
     const panel = document.body.querySelector<HTMLElement>('[data-plan-shift-panel]')!
     expect(panel.textContent).toContain('周期结束日 7/26 → 7/26')
+  })
+
+  it('uses refreshed day completion to show missed sets and hide cancellations after undoing a shift', async () => {
+    const refreshed = plan()
+    refreshed.days[0].completed_at = '2026-07-20T11:00:00Z'
+    refreshed.days[1].completed_at = null
+    planApi.undoPlanShift.mockResolvedValue(undefined)
+    planApi.getPlan.mockResolvedValue(refreshed)
+    vi.spyOn(coach, 'getStudentFeedback').mockResolvedValue([])
+    const logs = vi.spyOn(coach, 'getStudentSetLogs').mockResolvedValue([0, 2].map(dow => ({
+      plan_exercise_id: `row-${dow}`, set_index: 0, weight_kg: '170', reps: 8, completed: false, failed: false,
+    } as StudentSetLog)))
+    await act(async () => root.render(<PlanEditor initialWeeks={[shiftedWeek()]} weeksCount={1}
+      planStartDate="2026-07-20" studentId="student" studentName="学员" planName="计划" currentPlanId="plan"
+      planStatus="published" initialPublished totalShiftDays={2} latestShift={plan(true).latest_shift} />))
+    const actualRows = () => [...host.querySelectorAll('.actual-display')].map(el => el.getAttribute('data-rowid'))
+    expect(actualRows()).toEqual(['row-2'])
+    await act(async () => click(button(host, '撤销')))
+    await answerPrompt(true)
+    expect(actualRows()).toEqual(['row-0'])
+    expect(openBlockDay(host, 1, 0).querySelector('.tone-missed')?.textContent).toBe('170×8')
+    expect(logs).toHaveBeenCalledOnce()
   })
 
   it('undoes the latest batch and restores the refreshed schedule', async () => {

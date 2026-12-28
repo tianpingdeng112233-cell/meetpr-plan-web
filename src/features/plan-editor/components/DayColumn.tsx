@@ -100,6 +100,7 @@ interface Props {
   /** pct 目标换算实际 % 用的主项 e1RM;不可得返回 null。 */
   e1rmForRow?: (row: ExerciseRow) => number | null
   studentAdded?: StudentAddedExercise[]
+  hasStudentAddedLogs?: boolean
   exerciseName?: (exerciseId: string) => string
   highlightedSet?: { planExerciseId?: string; setIndex?: number }
   shiftControl?: {
@@ -432,6 +433,7 @@ export function DayColumn({
   weekBand,
   actualsForRow,
   studentAdded,
+  hasStudentAddedLogs = studentAdded?.some(exercise => exercise.sets.length),
   exerciseName,
   e1rmForRow,
   shiftControl,
@@ -442,7 +444,7 @@ export function DayColumn({
   const [dateOpen, setDateOpen] = useState(false)
   const [dragRowId, setDragRowId] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<{ rowId: string; position: 'before' | 'after' } | null>(null)
-  const hasDayLogs = day.rows.some(row => row.hasLogs) || !!(blockView && studentAdded?.some(exercise => exercise.sets.length))
+  const hasDayLogs = day.rows.some(row => row.hasLogs) || !!(blockView && hasStudentAddedLogs)
   const dragDisabled = readOnly || !onReorderRow || hasDayLogs
   const dragCleanup = useRef<(() => void) | null>(null)
   const suppressRowClick = useRef(false)
