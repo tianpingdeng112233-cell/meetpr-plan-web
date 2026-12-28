@@ -1,5 +1,6 @@
-import type { CoachStudent } from '../../api/types'
+import type { CoachStudent, MeetEvent, StudentOnboardingProfile } from '../../api/types'
 import { fmt, resolveLocale, S } from '../../i18n/strings'
+import { w } from '../../i18n/strings-wall'
 
 export function PageTop({ title, students, studentId, onStudent, tail, onBack }: { title: string; students: CoachStudent[]; studentId: string; onStudent: (id: string) => void; tail?: React.ReactNode; onBack?: () => void }) {
   return <header className="page-top">
@@ -28,6 +29,18 @@ export const kg = (value: string | null | undefined) => value == null ? '—' : 
 export const profileLine = (p: { gender?: string | null; birth_date?: string | null; height_cm?: string | null; weight_kg?: string | null; training_years?: number | null }) => {
   const age = p.birth_date ? Math.max(0, new Date().getFullYear() - fmt.parseDate(p.birth_date).getFullYear()) : null
   return [p.gender === 'male' ? S.common.male : p.gender === 'female' ? S.common.female : null, age ? S.workspace.age(age) : null, p.height_cm ? `${kg(p.height_cm)}cm` : null, p.weight_kg ? `${kg(p.weight_kg)}kg` : null, p.training_years != null ? S.workspace.trainingYears(p.training_years) : null].filter(Boolean).join(' · ') || S.common.notProvided
+}
+
+export function singleLiftLabel(event?: MeetEvent) {
+  return event === 'bench' || event === 'deadlift' ? w(event) : ''
+}
+
+export function competitionLine(profile: StudentOnboardingProfile, formatDate: (date: string) => string) {
+  const copy = S.workspace.requests
+  if (!profile.is_competing) return copy.notCompeting
+  const date = profile.competition_date ? formatDate(profile.competition_date) : '—'
+  return [date, profile.target_weight_class || copy.levelMissing, singleLiftLabel(profile.competition_event)]
+    .filter(Boolean).join(' · ')
 }
 
 const techniqueLabels: Record<string, string> = {

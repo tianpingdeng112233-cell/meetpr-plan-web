@@ -1,8 +1,8 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useState, type ReactNode } from 'react'
 import { ApiException } from '../../../api/client'
 import { getCoachMeetResults, resolveOneRmPrompt, type CoachMeetResults, type PromptAction, type TrainingOneRm } from '../../../api/meetResults'
-import { S } from '../../../i18n/strings'
-import { kg } from '../../workspace/WorkspaceCommon'
+import { fmt, S } from '../../../i18n/strings'
+import { kg, singleLiftLabel } from '../../workspace/WorkspaceCommon'
 
 type MeetPrompt = NonNullable<CoachMeetResults['one_rm_prompt']>
 interface MeetContextValue {
@@ -69,12 +69,20 @@ export function MeetResultsList() {
   if (!results?.items.length) return null
   return <section className="rail-meets" aria-label={copy.title}>
     <header><b>{copy.title}</b><span>{copy.count(results.items.length)}</span></header>
-    <ul>{results.items.map(meet => <li key={meet.id}>
-      <time dateTime={meet.meet_date} title={meet.meet_date}>{monthDay(meet.meet_date)}</time>
-      <span>{meet.name}{meet.place != null && ` · ${copy.place(meet.place)}`}</span>
-      <b>{kg(meet.total_kg)}</b>
-      <small>{meet.gl_points != null && `GL ${kg(meet.gl_points)}`}</small>
-    </li>)}</ul>
+    <ul>{results.items.map(meet => {
+      const label = singleLiftLabel(meet.event)
+      // Only absent fields fall back to the legacy scores. A null result means no score.
+      const { result_kg = meet.total_kg, result_gl = meet.gl_points } = meet
+      return <li key={meet.id}>
+        <time dateTime={meet.meet_date} title={meet.meet_date}>{monthDay(meet.meet_date)}</time>
+        <span>{meet.name}{meet.place != null && ` · ${copy.place(meet.place)}`}
+          {label && <span className="rail-meet-event">{label}</span>}
+        </span>
+        <b>{kg(result_kg)}</b>
+        {meet.event !== 'deadlift' && result_gl != null &&
+          <small>GL {meet.result_gl === undefined ? kg(result_gl) : fmt.decimal(Number(result_gl), 2)}</small>}
+      </li>
+    })}</ul>
   </section>
 }
 
@@ -87,6 +95,7 @@ export function OneRmPrompt() {
 
 function PromptForm({ prompt, context }: { prompt: MeetPrompt; context: MeetContextValue }) {
   const copy = S.stats.meetResults
+  const formId = useId()
   const names = { squat: S.common.squat, bench: S.common.benchPress, deadlift: S.common.deadlift }
   const [values, setValues] = useState(() => Object.fromEntries(
     prompt.lifts.map(({ lift, meet_kg }) => [lift, String(Number(meet_kg))]),
@@ -101,12 +110,19 @@ function PromptForm({ prompt, context }: { prompt: MeetPrompt; context: MeetCont
     <strong><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
       <path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 14v4M8 20h8" />
     </svg>{copy.higher(monthDay(prompt.meet_date))}</strong>
-    {prompt.lifts.map(({ lift, current_one_rm_kg }) => <label key={lift}>
-      <span>{names[lift]}</span><span>{kg(current_one_rm_kg)}</span><span aria-hidden="true">→</span>
-      <span className="rail-one-rm-input"><input type="number" inputMode="decimal" step="any" required
-        aria-label={`${names[lift]} 1RM`} value={values[lift]} disabled={context.saving}
-        onChange={event => setValues({ ...values, [lift]: event.target.value })} /><small>kg</small></span>
-    </label>)}
+    {prompt.lifts.map(({ lift, current_one_rm_kg, meet_date }) => {
+      const earlierDate = meet_date && meet_date < prompt.meet_date ? meet_date : null
+      const dateId = earlierDate ? `${formId}-${lift}` : undefined
+      return <label key={lift}>
+        <span>{names[lift]}
+          {earlierDate && <time id={dateId} dateTime={earlierDate} title={earlierDate}>{monthDay(earlierDate)}</time>}
+        </span>
+        <span>{kg(current_one_rm_kg)}</span><span aria-hidden="true">→</span>
+        <span className="rail-one-rm-input"><input type="number" inputMode="decimal" step="any" required
+          aria-label={`${names[lift]} 1RM`} aria-describedby={dateId} value={values[lift]} disabled={context.saving}
+          onChange={event => setValues({ ...values, [lift]: event.target.value })} /><small>kg</small></span>
+      </label>
+    })}
     {context.saveFailed && <p role="alert">{copy.saveFailed}</p>}
     <footer>
       <button type="button" disabled={context.saving} onClick={() => void context.resolve({ action: 'dismiss' })}>{copy.dismiss}</button>
