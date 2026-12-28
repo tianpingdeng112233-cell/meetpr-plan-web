@@ -5,7 +5,7 @@ import type { DayCol, ExerciseRow } from '../types'
 import { rowWeightBoxes } from '../intensityModel'
 import { getBoundRowInputIssue } from '../inputGuard'
 import { MeetResultsList, OneRmPrompt } from './CoachMeetResults'
-import { kg, profileLine, shortDate, techniqueStyleLine } from '../../workspace/WorkspaceCommon'
+import { competitionLine, kg, profileLine, shortDate, techniqueStyleLine } from '../../workspace/WorkspaceCommon'
 import { fmt, resolveLocale, S } from '../../../i18n/strings'
 
 /**
@@ -539,7 +539,7 @@ export function Profile({ profile, compact = false, dayHeader = false }: { profi
   if (profile == null) return <><div className="empty-state">{profileEmptyMessage(profile)}</div>{!dayHeader && <><OneRmPrompt /><MeetResultsList /></>}</>
   const healthRows = <>
     <dt>{S.stats.context.injuries}</dt><dd>{profile.injury_notes || profile.injury_areas?.join(resolveLocale() !== 'en' ? '、' : ', ') || S.common.noInjury}</dd>
-    <dt>{S.stats.context.competition}</dt><dd>{profile.is_competing ? `${shortDate(profile.competition_date)} · ${profile.target_weight_class || S.stats.context.levelMissing}` : S.stats.context.notCompeting}</dd>
+    <dt>{S.stats.context.competition}</dt><dd>{competitionLine(profile, shortDate)}</dd>
   </>
   return (
     <div className={`panel-profile${compact ? ' compact' : ''}`}>
