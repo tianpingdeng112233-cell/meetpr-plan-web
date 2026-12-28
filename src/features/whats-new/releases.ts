@@ -14,7 +14,7 @@ interface Entry extends Release {
 
 export const releases:Entry[] = [{
   key:'coach_web_block_template',
-  released:'2026-12-28T00:00:00+08:00',
+  released:'2026-12-28T20:30:00+08:00',
   applies: context => context.hasStudents && (context.hasPlan || context.hasTemplates()),
   async load(sources) {
     const [hasTemplates,content] = await Promise.all([sources.hasTemplates(),import('./content')])
