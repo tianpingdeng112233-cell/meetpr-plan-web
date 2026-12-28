@@ -6,6 +6,8 @@ export const zhWorkspace = {
     label:'新功能', tryIt:'去试试', previous:'上一条新功能', next:'下一条新功能', blockTitle:'新建周期，\n直接用模板',
     use:['打开**计划工作台**，点上面的**周期**','点**＋ 新建周期**','在**用模板**下面，点一个模板','点**创建周期**，整份计划就排好了'],
     save:['打开**计划工作台**','点右边的**模板**，再点**＋ 新建模板**，把这份计划存成模板','以后点**周期** → **＋ 新建周期**','在**用模板**下面，点它就行'],
+    importTitle:'旧表格，\n一次全导进来',
+    importSteps:['打开**总览**','点右边的**↑ 导入计划**','选**批量**，把所有表格一起拖进来，每张会自动对上学员','点**开始导入**；没读懂的会问你，答一下就行'],
   },
   blocks: {
     changed:'计划已变更，已停止写入。请在周期菜单核对草稿。',
@@ -167,6 +169,8 @@ export const enWorkspace = {
     label:'What’s new', tryIt:'Try it', previous:'Previous feature', next:'Next feature', blockTitle:'Start a new block\nfrom a template',
     use:['Open **Plan workspace** and click **Block** at the top','Click **+ New block**','Pick a template under **Use template**','Click **Create block** to fill the plan'],
     save:['Open **Plan workspace**','Click **Templates** on the right, then **＋ New template** to save this plan','Next time, click **Block** → **+ New block**','Select it under **Use template**'],
+    importTitle:'Import all your\nspreadsheets at once',
+    importSteps:['Open **Overview**','Click **↑ Import plans** on the right','Choose **Batch** and drop in every spreadsheet. Each one is matched to an athlete','Click **Start import**. If anything is unclear, you will be asked'],
   },
   blocks: {
     changed:'The plan changed. Saving stopped. Check the drafts in the block menu.',

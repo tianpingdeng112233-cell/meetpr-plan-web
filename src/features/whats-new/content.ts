@@ -6,6 +6,9 @@ import picker from './shots/picker.webp'
 import selected from './shots/selected.webp'
 import created from './shots/created.webp'
 import save from './shots/save.webp'
+import importOverview from './shots/import-overview.webp'
+import importFiles from './shots/import-files.webp'
+import importDone from './shots/import-done.webp'
 
 // 1440 × 900 logical pixels. Camera x/y locate the top-left of the
 // 630 × 520 viewport before zoom. Leave room around the left menu ring.
@@ -28,6 +31,20 @@ const create = [
     camera:{x:1108,y:72,scale:1.88}},
   newBlock, pick,
 ]
+
+const imports = [
+  {image:importOverview, target:{x:6,y:79,width:127,height:30}, camera:{x:-6,y:0,scale:1.17}},
+  {image:importOverview, target:{x:1315,y:392,width:88,height:30}, camera:{x:1046,y:240,scale:1.6}},
+  {image:importFiles, target:{x:725,y:266,width:280,height:72}, menu:{x:758,y:424,width:208,height:192},
+    camera:{x:396,y:183,scale:0.97}},
+  {image:importFiles, target:{x:886,y:643,width:119,height:40}, camera:{x:396,y:183,scale:0.97},
+    result:{image:importDone,camera:{x:326,y:50,scale:0.68}}},
+]
+
+export function batchImport() {
+  const copy = S.workspace.whatsNew
+  return {title:copy.importTitle,steps:imports.map((frame,i):Step => ({...frame,text:copy.importSteps[i]}))}
+}
 
 export function blockTemplate(hasTemplates:boolean) {
   const copy = S.workspace.whatsNew

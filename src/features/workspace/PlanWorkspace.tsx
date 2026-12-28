@@ -2039,7 +2039,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
           changeChatOpen(true)
           setTemplateTarget({student:id})
         }
-      }})}
+      },tryBatchImport:async () => { if (await changeView('board')) batch?.launch() }})}
       {showTour && <CoachTour onView={changeView} onComplete={() => setShowTour(false)} />}
       {batch?.toast}
       {batch?.dialog && <BatchDialog students={batch.students} onStart={batch.start} onView={batch.groups.length ? () => {batch.close(); void batch.go()} : undefined} onClose={batch.close}/>}

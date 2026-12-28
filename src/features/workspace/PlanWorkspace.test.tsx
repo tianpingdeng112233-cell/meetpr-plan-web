@@ -2311,6 +2311,28 @@ describe('PlanWorkspace editor remount', () => {
     })
   }
 
+  it.each([true,false])('068 introduces batch import to a coach without students when recognition is %s', async enabled => {
+    history.replaceState(null,'','/coach')
+    vi.useFakeTimers({toFake:['Date']})
+    vi.setSystemTime(new Date('2027-01-02T00:00:00Z'))
+    const writes:string[] = []
+    vi.spyOn(globalThis,'fetch').mockImplementation(async (url,init) => {
+      if (url === '/api/me/intros') return Response.json({seen:[],registered_at:'2020-01-01T00:00:00Z'})
+      if (String(url).includes('/plan-imports') && String(url).includes('/status')) return Response.json({enabled,daily_limit:60,remaining_today:60})
+      if (init?.method === 'PUT') { writes.push(String(url)); return new Response(null,{status:204}) }
+      return url === '/api/coach/plan-templates' ? Response.json([]) : new Response(null,{status:404})
+    })
+    api.refreshCoachStudents.mockResolvedValue([])
+    await act(async () => root.render(<PlanWorkspace me={me} onLogout={vi.fn()} />))
+    await act(async () => vi.dynamicImportSettled())
+    const intro = host.querySelector<HTMLElement>('dialog[aria-label="新功能"]')
+    if (!enabled) { expect(intro).toBeNull(); expect(writes).toEqual([]); return }
+    expect(intro?.textContent).toContain('一次全导进来')
+    expect(intro?.textContent).not.toContain('1 / 2')
+    await act(async () => clickButton(intro!,'去试试'))
+    expect(writes).toEqual(['/api/me/intros/coach_web_batch_import'])
+  })
+
   it('068 does not acknowledge the save-template tour when new blocks are blocked', async () => {
     history.replaceState(null,'','/coach')
     vi.useFakeTimers({toFake:['Date']})

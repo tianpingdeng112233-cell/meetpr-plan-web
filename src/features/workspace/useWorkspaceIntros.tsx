@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { batchStatus } from '../../api/batchImports'
 import { planTemplates } from '../../api/planTemplates'
 import { loadIntros, markIntros } from '../whats-new/intros'
 import { releases, type WorkspaceActions } from '../whats-new/releases'
@@ -22,6 +23,7 @@ interface Presentation {
 const otherDialog = () => document.querySelector('dialog[open]:not(.whats-new), [role="dialog"]')
 export function useWorkspaceIntros({coach,booting,waiting,blocked,hasStudents,hasPlan}: Startup) {
   const templates = useRef<Promise<boolean>>()
+  const imports = useRef<Promise<boolean>>()
   const skipped = useRef(false)
   const [presentation,setPresentation] = useState<Presentation>()
   const [account,setAccount] = useState<Awaited<ReturnType<typeof loadIntros>>>()
@@ -52,7 +54,10 @@ export function useWorkspaceIntros({coach,booting,waiting,blocked,hasStudents,ha
     }
     if (waiting || !account || skipped.current) return
     let live = true
-    const sources = {hasTemplates:() => templates.current ??= planTemplates.list().then(rows => rows.length > 0)}
+    const sources = {
+      hasTemplates:() => templates.current ??= planTemplates.list().then(rows => rows.length > 0),
+      canImport:() => imports.current ??= batchStatus().then(status => status.enabled,() => false),
+    }
     const prepare = async () => {
       const now = new Date().toISOString()
       const select = (applies: (entry:typeof releases[number]) => boolean) =>
