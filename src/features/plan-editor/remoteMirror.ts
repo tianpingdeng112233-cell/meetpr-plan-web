@@ -31,7 +31,7 @@ export interface RemoteMirrorWriter {
   clear(): void
   /** Delete the covered snapshot while preserving a newer edit queued during the save. */
   markCovered(contentHash: string): void
-  flush(options?: { keepalive?: boolean }): void
+  flush(options?: { keepalive?: boolean; keepBackoff?: boolean }): void
   cancel(): void
   dispose(): void
 }
@@ -265,6 +265,7 @@ export function createRemoteMirrorWriter({
       runDelete()
     },
     flush(options = {}) {
+      if (options.keepBackoff && timerKind === 'retry') return
       runPut(options.keepalive === true)
     },
     cancel() {

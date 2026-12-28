@@ -14,3 +14,15 @@ it('joins successive blocks and counts partial overlap weeks inclusively', () =>
   expect(overlapWeeks(blocks[0], blocks[1])).toBe(0)
   expect(overlapWeeks(blocks[0], {start_date:'2026-12-20',end_date:'2027-01-01'})).toBe(2)
 })
+
+const mixed = [{name:'A', weeks:4, first:0}, {name:'B', weeks:3, first:1}]
+it.each(['2026-12-07', '2026-12-02', '2026-12-06'])('aligns each D1 forwards from %s across New Year', date => {
+  expect(scheduleBlocks(date, mixed).map(b => [b.start_date, b.end_date, b.anchor_weekday])).toEqual([
+    ['2026-12-07', '2027-01-03', 1], ['2027-01-05', '2027-01-25', 2],
+  ])
+})
+it('works back to the latest D1 per block with the meet inside the last week', () => {
+  expect(scheduleBlocks('2027-01-23', mixed, true).map(b => [b.start_date,b.end_date])).toEqual([
+    ['2026-12-07','2027-01-03'], ['2027-01-05','2027-01-25'],
+  ])
+})

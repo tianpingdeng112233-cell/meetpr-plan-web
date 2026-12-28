@@ -22,7 +22,10 @@ export function beginPlan(student_id: string | undefined, source: CoachSource, p
   return {
     get planId() { return plan_id },
     get closed() { return closed },
-    created(id: string) { plan_id = id },
+    created(id: string, origin?: 'template') {
+      plan_id = id
+      if (origin) source = origin
+    },
     import(stage: 'click' | 'failed' | 'success' | 'blocked' | 'shown', extra?: CoachFields) {
       start('excel')
       operation.record('import', stage, { ...fields(), ...extra })
