@@ -21,7 +21,7 @@ beforeEach(() => {
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
-  api.logs.mockResolvedValue([])
+  api.logs.mockReset().mockResolvedValue([])
   api.stats.mockResolvedValue({ recent_sessions: [] })
 })
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.useRealTimers() })
@@ -78,6 +78,23 @@ it('continues the seventh through twelfth set in a second numbered band', async 
   expect(bands[1].querySelector('.set-numbers')?.textContent).toBe('789101112')
   expect(bands[1].querySelectorAll('[data-guard-field="intensity"]')).toHaveLength(6)
   expect(bands[1].querySelector('[data-c="weight"]')).toBeNull()
+})
+
+it('keeps an unfinished day editable at prescription height after the only set is cancelled', async () => {
+  const weeks = blockWeeks([[0]])
+  const day = weeks[0].days[0]
+  day.serverDayId = 'day'
+  Object.assign(day.rows[0], { serverRowId: 'exercise', hasLogs: false })
+  api.logs.mockResolvedValue([{ plan_exercise_id: 'exercise', set_index: 0,
+    weight_kg: '170', reps: 8, completed: false, failed: false }])
+  await act(async () => root.render(<PlanEditor initialWeeks={weeks} studentId="student" studentName="A"
+    planName="Block" weeksCount={1} planStartDate="2026-10-19" />))
+  expect(api.logs).toHaveBeenCalledOnce()
+  const card = openBlockDay(host)
+  expect(card.querySelector('[data-actuals], .tone-missed, .has-actuals, .set-numbers')).toBeNull()
+  const weight = card.querySelector<HTMLInputElement>('[data-guard-field="weight"]:enabled')!
+  change(weight, '125')
+  expect(weight.value).toBe('125')
 })
 
 it('aligns sparse actual efforts and loads with the prescription and +1 column on a locked row', async () => {

@@ -2311,6 +2311,399 @@ describe('PlanWorkspace editor remount', () => {
     })
   }
 
+  it('068 does not acknowledge the save-template tour when new blocks are blocked', async () => {
+    history.replaceState(null,'','/coach')
+    vi.useFakeTimers({toFake:['Date']})
+    vi.setSystemTime(new Date('2027-01-02T00:00:00Z'))
+    const writes:string[] = []
+    vi.spyOn(globalThis,'fetch').mockImplementation(async (url,init) => {
+      if (url === '/api/me/intros') return Response.json({seen:[],registered_at:'2020-01-01T00:00:00Z'})
+      if (init?.method === 'PUT') writes.push(String(url))
+      return url === '/api/coach/plan-templates' ? Response.json([]) : new Response(null,{status:404})
+    })
+    api.getPlan.mockResolvedValue(plan(''))
+    await act(async () => root.render(<VipContext.Provider value={{
+      state:{billingEnforced:true,status:'expired',daysLeft:0,boundStudents:1,tier:null,lastTier:null,studentLimit:null,
+        until:null,graceUntil:null,trialImports:null,lastDates:{vipUntil:null,trialUntil:null,legacyFreeUntil:null}},
+      enforced:true,open:vi.fn(),refresh:vi.fn(),paidVersion:0,overviewVersion:0,
+    }}><PlanWorkspace me={me} onLogout={vi.fn()} /></VipContext.Provider>))
+    await act(async () => vi.dynamicImportSettled())
+    expect(host.querySelector('dialog[aria-label="新功能"]')).toBeNull()
+    expect(writes).toEqual([])
+  })
+
+  it.each([[true,true,false],[true,false,false],[false,true,false],[false,false,false],[false,false,true],[false,true,true]])(
+    '068 chooses an actionable destination with templates=%s, current plan=%s, another plan=%s', async (hasTemplates,hasPlan,other) => {
+    const otherPlan = {...plan('other'),id:'plan2',trainee_id:'other'}
+    if (other) {
+      api.refreshCoachStudents.mockResolvedValue(['student','ended','other'].map(id => ({
+        id,display_name:id,status:'active',bond_status:id === 'ended' ? 'ended' : 'active',
+      })))
+      api.getStudentPlans.mockImplementation(async id => id === 'student' ? hasPlan ? [plan('')] : [] : [otherPlan])
+    } else if (!hasPlan) {
+      api.getStudentPlans.mockResolvedValue([])
+      localStorage.setItem('mpw.lastPlan.student','removed')
+    }
+    api.realEditor = true
+    history.replaceState(null,'','/coach')
+    vi.useFakeTimers({toFake:['Date']})
+    vi.setSystemTime(new Date(2027,0,2))
+    api.getPlan.mockImplementation(async id => id === 'plan2' ? otherPlan : plan(''))
+    const writes:string[] = []
+    vi.spyOn(globalThis,'fetch').mockImplementation(async (url,init) => {
+      if (url === '/api/me/intros') return Response.json({seen:[],registered_at:'2020-01-01T00:00:00Z'})
+      if (init?.method === 'PUT') { writes.push(String(url)); return new Response(null,{status:204}) }
+      if (url === '/api/coach/plan-templates') return Response.json(hasTemplates
+        ? [{id:'t',name:'方案',weeks_count:1,training_days:[[true,false,false,false,false,false,false]]}] : [])
+      return new Response(null,{status:404})
+    })
+    await act(async () => root.render(<PlanWorkspace onLogout={vi.fn()} me={me}/>))
+    await act(async () => vi.dynamicImportSettled())
+    const intro = host.querySelector<HTMLElement>('dialog[aria-label="新功能"]')
+    if (!hasTemplates && !hasPlan && !other) {
+      expect(intro).toBeNull()
+      expect(writes).toEqual([])
+      return
+    }
+    expect(intro?.textContent).toContain(hasTemplates ? '点上面的周期' : '点右边的模板')
+    await act(async () => clickButton(intro!,'去试试'))
+    expect(writes).toEqual(['/api/me/intros/coach_web_block_template'])
+    expect(host.textContent).toContain(hasTemplates ? '用模板' : '＋ 新建模板')
+    if (!hasTemplates) {
+      expect(api.captureEditorProps.mock.lastCall![0].currentPlanId).toBe(hasPlan ? 'plan' : 'plan2')
+      await act(async () => clickButton(host,'＋ 新建模板'))
+      expect([...host.querySelectorAll('button')].find(b => b.textContent === '从这份计划存为模板…')?.disabled).toBe(false)
+    }
+    expect(host.querySelector('dialog[aria-label="新功能"]')).toBeNull()
+  })
+
+  it.each(['edit','tour','payment','results','recovery','new','none','offline'])('068 defers on %s without acknowledging or interrupting later', async reason => {
+    api.realEditor = true
+    vi.useFakeTimers({toFake:['Date']})
+    vi.setSystemTime(new Date(2027,0,2))
+    api.getPlan.mockResolvedValue(plan(''))
+    if (reason === 'none') api.refreshCoachStudents.mockResolvedValue([])
+    if (reason === 'recovery') {
+      const { saveDraftMirror,editorMirrorContent } = await import('../plan-editor/draftMirror')
+      const { mapPlanToWeeks } = await import('../plan-editor/mapping')
+      saveDraftMirror('plan',editorMirrorContent(mapPlanToWeeks(plan('本机未保存'),new Map()),'2026-01-05'))
+    }
+    const writes:string[] = []
+    let finish!: (r: Response) => void
+    const account = new Promise<Response>(resolve => { finish = resolve })
+    const http = vi.spyOn(globalThis,'fetch').mockImplementation(async (url,init) => {
+      if (url === '/api/me/intros') return account
+      if (init?.method === 'PUT') writes.push(String(url))
+      return url === '/api/coach/plan-templates' ? Response.json([]) : new Response(null,{status:404})
+    })
+    const modal = document.createElement('dialog')
+    if (reason === 'payment' || reason === 'results') {
+      if (reason === 'payment') modal.open = true
+      else modal.setAttribute('role','dialog')
+      document.body.appendChild(modal)
+      onTestFinished(() => modal.remove())
+    }
+    await act(async () => root.render(<PlanWorkspace onLogout={vi.fn()} me={me} tourPending={reason==='tour'}/>))
+    if (reason === 'edit') host.dispatchEvent(new Event('input',{bubbles:true}))
+    if (reason === 'recovery') expect(host.querySelector('[data-testid=draft-mirror-banner]')).not.toBeNull()
+    if (reason === 'edit' || reason === 'offline') expect(http.mock.calls.some(([path]) => path === '/api/me/intros')).toBe(true)
+    await act(async () => {
+      finish(reason === 'offline' ? new Response(null,{status:404}) :
+        Response.json({seen:[],registered_at:reason === 'new' ? '2027-01-01T01:00:00Z' : '2020-01-01T00:00:00Z'}))
+      await vi.dynamicImportSettled()
+    })
+    modal.remove()
+    await act(async () => vi.dynamicImportSettled())
+    expect(host.querySelector('dialog[aria-label="新功能"]')).toBeNull()
+    expect(writes).toEqual([])
+  })
+
+  async function openTemplateCreation(failDetail = false, beforeDetail?: Promise<void>) {
+    api.getStudentPlans.mockResolvedValue([])
+    const training_days = Array.from({length:6}, () => [false,true,false,true,false,false,false])
+    const summary = {id:'t', name:'方案A', weeks_count:6, updated_at:'2026-12-01', training_days}
+    const sets = Array.from({length:3}, (_,i) => ({set_number:i+1, target_reps:12, target_reps_max:null,
+      set_type:'working', load_mode:null, target_pct:null, target_rpe:null}))
+    const weeks = training_days.map(() => ({days:[2,4].map(day_of_week => ({day_of_week,exercises:[
+      {exercise_id:'exercise', sort_order:0, is_main_lift:false, needs_review:day_of_week===4, sets},
+    ]}))}))
+    vi.spyOn(globalThis,'fetch').mockImplementation(async url => {
+      if (url === '/api/coach/plan-templates') return Response.json([summary])
+      if (url === '/api/coach/plan-templates/t' && !failDetail) {
+        await beforeDetail
+        return Response.json({...summary,content:{weeks}})
+      }
+      return new Response(null,{status:404})
+    })
+    await act(async () => root.render(<PlanWorkspace onLogout={vi.fn()} me={me} />))
+    await act(async () => clickButton(host,'新建周期'))
+    const dialog = host.querySelector<HTMLElement>('.block-plan-dialog')!
+    await act(async () => clickButton(dialog,'方案A'))
+    return dialog
+  }
+
+  it('066 discards a template fetched after switching students', async () => {
+    api.refreshCoachStudents.mockResolvedValue(['student','other'].map(id => ({id,display_name:id,status:'active'})))
+    let release!:() => void
+    const dialog = await openTemplateCreation(false,new Promise<void>(resolve => { release = resolve }))
+    api.createPlan.mockRejectedValue(new ApiException(400,'STALE'))
+    await act(async () => clickButton(dialog,'创建周期'))
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid=switch-other]')!.click())
+    await act(async () => release())
+    expect(api.createPlan).not.toHaveBeenCalled()
+    expect(host.querySelector('[data-testid=current-student]')?.textContent).toBe('other')
+  })
+
+  it('066 reads template details before creating any draft', async () => {
+    const dialog = await openTemplateCreation(true)
+    await act(async () => clickButton(dialog,'创建周期'))
+    expect(dialog.querySelector('[role=alert]')?.textContent).toContain('模板')
+    expect(api.createPlan).not.toHaveBeenCalled()
+    expect(api.createPlanGroup).not.toHaveBeenCalled()
+    expect(dialog.isConnected).toBe(true)
+  })
+
+  it('066 attributes immediate publication to a template while creating a coach plan', async () => {
+    api.realEditor = true
+    const dialog = await openTemplateCreation()
+    let draft:PlanWithChildren
+    api.createPlan.mockImplementation(async body => (draft = {...plan(''),...body,id:'new',days:[]}))
+    api.getPlan.mockImplementation(async () => draft)
+    api.reconcilePlan.mockImplementationOnce(async (_id,weeks) => {
+      draft = {...draft,days:plan('ready').days}
+      return {weeks}
+    })
+    measurement.mockClear()
+    await act(async () => clickButton(dialog,'创建周期'))
+    expect(api.createPlan).toHaveBeenCalledWith(expect.objectContaining({source:'coach'}))
+    api.publishPlan.mockResolvedValue({...draft!,status:'published'})
+    await act(async () => clickButton(host,'发布给学员'))
+    for (const key of ['plan_start','publish']) {
+      expect(measurement).toHaveBeenCalledWith(key,'click',expect.objectContaining({plan_id:'new',source:'template'}))
+    }
+  })
+
+  it.each([false,true])('066 creates a full 12-week template within the backend body limits with review=%s', async review => {
+    const training_days = Array.from({length:12}, () => [true,true,true,true,true,false,false])
+    const summary = {id:'big',name:'长模板',weeks_count:12,updated_at:'2026-12-01',training_days}
+    const sets = Array.from({length:6},(_,i) => ({set_number:i+1,target_reps:12,target_reps_max:null,
+      set_type:'working',load_mode:null,target_pct:null,target_rpe:null}))
+    const weeks = training_days.map((_,w) => ({days:[1,2,3,4,5].map(day_of_week => ({day_of_week,
+      exercises:Array.from({length:10},(_,sort_order) => ({exercise_id:'exercise',sort_order,
+        is_main_lift:false,needs_review:review && !w && day_of_week===1 && !sort_order,sets})),
+    }))}))
+    api.getStudentPlans.mockResolvedValue([])
+    vi.spyOn(globalThis,'fetch').mockImplementation(async url => {
+      if (url === '/api/coach/plan-templates') return Response.json([summary])
+      if (url === '/api/coach/plan-templates/big') return Response.json({...summary,content:{weeks}})
+      return new Response(null,{status:404})
+    })
+    await act(async () => root.render(<PlanWorkspace onLogout={vi.fn()} me={me}/>))
+    await act(async () => clickButton(host,'新建周期'))
+    const dialog = host.querySelector<HTMLElement>('.block-plan-dialog')!
+    await act(async () => clickButton(dialog,'长模板'))
+    const real = await vi.importActual<typeof import('../plan-editor/reconcile')>('../plan-editor/reconcile')
+    api.reconcilePlan.mockImplementation(real.reconcilePlan)
+    let draft: PlanWithChildren
+    api.createPlan.mockImplementation(async body => (draft = {...plan(''),...body,id:'draft',days:[],rest_days_enabled:true}))
+    api.getPlan.mockImplementation(async () => draft)
+    const versions:string[] = []
+    const bytes = (value:unknown) => new TextEncoder().encode(JSON.stringify(value)).length
+    api.batchDays.mockImplementation(async (_,body) => {
+      versions.push(draft.updated_at)
+      if (bytes(body) > 5*1024*1024) throw new ApiException(413,'PAYLOAD_TOO_LARGE')
+      const days = body.upsert_days.map((day:PlanWithChildren['days'][number]) => {
+        const id = day.week_number+'-'+day.day_of_week
+        return {...day,id,exercises:day.exercises.map((ex,j) => ({...ex,id:id+'-'+j}))}
+      })
+      return draft = {...draft,updated_at:new Date(versions.length*1000).toISOString(),days:[...draft.days,...days]}
+    })
+    await act(async () => clickButton(dialog,'创建周期'))
+    expect(api.createPlan).toHaveBeenCalledOnce()
+    const batches = api.batchDays.mock.calls.map(([,body]) => body)
+    expect(batches.map(body => body.expected_updated_at)).toEqual(versions)
+    const exercises = draft!.days.flatMap(day => day.exercises)
+    expect(new Set(draft!.days.filter(day => day.exercises.length).map(day => day.id)).size).toBe(60)
+    expect(exercises).toHaveLength(600)
+    expect(exercises.flatMap(ex => ex.sets)).toHaveLength(review ? 3594 : 3600)
+    expect(api.putPendingRevision).toHaveBeenCalledTimes(review ? 1 : 0)
+    if (review) {
+      const snapshot = api.putPendingRevision.mock.calls[0][1].content
+      expect(bytes(snapshot)).toBeGreaterThan(1024*1024)
+      expect(bytes(snapshot)).toBeLessThan(8*1024*1024)
+      expect(snapshot.weeks[0].days[0].rows[0].importDoubts).toEqual(['inferred'])
+    }
+    expect(dialog.isConnected).toBe(false)
+    expect(api.captureEditorProps.mock.lastCall![0].currentPlanId).toBe('draft')
+  })
+
+  it('066 opens the draft and warns once when only the weekday pattern fails', async () => {
+    const dialog = await openTemplateCreation()
+    let draft:PlanWithChildren
+    api.createPlan.mockImplementation(async body => (draft = {...plan(''),...body,id:'large',days:[]}))
+    api.getPlan.mockImplementation(async () => draft)
+    const set = localStorage.setItem
+    vi.spyOn(localStorage,'setItem').mockImplementation((key,value) => {
+      if (key.includes('weekdays')) throw new DOMException('full','QuotaExceededError')
+      set(key,value)
+    })
+    await act(async () => clickButton(dialog,'创建周期'))
+    expect(api.putPendingRevision).toHaveBeenCalledOnce()
+    expect(promptText()).toContain('星期规律')
+    await acknowledge()
+    expect(dialog.isConnected).toBe(false)
+    expect(api.captureEditorProps.mock.lastCall![0].currentPlanId).toBe('large')
+    expect(api.createPlan).toHaveBeenCalledOnce()
+  })
+
+  it.each(['single','group','old','ambiguous','partial','split','filled'])('066 checks the whole set after a lost %s creation response', async scenario => {
+    const dialog = await openTemplateCreation()
+    const group = ['group','partial','split','filled'].includes(scenario)
+    if (group) {
+      act(() => clickButton(dialog,'再加一个周期'))
+      act(() => clickButton(dialog,'方案A'))
+      const input = dialog.querySelector<HTMLInputElement>('label input')!
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,'备赛')
+        input.dispatchEvent(new Event('input',{bubbles:true}))
+      })
+    }
+    let drafts:PlanWithChildren[] = []
+    const old = {...plan(''),id:'old',name:'方案A',plan_weeks:6,days:[]}
+    api.getStudentPlans.mockImplementation(async () => [old,...drafts])
+    const create = group ? api.createPlanGroup : api.createPlan
+    create.mockImplementation(async body => {
+      const bodies:PlanResponse[] = group ? body.plans : [body]
+      old.start_date = bodies[0].start_date
+      drafts = bodies.map((block,i) => ({...plan(''),...block,id:'new'+i,days:[],
+        group:group ? {id:scenario==='split' ? 'g'+i : 'g',name:'备赛',position:i+1,size:2} : null}))
+      if (scenario === 'old') drafts = []
+      if (scenario === 'partial') drafts.pop()
+      if (scenario === 'ambiguous') drafts.push({...drafts[0],id:'other'})
+      if (scenario === 'filled') drafts[1].days = plan('foreign').days
+      throw Error('lost confirmation')
+    })
+    api.getPlan.mockImplementation(async id => [old,...drafts].find(d => d.id === id))
+    await act(async () => clickButton(dialog,group ? '创建 2 个周期' : '创建周期'))
+    expect(create).toHaveBeenCalledOnce()
+    if (scenario === 'single' || scenario === 'group') {
+      expect(api.reconcilePlan.mock.calls.map(([id]) => id)).toEqual(drafts.map(d => d.id))
+      expect(api.captureEditorProps.mock.lastCall![0].currentPlanId).toBe('new0')
+    } else {
+      expect(api.reconcilePlan).not.toHaveBeenCalled()
+      expect(api.putPendingRevision).not.toHaveBeenCalled()
+      expect(promptText()).toContain('周期菜单')
+      await acknowledge()
+    }
+  })
+
+  it.each(['published','changed','snapshot','conflict'])('066 stops before overwriting a %s draft', async reason => {
+    const dialog = await openTemplateCreation()
+    const real = await vi.importActual<typeof import('../plan-editor/reconcile')>('../plan-editor/reconcile')
+    api.reconcilePlan.mockImplementation(real.reconcilePlan)
+    let draft:PlanWithChildren
+    api.createPlan.mockImplementation(async body => (draft = {...plan(''),...body,id:'draft',days:[]}))
+    api.getPlan.mockImplementation(async () => draft)
+    api.batchDays.mockImplementation(async () => {
+      if (reason === 'conflict') throw new ApiException(409,'PLAN_VERSION_CONFLICT')
+      if (reason === 'published') throw Error('lost response')
+      return draft = {...draft, updated_at:'2026-01-02T00:00:00Z',days:plan('').days}
+    })
+    if (reason === 'changed' || reason === 'snapshot') api.putPendingRevision.mockRejectedValueOnce(Error('offline'))
+    await act(async () => clickButton(dialog,'创建周期'))
+    if (reason !== 'conflict') {
+      expect(dialog.querySelector('[role=alert]')?.textContent).toContain('方案A')
+      if (reason === 'published') draft = {...draft!,status:'published'}
+      if (reason === 'changed') draft = {...draft!,updated_at:'2026-01-03T00:00:00Z'}
+      if (reason === 'snapshot') api.getPendingRevision.mockResolvedValue({content_hash:'another-window'})
+      await act(async () => clickButton(dialog,'重试'))
+    }
+    expect(api.batchDays).toHaveBeenCalledOnce()
+    expect(api.putPendingRevision).toHaveBeenCalledTimes(['changed','snapshot'].includes(reason) ? 1 : 0)
+    expect(promptText()).toContain('周期菜单')
+    expect(api.createPlan).toHaveBeenCalledOnce()
+    expect(api.batchDays.mock.calls[0][1].expected_updated_at).toBe('2026-01-01T00:00:00Z')
+    await acknowledge()
+  })
+
+  it.each([5,8])('066 resumes the same %i-week draft after a snapshot write fails', async count => {
+    const dialog = await openTemplateCreation()
+    const real = await vi.importActual<typeof import('../plan-editor/reconcile')>('../plan-editor/reconcile')
+    api.reconcilePlan.mockImplementation(real.reconcilePlan)
+    let draft: PlanWithChildren
+    api.createPlan.mockImplementation(async body => (draft = {...plan(''),...body,id:'draft',days:[],rest_days_enabled:true}))
+    api.getPlan.mockImplementation(async () => draft)
+    api.batchDays.mockImplementation(async (_,body) => (draft = {...draft, days:body.upsert_days.map(
+      (day:PlanWithChildren['days'][number],i:number) => ({...day,id:'d'+i,
+        exercises:day.exercises.map((ex,j) => ({...ex,id:'e'+i+'-'+j}))}))}))
+    api.putPendingRevision.mockRejectedValueOnce(Error('offline'))
+    for (let i=0;i<Math.abs(count-6);i++) act(() => clickButton(dialog.querySelector('.cycle-step')!,count===5?'−':'＋'))
+    await act(async () => clickButton(dialog,'创建周期'))
+    expect(api.createPlan).toHaveBeenCalledWith(expect.objectContaining({source:'coach',anchor_weekday:2,plan_weeks:count}))
+    expect(dialog.querySelector('[role=alert]')?.textContent).toContain('方案A')
+    await act(async () => clickButton(dialog,'重试'))
+    expect(api.createPlan).toHaveBeenCalledOnce()
+    expect(api.publishPlan).not.toHaveBeenCalled()
+    expect(api.putPendingRevision.mock.calls.map(([id]) => id)).toEqual(['draft','draft'])
+    expect(api.putPendingRevision.mock.lastCall![1].content.weeks[0].days[2].rows[0].importDoubts).toEqual(['inferred'])
+    const days = api.batchDays.mock.calls[0][1].upsert_days
+    expect(days).toHaveLength(count*2)
+    expect(days[0].exercises[0].sets.map((set:{load_mode:string}) => set.load_mode)).toEqual(Array(3).fill('free_weight'))
+    expect(days.slice(12).map((d:{week_number:number;day_of_week:number;is_rest:boolean;exercises:unknown[]}) =>
+      [d.week_number,d.day_of_week,d.is_rest,d.exercises])).toEqual(count===5 ? [] : [[7,1,false,[]],[7,3,false,[]],[8,1,false,[]],[8,3,false,[]]])
+    expect(localStorage.getItem('meetpr.plan-editor.weekdays.draft')).toBe('[1,3]')
+    expect(dialog.isConnected).toBe(false)
+
+    // Server tree may have zero-set placeholders. Both reloads must show the
+    // actual prescription and review flag without asking to restore a copy.
+    api.realEditor = true
+    api.getStudentPlans.mockImplementation(async () => [draft])
+    const snapshot = api.putPendingRevision.mock.lastCall![1]
+    api.getPendingRevision.mockResolvedValue({plan_id:'draft',version:snapshot.version,
+      content_hash:snapshot.contentHash,content:snapshot.content,saved_at:'2026-06-01T00:00:00Z'})
+    for (const pass of [1,2]) {
+      localStorage.removeItem('meetpr.planEditor.draftMirror.draft')
+      await act(async () => root.render(<PlanWorkspace key={pass} onLogout={vi.fn()} me={me}/>))
+      expect(host.querySelector('[data-testid=draft-mirror-banner]')).toBeNull()
+      expect(host.querySelectorAll('[data-import-doubt=true]').length).toBe(Math.min(count,6))
+    }
+    await act(async () => root.render(null))
+  })
+
+  it('066 retries only the unfinished draft in a mixed group, including blank training days', async () => {
+    const dialog = await openTemplateCreation()
+    act(() => clickButton(dialog,'再加一个周期'))
+    act(() => clickButton(dialog,'方案A'))
+    act(() => clickButton(dialog,'再加一个周期'))
+    for (const [selector,value] of [['label input','备赛'],['[aria-label="周期名 3"]','空白']]) {
+      const input = dialog.querySelector<HTMLInputElement>(selector)!
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,value)
+        input.dispatchEvent(new Event('input',{bubbles:true}))
+      })
+    }
+    const drafts = new Map<string,PlanWithChildren>()
+    api.createPlanGroup.mockImplementation(async ({plans}:{plans:PlanResponse[]}) => {
+      plans.forEach((body,i) => drafts.set('b'+i,{...plan(''),...body,id:'b'+i,days:[],rest_days_enabled:true}))
+      return {plans:[...drafts.values()].reverse()}
+    })
+    api.getPlan.mockImplementation(async id => drafts.get(id))
+    api.batchDays.mockImplementation(async id => ({...drafts.get(id),days:plan('').days}))
+    api.reconcilePlan.mockImplementationOnce(async (_,weeks) => ({weeks})).mockRejectedValueOnce(Error('offline'))
+    await act(async () => clickButton(dialog,'创建 3 个周期'))
+    expect(api.createPlanGroup).toHaveBeenCalledOnce()
+    expect(api.createPlan).not.toHaveBeenCalled()
+    expect(dialog.querySelector('[role=alert]')?.textContent).toContain('方案A')
+    expect(dialog.querySelector('[role=alert]')?.textContent).not.toContain('空白')
+    localStorage.setItem('meetpr.plan-editor.weekdays.b0','[1,4]')
+    await act(async () => clickButton(dialog,'重试'))
+    expect(localStorage.getItem('meetpr.plan-editor.weekdays.b0')).toBe('[1,4]')
+    expect(api.createPlanGroup).toHaveBeenCalledOnce()
+    expect(api.reconcilePlan.mock.calls.map(([id]) => id)).toEqual(['b0','b1','b1'])
+    expect(api.batchDays.mock.calls.map(([id]) => id)).toEqual(['b2'])
+    expect(api.captureEditorProps.mock.lastCall![0].currentPlanId).toBe('b0')
+  })
+
   it.each([false,true])('creates three consecutive drafts once and keeps them after a day-write failure=%s', async fails => {
     api.getStudentPlans.mockResolvedValue([])
     const names = ['新周期','力量','巅峰']

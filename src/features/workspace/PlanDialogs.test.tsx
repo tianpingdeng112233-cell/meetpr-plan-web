@@ -1,3 +1,4 @@
+import { planTemplates } from '../../api/planTemplates'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -61,6 +62,84 @@ describe('PlanDialogs', () => {
     expect(isReloadBlocked()).toBe(true)
     act(() => root.render(null))
     expect(isReloadBlocked()).toBe(false)
+  })
+
+  it('picks the newest template first, adjusts the date and weeks, and preserves a custom name on switch and cancel', async () => {
+    const template = (name: string, n: number, day: number) => ({
+      id:name, name, weeks_count:n, updated_at:'2026-12-0'+day,
+      training_days:Array.from({length:n}, () => Array.from({length:7}, (_,i) => i === day)),
+    })
+    vi.spyOn(planTemplates,'list').mockResolvedValue([template('长周期',13,1),template('六周',6,2)])
+    await act(async () => root.render(<NewPlanDialog open initialStartDate="2026-12-07" studentName="A" onCreate={vi.fn()} onClose={vi.fn()} />))
+    const button = (label: string) => [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith(label))!
+    const click = (label: string) => act(() => button(label).click())
+    expect(host.textContent).toContain('用模板')
+    expect(host.querySelector('button')?.textContent).toContain('六周')
+    click('六周')
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="周期名 1"]')!
+    expect(input.value).toBe('六周')
+    expect(host.querySelector<HTMLInputElement>('[type=date]')!.value).toBe('2026-12-09')
+    expect(host.textContent).not.toMatch(/每周哪几天练|哪天是 D1|③ 第一个/)
+    expect(host.textContent).toContain('6 周，6 练')
+    click('−')
+    expect(host.textContent).toContain('模板 6 周')
+    expect(host.textContent).toContain('5 周，5 练')
+    click('＋')
+    expect(host.textContent).not.toContain('模板 6 周')
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,'自己写的')
+      input.dispatchEvent(new Event('input',{bubbles:true}))
+    })
+    click('长周期')
+    expect(input.value).toBe('自己写的')
+    expect(button('＋').disabled).toBe(true)
+    click('长周期')
+    expect(input.value).toBe('自己写的')
+    expect(host.textContent).toContain('4 周，16 练')
+    expect(host.textContent).toContain('每周哪几天练')
+  })
+
+  it('066 realigns the blank start with D1 when the last template is cancelled', async () => {
+    vi.spyOn(planTemplates,'list').mockResolvedValue([{id:'t',name:'方案',weeks_count:1,updated_at:'2026-12-01',
+      training_days:[[true,false,false,false,false,false,false]]}])
+    await act(async () => root.render(<NewPlanDialog open initialStartDate="2026-12-07" studentName="A"
+      onCreateGroup={vi.fn()} onCreate={vi.fn()} onClose={vi.fn()} />))
+    const click = (selector:string) => act(() => host.querySelector<HTMLButtonElement>(selector)!.click())
+    click('button')
+    click('.cycle-add')
+    click('[data-d1="2"]')
+    click('.cycle-row .block-use')
+    click('button')
+    click('[aria-label="删除 2"]')
+    expect(host.querySelector<HTMLInputElement>('[type=date]')?.value).toBe('2026-12-09')
+    expect(host.querySelector<HTMLButtonElement>('button[type=submit]')?.disabled).toBe(false)
+  })
+
+  it('targets the new row, switches rows and blocks a collision inside a gap', async () => {
+    const items = [0,1].map(d => ({ id:String(d), name:'方案'+d, weeks_count:1, updated_at:'2026-12-01',
+      training_days:[Array.from({length:7},(_,i) => i===d)] }))
+    vi.spyOn(planTemplates,'list').mockResolvedValue(items)
+    const plan = {name:'重叠', status:'published', start_date:'2026-12-14', end_date:'2026-12-14'} as import('../../api/types').PlanResponse
+    await act(async () => root.render(<NewPlanDialog open plans={[plan]} initialStartDate="2026-12-07" studentName="A" onCreateGroup={vi.fn()} onCreate={vi.fn()} onClose={vi.fn()} />))
+    const click = (text:string) => act(() => [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith(text))!.click())
+    click('方案0')
+    click('＋ 再加')
+    expect(host.textContent).toContain('第 2 个周期')
+    expect(host.textContent).toContain('空白周期每周哪几天练')
+    click('方案1')
+    expect(host.textContent).toContain('12-15 → 12-21')
+    expect(host.querySelector('[role=alert]')?.textContent).toContain('重叠')
+    act(() => host.querySelector<HTMLButtonElement>('.cycle-row button')!.click())
+    expect(host.textContent).toContain('第 1 个周期')
+    click('方案0')
+    expect([...host.querySelectorAll<HTMLInputElement>('.cycle-row input')].map(i => i.value)).toEqual(['新周期','方案1'])
+  })
+
+  it.each([false,true])('keeps the blank dialog when templates are empty or unavailable (%s)', async failed => {
+    vi.spyOn(planTemplates,'list').mockImplementation(async () => { if (failed) throw Error(); return [] })
+    await act(async () => root.render(<NewPlanDialog open studentName="A" onCreate={vi.fn()} onClose={vi.fn()} />))
+    expect(host.textContent).not.toContain('用模板')
+    expect(host.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled).toBe(false)
   })
 
   it('disables creation on a one-day overlap with a published plan', async () => {

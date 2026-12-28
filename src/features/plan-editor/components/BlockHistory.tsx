@@ -67,7 +67,7 @@ export function BlockHistory({ onChatAnnotationEditingChange, templates, templat
   const rail = useRef<HTMLElement>(null)
   const { enforced } = useVip()
   const [tab, setTab] = useState<'communication' | 'history' | 'templates'>(initialTemplates ? 'templates' : 'communication')
-  useEffect(() => { if (templateRequest) setTab('templates') }, [templateRequest])
+  useEffect(() => { if (templateRequest || initialTemplates) setTab('templates') }, [templateRequest, initialTemplates])
   useEffect(() => { if (feedback?.playerOpen || feedback?.dayId) { setTab('communication'); onCommunicationOpenChange?.(true) } }, [feedback])
   // Spec 042 §2.4: the last exercise stays until another exercise is selected or the student changes.
   const [remembered, setRemembered] = useState<{ studentId?: string; row: ExerciseRow | null }>({ studentId, row: null })

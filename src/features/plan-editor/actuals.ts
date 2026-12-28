@@ -3,16 +3,35 @@ import { STABLE_ZH } from '../../i18n/stable-zh'
 import { rangeAt } from './ranges'
 import { intensityFromSet, weightBounds } from './mapping'
 import type { StudentSetLog } from '../../api/types'
-import type { ExerciseRow } from './types'
+import type { ExerciseRow, Week } from './types'
 import { rowWeightRange, displayedWeightMode, rowIntensity, rowIntensityBoxes, rowWeightBoxes } from './intensityModel'
 import { isLegacyBodyweightSet } from './legacyBodyweight'
+import { rowSetCount } from './weeklySummary'
 
 /** SPEC-038 §1: intensity tolerances; weight uses the 2026-11-13 exact comparison. */
 export const RPE_TOLERANCE = 1
 export const PCT_TOLERANCE_PP = 5
 
 export type ActualSet = Pick<StudentSetLog,
-  'set_index' | 'weight_kg' | 'reps' | 'rpe' | 'actual_rir' | 'coach_rpe' | 'completed' | 'failed' | 'assumed' | 'filled_by'>
+  'set_index' | 'weight_kg' | 'reps' | 'rpe' | 'actual_rir' | 'coach_rpe' | 'completed' | 'failed' | 'assumed' | 'filled_by'> & {
+  /** Zero-based column among extra sets, including any earlier cancellations. */
+  extraColumn?: number
+}
+
+const cancelled = (set: ActualSet) => set.completed === false && set.failed === false && !set.filled_by
+
+/** Filter after latest-log selection. Only a finished day shows unattempted sets as missed. */
+export function visibleActuals(sets: ActualSet[], dayCompleted: boolean, prescribedCount?: number): ActualSet[] {
+  if (dayCompleted || !sets.some(cancelled)) return sets
+  const visible: ActualSet[] = []
+  let extraColumns = 0
+  for (const set of sets) {
+    // Extras use their position in the sorted logs, while prescriptions have fixed columns.
+    const extraColumn = prescribedCount != null && set.set_index >= prescribedCount ? extraColumns++ : undefined
+    if (!cancelled(set)) visible.push(extraColumn == null ? set : { ...set, extraColumn })
+  }
+  return visible
+}
 
 const num = (value: string | null | undefined): number | null => {
   if (value == null || value.trim?.() === '') return null
@@ -187,6 +206,34 @@ export function splitActualSets(actuals: ActualSet[], prescribedCount: number) {
 export interface StudentAddedExercise {
   exerciseId: string
   sets: ActualSet[]
+}
+
+/** Project logs onto the current schedule. Fetch coverage and edit guards use the raw groups. */
+export function planDisplayActuals(
+  weeks: readonly Week[],
+  byExercise: ReadonlyMap<string, ActualSet[]>,
+  addedByDay: ReadonlyMap<string, StudentAddedExercise[]>,
+  completedDayIds: ReadonlySet<string>,
+) {
+  const visibleByExercise = new Map<string, ActualSet[]>()
+  const visibleAddedByDay = new Map<string, StudentAddedExercise[]>()
+  for (const week of weeks) for (const day of week.days) {
+    const completed = day.serverDayId ? completedDayIds.has(day.serverDayId) : !!day.completedAt
+    for (const row of day.rows) {
+      if (!row.serverRowId) continue
+      const sets = byExercise.get(row.serverRowId)
+      if (!sets) continue
+      const prescribed = row.opaqueSets?.length ?? rowSetCount(row)
+      visibleByExercise.set(row.serverRowId, visibleActuals(sets, completed, prescribed))
+    }
+    if (!day.serverDayId) continue
+    const added = addedByDay.get(day.serverDayId)
+    if (added) visibleAddedByDay.set(day.serverDayId, added
+      .map(ex => ({ ...ex, sets: visibleActuals(ex.sets, completed, 0) }))
+      .filter(ex => ex.sets.length))
+  }
+  const actualsForRow = (row: ExerciseRow) => row.serverRowId ? visibleByExercise.get(row.serverRowId) ?? null : null
+  return { actualsForRow, visibleAddedByDay }
 }
 
 /** Render-only actuals, deliberately separate from the editor's plan rows. */

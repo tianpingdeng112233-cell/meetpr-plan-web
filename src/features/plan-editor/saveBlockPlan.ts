@@ -19,6 +19,7 @@ export async function saveBlockPlan(planId: string, weeks: Week[], onProgress?: 
   const hasEmptyCard = weeks.some(week => week.days.some(day => !day.rows.length && !day.rest))
   if (hasEmptyCard) {
     const fresh = await getPlan(planId)
+    options.creationDraft?.check(fresh)
     // The page may still show draft after another client has published it.
     if (!options.published && fresh.status === 'published') throw new ApiException(409, 'PLAN_NOT_DRAFT')
     // An older server would deliver empty training days to the student; refuse before any write.
@@ -28,6 +29,7 @@ export async function saveBlockPlan(planId: string, weeks: Week[], onProgress?: 
   const hasSavedEmptyCard = result.weeks.some(week => week.days.some(day => !day.rows.length && day.serverDayId))
   if (!hasEmptyCard && !hasSavedEmptyCard && !options.deletedDayIds?.length) return result
   const server = await getPlan(planId)
+  options.creationDraft?.check(server)
   if (hasEmptyCard && !options.published && server.status === 'published') throw new ApiException(409, 'PLAN_NOT_DRAFT')
   const upsertDays: BatchPlanDayBody[] = []
   for (const week of weeks) for (const day of week.days) {
@@ -50,7 +52,7 @@ export async function saveBlockPlan(planId: string, weeks: Week[], onProgress?: 
       delete_day_ids: offset === 0 ? deleteDayIds : [],
       upsert_days: upsertDays.slice(offset, offset + 100),
     }
-    live = await batchDays(planId, body)
+    live = options.creationDraft ? await options.creationDraft.write(body) : await batchDays(planId, body)
   }
   return { ...result, changedDays: result.changedDays + upsertDays.length + deleteDayIds.length,
     weeks: syncEmptyCards(result.weeks, live) }

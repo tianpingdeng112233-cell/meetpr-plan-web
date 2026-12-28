@@ -182,6 +182,8 @@ function BrickContent({ locations, row, weekNumber, day, actuals, readOnly, drag
   const keys = [row, ...row.backoffs ?? []].map(s => s.reference?.rowKey)
   const prescription = useMemo(() => shorthand(row, locations), [row, locations])
   const actual = !!actuals?.length
+  // null means logs are unavailable. An empty list confirms every log was cancelled.
+  const showCheck = row.hasLogs && actuals?.length !== 0
   const recorded = useMemo(() => {
     if (!actuals?.length) return null
     return {
@@ -203,11 +205,11 @@ function BrickContent({ locations, row, weekNumber, day, actuals, readOnly, drag
       <code>{actual && recorded ? recorded.filled ? <FilledShorthand row={row} sets={actuals} />
         : <>{recorded.parts.setsAndEffort}{recorded.parts.weight != null && <> · <span className={recorded.weightOff ? 'actual-weight-off' : undefined}>{wrapActualLoad(recorded.parts.weight)}</span></>}</>
         : summary}</code>
-      <span className="block-brick-status">{row.hasLogs && <span>✓</span>}
+      <span className="block-brick-status">{showCheck && <span>✓</span>}
         {video && <VideoBadge first={video} total={videoCount} pending={pending} onOpen={onOpenVideo} />}
       </span>
     </div>
-  </>, [missingTop, missingTarget, name, actual, recorded, actuals, row, summary, video, videoCount, pending, onOpenVideo])
+  </>, [missingTop, missingTarget, name, actual, recorded, actuals, row, summary, showCheck, video, videoCount, pending, onOpenVideo])
   return <div className={`block-brick${row.backoffs?.length && !actual ? ' multi-prescription' : ''}${highlighted ? ' exercise-note-highlight' : ''}${flashing ? ' exercise-note-flash' : ''}${dragging ? ' brick-dragging' : ''}${drop ? ` brick-drop-${drop}` : ''}${actual ? ' actual-display' : ''}${videoHighlighted ? ' video-highlight' : ''}${cut ? ' cut ants' : target ? ' paste-target' : selected ? ' row-sel' : ''}${aux ? ' aux' : ''}${sectionStart ? ' section-start' : ''}`}
     data-drag-disabled={readOnly || dragLocked} onMouseDown={event => onDrag(event, weekNumber, day, row)}
     data-has-reference={!actual && keys.some(Boolean) || undefined}
@@ -215,7 +217,7 @@ function BrickContent({ locations, row, weekNumber, day, actuals, readOnly, drag
     onMouseEnter={event => highlightReferences(event.currentTarget, keys, true)}
     onMouseLeave={event => highlightReferences(event.currentTarget, keys, false)}
     data-rowid={row.id} data-import-doubt={activeImportDoubts(row.importDoubts).length ? 'true' : undefined}
-    data-locked={row.hasLogs} role="button" tabIndex={0} title={[hint || `${name} ${summary}${row.hasLogs ? ' ✓' : ''}`, detail].filter(Boolean).join(' · ')}
+    data-locked={row.hasLogs} role="button" tabIndex={0} title={[hint || `${name} ${summary}${showCheck ? ' ✓' : ''}`, detail].filter(Boolean).join(' · ')}
     data-hint={hint ? [hint,detail].filter(Boolean).join(' · ') : undefined}
     onDragStart={event => event.preventDefault()}
     onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); event.currentTarget.click() } }}

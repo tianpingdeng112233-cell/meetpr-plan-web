@@ -295,6 +295,7 @@
 .rail-one-rm-prompt svg { color:var(--focus-ring); flex:none; }
 .rail-one-rm-prompt label { display:grid; grid-template-columns:minmax(3.1em, 22%) minmax(0, 1fr) 1em minmax(68px, 30%); align-items:center; gap:8px; }
 .rail-one-rm-prompt label > :nth-child(2) { font-family:var(--font-mono); color:var(--mut); }
+.rail-one-rm-prompt label time { display:block; color:var(--sec); font:11px var(--font-mono); white-space:nowrap; }
 .rail-one-rm-input { display:flex; align-items:center; gap:3px; padding:3px 6px; background:var(--card-bg); border:1px solid var(--bd); border-radius:6px; }
 .rail-one-rm-input:focus-within { outline:2px solid var(--focus-ring); }
 .rail-one-rm-input input { width:100%; min-width:0; border:0; background:transparent; color:var(--txt); font:600 13px var(--font-mono); }
@@ -304,11 +305,20 @@
 .rail-one-rm-prompt button[type=submit] { background:var(--txt); border-color:var(--txt); color:var(--white); font-weight:600; }
 .rail-one-rm-prompt button:disabled { opacity:.5; }
 .rail-one-rm-prompt [role=alert] { margin:0; color:var(--bad); }
-.rail-meets { margin-top:10px; padding-top:10px; border-top:1px solid var(--line); font-size:13px; }
+.rail-meets {
+  --meet-event-bg:#e5e7eb;
+  --meet-event-fg:#374151;
+  margin-top:10px; padding-top:10px; border-top:1px solid var(--line); font-size:13px;
+}
 .rail-meets header { display:flex; align-items:baseline; justify-content:space-between; }
 .rail-meets ul { display:grid; grid-template-columns:auto minmax(0, 1fr) auto auto; gap:7px 8px; margin:6px 0 0; padding:0; list-style:none; }
 .rail-meets li { display:grid; grid-column:1 / -1; grid-template-columns:subgrid; align-items:baseline; font-size:12px; }
 .rail-meets li > span { overflow-wrap:anywhere; }
+.rail-meet-event {
+  display:inline-block; margin-left:6px; padding:1px 6px; border-radius:5px;
+  background:var(--meet-event-bg); color:var(--meet-event-fg);
+  font-size:11px; font-weight:700; white-space:nowrap;
+}
 .rail-meets li :is(time, b, small) { font-family:var(--font-mono); white-space:nowrap; }
 .rail-meets li :is(b, small) { text-align:right; }
 .rail-meets li small { font-size:inherit; }

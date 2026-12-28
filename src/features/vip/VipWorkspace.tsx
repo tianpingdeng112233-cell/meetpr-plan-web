@@ -70,7 +70,7 @@ export function VipProvider({ children }: { children: ReactNode }) {
   }
   return (
     <VipContext.Provider
-      value={{ state: state ?? null, enforced, open, refresh: load, paidVersion, paidAwaitingRefresh, overviewVersion }}
+      value={{ state: state ?? null, loading: state === undefined, dialogOpen: enforced && !!intent, enforced, open, refresh: load, paidVersion, paidAwaitingRefresh, overviewVersion }}
     >
       {children}
       {enforced && intent && (

@@ -59,6 +59,7 @@ export interface ResizePlanResult {
 }
 
 export interface ReconcileOptions {
+  creationDraft?: import('./creationDraft').CreationDraft
   /** Used only for defensive published-import/calendar assertions. */
   published?: boolean
   /** Lets a scoped 409 restore the server row's display name as well as its wire content. */
@@ -752,6 +753,7 @@ export async function reconcilePlan(
   options: ReconcileOptions = {},
 ): Promise<SaveResult> {
   const server: PlanWithChildren = await getPlan(planId)
+  options.creationDraft?.check(server)
   // A pure extension is permitted even with history. Keep the start date out
   // of the request, and patch in the first batch before any new-week days.
   const extending = weeks.length > server.plan_weeks
@@ -938,6 +940,7 @@ async function reconcileFromBaseline(
     })
   }
 
+  if (options.creationDraft && mixedPlans.some(plan => plan.hasWrites)) throw new ApiException(409, 'PLAN_NOT_DRAFT')
   let mixedWriteCount = mixedPlans.filter((plan) => plan.hasWrites).length
   const progressTotal = batchChunks.length + mixedWriteCount
   let done = 0
@@ -946,7 +949,7 @@ async function reconcileFromBaseline(
   try {
     // Pure unlocked days are atomically upserted/deleted in bounded sequential chunks.
     for (const body of batchChunks) {
-      liveBaseline = await batchDays(planId, body)
+      liveBaseline = options.creationDraft ? await options.creationDraft.write(body) : await batchDays(planId, body)
       onProgress?.(++done, progressTotal)
     }
 

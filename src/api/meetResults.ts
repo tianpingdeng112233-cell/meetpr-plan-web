@@ -1,5 +1,5 @@
 import { api } from './client'
-import type { LiftFamily } from './types'
+import type { LiftFamily, MeetEvent } from './types'
 
 export interface CoachMeetResults {
   items: {
@@ -7,6 +7,9 @@ export interface CoachMeetResults {
     name: string
     meet_date: string
     place: number | null
+    event?: MeetEvent
+    result_kg?: string | null
+    result_gl?: string | null
     total_kg: string | null
     gl_points: string | null
   }[]
@@ -14,7 +17,7 @@ export interface CoachMeetResults {
     meet_result_id: string
     meet_date: string
     name: string
-    lifts: { lift: LiftFamily; meet_kg: string; current_one_rm_kg: string | null }[]
+    lifts: { lift: LiftFamily; meet_kg: string; current_one_rm_kg: string | null; meet_date?: string }[]
   } | null
 }
 

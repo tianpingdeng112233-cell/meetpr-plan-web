@@ -46,6 +46,8 @@ export interface CoachStudent {
   pending_video_count?: number
 }
 
+export type MeetEvent = 'three_lift' | 'bench' | 'deadlift'
+
 export interface StudentOnboardingProfile {
   deadlift_style: 'conventional' | 'sumo' | null
   gender?: string | null
@@ -63,6 +65,7 @@ export interface StudentOnboardingProfile {
   injury_areas?: string[] | null
   is_competing?: boolean | null
   competition_date?: string | null
+  competition_event?: MeetEvent
   target_weight_class?: string | null
   note_to_coach?: string | null
 }
@@ -665,6 +668,7 @@ export interface BatchPlanDayBody {
   exercises: BatchPlanExerciseBody[]
 }
 export interface BatchPlanDaysBody {
+  expected_updated_at?: string
   day_warmups?: { day_id: string; warmup_overrides: WarmupOverrides | null }[]
   day_types?: { day_id: string; is_rest: boolean }[]
   plan_patch?: {

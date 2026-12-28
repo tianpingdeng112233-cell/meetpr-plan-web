@@ -137,6 +137,8 @@ export function WallMeetPrompt({
             {w(l.lift)}
             <span>
               {l.current_one_rm_kg ?? '—'} → <b>{l.meet_kg}</b>
+              {l.meet_date && l.meet_date < data.meet_date &&
+                <small> <time dateTime={l.meet_date} title={l.meet_date}>{wallDate(l.meet_date)}</time></small>}
             </span>
           </label>
         )
