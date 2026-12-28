@@ -1965,6 +1965,11 @@ const readings: Record<string, Partial<imports.AIExercise>> = {
   'uneven effort': { reps: '5', intensity_kind: 'rpe', intensity_values: each('5.25') },
   'percentage out of range': { reps: '5', intensity_kind: 'pct', intensity_values: each('230') },
   'effort and weight out of range': { reps: '5', intensity_kind: 'rir', intensity_values: each('2.5'), weight_values: each('1200') },
+  'odd decimals': { reps: '5', weight_values: each('57.125') },
+  'low percentage': { reps: '5', intensity_kind: 'pct', intensity_values: each('15') },
+  'effort above ten': { reps: '5', intensity_kind: 'rpe', intensity_values: each('10.5') },
+  'reserve above nine': { reps: '5', intensity_kind: 'rir', intensity_values: each('10') },
+  'zero reps': { reps: '0', weight_values: each('50') },
   'long note': { reps: '30s', note: '注'.repeat(499) + '😀' },
   'complete with a long note': { reps: '5', weight_values: each('50'), note: '注'.repeat(600) },
 }
@@ -2073,4 +2078,142 @@ it('never exceeds the note limit, however many sets have to be written out', () 
   const [week] = keepPrescriptions(buildWeeks([parsed], index, '2026-01-05').weeks)
   expect(week.days[0].rows[0].note).toMatch(/^200×5 · 1000/)
   expect(week.days[0].rows[0].note.length).toBeLessThanOrEqual(500)
+})
+
+// The same table twice, with one row changed in the second.
+async function importTwice(first: Partial<imports.AIExercise>, second: Partial<imports.AIExercise>, blank = false) {
+  clock(blank ? '2026-01-06T12:00:00Z' : '2026-01-20T12:00:00Z')
+  const { api, start, requests } = fixture()
+  const post = api.post,
+    read = api.read
+  api.post = async (body) => ({ ...(await post(body)), trainee_id: 's' })
+  const q = await start()
+  for (const [i, change] of [first, second].entries()) {
+    api.read = read
+    withReading(api, change)
+    await q.add([bound(i)])
+    if (blank) {
+      await vi.waitFor(() => expect(rowsOf(q, 'questions')).toHaveLength(1))
+      leaveBlank(q, rowsOf(q, 'questions')[0])
+    }
+    await vi.waitFor(() => expect(requests.length + rowsOf(q, 'duplicate').length).toBe(i + 1))
+  }
+  return requests.length
+}
+const swing = (text: string) => ({ reps: '5', intensity_kind: 'rpe' as const, intensity_values: each('8'), unparsed: [{ field: 'weight' as const, text }] })
+it.each([
+  ['the note', { reps: '5', weight_values: each('50'), note: '慢放' }, { reps: '5', weight_values: each('50'), note: '不要耸肩' }],
+  ['the note of a row without a load', { reps: '5', note: '慢放' }, { reps: '5', note: '不要耸肩' }],
+  // The server reads both ranges as 30s and keeps them whole in the note.
+  ['the end of a range of seconds', { reps: '30s', note: '30–45s' }, { reps: '30s', note: '30–60s' }],
+  ['the reps', { reps: '5' }, { reps: '8' }],
+  ['the note of a name', { sets: 0, reps: '', note: '到力竭' }, { sets: 0, reps: '', note: '留两次' }],
+])('imports both tables when only %s differs', async (_, first, second) => {
+  expect(await importTwice(first, second)).toBe(2)
+})
+it('imports both tables when only a weight that was left blank differs', async () => {
+  expect(await importTwice(swing('周二减7.5'), swing('周二减10'), true)).toBe(2)
+})
+it('imports both tables when only a row without a name differs', async () => {
+  const nameless = (reps: string) => ({ reps, sets: 3, name: '', unparsed: [{ field: 'weight' as const, text: '轻' }] })
+  expect(await importTwice(nameless('5'), nameless('8'), true)).toBe(2)
+  expect(await importTwice(nameless('5'), nameless('5'), true)).toBe(1)
+})
+it.each(Object.keys(readings))('imports a table with %s once', async (name) => {
+  expect(await importTwice(readings[name], readings[name])).toBe(1)
+})
+it('imports a table once when 50 is written as 50.0', async () => {
+  expect(await importTwice({ reps: '5', weight_values: each('50') }, { reps: '5', weight_values: each('50.0') })).toBe(1)
+})
+
+it('keeps what was left blank when the note is too long', async () => {
+  clock('2026-01-06T12:00:00Z')
+  const { api, start, requests } = fixture()
+  const read = api.read
+  api.read = async (...args) => {
+    const result = await read(...args)
+    for (const w of result.weeks) {
+      if ('error' in w) continue
+      w.start_date = '2026-01-05'
+      w.days[0].exercises = []
+      w.unreadable = [{ day_index: 1, weekday: 0, reason: 'MISSING_SETS', detail: {}, source_cells: [[1, 1]],
+        parsed: { name: '甲动作', sets: null, reps: '5', weight_values: ['80'], note: '注'.repeat(500) } as unknown as imports.ParsedFields }]
+    }
+    return result
+  }
+  const q = await start()
+  await q.add([bound(1)])
+  await vi.waitFor(() => expect(rowsOf(q, 'questions')).toHaveLength(1))
+  leaveBlank(q, rowsOf(q, 'questions')[0])
+  await vi.waitFor(() => expect(requests).toHaveLength(1))
+  for (const text of [requests[0].content.upsert_days[0].exercises[0].notes!, requests[0].review!.content.weeks[0].days[0].rows[0].note]) {
+    expect(text).toContain('80 kg')
+    expect(text.length).toBeLessThanOrEqual(500)
+  }
+})
+
+it('gives the draft and the plan the same shortened note, so the draft can be saved again', async () => {
+  clock('2026-01-06T12:00:00Z')
+  const { api, start, requests } = fixture()
+  withReading(api, { reps: '5', weight_values: each('50'), note: '注'.repeat(499) + '😀😀' })
+  const q = await start()
+  await q.add([bound(1)])
+  await vi.waitFor(() => expect(requests).toHaveLength(1))
+  const [row] = requests[0].review!.content.weeks[0].days[0].rows
+  expect(row.note).toBe('注'.repeat(499))
+  expect(requests[0].content.upsert_days[0].exercises[0].notes).toBe(row.note)
+})
+
+it.each([
+  ['no load', {}, '31×1'],
+  ['a load', { weight_values: Array(31).fill('50') }, '31×1 · 50'],
+])('writes 31 sets with %s into the note of both the plan and the draft', async (_, change, text) => {
+  clock('2026-01-20T12:00:00Z')
+  const { api, start, requests } = fixture()
+  withReading(api, { sets: 31, reps: '1', ...change })
+  const q = await start()
+  await q.add([bound(1)])
+  await vi.waitFor(() => expect(requests).toHaveLength(1))
+  const [sent] = requests[0].content.upsert_days[0].exercises
+  expect(sent).toMatchObject({ sets: [], notes: '慢放 · ' + text })
+  const [row] = requests[0].review!.content.weeks[0].days[0].rows
+  expect(row).toMatchObject({ boxes: [], note: '慢放 · ' + text })
+  expect(isBoundNoSets(row)).toBe(true)
+})
+
+it.each(['week', 'day', 'row'])('lets the only unread %s of the last week wait, because the plan is still running', async (what) => {
+  clock('2026-01-13T12:00:00Z')
+  const { api, start, requests } = fixture()
+  weeklySheet(api, ['2026-01-05', '2026-01-12'])
+  const read = api.read
+  api.read = async (...args) => {
+    const result = await read(...args)
+    result.weeks = result.weeks.map((w) => {
+      if (w.index !== 1 || 'error' in w) return w
+      if (what === 'week') return { index: 1, error: 'PARSE_FAILED', reason: 'DAYS_UNCLEAR' }
+      const days = [{ ...w.days[0], exercises: [], ...(what === 'day' && { failed: 'INCOMPLETE' as const }) }]
+      return { ...w, days, ...(what === 'row' && { unreadable: gaps['missing name'].unreadable as imports.UnreadableExercise[] }) }
+    })
+    return result
+  }
+  const q = await start()
+  await q.add([bound(1)])
+  await vi.waitFor(() => expect(rowsOf(q, 'questions')).toHaveLength(1))
+  const [row] = rowsOf(q, 'questions')
+  expect(await offersBlank(q, row)).toBe(true)
+  leaveBlank(q, row)
+  await vi.waitFor(() => expect(requests.map(span)).toEqual([['2026-01-05', '2026-01-19']]))
+})
+
+it('saves a bodyweight movement without a load like any other', async () => {
+  vi.stubEnv('VITE_FREE_WEIGHT_ENABLED', 'true')
+  onTestFinished(() => void vi.unstubAllEnvs())
+  clock('2026-01-20T12:00:00Z')
+  const { api, start, requests, catalog } = fixture()
+  catalog.push({ id: 'pull-up', name: '甲动作', equipment: ['bodyweight'] } as unknown as ExerciseResponse)
+  withReading(api, readings['no load'])
+  const q = await start()
+  await q.add([bound(1)])
+  await vi.waitFor(() => expect(requests).toHaveLength(1))
+  expect(requests[0].content.upsert_days[0].exercises[0].sets.map((s) => s.load_mode)).toEqual(each('free_weight'))
 })

@@ -19,7 +19,7 @@ import type { Recovery, RecoveryAction } from '../weekRecovery'
 import { clearAnswers, answerQuestion, type Answer, type ExerciseQuestion } from '../importQuestions'
 import { MAX_WORKBOOK_BYTES, type ImportSheet } from '../sheets'
 import { backdate, canLeaveBlank, duplicateOf, fileOrder, nameBlocks, ownerKey, splitName, splitWeeks, type Owner } from './model'
-import { blankAllowed, derivedId, hasBlanks, invalidate, keepPrescriptions, newPart, prescriptions, reopenBlanks, review, signature, type Part } from './plan'
+import { blankAllowed, derivedId, hasBlanks, invalidate, keepPrescriptions, newPart, prescriptions, reopenBlanks, review, signature, withinLimits, type Part } from './plan'
 import { groupRows, status, type Group, type Origin } from './groups'
 
 export interface Picked extends Owner {
@@ -418,7 +418,7 @@ export class BatchQueue {
       },
       this.created,
     )
-    const entries = await this.split(j, p, built)
+    const entries = this.split(j, p, built)
     this.check()
     if (stale()) return
     if (blank) entries[0].part = p
@@ -427,7 +427,7 @@ export class BatchQueue {
     for (const entry of entries) await this.send(j, entry)
   }
   // Cut the finished calendar, so the plans are adjacent whatever was empty or skipped.
-  private async split(j: Job, p: Part, built: Awaited<ReturnType<typeof bindImport>>): Promise<Prepared[]> {
+  private split(j: Job, p: Part, built: Awaited<ReturnType<typeof bindImport>>): Prepared[] {
     let offset = 0
     const plans = splitWeeks(built.weeks.length).flatMap((length) => {
       const from = offset
@@ -435,28 +435,29 @@ export class BatchQueue {
       const weeks = built.weeks.slice(from, offset)
       return weeks.some((w) => w.days.some((d) => d.rows.length)) ? [{ from, weeks }] : []
     })
-    return Promise.all(
-      plans.map(async ({ from, weeks: source }, i) => {
-        const weeks = withRowKeys(source.map((w, n) => ({ ...w, num: n + 1, num2: String(n + 1).padStart(2, '0') })))
-        const id = derivedId(p.id, i)
-        const start_date = shiftISODate(built.startDate, 7 * from)
-        const mirror = createDraftMirror(id, { weeks, planStartDate: start_date, weeksCount: weeks.length })
-        const body: ImportBody = {
-          start_date,
-          plan_weeks: weeks.length,
-          content_hash: await signature(weeks, importBatchDays(weeks)),
-          client_key: id,
-          name: splitName(p.name, i, plans.length),
-          student_label: j.student_label,
-          trainee_id: j.trainee_id,
-          date_estimated: !!p.schedule?.estimated,
-          content: { upsert_days: importBatchDays(keepPrescriptions(weeks)) },
-          review: { version: mirror.version, content_hash: mirror.contentHash, content: mirror.content },
-        }
-        if (new Blob([JSON.stringify(body)]).size > 2 * 1024 * 1024) throw new Error('PAYLOAD_TOO_LARGE')
-        return { body, force: p.force && plans.length === 1, split: plans.length > 1 }
-      }),
-    )
+    return plans.map(({ from, weeks: source }, i) => {
+      const weeks = withinLimits(
+        withRowKeys(source.map((w, n) => ({ ...w, num: n + 1, num2: String(n + 1).padStart(2, '0') }))),
+      )
+      const upsert_days = importBatchDays(keepPrescriptions(weeks))
+      const id = derivedId(p.id, i)
+      const start_date = shiftISODate(built.startDate, 7 * from)
+      const mirror = createDraftMirror(id, { weeks, planStartDate: start_date, weeksCount: weeks.length })
+      const body: ImportBody = {
+        start_date,
+        plan_weeks: weeks.length,
+        content_hash: signature(upsert_days, weeks),
+        client_key: id,
+        name: splitName(p.name, i, plans.length),
+        student_label: j.student_label,
+        trainee_id: j.trainee_id,
+        date_estimated: !!p.schedule?.estimated,
+        content: { upsert_days },
+        review: { version: mirror.version, content_hash: mirror.contentHash, content: mirror.content },
+      }
+      if (new Blob([JSON.stringify(body)]).size > 2 * 1024 * 1024) throw new Error('PAYLOAD_TOO_LARGE')
+      return { body, force: p.force && plans.length === 1, split: plans.length > 1 }
+    })
   }
   // Every save goes through here: first tries, retries, forced copies and resumed ones.
   private async send(j: Job, entry: Prepared) {

@@ -8,6 +8,8 @@ import type { Group, Row } from './groups'
 import { BatchQuestions, DateQuestion } from './BatchQuestions'
 import { newPart, review } from './plan'
 import { newRowKey } from '../../references'
+import { BlockGrid } from '../../components/BlockGrid'
+import { mapExercise, resizeWeeksForCount } from '../../mapping'
 import { ExerciseIndex } from '../../exerciseIndex'
 import { BatchQueue, type BatchApi } from './queue'
 import type { ParsedFields } from '../../../../api/planImports'
@@ -249,6 +251,24 @@ it('lets the coach pick the latest cycle between two files with one name', async
   await set(host.querySelector('input')!, '2026-01-05')
   await act(async () => host.querySelector<HTMLButtonElement>('button.primary')!.click())
   expect(date.mock.calls[0].slice(1)).toEqual(['x', '2026-01-05', [0]])
+  await act(async () => root.unmount())
+})
+
+it.each([true, false])('shows the note instead of empty sets in a read-only grid (readOnly=%s)', async (readOnly) => {
+  const saved = (id: string, notes: string | null) => mapExercise({ id, exercise_id: id, sort_order: 0, is_main_lift: false, target: null, notes, sets: [] } as unknown as Parameters<typeof mapExercise>[0], new Map([['a', { name: '平板支撑', custom: false }], ['b', { name: '髋部激活', custom: false }]]))
+  const weeks = resizeWeeksForCount([], 1, '2026-01-05')
+  weeks[0].days[0] = { ...weeks[0].days[0], rest: false, rows: [saved('a', '慢放 · 3×30s'), saved('b', null)] }
+  const noop = () => {}
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  await act(async () => root.render(<BlockGrid weeks={weeks} startDate="2026-01-05" layout="by-week" readOnly={readOnly} weekdays={[0]} extraWeekdays={[]}
+    editing={null} selection={[]} selectedRows={new Set()} selectedDays={new Set()} videoGroups={new Map()} rowTier={() => 'aux'}
+    renderCapacity={() => null} renderDay={() => null} canCopyWeekToNext={() => false} onLayout={noop} onOpenVideo={noop} onOpen={noop}
+    onClose={noop} onSelectRow={noop} onReorderRow={noop} onRowDragState={noop} onSelectRectangle={noop} onInsert={noop} onFill={noop}
+    onWeekday={noop} onCopyWeekToNext={noop} onContext={noop} />))
+  const [plank, activation] = [...host.querySelectorAll('.block-brick code')].map((code) => code.textContent)
+  expect(plank).toBe(readOnly ? '慢放 · 3×30s' : '—×—')
+  expect(activation).toBe('—×—')
   await act(async () => root.unmount())
 })
 

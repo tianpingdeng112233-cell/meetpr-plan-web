@@ -11,7 +11,7 @@ import { canLeaveBlank } from './model'
 import { weekdayIndex } from '../../components/PlanCalendarControls'
 import { shiftISODate } from '../../mapping'
 import { defaultImportWeekdays } from '../aiWeeks'
-import { isBoundNoSets, type Week } from '../../types'
+import { isBoundNoSets, type ExerciseRow, type Week } from '../../types'
 import { mapRows } from '../../references'
 import { shorthand } from '../../prescriptionShorthand'
 import type { BatchPlanDayBody } from '../../../../api/types'
@@ -128,7 +128,15 @@ export function prescriptions(part: Part, r: ReturnType<typeof review>) {
 export function blankAllowed(part: Part, r: ReturnType<typeof review>, bound: boolean) {
   if (!r.start || r.weekday.pending || r.weeks > 12) return false
   try {
-    const { startDate, weeks } = importCalendar(prescriptions(part, r), r.start)
+    // Weeks with something open belong to the plan until the coach skips it.
+    const open = new Set([
+      ...r.recovery.flatMap((q) => (q.decision ? [] : q.indexes)),
+      ...r.questions.flatMap((q) => q.members.flatMap((m) => (m.answer ? [] : m.index))),
+    ])
+    const missing = [...open].filter((index) => !r.goodWeeks.some((w) => w.index === index))
+    const goodWeeks = [...r.goodWeeks, ...missing.map((index) => ({ index, start_date: null, days: [] }))]
+    const whole = { ...r, goodWeeks, empty: new Set([...r.empty, ...open]) }
+    const { startDate, weeks } = importCalendar(prescriptions(part, whole), r.start)
     return canLeaveBlank(bound, startDate, weeks.length)
   } catch {
     return false
@@ -147,8 +155,27 @@ export function reopenBlanks(part: Part) {
   invalidate(part)
 }
 
-// The server's limit. Do not end on half of a surrogate pair.
-const clip = (text: string, length: number) => text.slice(0, length).replace(/[\uD800-\uDBFF]$/, '')
+// Limits of the server's plan schema. It refuses the whole plan over one row, and the draft is saved
+// through the same schema later. The other limits are the editor's own, see `isBoundNoSets`.
+const MAX_NOTE = 500
+const MAX_SETS = 30
+// What was left blank is written at the end of the note, so then the end stays. Never keep half a surrogate pair.
+function clip({ note, importDoubts }: ExerciseRow, length = MAX_NOTE) {
+  if (note.length <= length) return note
+  if (importDoubts?.includes('left_blank')) return note.slice(note.length - Math.max(0, length)).replace(/^[\uDC00-\uDFFF]/, '')
+  return note.slice(0, Math.max(0, length)).replace(/[\uD800-\uDBFF]$/, '')
+}
+function writtenOut(row: ExerciseRow) {
+  const text = shorthand({ ...row, reps: row.reps || '—', reference: undefined }).slice(0, MAX_NOTE)
+  return [clip(row, MAX_NOTE - 3 - text.length), text].filter(Boolean).join(' · ')
+}
+// Both the plan and its draft.
+export const withinLimits = (weeks: Week[]) =>
+  mapRows(weeks, (row) =>
+    row.boxes.length > MAX_SETS
+      ? { ...row, note: writtenOut(row), boxes: [], reps: '', intensity: null, intensityBoxes: undefined }
+      : { ...row, note: clip(row) },
+  )
 // What the plan itself holds. The editor opens a draft from `review`, but history keeps no review, and the
 // server decides which one it is. So nothing read from the sheet may be missing here: sets without a load
 // become a free weight, and whatever sets cannot express goes into the note.
@@ -156,45 +183,28 @@ export function keepPrescriptions(weeks: Week[]) {
   return mapRows(weeks, (row) => {
     const free =
       !row.intensity && row.boxes.length && row.boxes.every((b) => b.empty)
-        ? { ...row, weightMode: 'free_weight' as const }
+        ? { ...row, mode: 'kg' as const, weightMode: 'free_weight' as const }
         : row
     // Complete, or only a name.
-    if (row.boxes.length ? !isBoundNoSets(free) : !row.reps && !row.intensity)
-      return { ...free, note: clip(row.note, 500) }
-    const text = clip(shorthand({ ...row, reps: row.reps || '—', reference: undefined }), 500)
-    return { ...row, note: [clip(row.note, Math.max(0, 497 - text.length)), text].filter(Boolean).join(' · ') }
+    if (row.boxes.length ? !isBoundNoSets(free) : !row.reps && !row.intensity) return free
+    return { ...row, note: writtenOut(row) }
   })
 }
 
-// Identity excludes labels, source coordinates, generated row keys and review flags.
-export async function signature(weeks: Week[], days: BatchPlanDayBody[]) {
-  // Hash the prescription as it is sent, so 50 and 50.0 are one weight. Row keys are random: use positions.
+// Two plans are the same only if what is saved is the same, notes included. Rows without a name are not
+// saved, so the draft's go in as they are. Row keys are random: compare positions.
+export function signature(days: BatchPlanDayBody[], weeks: Week[]) {
   const rows = new Map(days.flatMap((d) => d.exercises.map((x, i) => [x.row_key, i])))
-  const content = JSON.stringify(days, (key, value) =>
-    ['row_key', 'notes', 'coach_note'].includes(key)
-      ? undefined
-      : key === 'ref_row_key'
-        ? (rows.get(value) ?? null)
-        : value,
-  )
-  // A row sent without sets, or not at all, keeps its numbers only in the draft. Compare them there.
-  const complete = new Set(days.flatMap((d) => d.exercises.flatMap((x) => (x.sets.length ? [x.row_key] : []))))
-  const number = (v = '') => (v.trim() && Number.isFinite(Number(v)) ? Number(v) : v)
-  const drafts = weeks.flatMap((w) =>
+  const unsaved = weeks.flatMap((w) =>
     w.days.flatMap((d) =>
       d.rows.flatMap((r, i) =>
-        complete.has(r.rowKey)
-          ? []
-          : [
-              [
-                [w.num, d.dow, i, r.exerciseId ?? r.name, r.reps, r.note, r.tempoRaw, r.tempoDraft, r.pctAnchor],
-                [r.intensity?.mode, number(r.intensity?.value), number(r.intensity?.high)],
-                [r.boxes, r.intensityBoxes].map((boxes) => boxes?.map((b) => number(b.val))),
-              ],
-            ],
+        r.exerciseId ? [] : [[w.num, d.dow, i, r.name, r.reps, r.note, r.intensity, r.boxes, r.intensityBoxes]],
       ),
     ),
   )
-  const value = JSON.stringify([content, drafts])
-  return sha256(value)
+  return sha256(
+    JSON.stringify([days, unsaved], (key, value) =>
+      key === 'row_key' ? undefined : key === 'ref_row_key' ? (rows.get(value) ?? null) : value,
+    ),
+  )
 }
