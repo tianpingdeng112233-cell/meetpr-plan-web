@@ -75,7 +75,7 @@ export function useWorkspaceIntros({coach,booting,waiting,blocked,hasStudents,ha
   return (actions:WorkspaceActions) => {
     if (!presentation) return null
     const {Dialog,items,mark} = presentation
-    return <Dialog items={items.map(item => ({...item,go:() => item.go(actions)}))} onClose={() => {
+    return <Dialog items={items.map(({go,...item}) => ({...item,go:go && (() => go(actions))}))} onClose={() => {
       setPresentation(undefined)
       void markIntros(coach,mark)
     }}/>

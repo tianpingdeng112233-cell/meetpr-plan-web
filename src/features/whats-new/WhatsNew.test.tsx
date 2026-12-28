@@ -116,3 +116,10 @@ it('renders screenshots at their logical size in the demo viewport', () => {
   expect(image.getAttribute('width')).toBe('1440')
   expect(image.getAttribute('height')).toBe('900')
 })
+
+it('closes with a plain acknowledgement when there is nothing to try', () => {
+  act(() => root.render(<WhatsNew items={[{...feature,go:undefined}]} onClose={close} />))
+  expect(host.textContent).not.toContain('去试试')
+  click('知道了')
+  expect(close).toHaveBeenCalledOnce()
+})

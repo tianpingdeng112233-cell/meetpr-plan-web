@@ -2045,8 +2045,11 @@ describe('PlanWorkspace editor remount', () => {
       enforced:true,open:vi.fn(),refresh:vi.fn(),paidVersion:0,overviewVersion:0,
     }}><PlanWorkspace me={me} onLogout={vi.fn()} /></VipContext.Provider>))
     await act(async () => vi.dynamicImportSettled())
-    expect(host.querySelector('dialog[aria-label="新功能"]')).toBeNull()
-    expect(writes).toEqual([])
+    const intro = host.querySelector<HTMLElement>('dialog[aria-label="新功能"]')!
+    expect(intro.textContent).toContain('单项赛')
+    expect(intro.textContent).not.toContain('模板')
+    await act(async () => clickButton(intro,'知道了'))
+    expect(writes).toEqual(['/api/me/intros/coach_web_single_lift_meet'])
   })
 
   it.each([[true,true,false],[true,false,false],[false,true,false],[false,false,false],[false,false,true],[false,true,true]])(
@@ -2078,13 +2081,16 @@ describe('PlanWorkspace editor remount', () => {
     await act(async () => vi.dynamicImportSettled())
     const intro = host.querySelector<HTMLElement>('dialog[aria-label="新功能"]')
     if (!hasTemplates && !hasPlan && !other) {
-      expect(intro).toBeNull()
-      expect(writes).toEqual([])
+      expect(intro?.textContent).toContain('单项赛')
+      expect(intro?.textContent).not.toContain('/ 2')
+      await act(async () => clickButton(intro!,'知道了'))
+      expect(writes).toEqual(['/api/me/intros/coach_web_single_lift_meet'])
       return
     }
+    expect(intro?.textContent).toContain('1 / 2')
     expect(intro?.textContent).toContain(hasTemplates ? '点上面的周期' : '点右边的模板')
     await act(async () => clickButton(intro!,'去试试'))
-    expect(writes).toEqual(['/api/me/intros/coach_web_block_template'])
+    expect(writes).toEqual(['/api/me/intros/coach_web_block_template','/api/me/intros/coach_web_single_lift_meet'])
     expect(host.textContent).toContain(hasTemplates ? '用模板' : '＋ 新建模板')
     if (!hasTemplates) {
       expect(api.captureEditorProps.mock.lastCall![0].currentPlanId).toBe(hasPlan ? 'plan' : 'plan2')
