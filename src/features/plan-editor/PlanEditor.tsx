@@ -162,6 +162,9 @@ export interface PlanEditorProps {
   onTemplateChange?: (weeks: Week[]) => void
   onEditTemplate?: EditTemplate
   initialTemplates?: boolean
+  onRecoveryChecked?: (blocked:boolean) => void
+  /** Set when the loaded plan is known to have a cloud copy. */
+  pendingRevisionSavedAt?: string | null
   previousCycle?: { pastPlan?: boolean; plan: import('../../api/types').PlanResponse; weeks?: Week[]; restDaysEnabled?: boolean; failed?: boolean; onRetry: () => void; onSave?: PlanEditorProps['onSave']; onPlanRefreshed?: PlanEditorProps['onPlanRefreshed']; onPendingRevisionSavedAtChange?: PlanEditorProps['onPendingRevisionSavedAtChange'] }
   /** A separate plan session, embedded in the comparison's presentation only. */
   embedded?: {
@@ -536,6 +539,17 @@ export function PlanEditor(props: PlanEditorProps) {
     return local.contentHash !== mountedMirrorState.serverHash ? { mirror: local, source: 'local' } : null
   })
   const [recoveryReady, setRecoveryReady] = useState(!waitsForRemoteRecovery && !embeddedRemotePending.current)
+  // Spec 066 §3.7: a known cloud copy may hold the only review prescriptions.
+  // Nothing is edited, saved or published until it has been read.
+  const knownRemote = useRef(!!props.pendingRevisionSavedAt)
+  const [remoteRead, setRemoteRead] = useState(false)
+  const readingRemote = knownRemote.current && waitsForRemoteRecovery && !remoteRead
+  const [slowRemote, setSlowRemote] = useState(false)
+  // Someone else may edit the plan while it is read-only here; read again after.
+  useEffect(() => { if (readOnly) setRemoteRead(false) }, [readOnly])
+  useEffect(() => {
+    if (recoveryReady) props.onRecoveryChecked?.(!!recoveryMirror)
+  }, [recoveryReady,recoveryMirror,props.onRecoveryChecked])
   const [remoteMirrorState, setRemoteMirrorState] = useState<RemoteMirrorState>({ status: 'idle' })
   const remoteMirrorStateRef = useRef(remoteMirrorState)
   remoteMirrorStateRef.current = remoteMirrorState
@@ -603,10 +617,24 @@ export function PlanEditor(props: PlanEditorProps) {
       if (local && local.contentHash === serverMirrorHash.current && !needsReviewMirror(local.content.weeks)) clearDraftMirror(mirrorPlanId)
       return
     }
+    // Our own saves advance planUpdatedAt. Reading again would pit the cloud
+    // copy against edits made since the plan was opened.
+    if (remoteRead) return
     let cancelled = false
-    void getPendingRevision(mirrorPlanId)
+    const slow = setTimeout(() => setSlowRemote(true), 1500)
+    const read = async (delay = 1000): ReturnType<typeof getPendingRevision> => {
+      try { return await getPendingRevision(mirrorPlanId) } catch (error) {
+        const refused = error instanceof ApiException && error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status)
+        if (!knownRemote.current || cancelled || refused) throw error
+        const directed = error instanceof ApiException ? error.retryAfterMs ?? 0 : 0
+        await new Promise(resolve => setTimeout(resolve, Math.max(delay, directed)))
+        return cancelled ? null : read(Math.min(delay * 2, 15000))
+      }
+    }
+    void read()
       .then((response) => {
         if (cancelled) return
+        setRemoteRead(true)
         let remote = response ? restoreMirrorContent(pendingResponseMirror(mirrorPlanId, response), initialServerMirrorContent.weeks) : null
         // Metadata-only snapshots survive tree saves and publication timestamps. Restore only
         // review flags onto the current tree; never roll back server identity, logs or dates.
@@ -677,6 +705,7 @@ export function PlanEditor(props: PlanEditorProps) {
       })
       .catch(() => {
         if (cancelled) return
+        setRemoteRead(true)
         let localCandidate = local && local.contentHash !== serverMirrorHash.current ? local : null
         // Draft arbitration is timestamp-based (spec 039 §2.3). When the remote
         // GET fails we can't see the snapshot, but the tree timestamp is still
@@ -691,7 +720,7 @@ export function PlanEditor(props: PlanEditorProps) {
         setRecoveryMirror(localCandidate ? { mirror: localCandidate, source: 'local' } : null)
         setRecoveryReady(true)
       })
-    return () => { cancelled = true }
+    return () => { cancelled = true; clearTimeout(slow) }
   }, [initialPublished, mirrorPlanId, props.planUpdatedAt, waitsForRemoteRecovery])
   const suspendedRef = useRef(false)
   suspendedRef.current = !!props.suspended
@@ -1160,7 +1189,9 @@ export function PlanEditor(props: PlanEditorProps) {
       const current = latestWeeks.current === savedWeeks ? content
         : mirrorContent(latestWeeks.current, currentPlanStart.current, latestWeeks.current.length || props.weeksCount)
       saveDraftMirror(mirrorPlanId, current)
+      // The tree is now newer than the cloud copy; refresh it without the debounce.
       remoteWriter.current?.schedule(current)
+      remoteWriter.current?.flush({ keepBackoff: true })
       remoteHasDirtyContent.current = true
       if (published) setPublishedDirty(draftContentHash(mirrorContent(latestWeeks.current, currentPlanStart.current)) !== hash)
       return
@@ -1210,6 +1241,7 @@ export function PlanEditor(props: PlanEditorProps) {
       if (published) setPublishedDirty(false)
       if (!mirrorPlanId) return
       if (needsReviewMirror(content.weeks)) {
+        if (recoveryMirror) return
         saveDraftMirror(mirrorPlanId, content)
         remoteWriter.current?.schedule(content)
         return
@@ -2438,10 +2470,12 @@ export function PlanEditor(props: PlanEditorProps) {
     const key = e.key.toLowerCase()
     if (mod && key === 's' && !e.altKey && !e.shiftKey) {
       e.preventDefault()
+      if (readingRemote) return true
       if (props.embedded) return false
       if (!readOnly && props.onSave) void handleSave()
       return true
     }
+    if (readingRemote) return false
     const weekStep = e.altKey && !mod && !e.shiftKey && (
       e.key === 'ArrowLeft' || e.key === 'ArrowRight'
     )
@@ -2906,7 +2940,7 @@ export function PlanEditor(props: PlanEditorProps) {
     return null
   }
   persistRef.current = async () => {
-    if (!props.onSave || published || readOnly) return true
+    if (!props.onSave || published || readOnly || readingRemote) return true
     const auto = saveMode.current === 'auto' && !publishing.current
     const autoOperation = auto ? measured.current : undefined
     const importStart = pendingPlanStart.current
@@ -3220,7 +3254,7 @@ export function PlanEditor(props: PlanEditorProps) {
       if (vip.enforced && blockPlan(vip.state)) return
       if (previousDirty && !currentConfirmed) { setCurrentDeliveryOpen(true); return }
       if (!hasScheduledSession()) return
-      if (!recoveryReady) {
+      if (!recoveryReady || readingRemote) {
         if (props.embedded) setEmbeddedRecoveryRequested(true)
         await alert(S.editor.checkingRemoteBeforeUpdate)
         return
@@ -3350,6 +3384,7 @@ export function PlanEditor(props: PlanEditorProps) {
     if (!confirmed && !currentConfirmed) operation?.publish('click')
     if (vip.enforced && blockPlan(vip.state)) { operation?.publish('blocked'); return }
     if (previousDirty && !currentConfirmed) { setCurrentDeliveryOpen(true); return }
+    if (readingRemote) { await alert(S.editor.checkingRemoteBeforeUpdate); return }
     // Pre-flight: rows the publish would lose or that the backend will refuse. Zero-set bound
     // rows make the server reject with PLAN_PUBLISH_INCOMPLETE — block up front with a pointer
     // to the ⚠ chip instead of letting the coach discover it as an opaque failure.
@@ -3736,7 +3771,7 @@ export function PlanEditor(props: PlanEditorProps) {
         </>}
         <footer><button onClick={() => setPublishConfirmOpen(false)}>{S.common.cancel}</button><button className="primary" onClick={() => void handlePublish(true, true)}>{S.editor.publishToStudent}</button></footer>
       </section></div>}
-      {!readOnly && planStartDate && <NewPlanDialog open={settingsOpen} studentName={studentName}
+      {!readOnly && planStartDate && <NewPlanDialog open={settingsOpen && !readingRemote} studentName={studentName}
         settings={{ name: planName, weeks: weeks.length, startDate: planStartDate, weekdays: blockWeekdays }}
         calendarLocked={calendarLocked || !props.onChangeStartDate}
         calendarLockedHint={calendarLockedHint}
@@ -3748,6 +3783,7 @@ export function PlanEditor(props: PlanEditorProps) {
           {embeddedRecoveryRequested ? S.common.loadingEllipsis : S.block.cycleCheckRecovery}
         </button>
       </div>}
+      {readingRemote && slowRemote && <div className="cycle-message" role="status">{S.editor.remoteDraft} · {S.common.loadingEllipsis}</div>}
       {!readOnly && recoveryMirror && (
         <DraftMirrorBanner
           savedAt={recoveryMirror.mirror.savedAt}
@@ -3757,7 +3793,7 @@ export function PlanEditor(props: PlanEditorProps) {
         />
       )}
       {props.trainingAlertBanners}
-      <div className={props.embedded ? "embedded-plan-layout" : "plan-with-rail block-layout"}>
+      <div className={props.embedded ? "embedded-plan-layout" : "plan-with-rail block-layout"} {...(readingRemote ? { inert: '', 'aria-busy': true } : {})}>
         {!props.embedded?.collapsed && <div className={props.embedded ? "embedded-plan-grid" : "scroller"} hidden={props.embedded?.collapsed} ref={scrollerRef} aria-readonly={readOnly || undefined}>
           {readOnly && !props.embedded && !props.samplePreview && <div role="status" className="block-readonly">{studentEnded ? <><button disabled>{S.editor.newPlan}</button><button disabled>{S.workspace.studentRail.import}</button><span>{S.workspace.studentRail.readOnlyHint}</span></> : S.editor.historyReadOnlyBanner}</div>}
           <CycleComparison enabled={!!props.previousCycle} layout={blockLayout} rows={comparisonRows?.length ?? 7}>

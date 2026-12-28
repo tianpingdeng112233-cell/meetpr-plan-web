@@ -663,6 +663,7 @@ export interface BatchPlanDayBody {
   exercises: BatchPlanExerciseBody[]
 }
 export interface BatchPlanDaysBody {
+  expected_updated_at?: string
   day_warmups?: { day_id: string; warmup_overrides: WarmupOverrides | null }[]
   day_types?: { day_id: string; is_rest: boolean }[]
   plan_patch?: {

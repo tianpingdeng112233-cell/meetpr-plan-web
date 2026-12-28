@@ -1,3 +1,6 @@
+import { useWorkspaceIntros } from './useWorkspaceIntros'
+import { DraftChanged, type CreationDraft } from '../plan-editor/creationDraft'
+import { saveTemplateBlocks, UnconfirmedCreation, type TemplateBlocks } from './createTemplateBlocks'
 import { usePromptDialog } from '../../components/PromptDialog'
 import { useCoachToast } from './useCoachToast'
 import type { PlanObservation } from '../plan-editor/planObservation'
@@ -194,8 +197,9 @@ function rejectsCreateAnchorWeekday(error: unknown): error is ApiException {
   })
 }
 
-async function readPreparedPlan(id: string, newDraftWeekdays?: number[]) {
+async function readPreparedPlan(id: string, newDraftWeekdays?: number[], guard?: CreationDraft) {
   let full = await getPlan(id)
+  guard?.check(full)
   if (newDraftWeekdays && full.rest_days_enabled && full.status === 'draft' && !full.days.length) {
     const first = weekdayIndex(full.start_date)
     const body = {
@@ -206,6 +210,7 @@ async function readPreparedPlan(id: string, newDraftWeekdays?: number[]) {
         return { week_number: week + 1, day_of_week: offset + 1, sort_order: offset, is_rest: false, exercises: [] }
       })).flat(),
     }
+    if (guard) return guard.write(body)
     try { full = await batchDays(id, body) }
     catch {
       // Creation already succeeded. Re-read in case the acknowledgement was lost.
@@ -248,10 +253,10 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     } catch {return null}
   })
   const [templateSession, setTemplateSession] = useState<{template:PlanTemplate; isNew:boolean} | null>(null)
-  const [returnTemplatePlan, setReturnTemplatePlan] = useState<string | null>(null)
+  const [templateTarget, setTemplateTarget] = useState<{plan:string} | {student:string} | null>(null)
   useEffect(() => {
-    if (view === 'editor' && returnTemplatePlan) setReturnTemplatePlan(null)
-  }, [returnTemplatePlan, view])
+    if (view === 'editor' && templateTarget) setTemplateTarget(null)
+  }, [templateTarget, view])
   const [alerts, setAlerts] = useState<AlertsState & { data?: OverviewAlerts }>({ status: 'loading' })
   const today = todayISO()
   const previousCards = useRef<TrainingAlertCard[]>([])
@@ -321,6 +326,14 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const [booting, setBooting] = useState(true)
   const shellVisible = !booting && !error && view !== 'template'
   const hasActiveStudents = activeStudents.length > 0
+  const [recoveryBlocked, setRecoveryBlocked] = useState<boolean>()
+  const studentsWithPlans = vip.enforced && vip.state?.status === 'expired'
+    ? [] : activeStudents.filter(s => plansByStudent[s.id]?.length)
+  const whatsNew = useWorkspaceIntros({
+    coach:me.id, booting, hasStudents:hasActiveStudents, hasPlan:studentsWithPlans.length > 0,
+    waiting:!!vip.loading || (view === 'editor' && !!planId && recoveryBlocked === undefined),
+    blocked:!!error || sessionDead || showTour || !!vip.dialogOpen || !!recoveryBlocked || view === 'template',
+  })
   const showEditorPreview = !hasActiveStudents && !(studentId && (openedEndedId === studentId || legacy?.studentId === studentId))
   useEffect(() => {
     if (shellVisible) pageSession.save(view, showEditorPreview ? null : studentId)
@@ -700,7 +713,8 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const showLoadedPlan = useCallback((plan: PlanWithChildren, cat: Catalog) => {
     setLoaded({ plan, weeks: mapPlanToWeeks(plan, cat), weeksCount: plan.plan_weeks })
     replaceEditor(plan.id)
-    localStorage.setItem(`${LAST_PLAN_PREFIX}${plan.trainee_id}`, plan.id)
+    try { localStorage.setItem(`${LAST_PLAN_PREFIX}${plan.trainee_id}`, plan.id) }
+    catch { /* Remembering the last plan is optional when local storage is full. */ }
   }, [replaceEditor])
 
   const loadPlan = useCallback(async (id: string, cat: Catalog, generation = ++loadGeneration.current, newDraftWeekdays?: number[], dialogStillCurrent: () => boolean = () => true) => {
@@ -1104,6 +1118,35 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         const fallback = S.workspace.plan.reloadFailed
         setError({ message: errText(reason, fallback), retry: { kind: 'plans', id, fallback } })
       }
+    }
+  }
+  const createFromTemplates = async (job: TemplateBlocks) => {
+    // Template reads can finish after a student switch or another dialog.
+    if (dialogGeneration !== loadGeneration.current || dialogSession !== planDialogSession.current
+      || studentId !== selectedStudentRef.current) return
+    if (!catalog || !studentId || studentEnded) throw new Error('PLAN_CONTEXT_MISSING')
+    const generation = ++loadGeneration.current
+    const session = planDialogSession.current
+    const current = () => generation === loadGeneration.current && session === planDialogSession.current
+    try {
+      const before = job.drafts ? [] : await getStudentPlans(studentId)
+      if (!current()) return
+      const full = await saveTemplateBlocks(job,studentId,catalog,new Set(before.map(p => p.id)),readPreparedPlan,drafts => {
+        updateStudentPlans(studentId,prev => [...drafts,...prev.filter(p => !drafts.some(d => d.id === p.id))])
+        if (current()) creation.current?.created(drafts[0].id,job.rows[0].template ? 'template' : undefined)
+      })
+      if (!current()) return
+      showLoadedPlan(full,catalog)
+      setCreationDialog(null)
+      if (job.rows.some(row => row.weekdaysSaved === false)) await alert(S.block.patternFailed)
+      else if (job.blocks.length > 1) setBlockNotice(S.workspace.blocks.created(job.blocks.length))
+    } catch (error) {
+      if (!(error instanceof UnconfirmedCreation || error instanceof DraftChanged)) throw error
+      if (current()) {
+        setCreationDialog(null)
+        await alert(error instanceof DraftChanged ? S.workspace.blocks.changed : S.workspace.blocks.unconfirmed)
+      }
+      await recoverPlanMenu(studentId)
     }
   }
   const createGroup = async (name: string, blocks: GroupBlock[], weekdays: number[]) => {
@@ -1589,7 +1632,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
 
   if (view === 'template' && templateSession && catalog) return <>{dialog}<TemplateEditor template={templateSession.template}
     isNew={templateSession.isNew} student={studentName} catalog={catalog} index={index} onDone={async () => {
-      setReturnTemplatePlan(planId)
+      setTemplateTarget({plan:planId})
       if (await changeView('editor')) {
         setTemplateSession(null)
         try {sessionStorage.removeItem(templateSessionKey)} catch { /* Storage is optional. */ }
@@ -1657,7 +1700,9 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       <PlanEditor
         key={planId || `empty-${studentId}`}
         creation={creation.current}
-        initialTemplates={!!planId && returnTemplatePlan === planId}
+        onRecoveryChecked={setRecoveryBlocked}
+        initialTemplates={!!templateTarget && ('student' in templateTarget
+          ? templateTarget.student === studentId : templateTarget.plan === planId)}
         onEditTemplate={catalog ? async (template,isNew=false) => {
           if (viewTransitioning.current) return
           setTemplateSession({template,isNew})
@@ -1688,6 +1733,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         planName={loaded?.plan.name ?? S.workspace.plan.noPlanParenthesized}
         planStartDate={loaded?.plan.start_date}
         planUpdatedAt={loaded?.plan.updated_at}
+        pendingRevisionSavedAt={loaded?.plan.pending_revision_saved_at}
         planStatus={loaded?.plan.status}
         pastPlan={handoff?.plans.find(item => item.id === loaded?.plan.id)?.handoff_status === 'past'}
         handoffLabel={handoff === null ? S.workspace.handoff.unknown : loaded ? handoffTag(loaded.plan) : undefined}
@@ -1882,6 +1928,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       />
       {blockNotice && <div role="status" className="coach-toast">{blockNotice}</div>}
       <NewPlanDialog creation={creation} plans={plans} competitionDate={rosterDataByStudent[studentId]?.profile?.competition_date}
+        onCreateTemplates={job => withEditorFrozen(() => createFromTemplates(job))}
         onCreateGroup={(...args) => withEditorFrozen(() => createGroup(...args))} key={studentId + ':' + (newPlanStart ?? '')} initialStartDate={newPlanStart}
         open={creatingPlan} traineeId={studentId} studentName={studentName}
         onClose={() => setCreationDialog(null)} onCreate={(...args) => withEditorFrozen(() => createNewPlan(...args))} />
@@ -1944,6 +1991,21 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
           overview={isFailedRosterDatum(rosterDataByStudent[studentId]?.overview) ? null : rosterDataByStudent[studentId]?.overview}
           onEnsureOverview={ensureTrackingOverview}
         />}
+      {whatsNew({tryBlockTemplate:async hasTemplates => {
+        const candidates = hasTemplates ? activeStudents : studentsWithPlans
+        const id = candidates.find(s => s.id === studentId)?.id ?? candidates[0]?.id
+        if (!id) return
+        if (view === 'editor' && id === studentId && hasTemplates && !(await withEditorFrozen(confirmWorkspaceLeave))) return
+        if (!await openStudentEditor(id)) return
+        if (hasTemplates) {
+          if (vip.enforced && blockPlan(vip.state)) return
+          setNewPlanStart(undefined)
+          setCreationDialog('manual')
+        } else {
+          changeChatOpen(true)
+          setTemplateTarget({student:id})
+        }
+      }})}
       {showTour && <CoachTour onView={changeView} onComplete={() => setShowTour(false)} />}
     </CoachShell>
   )

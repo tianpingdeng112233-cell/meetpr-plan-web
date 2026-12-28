@@ -4,6 +4,8 @@ import { showVipGate, type VipGate } from '../../api/vipGate'
 
 export const VipContext = createContext<{
   state: Entitlement | null
+  loading?: boolean
+  dialogOpen?: boolean
   enforced: boolean
   open: (page: 'account' | 'pick') => void
   refresh: () => void

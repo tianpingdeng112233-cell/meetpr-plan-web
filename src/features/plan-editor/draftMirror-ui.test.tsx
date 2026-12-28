@@ -811,6 +811,91 @@ describe('PlanEditor local draft recovery', () => {
     expect(pendingApi.deletePendingRevision).toHaveBeenCalledWith('plan')
   })
 
+  it.each(['known','unknown'])('066 keeps a %s cloud copy safe while it cannot be read', async kind => {
+    vi.useFakeTimers()
+    const remote = createDraftMirror('plan',{weeks:weeks('cloud'),weeksCount:1,planStartDate:'2026-01-01'})
+    let offline = true
+    pendingApi.getPendingRevision.mockImplementation(async () => {
+      if (offline) throw Error('offline')
+      return {plan_id:'plan',version:remote.version,content_hash:remote.contentHash,content:remote.content,
+        saved_at:'2026-08-22T10:00:00Z'}
+    })
+    const onSave = vi.fn(async (next: Week[]) => ({changedDays:1,degradedRows:0,skippedRows:0,weeks:next}))
+    await act(async () => root.render(<PlanEditor initialWeeks={weeks('tree')} weeksCount={1} onSave={onSave}
+      pendingRevisionSavedAt={kind === 'known' ? '2026-08-22T10:00:00Z' : null}
+      planStartDate="2026-01-01" planUpdatedAt="2026-08-22T09:00:00Z" studentName="A" planName="B" currentPlanId="plan"/>))
+    const locked = () => host.querySelector('.block-layout')!.hasAttribute('inert')
+    expect(locked()).toBe(kind === 'known')
+    if (kind === 'unknown') return
+    for (const init of [{key:'ArrowUp'},{key:'d',ctrlKey:true},{key:'Delete'},{key:'s',metaKey:true}]) {
+      await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown',{...init,bubbles:true,cancelable:true})) })
+    }
+    await act(async () => { await vi.advanceTimersByTimeAsync(20000) })
+    expect(locked()).toBe(true)
+    expect(onSave).not.toHaveBeenCalled()
+    expect(pendingApi.deletePendingRevision).not.toHaveBeenCalled()
+    offline = false
+    await act(async () => { await vi.advanceTimersByTimeAsync(15000) })
+    expect(locked()).toBe(false)
+    openBlockDay(host)
+    expect(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!.value).toBe('cloud')
+  })
+
+  it('066 reads the cloud copy when a read-only plan becomes editable', async () => {
+    const request = deferred<void>()
+    pendingApi.getPendingRevision.mockImplementation(async () => { await request.promise; return null })
+    const view = (readOnly:boolean) => <PlanEditor initialWeeks={weeks('tree')} weeksCount={1} readOnly={readOnly}
+      pendingRevisionSavedAt="2026-08-22T10:00:00Z" planStartDate="2026-01-01" planUpdatedAt="2026-08-22T09:00:00Z" studentName="A" planName="B" currentPlanId="plan"/>
+    await act(async () => root.render(view(true)))
+    expect(pendingApi.getPendingRevision).not.toHaveBeenCalled()
+    await act(async () => root.render(view(false)))
+    expect(pendingApi.getPendingRevision).toHaveBeenCalledOnce()
+    expect(host.querySelector('.block-layout')!.hasAttribute('inert')).toBe(true)
+    await act(async () => request.resolve())
+    expect(host.querySelector('.block-layout')!.hasAttribute('inert')).toBe(false)
+  })
+
+  it('066 reads the cloud copy again after the plan was read-only for a while', async () => {
+    vi.useFakeTimers()
+    pendingApi.getPendingRevision.mockResolvedValue(null)
+    const onSave = vi.fn(async (next: Week[]) => ({changedDays:1,degradedRows:0,skippedRows:0,weeks:next}))
+    const view = (readOnly:boolean) => <PlanEditor initialWeeks={weeks('tree')} weeksCount={1} readOnly={readOnly} onSave={onSave}
+      planStartDate="2026-01-01" planUpdatedAt="2026-08-22T09:00:00Z" studentName="A" planName="B" currentPlanId="plan"/>
+    await act(async () => root.render(view(false)))
+    await act(async () => root.render(view(true)))
+    const remote = createDraftMirror('plan',{weeks:weeks('other device'),weeksCount:1,planStartDate:'2026-01-01'})
+    pendingApi.getPendingRevision.mockResolvedValue({plan_id:'plan',version:remote.version,content_hash:remote.contentHash,
+      content:remote.content,saved_at:'2026-08-22T10:00:00Z'})
+    await act(async () => root.render(view(false)))
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+    expect(pendingApi.getPendingRevision).toHaveBeenCalledTimes(2)
+    for (const [saved] of onSave.mock.calls) expect(saved[0].days[0].rows[0].note).toBe('other device')
+  })
+
+  it('066 reads the cloud copy once, not again after its own saves', async () => {
+    pendingApi.getPendingRevision.mockResolvedValue(null)
+    const view = (at:string) => <PlanEditor initialWeeks={weeks('tree')} weeksCount={1}
+      planStartDate="2026-01-01" planUpdatedAt={at} studentName="A" planName="B" currentPlanId="plan"/>
+    await act(async () => root.render(view('2026-08-22T09:00:00Z')))
+    await act(async () => root.render(view('2026-08-22T09:05:00Z')))
+    expect(pendingApi.getPendingRevision).toHaveBeenCalledTimes(1)
+  })
+
+  it('066 does not upload local review flags over an unread remote snapshot when GET fails', async () => {
+    vi.useFakeTimers()
+    const candidate = weeks('tree')
+    candidate[0].days[0].rows[0].importDoubts = ['inferred']
+    saveDraftMirror('plan',{weeks:candidate,weeksCount:1,planStartDate:'2026-01-01'},
+      localStorage,() => new Date('2026-08-22T10:00:00Z'))
+    pendingApi.getPendingRevision.mockRejectedValue(Error('offline'))
+    await act(async () => root.render(<PlanEditor initialWeeks={weeks('tree')} weeksCount={1}
+      planStartDate="2026-01-01" planUpdatedAt="2026-08-22T09:00:00Z"
+      studentName="A" planName="B" currentPlanId="plan"/>))
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+    expect(pendingApi.putPendingRevision).not.toHaveBeenCalled()
+    expect(host.querySelector('[data-testid=draft-mirror-banner]')).not.toBeNull()
+  })
+
   it('silently applies a draft remote snapshot that is newer than the plan tree', async () => {
     const remote = createDraftMirror('plan', {
       weeks: weeks('远端半填内容'), planStartDate: '2026-01-01', weeksCount: 1,

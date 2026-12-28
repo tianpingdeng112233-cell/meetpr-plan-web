@@ -2,7 +2,15 @@ import type { Translations } from './types'
 import { countUnit } from './plural'
 
 export const zhWorkspace = {
+  whatsNew: {
+    label:'新功能', tryIt:'去试试', previous:'上一条新功能', next:'下一条新功能', blockTitle:'新建周期，\n直接用模板',
+    use:['打开**计划工作台**，点上面的**周期**','点**＋ 新建周期**','在**用模板**下面，点一个模板','点**创建周期**，整份计划就排好了'],
+    save:['打开**计划工作台**','点右边的**模板**，再点**＋ 新建模板**，把这份计划存成模板','以后点**周期** → **＋ 新建周期**','在**用模板**下面，点它就行'],
+  },
   blocks: {
+    changed:'计划已变更，已停止写入。请在周期菜单核对草稿。',
+    unconfirmed:'未收到创建确认，请在周期菜单核对草稿。', unfinished:(names:string) => `草稿已保留，以下周期尚未完成，请重试：${names}`,
+    readFailed:'模板已变更或读取失败，请重新打开后再试。', use:'用模板', target:(n:number) => `第 ${n} 个周期`, frequency:(n:string) => `每周 ${n} 练`, original:(n:number) => `模板 ${n} 周`, blankDays:'① 空白周期每周哪几天练',
     uncertain:'未收到建组确认，请在周期菜单核对草稿。', partial:(names:string) => `草稿已保留，请检查这些周期的训练日：${names}`, today:'回到今日', noToday:'今天没有在练的计划', other:'其他', title:'新建周期', initial:'新周期', group:'这组周期叫什么', name:'周期名', add:'＋ 再加一个周期', hint:'（一次排好整段备赛）', first:'③ 第一个周期从哪天开始', backwards:'倒推到比赛日', meet:'比赛日', meetBadge:'比赛', unnamed:'未命名',
     list:(n:number) => `周期 · ${n} 个`, count:(n:number) => `${n} 个周期`, after:(name:string) => `接在「${name}」后面`, clash:(name:string,n:number) => `和学员正在练的「${name}」重叠 ${n} 周`,
     summary:(n:number,w:number,d:number) => `${n>1 ? `共 ${n} 个周期，` : ''}${w} 周，${d} 练${n>1?'，各自发布':''}`, create:(n:number) => n===1?'创建周期':`创建 ${n} 个周期`, created:(n:number) => `已建 ${n} 个草稿周期`,
@@ -155,7 +163,15 @@ export const zhWorkspace = {
 } as const
 
 export const enWorkspace = {
+  whatsNew: {
+    label:'What’s new', tryIt:'Try it', previous:'Previous feature', next:'Next feature', blockTitle:'Start a new block\nfrom a template',
+    use:['Open **Plan workspace** and click **Block** at the top','Click **+ New block**','Pick a template under **Use template**','Click **Create block** to fill the plan'],
+    save:['Open **Plan workspace**','Click **Templates** on the right, then **＋ New template** to save this plan','Next time, click **Block** → **+ New block**','Select it under **Use template**'],
+  },
   blocks: {
+    changed:'The plan changed. Saving stopped. Check the drafts in the block menu.',
+    unconfirmed:'Creation was not confirmed. Check the block menu for drafts.', unfinished:(names:string) => `Drafts kept. Retry to finish: ${names}`,
+    readFailed:'The template changed or could not be loaded. Reopen and try again.', use:'Use template', target:(n:number) => `Block ${n}`, frequency:(n:string) => `${n} sessions/week`, original:(n:number) => `Template: ${n} wk`, blankDays:'① Training weekdays for blank blocks',
     uncertain:'Creation was not confirmed. Check the block menu for drafts.', partial:(names:string) => `Drafts were kept. Check the training days in: ${names}`, today:'Back to today', noToday:'No active plan today', other:'Other', title:'New block', initial:'New block', group:'Block group name', name:'Block name', add:'+ Add another block', hint:' (schedule the full meet prep)', first:'③ When does the first block start?', backwards:'Work back from meet day', meet:'Meet date', meetBadge:'Meet', unnamed:'Untitled',
     list:(n:number) => `Blocks · ${n}`, count:(n:number) => countUnit(n,'block','blocks'), after:(name:string) => `After “${name}”`, clash:(name:string,n:number) => `Overlaps “${name}” by ${countUnit(n,'week','weeks')}`,
     summary:(n:number,w:number,d:number) => `${n>1 ? `${n} blocks, ` : ''}${w} weeks, ${d} sessions${n>1?', publish separately':''}`, create:(n:number) => n===1?'Create block':`Create ${n} blocks`, created:(n:number) => `Created ${countUnit(n,'draft block','draft blocks')}`,
