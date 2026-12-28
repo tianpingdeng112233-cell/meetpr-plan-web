@@ -109,3 +109,23 @@ export function applyWeekdayAnswers(weeks: AIWeek[], questions: WeekdayQuestion[
     return { ...week, days: days.map(apply), unreadable: week.unreadable?.map(apply) }
   })
 }
+
+export function resolvedWeekdays(source:AIWeek[], answers:Map<string,number>) {
+  const questions = weekdayQuestions(source, answers)
+  const pending = questions.filter(q => q.answer === undefined).length
+  // Record all covered weeks so a later retry can split or rejoin questions.
+  const retained = new Map<string, number>()
+  for (const q of questions) {
+    if (q.answer !== undefined) for (const m of q.members) retained.set(m.key, q.answer)
+  }
+  return {questions,pending,retained,weeks:applyWeekdayAnswers(source,questions)}
+}
+
+export function answerWeekday(answers:Map<string,number>,question:WeekdayQuestion,value?:number) {
+    const next = new Map(answers)
+    for (const { key } of question.members) {
+      if (value === undefined) next.delete(key)
+      else next.set(key, value)
+    }
+  return next
+}

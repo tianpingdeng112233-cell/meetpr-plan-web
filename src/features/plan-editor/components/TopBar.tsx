@@ -1,3 +1,4 @@
+import { useImports } from '../import/batch/session'
 import { Wordmark } from '../../../components/Wordmark'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -8,7 +9,7 @@ import { mmdd, todayISO } from './PlanCalendarControls'
 import { S } from '../../../i18n/strings'
 
 export type PlanAction = 'settings' | 'rename' | 'backfill' | 'complete' | 'delete'
-interface Option { group?: PlanResponse['group']; id: string; label: string; tag?: string; sub?: string; status?: PlanStatus; startDate?: string }
+interface Option { importedHistory?: boolean; estimated?: boolean; group?: PlanResponse['group']; id: string; label: string; tag?: string; sub?: string; status?: PlanStatus; startDate?: string }
 
 interface Props {
   samplePreview?: boolean
@@ -73,6 +74,7 @@ interface Props {
 
 
 export function TopBar(p: Props) {
+  const batch = useImports()
   const [menu, setMenu] = useState<'plan' | null>(null)
   const [actions, setActions] = useState<{ option: Option; top: number; left: number } | null>(null)
   const planAnchor = useRef<HTMLButtonElement>(null)
@@ -107,7 +109,7 @@ export function TopBar(p: Props) {
     return { settings: p.onPlanSettings, rename: p.onRenamePlan, backfill: p.onBackfillHistory, complete: p.onMarkComplete, delete: p.onDeleteCurrentDraft }[kind]
   }
   const actionStatus = actions?.option.status ?? (actions?.option.id === (p.currentPlanId ?? 'current') ? p.currentPlanStatus : undefined)
-  const editableAction = actionStatus === 'draft' || actionStatus === 'published' || actionStatus === undefined
+  const editableAction = !actions?.option.importedHistory && (actionStatus === 'draft' || actionStatus === 'published' || actionStatus === undefined)
   return <>
     <div className="plan-context-bar block-topbar" data-plan-context-bar="" aria-label={S.editor.planContext}
       style={{ height:56, flex:'0 0 56px', flexWrap:'nowrap', overflowX:'auto', overflowY:'hidden', whiteSpace:'nowrap' }}>
@@ -140,7 +142,7 @@ export function TopBar(p: Props) {
         {sections.map(section => <Fragment key={section.rows[0].id}>
           {section.title && <div className="cycle-group-heading">{section.title} {section.count > 0 && <small>{S.workspace.blocks.count(section.count)}</small>}</div>}
           {section.rows.map(option => <div key={option.id} className={`plan-menu-row${option.id === currentId ? ' current' : ''}`}>
-          <button type="button" role="menuitem" onClick={() => { close(); void p.onSwitchPlan?.(option.id) }}><span>{section.count > 0 && <small className="cycle-index">{option.group!.position}</small>}{option.label}</span><small>{option.startDate ? `${mmdd(option.startDate)} · ` : ''}{option.tag}</small></button>
+          <button type="button" role="menuitem" onClick={() => { close(); void p.onSwitchPlan?.(option.id) }}><span>{section.count > 0 && <small className="cycle-index">{option.group!.position}</small>}{option.label}</span><small>{option.estimated && S.batch.estimated}{option.startDate ? `${mmdd(option.startDate)} · ` : ''}{option.tag}</small></button>
           {!p.studentEnded && menu === 'plan' && <button type="button" aria-label={S.sheetImport.planActions(option.label)} aria-haspopup="menu" aria-expanded={actions?.option.id === option.id} onClick={event => {
             const bounds = event.currentTarget.getBoundingClientRect()
             setActions(actions?.option.id === option.id ? null : { option, top: Math.min(bounds.top, window.innerHeight - 260), left: Math.min(bounds.right + 6, window.innerWidth - 316) })
@@ -151,14 +153,15 @@ export function TopBar(p: Props) {
         {p.onNewPlan && <button type="button" role="menuitem" className="plan-menu-new" disabled={p.studentEnded}
           onClick={() => { close(); p.onNewPlan?.() }}>{S.workspace.plan.newPlan}</button>}
         {p.onImportPlan && <button type="button" role="menuitem" className="plan-menu-new" disabled={p.studentEnded}
-          onClick={() => { close(); p.onImportPlan?.() }}>↑ {S.sheetImport.title}</button>}
+          onClick={() => { close(); p.onImportPlan?.() }}>↑ {batch && !batch.readOnly ? S.batch.title : S.sheetImport.title}{batch?.readOnly && ' · ' + S.batch.elsewhere}</button>}
       </div>
       {!p.studentEnded && actions && menu === 'plan' && <div role="menu" data-plan-actions="" className="block-plan-menu plan-row-actions" style={{ top: Math.max(8, actions.top), left: Math.max(8, actions.left) }}>
         {editableAction && action(S.block.settingsMenu, callback(actions.option, 'settings'), false, p.saving)}
         {editableAction && action(S.editor.renameCurrentPlan, callback(actions.option, 'rename'), false, p.saving)}
-        {actionStatus !== 'draft' && (actions.option.startDate ?? p.planStartDate ?? '') < todayISO() && action(S.editor.backfillPastTraining, callback(actions.option, 'backfill'), false, p.saving)}
-        {actionStatus === 'published' && action(S.editor.markCompleted, callback(actions.option, 'complete'), false, p.saving)}
-        {actionStatus === 'draft' && <><hr />{action(S.editor.deleteCurrentDraft, callback(actions.option, 'delete'), true, p.saving)}</>}
+        {!actions.option.importedHistory && actionStatus !== 'draft' && (actions.option.startDate ?? p.planStartDate ?? '') < todayISO() && action(S.editor.backfillPastTraining, callback(actions.option, 'backfill'), false, p.saving)}
+        {editableAction && actionStatus === 'published' && action(S.editor.markCompleted, callback(actions.option, 'complete'), false, p.saving)}
+        {actions.option.importedHistory && action(S.batch.delete, callback(actions.option, 'delete'), true, p.saving)}
+        {editableAction && actionStatus === 'draft' && <><hr />{action(S.editor.deleteCurrentDraft, callback(actions.option, 'delete'), true, p.saving)}</>}
       </div>}
     </>, document.body)}
     <PlanShiftNotice {...p} />

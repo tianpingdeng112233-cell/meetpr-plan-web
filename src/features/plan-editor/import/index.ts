@@ -155,19 +155,24 @@ export function resolveImportName(name: string, index: ExerciseIndex, history?: 
   return splitTempoName(name, index, history) ?? { exercise: index.resolve(name), tempo:undefined }
 }
 
-export function buildWeeks(
-  parsed: ParsedWeek[], index: ExerciseIndex, startDate: string, history: TempoHistoryItem[] = [],
-): { weeks: Week[]; startDate: string; droppedSourceWeeks: number } {
-  // Selection and AI interpretation happen before this binder; do not truncate source content.
-  const sourceWeeks = parsed
+// The calendar a plan will occupy. Dated sheets keep their empty weeks.
+export function importCalendar(sourceWeeks: ParsedWeek[], startDate: string) {
   // Mixed/undated selections retain their slots; the dialog supplies the chosen anchor.
   const dated = sourceWeeks.length > 0 && sourceWeeks.every(week => weekStartSerial(week) != null)
   const firstAnchor = sourceWeeks[0] ? weekStartSerial(sourceWeeks[0]) : null
   const effectiveStart = dated ? importStartDate(sourceWeeks) ?? startDate
     : firstAnchor == null ? startDate : excelSerialToISODate(firstAnchor)
+  return { startDate: effectiveStart, weeks: dated ? regroupDatedWeeks(sourceWeeks) : sourceWeeks }
+}
+
+export function buildWeeks(
+  parsed: ParsedWeek[], index: ExerciseIndex, startDate: string, history: TempoHistoryItem[] = [],
+): { weeks: Week[]; startDate: string; droppedSourceWeeks: number } {
+  // Selection and AI interpretation happen before this binder; do not truncate source content.
+  const { startDate: effectiveStart, weeks: calendar } = importCalendar(parsed, startDate)
   const curWeek = currentPlanWeek(effectiveStart)
 
-  const weeks = (dated ? regroupDatedWeeks(sourceWeeks) : sourceWeeks).map((sourceWeek, weekIndex) => {
+  const weeks = calendar.map((sourceWeek, weekIndex) => {
     const weekNumber = weekIndex + 1
     const byDay = new Map(sourceWeek.days.map((day) => [day.dayOfWeek, day]))
     const days: DayCol[] = []

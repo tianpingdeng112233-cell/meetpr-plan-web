@@ -280,20 +280,4 @@ export class ExerciseIndex {
       this.usage,
     )
   }
-
-  withUpdated(e: ExerciseResponse): ExerciseIndex {
-    return new ExerciseIndex(
-      this.catalog.map((item) => item.id === e.id ? e : item),
-      this.opts,
-      this.usage,
-    )
-  }
-
-  without(id: string): ExerciseIndex {
-    return new ExerciseIndex(
-      this.catalog.filter((item) => item.id !== id),
-      this.opts,
-      this.usage,
-    )
-  }
 }

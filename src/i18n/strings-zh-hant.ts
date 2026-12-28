@@ -3,6 +3,7 @@ import type { Translations } from './types'
 import type { zhAdmin } from './strings-admin'
 import type { zhApp } from './strings-app'
 import type { zhAuth } from './strings-auth'
+import type { zhBatch } from './strings-batch'
 import type { zhBlock } from './strings-block'
 import type { zhCatalog } from './strings-catalog'
 import type { zhChat } from './strings-chat'
@@ -151,6 +152,67 @@ const hantAuth = {
     previewSample: "\u7528\u6A23\u4F8B\u8CC7\u6599\u9810\u89BD\uFF08\u4E0D\u9023\u5F8C\u7AEF\uFF09",
     loginFailed: (code: string) => `\u767B\u5165\u5931\u6557\uFF08${code}\uFF09`,
 } as const satisfies Translations<typeof zhAuth>
+
+const hantBatch = {
+    leave: "\u96E2\u958B\u6703\u4E1F\u5931\u5C1A\u672A\u8B80\u5B8C\u7684\u8868\u683C\uFF0C\u4ECD\u8981\u96E2\u958B\u55CE\uFF1F",
+    elsewhere: "\u6B63\u5728\u53E6\u4E00\u500B\u6A19\u7C64\u9801\u532F\u5165",
+    title: "\u532F\u5165\u8AB2\u8868",
+    single: "\u55AE\u4EFD",
+    multiple: "\u6279\u6B21",
+    one: "\u4E00\u500B\u5B78\u54E1\u7684\u4E00\u5F35\u8868",
+    forStudent: (name: string) => `\u7D66 ${name}`,
+    limit: "\u4E00\u6B21\u6700\u591A 30 \u5F35\u8868",
+    drop: "\u628A\u6240\u6709\u8A13\u7DF4\u8868\u4E00\u8D77\u62D6\u5230\u9019\u88E1\uFF0C\u6216 ",
+    add: "\u7E7C\u7E8C\u65B0\u589E",
+    remove: "\u53BB\u6389",
+    write: "\u5BEB\u500B\u540D\u5B57",
+    ok: "\u597D",
+    privacy: "\u8868\u683C\u5167\u5BB9\u7531 AI \u8B58\u5225\uFF0C\u6A94\u6848\u540D\u4E0D\u6703\u767C\u7D66 AI",
+    start: "\u958B\u59CB\u532F\u5165",
+    startMany: (n: number) => `\u958B\u59CB\u532F\u5165 ${n} \u5F35\u8868`,
+    more: "\u7E7C\u7E8C\u532F\u5165",
+    progress: (n: number, total: number) => `\u5DF2\u532F\u5165 ${n} / ${total} \u500B\u9031\u671F`,
+    next: (n: number) => `${n} \u8655\u8981\u4F60\u770B\u4E00\u773C \u2193`,
+    plans: (n: number) => `${n} \u4EFD\u8AB2\u8868`,
+    weeks: (n: number) => `${n} \u9031`,
+    queued: "\u6392\u968A",
+    reading: "\u8B58\u5225\u4E2D",
+    questions: (n: number) => `${n} \u500B\u554F\u984C`,
+    date: "\u7B49\u65E5\u671F",
+    history: "\u6B77\u53F2",
+    draft: "\u8349\u7A3F",
+    view: "\u770B\u8AB2\u8868",
+    open: "\u958B\u555F",
+    empty: "\u6C92\u6709\u8A13\u7DF4\u5167\u5BB9",
+    estimated: "\u7D04 ",
+    overlap: (name: string) => `\u548C\u300C${name}\u300D\u65E5\u671F\u91CD\u758A`,
+    duplicate: (name: string) => `\u548C\u300C${name}\u300D\u88E1\u7684\u4E00\u6A23`,
+    force: "\u4ECD\u8981\u532F\u5165",
+    ask: "\u8868\u88E1\u6C92\u5BEB\u65E5\u671F\u3002\u6700\u8FD1\u7684",
+    when: "\u54EA\u5929\u958B\u59CB",
+    days: "\uFF0C\u6BCF\u9031\u54EA\u5E7E\u5929\u7DF4\uFF1F",
+    dateOnly: "\uFF1F",
+    first: "\u958B\u59CB\u65E5",
+    recent: "\u6700\u8FD1\u7684\u9031\u671F",
+    unfinished: "\u532F\u5165\u6C92\u8B80\u5B8C",
+    answer: "\u53BB\u56DE\u7B54",
+    places: (n: number) => `${n} \u8655`,
+    unbound: "\u9084\u6C92\u7E6B\u7D50",
+    assign: "\u6307\u7D66\u5B78\u54E1",
+    noPlan: "\u6C92\u6709\u8AB2\u8868",
+    assigned: (n: number, name: string) => `${n} \u4EFD\u8AB2\u8868\u5DF2\u6B78\u5230 ${name} \u540D\u4E0B`,
+    imported: (n: number) => `\u5DF2\u532F\u5165 ${n} \u500B\u5B78\u54E1\u7684\u8AB2\u8868`,
+    unpublished: "\u8349\u7A3F\u6C92\u767C\u5E03",
+    removed: "\u5DF2\u53BB\u6389",
+    undo: "\u5FA9\u539F",
+    delete: "\u522A\u9664",
+    deleteTitle: "\u522A\u9664\u6B77\u53F2\u9031\u671F",
+    warning: "\u522A\u9664\u5F8C\u7121\u6CD5\u6062\u5FA9\u3002",
+    full: "\u9084\u6C92\u7E6B\u7D50\u7684\u8AB2\u8868\u5DF2\u9054\u4E0A\u9650",
+    locked: "\u5DF2\u767C\u5E03\u6216\u5DF2\u6709\u8A13\u7DF4\u8A18\u9304\uFF0C\u4E0D\u80FD\u522A\u9664",
+    missing: "\u6C92\u6709\u627E\u5230\u9019\u4EFD\u8AB2\u8868",
+    invalid: "\u8ACB\u6AA2\u67E5\u8868\u683C\u5167\u5BB9",
+} as const satisfies Translations<typeof zhBatch>
 
 const hantBlock = {
     templates: "\u7BC4\u672C", templateCreate: "\uFF0B \u65B0\u5EFA\u7BC4\u672C", templateName: "\u7BC4\u672C\u540D\u7A31", templateBlank: "\u65B0\u5EFA\u7A7A\u767D\u7BC4\u672C", templateNew: "\u65B0\u7BC4\u672C",
@@ -1172,6 +1234,7 @@ export const zhHant = {
   admin: hantAdmin,
   app: hantApp,
   auth: hantAuth,
+  batch: hantBatch,
   block: hantBlock,
   catalog: hantCatalog,
   chat: hantChat,

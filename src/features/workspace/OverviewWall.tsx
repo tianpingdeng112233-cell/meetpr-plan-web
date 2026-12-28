@@ -1,3 +1,4 @@
+import { Assignment, ImportButton, ImportStrip, useImports } from '../plan-editor/import/batch/session'
 import { useCoachToast } from './useCoachToast'
 import { useEffect, useRef, useState } from 'react'
 import type { CoachStudent, PlanResponse } from '../../api/types'
@@ -13,15 +14,18 @@ import { localDate } from './serviceTerm'
 import { getOverviewAlerts, type MeetPrompt } from '../../api/overviewAlerts'
 import { WallMeetPrompt } from './WallMeetPrompt'
 import {
-  categories,
+  categories as originalCategories,
   weeklySummary,
   weekCells,
   todoModel,
-  type Category,
+
   daysBetween,
   wallModel,
 } from './overviewWallModel'
 import './overviewWall.css'
+const categories = [...originalCategories, 'unfinished', 'unbound'] as const
+type Category = typeof categories[number]
+const title = (k:Category) => k==='unfinished'||k==='unbound' ? S.batch[k] : w(k==='term'?'expiring':k)
 type Props = Pick<CardProps, 'open' | 'newPlan' | 'exerciseName' | 'onChanged' | 'beforeUnbind'> & {
   students: CoachStudent[]
   plans: Record<string, PlanResponse[]>
@@ -64,12 +68,13 @@ export function OverviewWall({
     const alerts = await getOverviewAlerts()
     setPrompts(alerts?.meet_prompts ?? [])
   }, REQUEST_POLL_INTERVAL_MS)
-  const todo = todoModel(
+  const batch = useImports()
+  const todo = { unfinished: batch?.unfinished ?? [], unbound: batch?.unbound ?? [], ...todoModel(
     visible.filter((r) => r.section !== 'ended'),
     stable && !filter ? requests.requests : [],
     prompts.filter((p) => !resolved.includes(p.meet_result_id)),
     today,
-  )
+  ) }
   const storageKey = 'meetpr:overview-todo-order'
   const [order, setOrder] = useState<Category[]>(() => {
     try {
@@ -156,6 +161,23 @@ export function OverviewWall({
   function categoryRows(k: Category, all: boolean) {
     const matchesName = (name: string) => name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
     const empty = <p className="drawer-empty">{w('noStudents')}</p>
+    if (k==='unfinished'||k==='unbound') {
+      if(!batch)return empty
+      const rows = todo[k].flatMap(({key,count})=>{
+        const group=batch.groups.find(g=>g.key===key)!
+        const name=batch.name(group)
+        if(all&&!matchesName(name))return []
+        const go=()=>{if(all)closeDrawer();void batch.go(key)}
+        return [<div className="trow" key={key}>
+          <span className={'av'+(group.unbound?' bi-dash':'')}>{name[0]}</span>
+          <button className="tn" onClick={go}>{name}</button>
+          <small>{k==='unfinished'?S.batch.places(count):S.batch.plans(count)}</small>
+          {batch.readOnly ? <button className="btn" onClick={go}>{S.batch.elsewhere}</button> : k==='unbound'&&batch.students.length ? <Assignment session={batch} group={group}/> :
+            <button className="btn primary" onClick={go}>{k==='unfinished'?S.batch.answer:S.batch.view}</button>}
+        </div>]
+      })
+      return rows.length ? all ? rows : rows.slice(0,3) : empty
+    }
     if (k === 'request') {
       const visibleRequests = all
         ? todo.request.filter((r) => matchesName(r.display_name))
@@ -180,7 +202,8 @@ export function OverviewWall({
             <button className="tn" onClick={() => locate(row.id)}>
               {row.name}
             </button>
-            <small className={row.tone}>{row.reason}</small>
+            <small className={row.tone}>{k==='schedule' && plans[row.id]?.some(p=>p.status==='draft') && !plans[row.id]?.some(p=>p.status==='published')
+              ? S.batch.unpublished : row.reason}</small>
             <button
               className="btn primary"
               onClick={(e) => {
@@ -286,6 +309,7 @@ export function OverviewWall({
             <button className="btn" onClick={() => setInvite(true)}>
               ＋ {w('invite')}
             </button>
+            <ImportButton/>
             {filter && (
               <span className="fchip">
                 {w('only')}
@@ -316,6 +340,7 @@ export function OverviewWall({
           <RequestsPanel {...requests} />
         </div>
       )}
+      {!stable && <ImportStrip/>}
       {shown.length > 0 && (
         <section>
           <header className="gh">
@@ -327,7 +352,7 @@ export function OverviewWall({
               )}
             </span>
           </header>
-          <div className="todo" style={{ gridTemplateColumns: `repeat(${shown.length},minmax(0,1fr))` }}>
+          <div className="todo" style={{ gridTemplateColumns: `repeat(${Math.min(5,shown.length)},minmax(0,1fr))` }}>
             {shown.map((k) => (
               <article
                 key={k}
@@ -349,7 +374,7 @@ export function OverviewWall({
               >
                 <header>
                   <i />
-                  {w(k === 'term' ? 'expiring' : k)} <small>{todo[k].length}</small>
+                  {title(k)} <small>{todo[k].length}</small>
                   <span>⋮⋮</span>
                 </header>
                 {categoryRows(k, false)}
@@ -381,11 +406,11 @@ export function OverviewWall({
           <aside
             role="dialog"
             aria-modal="true"
-            aria-label={w(drawer === 'term' ? 'expiring' : drawer)}
+            aria-label={title(drawer)}
             className="todo-drawer"
           >
             <header>
-              <strong>{w(drawer === 'term' ? 'expiring' : drawer)}</strong>
+              <strong>{title(drawer)}</strong>
               <small>{w('rowCount', todo[drawer].length)}</small>
               <button className="x" aria-label={S.common.close} onClick={closeDrawer}>
                 ×

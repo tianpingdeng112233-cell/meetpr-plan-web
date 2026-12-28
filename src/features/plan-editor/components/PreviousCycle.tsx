@@ -18,7 +18,8 @@ export function PreviousCycle({ cycle, coachId, editorProps, presentation }: {
   }
   const all = shown >= plan.plan_weeks
   const header: NonNullable<PlanEditorProps['embedded']>['header'] = ({ dirty, saving, readOnly, update, shiftNotice }) => <header className="cycle-bar">
-    <CycleHeading previous readOnly={readOnly} name={plan.name} start={plan.start_date} count={plan.plan_weeks} status={plan.status} collapsed={collapsed} />
+    <CycleHeading previous readOnly={readOnly} name={plan.name} start={plan.start_date} count={plan.plan_weeks}
+      status={plan.status} collapsed={collapsed} importedHistory={plan.imported_history} estimated={plan.date_estimated} />
     {dirty && <span className="cycle-dirty">{S.block.cycleDirty}</span>}
     <div className="cycle-actions">
       {dirty ? <button className="primary" disabled={saving || readOnly} onClick={update}>{S.block.cycleUpdate}</button> : !collapsed && <>

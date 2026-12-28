@@ -1,3 +1,4 @@
+import { bindImport, importError, outlineBlocks, prepareImport, readWeeks, reviewWeeks, sourceCells } from './importFlow'
 import { usePlanCreation, type PlanObservation } from '../planObservation'
 import { registerReloadBlocker } from '../../../reloadSafety'
 import { useVip } from '../../vip/context'
@@ -7,25 +8,24 @@ import type { PlanWithChildren, PlanResponse, ExerciseResponse } from '../../../
 import type { ExerciseIndex } from '../exerciseIndex'
 import type { Week } from '../types'
 import { S } from '../../../i18n/strings'
-import { pastedToSheets, readWorkbook, regionCells, type SheetRegion, type ImportSheet } from './sheets'
+import { pastedToSheets, readWorkbook, type SheetRegion, type ImportSheet } from './sheets'
 import { createPlan, getPlan } from '../../../api/plans'
 import { createCustomExercise } from '../../../api/exercises'
 import { createDraftMirror, saveDraftMirror } from '../draftMirror'
 import { putPendingRevision } from '../../../api/pendingRevision'
 import { reconcileImportedPlan } from '../reconcile'
-import { aiWeeksToParsed, defaultImportWeekdays, placeAIWeekdays } from './aiWeeks'
+import { aiWeeksToParsed, defaultImportWeekdays } from './aiWeeks'
 import { getTempoPhases } from '../../../api/tempo'
-import { tempoKind } from '../tempo'
 import { resolveImportName, buildWeeks, importStartDate } from './index'
 import { mmdd, planEndISO, weekdayIndex } from '../components/PlanCalendarControls'
 import { shiftISODate } from '../mapping'
 import { ApiException } from '../../../api/client'
-import { mergeDays, recoverWeeks, sourceBounds, type Recovery, type RecoveryAction, type Decision, type Retry } from './weekRecovery'
+import { recoverWeeks, type Recovery, type RecoveryAction, type Decision, type Retry } from './weekRecovery'
 import { defaultFirstDate, orderedWeekdays } from '../../workspace/blockPlanSettings'
 import { useWeekdayQuestions } from './WeekdayQuestions.tsx'
 import { WeekdayPicker } from './WeekdayPicker'
 import { ImportQuestions } from './ImportQuestions.tsx'
-import { answerQuestion, clearAnswers, importQuestions, type Answer } from './importQuestions'
+import { answerQuestion, clearAnswers, type Answer } from './importQuestions'
 import './import.css'
 
 function defaultWeekSelection(weeks: ImportOutline['weeks']): number[] {
@@ -36,11 +36,6 @@ function defaultWeekSelection(weeks: ImportOutline['weeks']): number[] {
   return weeks.slice(start, end).map(w => w.index)
 }
 
-function outlineBlocks(outline: ImportOutline, isFile: boolean): ImportBlock[] {
-  if (outline.blocks?.length && (isFile || outline.blocks.length === 1)) return outline.blocks
-  return [{ id: 'default', label: outline.sheet, sheets: [outline.sheet], weeks: outline.weeks,
-    header_region_by_sheet: { [outline.sheet]: outline.header_region } }]
-}
 function blockDates(block: ImportBlock): string[] {
   return block.weeks.flatMap(w => w.start_date ? [w.start_date] : []).sort()
 }
@@ -57,14 +52,9 @@ function blockTrainingDays(block: ImportBlock): string {
   return days.length ? min === max ? String(min) : `${min}–${max}` : '0'
 }
 
-function importError(error: unknown): string {
-  const code = error instanceof Error ? error.message : ''
-  if (code in S.sheetImport.errors) return S.sheetImport.errors[code as keyof typeof S.sheetImport.errors]
-  if (error instanceof ApiException && error.code === 'PARSE_FAILED') return S.sheetImport.reasons[error.details.reason as keyof typeof S.sheetImport.reasons] ?? S.sheetImport.failedRetry
-  return S.sheetImport.failedRetry
-}
 export interface ImportedPlan { plan: PlanWithChildren; weeks: Week[]; exercises: ExerciseResponse[]; weekdays: number[] }
 export interface ImportPlanDialogProps {
+  modes?: React.ReactNode
   creation?: React.MutableRefObject<PlanObservation>
   traineeId: string; studentName: string; status: ImportStatus; exerciseIndex: ExerciseIndex
   onCreated: (result: ImportedPlan) => void | Promise<void>; onClose: () => void; onRemainingChange?: (remaining: number) => void
@@ -136,11 +126,7 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
   const [firstDate, setFirstDate] = useState(defaultFirstDate(0))
   const [chosenDays, setChosenDays] = useState<number[] | null>(null)
   const [first, setFirst] = useState(0)
-  const cells = sheets.find(sheet => sheet.name === block?.sheets[0])?.cells ?? []
-  const cellsFor = (index: number, range?: SheetRegion) => {
-    const { sheet, current } = sourceBounds(block!, index)
-    return regionCells(sheets.find(s => s.name === sheet)?.cells ?? [], range ?? regions[index] ?? current)
-  }
+  const { cellsFor } = sourceCells(sheets, block, regions)
   const recognize = async (indexes: number[], retry?: Retry) => {
     if (!outline || !block || busy || indexes.some(i => reading.has(i))) return
     setError('')
@@ -152,27 +138,8 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
       for (let offset = 0; offset < indexes.length; offset += 4) {
         if (!retry) setBusy(S.sheetImport.progress(offset + 1, indexes.length))
         const batch = indexes.slice(offset, offset + 4)
-        const weeks: WeekRequest[] = batch.map(index => ({
-          index, cells: cellsFor(index, retry?.region),
-          day_starts: retry?.region ? undefined : retry?.day_starts ?? dayStarts[index],
-          ...(retry?.only_days && { only_days: retry.only_days }),
-        }))
-        const response = await recognizeImportWeeks(outline.import_id, {
-          weeks,
-          header_cells: regionCells(cells, block.header_region_by_sheet[block.sheets[0]] ?? null),
-          ...(outline.blocks?.length ? { header_cells_by_sheet: Object.fromEntries(block.sheets.map(sheet => [sheet,
-            regionCells(sheets.find(s => s.name === sheet)?.cells ?? [], block.header_region_by_sheet[sheet] ?? null),
-          ])) } : {}),
-        })
-        setResults(prev => {
-          const received = batch.map(index => {
-            const current = prev.find(w => w.index === index)
-            const incoming = response.weeks.find(w => w.index === index)
-              ?? { index, error: 'PARSE_FAILED' as const, reason: 'SERVICE_UNAVAILABLE' as const }
-            return retry?.only_days && current && !('error' in current) ? mergeDays(current, incoming, retry.only_days) : incoming
-          })
-          return [...prev.filter(w => !batch.includes(w.index)), ...received]
-        })
+        const merge = await readWeeks(recognizeImportWeeks, outline, block, sheets, regions, dayStarts, batch, retry)
+        setResults(merge)
         if (retry?.region) setRegions(prev => ({ ...prev, [batch[0]]: retry.region! }))
         if (retry?.day_starts || retry?.region) setDayStarts(prev => ({ ...prev, [batch[0]]: retry.day_starts }))
         if (retry) {
@@ -212,11 +179,7 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
   const { emptyWeeks, omitted } = recovered
   const included = selected.filter(i => !omitted.has(i))
   const weekday = useWeekdayQuestions(recovered.weeks)
-  const recovery = recovered.questions.filter(q => q.decision || !weekday.questions.some(w => w.answer === undefined &&
-    w.members.some(m => m.week.index === q.indexes[0] && q.days.includes(m.day))))
-  const { weeks: goodWeeks, questions } = importQuestions(weekday.weeks, answers, cellsFor)
-  const pending = weekday.pending + questions.filter(q => !q.members[0].answer).length + recovery.filter(q => !q.decision).length
-  const hasQuestions = weekday.questions.length + questions.length + recovery.length > 0
+  const { recovery, goodWeeks, questions, pending, hasQuestions } = reviewWeeks(recovered, weekday, answers, cellsFor)
   const ordinalWeeks = goodWeeks.filter(w => w.days.length && w.days.every(d => d.weekday === null))
   const trainingDayCount = ordinalWeeks[0]?.days.filter(d => !d.rest).length ?? 0
   const days = chosenDays ?? defaultImportWeekdays(trainingDayCount)
@@ -258,15 +221,8 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
     const operation = creation.current
     creatingRef.current = true; setBusy(S.editor.saving); setError('')
     try {
-      const placed = placeAIWeekdays(goodWeeks, days, first).map(w => decisions.get(w.index) === 'skip'
-        ? { ...w, days: w.days.filter(d => !d.failed) } : w)
-      // Undated/ordinal weeks keep the coach's anchor and selected week slots.
-      // Dated weeks retain the source calendar for buildWeeks to regroup.
-      const scheduled = needsFirstDate ? placed.map(w => ({ ...w, start_date: null,
-        days: w.days.map(d => ({ ...d, weekday: (d.weekday! - weekdayIndex(firstDate) + 7) % 7 })),
-      })) : placed
-      const parsed = aiWeeksToParsed(scheduled, emptyWeeks, inferredConfirmed)
-      let index = addedRef.current.reduce((idx, exercise) => idx.withAdded(exercise), p.exerciseIndex)
+      const { placed, parsed } = prepareImport(goodWeeks, days, first, decisions, needsFirstDate, firstDate, emptyWeeks, inferredConfirmed)
+      const index = addedRef.current.reduce((idx, exercise) => idx.withAdded(exercise), p.exerciseIndex)
       let built = buildWeeks(parsed, index, firstDate)
       const startDate = built.startDate
       const anchor = weekdayIndex(startDate)
@@ -274,15 +230,7 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
         trainee_id: p.traineeId, name: name.trim(), plan_weeks: built.weeks.length, start_date: startDate,
         end_date: planEndISO(startDate, built.weeks.length), anchor_weekday: anchor + 1, source: 'coach', kind: 'regular',
       })
-      for (const exercise of exercises) {
-        if (exercise.unbound || resolveImportName(exercise.name,index).exercise) continue
-        const created = await createCustomExercise({ name: exercise.name.trim(), ...(exercise.family_guess ? { exerciseType: 'main_lift_variation' as const, mainLiftFamily: exercise.family_guess } : {}) })
-        addedRef.current.push(created); index = index.withAdded(created)
-      }
-      // Rebind after custom exercises are created, including those retained by a retry.
-      const history = exercises.some(e => tempoKind(resolveImportName(e.name,index).exercise ?? e))
-        ? await getTempoPhases() : []
-      built = buildWeeks(parsed, index, startDate, history)
+      built = await bindImport(parsed, exercises, index, startDate, createCustomExercise, getTempoPhases, e => addedRef.current.push(e))
       const planId = createdRef.current.id
       const content = { weeks: built.weeks, planStartDate: startDate, weeksCount: built.weeks.length }
       // Persist the review metadata independently from the plan tree, including recovery after a partial save.
@@ -326,12 +274,13 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
   }
   const title = stage === 'blocks' ? S.sheetImport.selectBlock(blocks.length)
     : stage === 'weeks' ? S.sheetImport.selectWeeks
-    : stage === 'summary' ? S.sheetImport.done : S.sheetImport.title
+    : stage === 'summary' ? S.sheetImport.done : p.modes ? S.batch.title : S.sheetImport.title
   return <div className="import-overlay" onMouseDown={cancel}><section role="dialog" aria-modal="true" aria-label={title} className="import-dialog" onKeyDown={e => { if (e.key === 'Escape') cancel() }} onMouseDown={e => e.stopPropagation()}>
     <h3 className="import-title">{title}</h3>
     {busy && <p role="status">{busy}</p>}
     <fieldset disabled={!!busy} className="import-fields">
     {stage === 'source' && <>
+    {p.modes}
     <div className="import-drop" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const file = e.dataTransfer.files[0]; if (file) void chooseFile(file) }}>
       <span aria-hidden="true">↑</span><div>{S.sheetImport.drop}<button onClick={() => fileRef.current?.click()}>{S.sheetImport.chooseFile}</button></div>
       <small>{filename || S.sheetImport.formats}</small><input type="file" ref={fileRef} hidden accept=".xlsx,.xls,.csv,.et" onChange={e => { const file = e.target.files?.[0]; if (file) void chooseFile(file); e.target.value = '' }} />
@@ -340,7 +289,7 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
     <label>{S.sheetImport.paste}<textarea aria-label={S.sheetImport.paste} value={paste} placeholder={S.sheetImport.pasteHint}
       onChange={e => acceptPaste(e.target.value)}
       onPaste={e => { e.preventDefault(); acceptPaste(e.clipboardData.getData('text/plain'), e.clipboardData.getData('text/html')) }} /></label>
-    <div className="import-footnote"><span>ⓘ {S.sheetImport.privacy}</span><span>{S.sheetImport.remaining(p.studentName, remaining)}</span></div>
+    <div className="import-footnote"><span>ⓘ {p.modes ? S.batch.privacy : S.sheetImport.privacy}</span><span>{S.sheetImport.remaining(p.studentName, remaining)}</span></div>
     {error && <p role="alert">{error}</p>}
     <footer><button onClick={cancel}>{S.common.cancel}</button><button className="primary" onClick={() => void start()} disabled={!sheets.some(s => s.cells.length) || remaining === 0}>{remaining === 0 ? S.sheetImport.exhausted : S.sheetImport.start}</button></footer>
     </>}

@@ -3,6 +3,8 @@ import { act, useState, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { OverviewWall } from './OverviewWall'
+import { OverviewInvite } from './OverviewInvite'
+import { BatchContext, type BatchSession } from '../plan-editor/import/batch/session'
 import * as coach from '../../api/coach'
 import type { CoachStudent, CoachBindRequest, StudentOnboardingProfile } from '../../api/types'
 import { addServiceMonths, localDate } from './serviceTerm'
@@ -483,4 +485,35 @@ it('uses the measured chart width for the viewBox and month centers after resizi
   } finally {
     vi.unstubAllGlobals()
   }
+})
+
+const imports = {
+  launch: vi.fn(), go: vi.fn(), unfinished: [], unbound: [],
+  groups: [{ rows: [{ item: { id: 'item' } }] }],
+} as unknown as BatchSession
+
+it.each([0, 1, 2, 3])('places the import strip below onboarding until the full overview appears (%i)', async count => {
+  await act(async () => root.render(<BatchContext.Provider value={imports}><Harness count={count} /></BatchContext.Provider>))
+  const button = btn('↑ 导入计划')!
+  expect(button).toBeTruthy()
+  expect(host.querySelector('h2 .bi-btn')).toBeNull()
+  if (count < 3) {
+    const strip = host.querySelector('.overview-top + .batch-strip')!
+    expect(strip.contains(button)).toBe(true)
+    expect(strip.textContent).toContain('已导入 1 个学员的计划')
+    expect(btn('看计划', strip)).toBeTruthy()
+  } else {
+    expect(host.querySelector('.batch-strip')).toBeNull()
+    expect(button.previousElementSibling?.textContent).toContain('邀请学员')
+  }
+})
+
+it.each([null, 'TESTCODE'])('keeps preview import in the action row with invitation code %s', async code => {
+  await act(async () => root.render(<BatchContext.Provider value={imports}>
+    <OverviewInvite preview loadInvitation={async () => ({ code, name: null, email: null })} />
+  </BatchContext.Provider>))
+  const button = btn('↑ 导入计划')!
+  expect(button.closest('.overview-invitation-actions')).toBeTruthy()
+  if (code) expect(button.previousElementSibling?.textContent).toContain('复制邀请消息')
+  else expect(button.parentElement?.previousElementSibling?.tagName).toBe('P')
 })

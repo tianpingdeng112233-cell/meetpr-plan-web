@@ -33,3 +33,5 @@
 .weekday-sheet td.day { color: var(--ink); font-weight: 600; }
 .weekday-sheet td.hit { background: #fef3c7; color: var(--ink); font-weight: 700; box-shadow: inset 0 0 0 2px #d97706; }
 .weekday-sheet tr.head td:where(:not(.rn, .day, .hit)) { color: #9aa0a8; font-size: 11.5px; }
+.weekday-sheet[data-windowed] tr:not([aria-hidden]) { height:32px }
+.weekday-sheet[data-windowed] tr>:not(:first-child) { box-sizing:border-box; width:132px; min-width:132px; max-width:132px }

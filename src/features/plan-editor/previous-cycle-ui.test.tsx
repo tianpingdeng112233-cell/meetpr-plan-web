@@ -591,3 +591,17 @@ it.each([true, false])('030-C copies an explicit=%s rest day without changing pr
   if (explicit) expect(oldSave.mock.lastCall![0][4].days[0]).toMatchObject({ dayType: 'rest', rest: true, rows: [] })
   Reflect.deleteProperty(document, 'elementFromPoint')
 })
+
+it.each([
+  [true, true, '约 10/19 起 · 5 周 · 历史'],
+  [true, false, '10/19 起 · 5 周 · 历史'],
+  [false, true, '约 10/19 起 · 5 周 · 已完成'],
+  [false, false, '10/19 起 · 5 周 · 已完成'],
+] as const)('067 distinguishes previous imported history %s and estimated start %s', (history, estimated, expected) => {
+  const old = previous()
+  old.plan.status = 'completed'
+  old.plan.imported_history = history
+  old.plan.date_estimated = estimated
+  render({ previousCycle: old })
+  expect(zone().querySelector('.cycle-meta')?.textContent).toBe(expected)
+})

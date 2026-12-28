@@ -29,14 +29,15 @@ function Locations({ places, at, jump, ...source }: SourceProps & {
 }
 
 interface QuestionProps extends SourceProps {
+  noBlank?: boolean
   exerciseIndex: ExerciseIndex
-  weekday: ReturnType<typeof useWeekdayQuestions>
+  weekday: Omit<ReturnType<typeof useWeekdayQuestions>, 'reset'>
   exercises: ExerciseQuestion[]
   onAnswer: (q: ExerciseQuestion, values?: Answer[]) => void
   recovery: RecoveryState
   pending: number
 }
-export function ImportQuestions({ weekday, exercises, onAnswer, pending, recovery, ...source }: QuestionProps) {
+export function ImportQuestions({ noBlank, weekday, exercises, onAnswer, pending, recovery, ...source }: QuestionProps) {
   const t = S.weekdayQuestions
   const labelsFor = (index: number) =>
     weekday.weeks.find(w => w.index === index)?.days.flatMap(d => d.label ? [d.label.cell] : []) ?? []
@@ -49,7 +50,7 @@ export function ImportQuestions({ weekday, exercises, onAnswer, pending, recover
     ...recovery.questions.map(q => ({ index: q.indexes[0], row: q.days[0]?.label?.cell[0] ?? q.evidence?.cell[0] ?? 0,
       card: <RecoveryCard key={q.reason + q.indexes.join(',')} q={q} state={recovery} cellsFor={source.cellsFor} fileBlock={source.block} /> })),
     ...exercises.map(q => ({ index: q.members[0].index, row: q.members[0].hits[0]?.[0] ?? 0,
-      card: <ExerciseCard key={q.members[0].key} q={q} answer={values => onAnswer(q, values)}
+      card: <ExerciseCard noBlank={noBlank} key={q.members[0].key} q={q} answer={values => onAnswer(q, values)}
         labelsFor={labelsFor} {...source} /> })),
   ]
   if (!cards.length) return null
@@ -135,8 +136,8 @@ function answerText(q: ExerciseQuestion) {
   return [value, unit].filter(Boolean).join(' ')
 }
 
-function ExerciseCard({ q, answer, exerciseIndex, ...source }: SourceProps & {
-  q: ExerciseQuestion; answer: (value?: Answer[]) => void; exerciseIndex: ExerciseIndex
+function ExerciseCard({ noBlank, q, answer, exerciseIndex, ...source }: SourceProps & {
+  noBlank?: boolean; q: ExerciseQuestion; answer: (value?: Answer[]) => void; exerciseIndex: ExerciseIndex
 }) {
   const { members } = q
   const { prompt: p, answer: done } = members[0]
@@ -210,7 +211,7 @@ function ExerciseCard({ q, answer, exerciseIndex, ...source }: SourceProps & {
       </div>}
     </div>
     {p.kind !== 'warmup' && <div className="later">
-      <button type="button" onClick={() => choose({ choice: 'blank' })}>{t.blank}</button>
+      {!noBlank && <button type="button" onClick={() => choose({ choice: 'blank' })}>{t.blank}</button>}
       <button type="button" onClick={() => choose({ choice: 'skip' })}>{t.skip}</button>
     </div>}
   </div>

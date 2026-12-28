@@ -1039,3 +1039,11 @@ async function reconcileFromBaseline(
     weeks: syncPlanScheduleToWeeks(resultWeeks, liveBaseline, true),
   }
 }
+
+// New import items have no server baseline, locks, deletions or warmup overrides.
+export function importBatchDays(weeks: Week[]): BatchPlanDayBody[] {
+  return weeks.flatMap(week => week.days.flatMap(day => {
+    const entries = desiredEntries(day, () => {}, () => {}, true)
+    return entries.length ? [workToBatchDay({ weekNumber: week.num, dow: day.dow, day, original: undefined, entries })] : []
+  }))
+}

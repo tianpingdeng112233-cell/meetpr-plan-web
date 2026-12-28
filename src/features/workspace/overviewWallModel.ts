@@ -8,12 +8,12 @@ import { isoDate, planDayDate } from '../plan-editor/mapping'
 
 export const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86400000
 export function priority(
-  plans: readonly Pick<PlanResponse, 'status' | 'end_date'>[] | undefined,
+  plans: readonly Pick<PlanResponse, 'status' | 'end_date' | 'imported_history'>[] | undefined,
   term: string | null | undefined,
   today: string,
 ) {
   const last = plans
-    ?.filter((p) => p.status === 'published' || p.status === 'completed')
+    ?.filter((p) => !p.imported_history && (p.status === 'published' || p.status === 'completed'))
     .map((p) => p.end_date)
     .sort()
     .at(-1)
