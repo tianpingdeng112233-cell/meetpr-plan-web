@@ -8,7 +8,7 @@ import { cycleTag, daysBetween, priority, trainingDays, weeklySummary, weekCells
 import { ServiceTermDateInput } from './ServiceTermDateInput'
 import { shorthand } from '../plan-editor/prescriptionShorthand'
 import { mapExercise, shiftISODate } from '../plan-editor/mapping'
-import { groupActualsByExercise, RPE_TOLERANCE } from '../plan-editor/actuals'
+import { groupActualsByExercise, RPE_TOLERANCE, visibleActuals } from '../plan-editor/actuals'
 import { getServiceTerm, localDate } from './serviceTerm'
 export type StudentPatch = Pick<CoachStudent, 'id'> & Partial<CoachStudent>
 export interface CardProps {
@@ -76,6 +76,9 @@ function DayDetail({
     }
   }, [studentId, from, to, attempt])
   const actuals = groupActualsByExercise(logs ?? [])
+  const exercises = day.exercises.map(ex => ({
+    ex, actual: visibleActuals(actuals.get(ex.id) ?? [], !!day.completed_at),
+  }))
   return (
     <>
       <header className="nh2">
@@ -94,8 +97,7 @@ function DayDetail({
       ) : logs === null ? (
         <button onClick={() => retry((n) => n + 1)}>{S.common.retry}</button>
       ) : null}
-      {day.exercises.map((ex) => {
-        const actual = actuals.get(ex.id) ?? []
+      {exercises.map(({ ex, actual }) => {
         const rpes = actual
           .flatMap((row) => {
             const value = row.rpe ?? row.coach_rpe
@@ -134,7 +136,7 @@ function DayDetail({
           </div>
         )
       })}
-      {state === 'miss' && logs && !logs.some((l) => day.exercises.some((e) => e.id === l.plan_exercise_id)) && (
+      {state === 'miss' && logs && !exercises.some(({ actual }) => actual.length) && (
         <small>{w('miss')}</small>
       )}
       <button className="go" onClick={open}>

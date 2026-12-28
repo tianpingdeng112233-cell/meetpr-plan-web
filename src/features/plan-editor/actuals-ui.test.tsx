@@ -58,7 +58,7 @@ describe('plan editor actual-set chips (SPEC-038)', () => {
     api.getStudentSetLogs.mockResolvedValue([
       log({ set_index: 0, weight_kg: '92.50', rpe: '9.0' }),
       log({ set_index: 1, weight_kg: '101.00', rpe: '9.5' }),
-      log({ set_index: 2, weight_kg: '100.00', rpe: null, failed: true }),
+      log({ set_index: 2, weight_kg: '100.00', rpe: null, completed: false, failed: true }),
     ])
     host = document.createElement('div')
     document.body.appendChild(host)
@@ -135,6 +135,36 @@ describe('plan editor actual-set chips (SPEC-038)', () => {
     expect(summary.querySelector('.system-filled')?.textContent).toBe('自重')
   })
 
+  it('hides the completion check for cancelled sets while respecting a server lock', async () => {
+    api.getStudentSetLogs.mockResolvedValue([0, 1, 2].map(set_index => log({ set_index, completed: false })))
+    await act(async () => root.render(<PlanEditor initialWeeks={[week()]} weeksCount={1} studentId="student-1"
+      studentName="学员" planName="计划" planStartDate="2026-07-27" />))
+    expect(api.getStudentSetLogs).toHaveBeenCalledOnce()
+    expect(host.querySelector('.block-brick-status')?.textContent).toBe('')
+    const card = openBlockDay(host)
+    expect(card.querySelector('.exrow [data-c="name"] input:disabled')).not.toBeNull()
+    expect(card.querySelector('[data-actuals]')).toBeNull()
+  })
+
+  it('keeps the second set in column two after cancelling the first without requesting earlier logs', async () => {
+    const source = week()
+    source.days[0].serverDayId = 'day-1'
+    source.days[0].rows[0].boxes.pop()
+    api.getStudentSetLogs.mockResolvedValue([
+      log({ weight_kg: '170', reps: 8 }),
+      log({ completed: false, weight_kg: '170', reps: 8, logged_at: '2026-08-10T11:00:00Z' }),
+      log({ set_index: 1, weight_kg: '95' }),
+    ])
+    await act(async () => root.render(<PlanEditor initialWeeks={[source]} weeksCount={1} studentId="student-1"
+      studentName="学员" planName="计划" planStartDate="2026-07-27" />))
+    expect(api.getStudentSetLogs).toHaveBeenCalledTimes(1)
+    expect(host.querySelector('.block-brick-summary code')?.textContent).toBe('1×5 @8 · 95')
+    expect(host.querySelector('.day-progress')?.textContent).toBe('部分完成 1/2')
+    const card = openBlockDay(host)
+    expect([...card.querySelector('[data-actuals]')!.children].map(slot => slot.textContent)).toEqual(['实际', '', '95×5@8'])
+    expect(card.querySelector('.tone-ok')?.textContent).toBe('95×5@8')
+  })
+
   it('compares sparse logs with their own set target, not their recorded-list position', async () => {
     api.getStudentSetLogs.mockResolvedValue([
       log({ set_index: 1, weight_kg: '95.00' }),
@@ -165,7 +195,26 @@ describe('plan editor actual-set chips (SPEC-038)', () => {
     expect(host.querySelector('[data-rowid="squat-row"]')?.getAttribute('data-hint')).toContain('90/95/100')
   })
 
-  it.each(['matching', 'extra', 'missing', 'free', 'incomplete'] as const)(
+  it('keeps missed sets crossed out on a completed day without fetching earlier logs', async () => {
+    const source = week()
+    Object.assign(source.days[0], { serverDayId: 'day-1', completedAt: '2026-08-10T11:00:00Z' })
+    api.getStudentSetLogs.mockResolvedValue([
+      log({}), log({ set_index: 1, weight_kg: '120', completed: false }), log({ set_index: 2, weight_kg: '100' }),
+      log({ set_index: 3, completed: false }),
+      log({ adhoc: true, plan_exercise_id: null, plan_day_id: 'day-1', exercise_id: 'curl', completed: false }),
+    ])
+    await act(async () => root.render(<PlanEditor initialWeeks={[source]} weeksCount={1} studentId="student-1"
+      studentName="学员" planName="计划" planStartDate="2026-07-27" />))
+    expect(api.getStudentSetLogs).toHaveBeenCalledOnce()
+    expect(host.querySelector('[data-rowid="squat-row"].actual-display')).not.toBeNull()
+    expect(host.querySelector('.actual-weight-off')).toBeNull()
+    const card = openBlockDay(host)
+    expect([...card.querySelectorAll('.exrow .tone-missed')].map(chip => chip.textContent))
+      .toEqual(['120×5@8', '90×5@8'])
+    expect(card.querySelector('[data-student-added="curl"] .tone-missed')?.textContent).toBe('90×5@8')
+  })
+
+  it.each(['matching', 'extra', 'missing', 'free'] as const)(
     'does not warn about %s weights in the actual overview', async (scenario) => {
       const source = week()
       if (scenario === 'free') source.days[0].rows[0].weightMode = 'free_weight'
@@ -173,7 +222,6 @@ describe('plan editor actual-set chips (SPEC-038)', () => {
         log({
           set_index: scenario === 'extra' ? 3 : 1,
           weight_kg: scenario === 'missing' ? null : scenario === 'matching' ? '95.00' : '120',
-          completed: scenario !== 'incomplete',
         }),
       ])
       await act(async () => root.render(
@@ -242,6 +290,46 @@ describe('plan editor actual-set chips (SPEC-038)', () => {
 
 
     expect(api.getStudentSetLogs).toHaveBeenCalledWith('student-1', '2026-08-22', '2026-08-23')
+  })
+
+  it('hides cancelled extra sets and student-added exercises without marking earlier days as skipped', async () => {
+    const source = week()
+    source.days[0].serverDayId = 'day-1'
+    source.days[0].rows[0].hasLogs = false
+    source.days.push({ ...source.days[0], dow: 1, serverDayId: 'day-2',
+      rows: [{ ...row(), id: 'row-2', serverRowId: 'pe-2', hasLogs: false }] })
+    api.getStudentSetLogs.mockResolvedValue([
+      ...[0, 1, 2, 3].map(set_index => log({ plan_exercise_id: 'pe-2', set_index, completed: false })),
+      log({ adhoc: true, plan_exercise_id: null, plan_day_id: 'day-2', exercise_id: 'curl', completed: false }),
+    ])
+    await act(async () => root.render(<PlanEditor initialWeeks={[source]} weeksCount={1} studentId="student-1"
+      studentName="学员" planName="计划" planStartDate="2026-07-27" />))
+    expect(host.querySelector('[data-rowid="row-2"] code')?.textContent).toContain('90/95/100')
+    expect(host.querySelector('.actual-display, [data-student-added], .day-progress')).toBeNull()
+    const card = openBlockDay(host, 1, 1)
+    expect(card.querySelector('[data-student-added], [data-actuals], .has-actuals')).toBeNull()
+    expect(card.querySelector('.block-edit-date button:disabled')).not.toBeNull()
+    expect(card.querySelector('.exrow [data-c="name"] input:enabled')).not.toBeNull()
+  })
+
+  it('keeps extra and student-added results in their original columns after cancellation', async () => {
+    const source = week()
+    source.days[0].serverDayId = 'day-1'
+    const curl = { adhoc: true, plan_exercise_id: null, plan_day_id: 'day-1', exercise_id: 'curl' }
+    api.getStudentSetLogs.mockResolvedValue([
+      log({ set_index: 0, completed: false }),
+      log({ set_index: 3, completed: false }),
+      log({ set_index: 4, weight_kg: '110' }),
+      log({ ...curl, completed: false }),
+      log({ ...curl, set_index: 1, weight_kg: '20' }),
+    ])
+    await act(async () => root.render(<PlanEditor initialWeeks={[source]} weeksCount={1} studentId="student-1"
+      studentName="学员" planName="计划" planStartDate="2026-07-27" />))
+    expect([...host.querySelectorAll('.block-brick-summary code')].map(el => el.textContent))
+      .toEqual(['1×5 @8 · 110', '1×5 @8 · 20'])
+    const card = openBlockDay(host)
+    expect([...card.querySelectorAll('[data-actuals]')].map(line => [...line.children].map(slot => slot.textContent)))
+      .toEqual([['实际', '', '', '', '', '110×5@8'], ['实际', '', '20×5@8']])
   })
 
   it('loads student-added-only days, isolates same-date days by id, and keeps save/publish plan rows unchanged', async () => {

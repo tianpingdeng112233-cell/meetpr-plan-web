@@ -238,7 +238,7 @@ it('opens a shifted day, retries its logs and marks effort at the threshold', as
   expect(open).toHaveBeenCalledWith('A', 'day')
 })
 
-const squatDay = (day_of_week: number, completed_at: string, id: string) => ({
+const squatDay = (day_of_week: number, completed_at: string | null, id: string) => ({
   id: `day-${day_of_week}`, week_number: 1, day_of_week, completed_at,
   exercises: [{
     id, exercise_id: 'squat', is_main_lift: true,
@@ -264,6 +264,20 @@ async function openWednesday(plan: PlanWithChildren, today: string, logs: Studen
   await click(host.querySelectorAll('.week-symbols .day')[2])
   return [...host.querySelectorAll('.nc .l2')].map(row => row.textContent?.replace(/\s+/g, ' '))
 }
+
+it.each([false, true])('excludes cancelled sets from unfinished wall details (another set completed: %s)', async completed => {
+  const wednesday = '2026-12-09'
+  const plan = {
+    name: 'Block', start_date: '2026-12-07', end_date: '2026-12-13', plan_weeks: 1, status: 'published',
+    days: [squatDay(3, null, 'wed-squat')],
+  } as PlanWithChildren
+  const actuals = await openWednesday(plan, '2026-12-10', [
+    { ...squatLog('wed-squat', wednesday, 0, '10'), completed: false, failed: false },
+    ...(completed ? [squatLog('wed-squat', wednesday, 1, '7')] : []),
+  ])
+  expect(actuals).toEqual(completed ? ['✓ 1/3 组 · RPE 7'] : [])
+  expect(host.querySelector('.nc small')?.textContent).toBe(completed ? undefined : w('miss'))
+})
 
 it('shows Wednesday’s sets already completed on Tuesday when opening the future day', async () => {
   const tuesday = '2026-12-08'
