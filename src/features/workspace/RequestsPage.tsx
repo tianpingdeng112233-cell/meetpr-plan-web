@@ -7,7 +7,7 @@ import { localDate } from './serviceTerm'
 import { useEffect, useRef, useState } from 'react'
 import { acceptBindRequest, rejectBindRequest } from '../../api/coach'
 import type { CoachBindRequest } from '../../api/types'
-import { kg, profileLine, techniqueStyleLine } from './WorkspaceCommon'
+import { competitionLine, kg, profileLine, techniqueStyleLine } from './WorkspaceCommon'
 import { resolveLocale, S } from '../../i18n/strings'
 
 export const REQUEST_POLL_INTERVAL_MS = 60_000
@@ -269,11 +269,7 @@ export function RequestsPanel({ locate, cards, requests, visibleRequests = reque
                     </span>
                     <span>
                       <small>{S.workspace.requests.competition}</small>
-                      <b>
-                        {profile.is_competing
-                          ? `${profile.competition_date ? wallDate(profile.competition_date, true) : '—'} · ${profile.target_weight_class || S.workspace.requests.levelMissing}`
-                          : S.workspace.requests.notCompeting}
-                      </b>
+                      <b>{competitionLine(profile, date => wallDate(date, true))}</b>
                     </span>
                   </div>
                   {profile.note_to_coach && <blockquote>“{profile.note_to_coach}”</blockquote>}
