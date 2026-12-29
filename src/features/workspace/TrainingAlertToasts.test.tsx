@@ -281,3 +281,29 @@ it('pins one list through arrivals, individual dismissals, clear-all and the emp
   act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
   expect(list()).toBeNull()
 })
+
+it.each([
+  ['training', '2026-12-29', '今天训练'],
+  ['training', '2026-12-27', '12/27 训练'],
+  ['meet', '2026-12-27', '12/27 比赛'],
+] as const)('shows a green %s card for %s with independent View and close actions', (source, source_date, label) => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date(2026, 11, 29, 19))
+  const card: TrainingAlertCard = {
+    kind: 'one_rm', studentId: 'a', title: '训练 1RM 更新', at: '2026-12-29T18:42:00Z', alertKey: 'onerm:pr',
+    update: { id: 'pr', student_id: 'a', lift: 'squat', from_kg: '152.50', to_kg: '155.00',
+      source, source_date, created_at: '2026-12-29T18:42:00Z' },
+  }
+  const { stack, bell, onView, onCollapse, onDismiss } = show([card, red, orange])
+  expect(bell.textContent).toBe('3')
+  const green = stack.querySelector('article[data-kind=one_rm]')!
+  expect(green.textContent).toContain('训练 1RM 更新')
+  expect(green.textContent).toContain('深蹲152.5→155' + label)
+  expect(green.querySelector('b')?.textContent).toBe('155')
+  const click = (text: string) => act(() => [...green.querySelectorAll('button')].find(b => b.textContent === text)!.click())
+  click('查看')
+  expect(onView).toHaveBeenCalledWith(card)
+  expect(onCollapse).toHaveBeenCalledOnce()
+  click('×')
+  expect(onDismiss).toHaveBeenCalledWith(card)
+})

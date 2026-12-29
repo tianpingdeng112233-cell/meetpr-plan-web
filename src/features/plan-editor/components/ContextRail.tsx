@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, type CSSProperties } from 'react'
 import { getExerciseStats, type ExerciseHistoryFilter } from '../../../api/coach'
 import type { ExerciseHistorySet, ExerciseStatsDetail, ExerciseStatsOverview, StudentOnboardingProfile } from '../../../api/types'
+import type { OneRmUpdate } from '../../../api/overviewAlerts'
 import type { DayCol, ExerciseRow } from '../types'
 import { rowWeightBoxes } from '../intensityModel'
 import { getBoundRowInputIssue } from '../inputGuard'
-import { MeetResultsList, OneRmPrompt } from './CoachMeetResults'
+import { MeetResultsList } from './CoachMeetResults'
 import { competitionLine, kg, profileLine, shortDate, techniqueStyleLine } from '../../workspace/WorkspaceCommon'
+import { TrainingOneRmContext, TrainingOneRmRow } from './TrainingOneRmRow'
 import { fmt, resolveLocale, S } from '../../../i18n/strings'
 
 /**
@@ -190,8 +192,9 @@ export function recentSessionSummary(detail: ExerciseStatsDetail | null): string
  * (rep PRs, last session per-set, set-count bucket ×2) renders as side-by-side
  * columns inside the fixed-height header rather than growing it.
  */
-export function DayHeaderContext({ studentId, studentName, row, profile }: {
+export function DayHeaderContext({ studentId, readOnly, studentName, row, profile }: {
   studentId: string
+  readOnly?: boolean
   studentName: string
   row: ExerciseRow | null
   profile: StudentOnboardingProfile | null | undefined
@@ -225,14 +228,14 @@ export function DayHeaderContext({ studentId, studentName, row, profile }: {
       <div className="dayhead-context student" data-dayhead-context="" data-context-state="student">
         <div className="dayhead-profile-inline" onMouseDown={stop} onClick={stop}>
           <b className="dayhead-profile-inline-name">{studentName}</b>
-          <Profile profile={profile} compact dayHeader />
+          <Profile studentId={readOnly ? undefined : studentId} profile={profile} compact dayHeader />
         </div>
         <details className="dayhead-profile">
           <summary onMouseDown={stop} onClick={stop}>
             <b>{studentName}</b><span>{S.stats.context.profileSuffix}</span>
           </summary>
           <div className="dayhead-profile-popover" onMouseDown={stop} onClick={stop}>
-            <Profile profile={profile} compact dayHeader />
+            <Profile studentId={readOnly ? undefined : studentId} profile={profile} compact dayHeader />
           </div>
         </details>
       </div>
@@ -325,7 +328,7 @@ export function metricCells(args: {
 }): MetricCell[] {
   const { level, detail, overview, reps, weight } = args
   if (level === 1 || !detail) {
-    // Day level leads with measured rolling e1RMs (self-reported 1RM lives in
+    // Day level leads with measured rolling e1RMs (training 1RM lives in
     // the profile block below); an older backend without the field reads「—」.
     return [
       { value: overview?.e1rm?.squat ? kg(overview.e1rm.squat.value) : '—', label: S.stats.context.squatE1rm },
@@ -356,8 +359,9 @@ export function metricCells(args: {
 
 /** Presentational rail: no data fetching, so mocks and tests can drive every state. */
 export function ContextRailView({
-  studentName, day, row, profile, detail, overview = null, loading = false, style, mode = 'follow', placementMode = mode, onToggleMode, onClose,
+  studentId, studentName, day, row, profile, detail, overview = null, loading = false, style, mode = 'follow', placementMode = mode, onToggleMode, onClose,
 }: {
+  studentId?: string
   studentName: string
   day: DayCol
   row: ExerciseRow | null
@@ -414,7 +418,7 @@ export function ContextRailView({
       </div>
 
       <div className="rail-body">
-        {level === 1 && <Profile profile={profile} />}
+        {level === 1 && <Profile studentId={studentId} profile={profile} />}
 
         {level > 1 && (
           <>
@@ -426,7 +430,7 @@ export function ContextRailView({
             {detail && detail.recent_sessions.length === 0 && (
               <>
                 <div className="empty-state">{S.stats.context.noRecords}</div>
-                <details><summary>{S.stats.context.profile}</summary><Profile profile={profile} compact /></details>
+                <details><summary>{S.stats.context.profile}</summary><Profile studentId={studentId} profile={profile} compact /></details>
               </>
             )}
 
@@ -479,7 +483,7 @@ export function ContextRailView({
             )}
 
             {detail && detail.recent_sessions.length > 0 && (
-              <details><summary>{S.stats.context.profile}</summary><Profile profile={profile} compact /></details>
+              <details><summary>{S.stats.context.profile}</summary><Profile studentId={studentId} profile={profile} compact /></details>
             )}
           </>
         )}
@@ -489,8 +493,9 @@ export function ContextRailView({
 }
 
 /** Container used by the editor: keeps the per-exercise stats cache. */
-export function ContextRail({ studentId, ...rest }: {
+export function ContextRail({ studentId, readOnly, ...rest }: {
   studentId: string
+  readOnly?: boolean
   studentName: string
   day: DayCol
   row: ExerciseRow | null
@@ -512,7 +517,7 @@ export function ContextRail({ studentId, ...rest }: {
       .then((d) => setCache((c) => ({ ...c, [exerciseId]: d })))
       .finally(() => setLoadingId(''))
   }, [studentId, exerciseId, cache])
-  return <ContextRailView {...rest} detail={exerciseId ? cache[exerciseId] ?? null : null} loading={loadingId === exerciseId} />
+  return <ContextRailView studentId={readOnly ? undefined : studentId} {...rest} detail={exerciseId ? cache[exerciseId] ?? null : null} loading={loadingId === exerciseId} />
 }
 
 function Sessions({ sessions }: { sessions: ExerciseStatsDetail['recent_sessions'] }) {
@@ -535,27 +540,32 @@ function Sessions({ sessions }: { sessions: ExerciseStatsDetail['recent_sessions
   )
 }
 
-export function Profile({ profile, compact = false, dayHeader = false }: { profile: StudentOnboardingProfile | null | undefined; compact?: boolean; dayHeader?: boolean }) {
-  if (profile == null) return <><div className="empty-state">{profileEmptyMessage(profile)}</div>{!dayHeader && <><OneRmPrompt /><MeetResultsList /></>}</>
-  const healthRows = <>
-    <dt>{S.stats.context.injuries}</dt><dd>{profile.injury_notes || profile.injury_areas?.join(resolveLocale() !== 'en' ? '、' : ', ') || S.common.noInjury}</dd>
-    <dt>{S.stats.context.competition}</dt><dd>{competitionLine(profile, shortDate)}</dd>
-  </>
+export function Profile({ profile, studentId, highlight, compact = false, dayHeader = false }: {
+  profile: StudentOnboardingProfile | null | undefined
+  studentId?: string
+  highlight?: OneRmUpdate
+  compact?: boolean
+  dayHeader?: boolean
+}) {
+  const profileError = useContext(TrainingOneRmContext)?.profileError
+  const className = `panel-profile${compact ? ' compact' : ''}`
+  if (profile == null) return <div className={className}>
+    <div className="empty-state">{profileError ? S.stats.context.recordsFailed : profileEmptyMessage(profile)}</div>
+    {profile === null && <dl><TrainingOneRmRow profile={null} /></dl>}
+    {!dayHeader && <MeetResultsList />}
+  </div>
   return (
-    <div className={`panel-profile${compact ? ' compact' : ''}`}>
+    <div className={className}>
       {!compact && <h3>{S.stats.context.onboarding}</h3>}
       <dl>
         <dt>{S.stats.context.basics}</dt><dd>{profileLine(profile)}</dd>
         <dt>{S.stats.context.years}</dt><dd>{profile.training_years != null ? S.workspace.requests.yearsAndDays(profile.training_years, profile.training_days?.length ?? '—') : S.common.notProvided}</dd>
         <dt>{S.stats.context.style}</dt><dd>{techniqueStyleLine(profile)}</dd>
-        <dt>{dayHeader ? S.stats.context.selfReport : '1RM'}</dt><dd>S {kg(profile.squat_1rm_kg)} / B {kg(profile.bench_1rm_kg)} / D {kg(profile.deadlift_1rm_kg)}</dd>
-        {dayHeader && healthRows}
+        <TrainingOneRmRow key={studentId} highlight={highlight} profile={profile} studentId={studentId} />
+        <dt>{S.stats.context.injuries}</dt><dd>{profile.injury_notes || profile.injury_areas?.join(resolveLocale() !== 'en' ? '、' : ', ') || S.common.noInjury}</dd>
+        <dt>{S.stats.context.competition}</dt><dd>{competitionLine(profile, shortDate)}</dd>
       </dl>
-      {!dayHeader && <>
-        <OneRmPrompt />
-        <dl>{healthRows}</dl>
-        <MeetResultsList />
-      </>}
+      {!dayHeader && <MeetResultsList />}
       {profile.note_to_coach && <blockquote>“{profile.note_to_coach}”</blockquote>}
     </div>
   )

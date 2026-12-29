@@ -20,7 +20,6 @@ export interface CardProps {
   termAnchor?: HTMLElement | null
   expanded?: boolean
   onExpand?: (open: boolean) => void
-  resultPending?: boolean
   autoTerm?: boolean
   onAutoTerm?: () => void
   accepted: boolean
@@ -155,7 +154,6 @@ export function WallCard({
   expanded,
   onExpand,
   termAnchor,
-  resultPending,
   autoTerm,
   onAutoTerm,
   onChanged,
@@ -401,8 +399,8 @@ export function WallCard({
               <span className="pill">{w('weekPill', week, plan.plan_weeks)}</span>
             </div>
           )}
-          {(status.kind !== 'normal' || resultPending) && (
-            <div className={gap ? 'org' : 'red'}>{status.kind === 'normal' ? w('resultBtn') : statusText}</div>
+          {status.kind !== 'normal' && (
+            <div className={gap ? 'org' : 'red'}>{statusText}</div>
           )}
           {progress}
           {plan && (

@@ -918,11 +918,12 @@ const hantStates = {
 
 const hantStats = {
     meetResults: {
-        higher: (date: string) => `${date} \u6BD4\u8CFD\u6210\u7E3E\u66F4\u9AD8`, adopt: "\u63A1\u7D0D", dismiss: "\u5FFD\u7565",
-        loadFailed: "\u6BD4\u8CFD\u6210\u7E3E\u8F09\u5165\u5931\u6557", saveFailed: "\u8655\u7406\u5931\u6557\uFF0C\u8ACB\u91CD\u8A66",
+        loadFailed: "\u6BD4\u8CFD\u6210\u7E3E\u8F09\u5165\u5931\u6557",
         title: "\u6BD4\u8CFD\u6210\u7E3E", count: (n: number) => `${n} \u5834`, place: (n: number) => `\u7B2C ${n}`,
     },
     capacity: { title: "\u672C\u9031\u8AB2\u8868\u5BB9\u91CF", subtitle: (plan: string, week: number) => `${plan} \u00B7 \u7B2C ${week} \u9031`, loading: "\u8AB2\u8868\u5BB9\u91CF\u8F09\u5165\u4E2D\u2026", empty: "\u66AB\u7121\u8AB2\u8868\u5BB9\u91CF\u8CC7\u6599" },
+    oneRmFailed: "\u6C92\u5132\u5B58\u4E0A\uFF0C\u518D\u8A66\u4E00\u6B21",
+    oneRmSaved: (lift: string, kg: string) => `\u5DF2\u5132\u5B58 \u00B7 ${lift} ${kg}`,
     context: {
         profileLoading: "\u756B\u50CF\u8F09\u5165\u4E2D\u2026", profileMissing: "\u5B78\u54E1\u672A\u586B\u5BEB\u756B\u50CF", profileSuffix: "\u00B7 \u756B\u50CF", unnamedExercise: "\u672A\u547D\u540D\u52D5\u4F5C",
         recordsLoading: "\u8A13\u7DF4\u8A18\u9304\u8F09\u5165\u4E2D\u2026", recordsFailed: "\u8A18\u9304\u8F09\u5165\u5931\u6557", noRecords: "\u66AB\u7121\u8A13\u7DF4\u8A18\u9304", repsPr: "\u4E0B\u6578 PR", imported: " \u5C0E",
@@ -933,7 +934,7 @@ const hantStats = {
         setsReps: (sets: number | string, reps: number | string) => `${sets} \u7D44 \u00D7 ${reps} \u4E0B`, loadingProfile: "\u8F09\u5165\u8A13\u7DF4\u6A94\u6848\u2026", profile: "\u5B78\u54E1\u756B\u50CF", importedShort: "\u5C0E",
         latestShort: "\u6700\u8FD1\u4E00\u6B21", trainingSetsRecent: (sets: number) => `${sets}\u7D44\u8A13\u7DF4 \u00B7 \u6700\u8FD1\u8A18\u9304`, noSetRecord: "\u66AB\u7121\u8A72\u7D44\u6578\u8A18\u9304",
         repsBest: (reps: string) => `${reps} \u4E0B\u6700\u597D\u6210\u7E3E`, repsBestShort: (reps: string) => `${reps} \u4E0B\u6700\u597D`, historyRecent: (sets: number, reps: number) => `${sets}\u00D7${reps} \u6B77\u53F2 \u00B7 \u6700\u8FD1 2 \u6B21`, noMatchingRecord: "\u66AB\u7121\u7D44\u00D7\u6B21\u5339\u914D\u8A18\u9304",
-        onboarding: "\u5B78\u54E1\u756B\u50CF \u00B7 ONBOARDING", basics: "\u57FA\u790E", years: "\u5E74\u9650", style: "\u98A8\u683C", selfReport: "\u81EA\u5831", injuries: "\u50B7\u75C5",
+        onboarding: "\u5B78\u54E1\u756B\u50CF \u00B7 ONBOARDING", basics: "\u57FA\u790E", years: "\u5E74\u9650", style: "\u98A8\u683C", trainingOneRm: "\u8A13\u7DF4 1RM", injuries: "\u50B7\u75C5",
         competition: "\u5099\u8CFD", levelMissing: "\u672A\u586B\u7D1A\u5225", notCompeting: "\u66AB\u4E0D\u5099\u8CFD",
     },
     board: {
@@ -1062,6 +1063,8 @@ const hantWorkspace = {
         completed: (time: string) => `${time} \u5B8C\u6210`, scheduled: "\u4ECA\u65E5\u672A\u7DF4", rest: "\u4F11\u606F\u65E5",
     },
     trainingAlerts: {
+        trainingToday: "\u4ECA\u5929\u8A13\u7DF4", trainingDate: (date: string) => `${date} \u8A13\u7DF4`, meetDate: (date: string) => `${date} \u6BD4\u8CFD`,
+        oneRmUpdated: "\u8A13\u7DF4 1RM \u66F4\u65B0",
         label: "\u8A13\u7DF4\u63D0\u9192", view: "\u6AA2\u8996", locate: "\u5B9A\u4F4D", planNext: "\u53BB\u6392\u4E0B\u9031",
         rpe: (n: number) => `RPE \u8D85\u4E86 ${n} \u7D44`, failed: (n: number) => `\u6709 ${n} \u7D44\u6C92\u5B8C\u6210`,
         remaining: (n: number) => `\u8AB2\u8868\u9084\u5269 ${n} \u5929`, endsToday: "\u8AB2\u8868\u4ECA\u5929\u7D50\u675F", ended: (n: number) => `\u8AB2\u8868\u5DF2\u7D50\u675F ${n} \u5929`,

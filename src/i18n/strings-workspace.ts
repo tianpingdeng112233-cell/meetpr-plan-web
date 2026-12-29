@@ -47,6 +47,8 @@ export const zhWorkspace = {
     completed: (time: string) => `${time} 完成`, scheduled: '今日未练', rest: '休息日',
   },
   trainingAlerts: {
+    trainingToday: '今天训练', trainingDate: (date: string) => `${date} 训练`, meetDate: (date: string) => `${date} 比赛`,
+    oneRmUpdated: '训练 1RM 更新',
     label: '训练提醒', view: '查看', locate: '定位', planNext: '去排下周',
     rpe: (n: number) => `RPE 超了 ${n} 组`, failed: (n: number) => `有 ${n} 组没完成`,
     remaining: (n: number) => `计划还剩 ${n} 天`, endsToday: '计划今天结束', ended: (n: number) => `计划已结束 ${n} 天`,
@@ -208,6 +210,8 @@ export const enWorkspace = {
     completed: (time: string) => `Completed at ${time}`, scheduled: 'Not trained today', rest: 'Rest day',
   },
   trainingAlerts: {
+    trainingToday: "Today's training", trainingDate: date => `${date} training`, meetDate: date => `${date} meet`,
+    oneRmUpdated: 'Training 1RM updated',
     label: 'Training alerts', view: 'View', locate: 'Locate set', planNext: 'Plan next week',
     rpe: n => `RPE exceeded on ${countUnit(n, 'set', 'sets')}`, failed: n => `${countUnit(n, 'failed set', 'failed sets')}`,
     remaining: n => `${countUnit(n, 'day', 'days')} left in plan`, endsToday: 'Plan ends today', ended: n => `Plan ended ${countUnit(n, 'day', 'days')} ago`,

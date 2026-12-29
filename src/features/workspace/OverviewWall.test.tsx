@@ -311,43 +311,6 @@ it('shows Wednesday’s three sets including the one finished on Saturday, witho
   expect(coach.getStudentSetLogs).toHaveBeenCalledWith('A', '2026-12-06', '2026-12-13')
 })
 
-import * as alerts from '../../api/overviewAlerts'
-import * as results from '../../api/meetResults'
-it.each(['adopt', 'dismiss'])('resolves the selected meet result with %s', async (action) => {
-  vi.spyOn(alerts, 'getOverviewAlerts').mockResolvedValue({
-    generated_at: '',
-    training: [],
-    plan_ending: [],
-    meet_prompts: [{ student_id: 'B', meet_result_id: 'm', meet_date: today, name: 'Meet' }],
-  })
-  const get = vi.spyOn(results, 'getCoachMeetResults').mockResolvedValue({
-    items: [],
-    one_rm_prompt: {
-      meet_result_id: 'm',
-      meet_date: today,
-      name: 'Meet',
-      lifts: [
-        { lift: 'bench', meet_kg: '90', current_one_rm_kg: '80' },
-        { lift: 'squat', meet_kg: '95', current_one_rm_kg: '100' },
-      ],
-    },
-  })
-  const resolve = vi.spyOn(results, 'resolveOneRmPrompt').mockResolvedValue({ one_rm: null })
-  await act(async () => root.render(<Harness />))
-  expect(get).not.toHaveBeenCalled()
-  await click(btn('更新 1RM'))
-  expect(get).toHaveBeenCalledWith('B')
-  const checks = [...host.querySelectorAll<HTMLInputElement>('.meet-prompt input')]
-  expect(checks.map((c) => c.checked)).toEqual([true, false])
-  if (action === 'adopt') await click(checks[1])
-  await click(btn(action === 'adopt' ? '更新' : '不更新'))
-  expect(resolve).toHaveBeenCalledWith(
-    'B',
-    'm',
-    action === 'adopt' ? { action, one_rm: { bench_1rm_kg: '90', squat_1rm_kg: '95' } } : { action },
-  )
-  expect(btn('更新 1RM')).toBeNull()
-})
 it('persists category order across remounts', async () => {
   installLocalStorageMock()
   await act(async () => root.render(<Harness />))

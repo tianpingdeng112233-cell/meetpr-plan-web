@@ -1,17 +1,13 @@
-import { useCoachToast } from './useCoachToast'
 import { useEffect, useRef, useState } from 'react'
 import type { CoachStudent, PlanResponse } from '../../api/types'
 import { w, wallDate } from '../../i18n/strings-wall'
 import { S } from '../../i18n/strings'
 import { OverviewInvite } from './OverviewInvite'
-import { useVisiblePolling } from '../chat/useVisiblePolling'
-import { REQUEST_POLL_INTERVAL_MS, RequestsPanel } from './RequestsPage'
+import { RequestsPanel } from './RequestsPage'
 import type { RosterDataByStudent } from './rosterOverview'
 import { WallCard, type CardProps } from './WallCard'
 import { WallStats } from './WallStats'
 import { localDate } from './serviceTerm'
-import { getOverviewAlerts, type MeetPrompt } from '../../api/overviewAlerts'
-import { WallMeetPrompt } from './WallMeetPrompt'
 import {
   categories,
   weeklySummary,
@@ -54,20 +50,11 @@ export function OverviewWall({
   const due = (s: CoachStudent) =>
     !!s.service_until && s.service_until >= today && daysBetween(today, s.service_until) <= 30
   const visible = rows.filter((r) => !stable || !filter || (filter === 'term' ? due(r.student) : r.meet === filter))
-  const [prompts, setPrompts] = useState<MeetPrompt[]>([])
-  const [resolved, setResolved] = useState<string[]>([])
-  const [dialog, setDialog] = useState<{ prompt: MeetPrompt; name: string; anchor: HTMLElement } | null>(null)
   const [expanded, setExpanded] = useState('')
   const termAnchor = useRef<HTMLElement | null>(null)
-  const [toast, setToast] = useCoachToast(3500)
-  useVisiblePolling(async () => {
-    const alerts = await getOverviewAlerts()
-    setPrompts(alerts?.meet_prompts ?? [])
-  }, REQUEST_POLL_INTERVAL_MS)
   const todo = todoModel(
     visible.filter((r) => r.section !== 'ended'),
     stable && !filter ? requests.requests : [],
-    prompts.filter((p) => !resolved.includes(p.meet_result_id)),
     today,
   )
   const storageKey = 'meetpr:overview-todo-order'
@@ -175,7 +162,7 @@ export function OverviewWall({
     const rows = all ? todo[k].filter((r) => matchesName(r.name)) : todo[k].slice(0, 3)
     return rows.length
       ? rows.map((row) => (
-          <div className="trow" key={row.prompt?.meet_result_id ?? row.id}>
+          <div className="trow" key={row.id}>
             <span className="av">{row.name[0]}</span>
             <button className="tn" onClick={() => locate(row.id)}>
               {row.name}
@@ -185,22 +172,13 @@ export function OverviewWall({
               className="btn primary"
               onClick={(e) => {
                 if (k === 'schedule') actions.newPlan(row.id, row.last)
-                else if (row.prompt) setDialog({ prompt: row.prompt, name: row.name, anchor: e.currentTarget })
                 else {
                   termAnchor.current = e.currentTarget
                   setTermTarget(row.id)
                 }
               }}
             >
-              {w(
-                k === 'schedule'
-                  ? 'scheduleBtn'
-                  : k === 'term'
-                    ? 'extendBtn'
-                    : k === 'result'
-                      ? 'resultBtn'
-                      : 'setBtn',
-              )}
+              {w(k === 'schedule' ? 'scheduleBtn' : k === 'term' ? 'extendBtn' : 'setBtn')}
             </button>
           </div>
         ))
@@ -402,25 +380,6 @@ export function OverviewWall({
           </aside>
         </div>
       )}
-      {dialog && (
-        <WallMeetPrompt
-          key={dialog.prompt.meet_result_id}
-          {...dialog}
-          close={() => setDialog(null)}
-          done={(message) => {
-            setResolved((prev) => [...prev, dialog.prompt.meet_result_id])
-            setDialog((current) =>
-              current?.prompt.meet_result_id === dialog.prompt.meet_result_id ? null : current,
-            )
-            setToast(message)
-          }}
-        />
-      )}
-      {toast && (
-        <div role="status" className="coach-toast toast on">
-          {toast}
-        </div>
-      )}
       {(['normal', 'ended'] as const).map((section) => {
         const list = section === 'normal' ? todo.training : visible.filter((r) => r.section === 'ended')
         if (!list.length) return null
@@ -476,7 +435,6 @@ export function OverviewWall({
                           onExpand={(value) =>
                             setExpanded((prev) => (value ? r.student.id : prev === r.student.id ? '' : prev))
                           }
-                          resultPending={todo.result.some((row) => row.id === r.student.id)}
                           termAnchor={termAnchor.current}
                           autoTerm={termTarget === r.student.id}
                           onAutoTerm={() => setTermTarget('')}

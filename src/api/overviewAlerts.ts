@@ -1,3 +1,4 @@
+import type { LiftFamily } from './types'
 import { api, getAccessToken } from './client'
 
 export type TrainingAlert =
@@ -21,19 +22,23 @@ export type TrainingAlert =
       reason: 'missing' | 'failed'
     }
   | { type: 'behind'; recommended_date: string; plan_day_id: string; week_number: number }
-export interface MeetPrompt {
+export interface OneRmUpdate {
+  id: string
   student_id: string
-  meet_result_id: string
-  meet_date: string
-  name: string
+  lift: LiftFamily
+  from_kg: string | null
+  to_kg: string
+  source: 'training' | 'meet'
+  source_date: string
+  created_at: string
 }
 export interface OverviewAlerts {
-  meet_prompts?: MeetPrompt[]
+  one_rm_updates?: OneRmUpdate[]
   generated_at: string
   plan_ending: { student_id: string; plan_id: string; plan_name: string; end_date: string; days_left: number }[]
   training: { student_id: string; latest_at: string; items: TrainingAlert[] }[]
 }
-// The wall and workspace can refresh together. Share only a live request from the same session.
+// Concurrent workspace refreshes share only a live request from the same session.
 let pending: { token: string | null; request: Promise<OverviewAlerts> } | undefined
 export function getOverviewAlerts() {
   const token = getAccessToken()

@@ -18,7 +18,7 @@ it('groups active students by type, puts newer alerts first', () => {
   const cards = deriveTrainingAlerts(data, active, today)
   expect(cards.map(c => c.title)).toEqual(['计划还剩 3 天', '有 1 组没完成', 'RPE 超了 2 组', '有 1 组没完成'])
   const card = cards.find(c => c.kind === 'rpe_over')
-  expect(card?.kind !== 'plan_ending' && card?.items[0].date).toBe('2026-12-08')
+  expect(card?.kind === 'rpe_over' && card.items[0].date).toBe('2026-12-08')
   expect(cards.map(c => c.alertKey)).toEqual([
     'ending:p:3', 'set:a:incomplete:2026-12-08:row:2', 'set:a:rpe_over:2026-12-08:row:2', 'set:b:incomplete:2026-12-08:row:2',
   ])
@@ -54,4 +54,17 @@ it('orders a backdated log by the latest event time supplied for that student', 
     { ...group('b', [failed]), latest_at: '2026-12-09T09:00:00Z' },
   ] }, active, today)
   expect(cards.map(c => [c.studentId, c.at])).toEqual([['a', '2026-12-10T10:00:00Z'], ['b', '2026-12-09T09:00:00Z']])
+})
+
+it('interleaves each active athlete’s training 1RM update by creation time, even for a past meet', () => {
+  const update = { id: 'u1', student_id: 'a', lift: 'squat', from_kg: '152.50', to_kg: '155.00',
+    source: 'meet', source_date: '2026-12-01', created_at: '2026-12-09T16:00:00Z' } as const
+  const cards = deriveTrainingAlerts({ ...data, one_rm_updates: [
+    update, { ...update, id: 'u2', source: 'training', created_at: '2026-12-10T18:00:00Z' },
+    { ...update, id: 'u3', student_id: 'ended' },
+  ] }, active, today)
+  expect(cards.map(card => card.alertKey)).toEqual(['onerm:u2', 'ending:p:3', 'onerm:u1',
+    'set:a:incomplete:2026-12-08:row:2', 'set:a:rpe_over:2026-12-08:row:2', 'set:b:incomplete:2026-12-08:row:2'])
+  expect(cards[2]).toMatchObject({ kind: 'one_rm', title: '训练 1RM 更新', studentId: 'a', update })
+  expect(deriveTrainingAlerts(data, active, today)).toEqual(deriveTrainingAlerts({ ...data, one_rm_updates: [] }, active, today))
 })

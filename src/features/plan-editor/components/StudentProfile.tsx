@@ -1,7 +1,8 @@
 import {wallDate} from '../../../i18n/strings-wall'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { CoachStudent, ExerciseStatsOverview, StudentOnboardingProfile } from '../../../api/types'
+import { TrainingOneRmContext } from './TrainingOneRmRow'
 import { metricCells, Profile } from './ContextRail'
 import { useGlobalKeyboardHandler } from '../../workspace/globalKeyboard'
 import { S } from '../../../i18n/strings'
@@ -24,6 +25,7 @@ export function StudentProfileCard({ student, studentName, profile, overview, di
   overview?: ExerciseStatsOverview | null
   disabled?: boolean
 }) {
+  const openUpdate = useContext(TrainingOneRmContext)?.openUpdate
   const [open, setOpen] = useState(false)
   const [, relayout] = useState(0)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -31,11 +33,17 @@ export function StudentProfileCard({ student, studentName, profile, overview, di
   const available = !!student && !disabled
   useEffect(() => { setOpen(false) }, [student?.id])
   useEffect(() => {
+    if (!available || !openUpdate || openUpdate.student_id !== student?.id) return
+    setOpen(true)
+  }, [available, openUpdate, student?.id])
+  useEffect(() => {
     if (!open) return
     const outside = (event: MouseEvent) => {
       const target = event.target
       if (!(target instanceof Node)) return
       if (trigger.current?.contains(target) || card.current?.contains(target)) return
+      // A click elsewhere must leave the 1RM draft and any save error visible.
+      if (card.current?.querySelector('.training-rm input')) return
       setOpen(false)
     }
     const resize = () => relayout(value => value + 1)
@@ -54,13 +62,13 @@ export function StudentProfileCard({ student, studentName, profile, overview, di
   const rect = open ? trigger.current?.getBoundingClientRect() : undefined
   return <>
     <button ref={trigger} type="button" className="block-student-name" data-student-profile-trigger="" title={studentName} disabled={!available}
-      aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+      aria-haspopup="dialog" aria-expanded={!!open} onClick={() => setOpen(value => !value)}>
       <small>{S.block.student}</small> {studentName}{available && <span className="block-student-caret" aria-hidden="true">▾</span>}
     </button>
     {open && student && rect && createPortal(<section ref={card} role="dialog" aria-label={S.block.profileCard} className="student-profile-card"
       style={{ top: rect.bottom + 6, left: Math.max(8, Math.min(rect.left, window.innerWidth - 348)), maxHeight: Math.max(160, window.innerHeight - rect.bottom - 18) }}>
       <StudentProfile key={student.id} student={student}>
-        <Profile profile={profile} compact />
+        <Profile highlight={openUpdate?.student_id === student.id ? openUpdate : undefined} studentId={student.bond_status === 'ended' ? undefined : student.id} profile={profile} compact />
         <div className="history-metrics">{metricCells({ level: 1, profile, detail: null, overview, reps: 0, weight: null }).map(cell => <div key={cell.label}><b>{cell.value}</b><small>{cell.label}</small></div>)}</div>
       </StudentProfile>
     </section>, document.body)}

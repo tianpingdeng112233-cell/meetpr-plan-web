@@ -89,7 +89,7 @@ it('places completions, missed days, future days, rest and placeholders on the M
 })
 
 import { todoModel, cycleTag, relativeDay } from './overviewWallModel'
-it('keeps independent deadlines and meet prompts, orders categories and puts clear students first', () => {
+it('keeps independent deadlines, orders categories and puts clear students first', () => {
   const students = ['2026-12-14', null, '2026-12-06', today, '2026-12-19', '2026-12-18'].map(
     (service_until, i) => ({ id: String(i), display_name: String(i), service_until }) as CoachStudent,
   )
@@ -100,16 +100,10 @@ it('keeps independent deadlines and meet prompts, orders categories and puts cle
     ]),
   )
   const rows = wallModel(students, plans, {}, today).active
-  const model = todoModel(
-    rows,
-    [],
-    [{ student_id: '0', meet_date: today, meet_result_id: 'r', name: 'Meet' }],
-    today,
-  )
+  const model = todoModel(rows, [], today)
   expect(model.term.map((r) => r.reason)).toEqual(['过期 5 天', '今天到期', '剩 3 天', '剩 7 天'])
   expect(model.schedule[0].reason).toBe('没有计划')
   expect(model.missing[0].id).toBe('1')
-  expect(model.result[0].reason).toBe('今天')
   expect(model.training[0].student.id).toBe('4')
   expect(relativeDay('2026-12-10', today)).toBe('昨天')
   expect(relativeDay('2026-12-08', today)).toBe('3 天前')
@@ -118,7 +112,7 @@ it('keeps independent deadlines and meet prompts, orders categories and puts cle
   expect(cycleTag(null)).toBe('')
 })
 
-it('sorts independent application and result dates, and orders plan gaps by urgency', () => {
+it('sorts application dates, and orders plan gaps by urgency', () => {
   const roster = ['future', 'past', 'today', 'first'].map((id) => ({ id, display_name: id }) as CoachStudent)
   const end = ['2026-12-17', '2026-12-08', today]
   const plans = Object.fromEntries(
@@ -133,20 +127,10 @@ it('sorts independent application and result dates, and orders plan gaps by urge
         submitted_at: date + 'T12:00:00Z',
       }) as import('../../api/types').CoachBindRequest,
   )
-  const prompts = roster
-    .slice(0, 3)
-    .map(({ id }, i) => ({
-      student_id: id,
-      meet_result_id: id,
-      name: 'Meet',
-      meet_date: ['2026-12-07', today, '2026-12-10'][i],
-    }))
-  const model = todoModel(rows, requestDates, prompts, today)
+  const model = todoModel(rows, requestDates, today)
   expect(model.schedule.map((r) => r.reason)).toEqual(['没有计划', '已结束 3 天', '今天结束', '剩 6 天'])
   expect(model.request.map((r) => r.id)).toEqual(['2026-12-11', '2026-12-10'])
-  expect(model.result.map((r) => r.reason)).toEqual(['今天', '昨天', '4 天前'])
   expect(model.missing.map((r) => r.id)).toEqual(model.training.map((r) => r.student.id))
-  expect(todoModel(rows, [], [], today).result).toEqual([])
 })
 
 it('classifies weekly progress and excludes rest days from the denominator', () => {

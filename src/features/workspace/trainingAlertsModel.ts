@@ -1,4 +1,4 @@
-import type { AlertState, OverviewAlerts, TrainingAlert } from '../../api/overviewAlerts'
+import type { AlertState, OneRmUpdate, OverviewAlerts, TrainingAlert } from '../../api/overviewAlerts'
 import { S } from '../../i18n/strings'
 import { shiftISODate } from '../plan-editor/mapping'
 
@@ -11,7 +11,8 @@ interface Card {
   at: string
 }
 export type SetAlertCard = Card & { kind: SetAlert['type']; items: SetAlert[] }
-export type TrainingAlertCard = SetAlertCard | (Card & { kind: 'plan_ending'; dismissKey: string; endDate: string })
+export type OneRmAlertCard = Card & { kind: 'one_rm'; update: OneRmUpdate }
+export type TrainingAlertCard = SetAlertCard | OneRmAlertCard | (Card & { kind: 'plan_ending'; dismissKey: string; endDate: string })
 
 export function deriveTrainingAlerts(data: OverviewAlerts, active: ReadonlySet<string>, today: string, previous: TrainingAlertCard[] = []): TrainingAlertCard[] {
   const copy = S.workspace.trainingAlerts
@@ -54,6 +55,11 @@ export function deriveTrainingAlerts(data: OverviewAlerts, active: ReadonlySet<s
     cards.push({ alertKey: `ending:${dismissKey}`, kind: 'plan_ending', studentId: student_id, endDate: end_date,
       dismissKey, at: nodeDate > today ? today : nodeDate,
       title: days_left > 0 ? copy.remaining(days_left) : days_left === 0 ? copy.endsToday : copy.ended(-days_left) })
+  }
+  for (const update of data.one_rm_updates ?? []) {
+    if (!active.has(update.student_id)) continue
+    cards.push({ kind: 'one_rm', alertKey: `onerm:${update.id}`, studentId: update.student_id,
+      title: copy.oneRmUpdated, at: update.created_at, update })
   }
   return cards.sort((a, b) => b.at.localeCompare(a.at))
 }

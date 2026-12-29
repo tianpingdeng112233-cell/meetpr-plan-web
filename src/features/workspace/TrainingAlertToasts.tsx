@@ -3,19 +3,31 @@ import { createPortal } from 'react-dom'
 import { fmt, S } from '../../i18n/strings'
 import { dowLabel, isoDate, mdLabel } from '../plan-editor/mapping'
 import { useVipReminder } from '../vip/context'
-import type { SetAlertCard, TrainingAlertCard } from './trainingAlertsModel'
+import { trainingKg } from './WorkspaceCommon'
+import type { OneRmAlertCard, SetAlertCard, TrainingAlertCard } from './trainingAlertsModel'
 
 type EndingCard = Extract<TrainingAlertCard, { kind: 'plan_ending' }>
 interface AlertProps {
   cards: TrainingAlertCard[]
   exerciseName: (id: string) => string
-  onView: (card: SetAlertCard) => void
+  onView: (card: SetAlertCard | OneRmAlertCard) => void
   onPlanNext: (card: EndingCard) => void
 }
 
 function Details({ card, exerciseName }: Pick<AlertProps, 'exerciseName'> & { card: TrainingAlertCard }) {
   const copy = S.workspace.trainingAlerts
   if (card.kind === 'plan_ending') return <div>{copy.endingDetail(mdLabel(fmt.parseDate(card.endDate)))}</div>
+  if (card.kind === 'one_rm') {
+    const { lift, from_kg, to_kg, source, source_date } = card.update
+    const [, month, day] = source_date.split('-')
+    const date = `${Number(month)}/${Number(day)}`
+    const label = source === 'meet' ? copy.meetDate(date)
+      : source_date === isoDate(new Date()) ? copy.trainingToday : copy.trainingDate(date)
+    return <div className="training-alert-change">
+      <span>{S.common.liftFamily[lift]}</span><span>{trainingKg(from_kg)}</span>→<b>{trainingKg(to_kg)}</b>
+      <small>{label}</small>
+    </div>
+  }
   return <>{card.items.slice(0, 2).map((item, i) => {
     const result = item.type === 'incomplete' ? copy.failedDetail : copy.rpeDetail(item.actual_rpe, item.target_rpe)
     const line = [dowLabel(fmt.parseDate(item.date)), exerciseName(item.exercise_id), S.workspace.overview.setNumber(item.set_index + 1), result].join(' ')
@@ -184,7 +196,7 @@ export function TrainingAlertToasts({ coachId, cards, batch, onCollapse, onView,
       {count > 0 && <span className="training-alert-count" data-single={count < 10}>{count > 99 ? '99+' : count}</span>}
     </button>
     {(pinned || vip || listed.length > 0) && <AlertStack {...props} vip={vip} cards={listed} pinned={pinned} onCollapse={close}
-      onView={card => { if (pinned) close(); onView(card) }}
+      onView={card => { if (pinned || card.kind === 'one_rm') close(); onView(card) }}
       onPlanNext={card => { if (pinned) close(); onPlanNext(card) }} />}
   </div>
 }

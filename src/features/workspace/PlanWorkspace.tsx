@@ -8,6 +8,7 @@ import { beginOperation, type CoachOperation } from './coachOperation'
 import { planTemplates } from '../../api/planTemplates'
 import { TemplateEditor } from '../plan-editor/TemplateEditor'
 import type { PlanTemplate } from '../../api/types'
+import { TrainingOneRmProvider, useTrainingOneRm } from '../plan-editor/components/TrainingOneRmRow'
 import { CoachMeetResultsProvider } from '../plan-editor/components/CoachMeetResults'
 import { useVip, blockPlan } from '../vip/context'
 import { selectPreviousCycle } from './previousCycle'
@@ -20,7 +21,7 @@ import { getImportStatus, type ImportStatus } from '../../api/planImports'
 import type { PlanAction } from '../plan-editor/components/TopBar'
 import { getAlertStates, getOverviewAlerts, markPlanViewed, postAlertStates, type AlertState, type OverviewAlerts, type TrainingAlert } from '../../api/overviewAlerts'
 import { TrainingAlertBanners, TrainingAlertToasts } from './TrainingAlertToasts'
-import { deriveTrainingAlerts, pendingAlertKeys, type SetAlertCard, type TrainingAlertCard } from './trainingAlertsModel'
+import { deriveTrainingAlerts, pendingAlertKeys, type OneRmAlertCard, type SetAlertCard, type TrainingAlertCard } from './trainingAlertsModel'
 import { overviewItemKeys, type AlertsState } from './overviewBoard'
 import { loadCoachInvitation } from '../onboarding/invitation'
 import { CoachTour } from './CoachTour'
@@ -98,6 +99,7 @@ function useTrainingAlertDelivery(coachId: string, cards: TrainingAlertCard[], s
   // Keep the legacy ending storage format readable by older clients.
   const stores = useMemo(() => [
     { key: `meetpr:plan-ending-dismissed:${coachId}`, prefix: 'ending:' },
+    { key: `meetpr:one-rm-dismissed:${coachId}`, prefix: 'onerm:' },
     { key: `meetpr:training-set-dismissed:${coachId}`, prefix: 'set:' },
   ], [coachId])
   const localKeys = useCallback(() => stores.flatMap(({ key, prefix }) =>
@@ -257,7 +259,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   useEffect(() => {
     if (view === 'editor' && templateTarget) setTemplateTarget(null)
   }, [templateTarget, view])
-  const [alerts, setAlerts] = useState<AlertsState & { data?: OverviewAlerts }>({ status: 'loading' })
+  const [alerts, setAlerts] = useState<AlertsState & { data?: OverviewAlerts; poll?: number }>({ status: 'loading' })
   const today = todayISO()
   const previousCards = useRef<TrainingAlertCard[]>([])
   const cards = useMemo(() => alerts.data
@@ -270,7 +272,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   // plan-viewed response removes them from the shared polling result.
   const [visitAlerts, setVisitAlerts] = useState<SetAlertCard[]>([])
   const rememberAlerts = useCallback((id: string) => {
-    const red = cards.filter((c): c is SetAlertCard => c.studentId === id && c.kind !== 'plan_ending')
+    const red = cards.filter((c): c is SetAlertCard => c.studentId === id && 'items' in c)
     setVisitAlerts(previous => {
       const retained = previous.filter(c => c.studentId === id)
       const added = red.filter(c => !retained.some(item => item.kind === c.kind))
@@ -282,6 +284,11 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     rememberAlerts(view === 'editor' ? studentId : '')
   }, [view, studentId, rememberAlerts])
   const alertsVersion = useRef(0)
+  const [profileUpdate, setProfileUpdate] = useState<{
+    card: OneRmAlertCard; sequence: number; phase: 'opening' | 'reading' | 'ready'
+  }>()
+  const requestedProfile = profileUpdate?.phase === 'reading' ? profileUpdate : undefined
+  const clearProfileUpdate = useCallback(() => setProfileUpdate(undefined), [])
   const [reminderNavigation, setReminderNavigation] = useState(0)
   const [newPlanStart, setNewPlanStart] = useState<string | undefined>()
   const [todayIntent, setTodayIntent] = useState<{ date: string; token: number } | null>(null)
@@ -475,7 +482,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         Promise.race([getAlertStates().then(result => result.states), unavailable]).catch(() => undefined),
       ])
       if (version !== alertsVersion.current) return
-      setAlerts({ status: 'ready', data })
+      setAlerts({ status: 'ready', data, poll: version })
       // useVisiblePolling rechecks server state when the tab becomes visible.
       setAlertStates(document.visibilityState === 'visible' ? states : undefined)
     } catch (error) {
@@ -616,10 +623,38 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     }
   }, [updateRosterData])
 
-  const refreshRosterOverview = useCallback((id: string) => {
-    updateRosterData(id, { overview: undefined })
-    void fetchRosterOverview(id, () => true, true)
+  const applyTrainingOneRm = useCallback((
+    id: string, profile: StudentOnboardingProfile, patch: Partial<ExerciseStatsOverview['one_rm']>,
+  ) => {
+    const overview = rosterDataByStudentRef.current[id]?.overview
+    rosterDataRequestVersions.current.invalidate(`overview:${id}`)
+    rosterOverviewRequests.current.delete(id)
+    updateRosterData(id, {
+      profile, profileError: false,
+      ...(overview && !isFailedRosterDatum(overview) && { overview: { ...overview, one_rm: { ...overview.one_rm, ...patch } } }),
+    })
+    if (!overview || isFailedRosterDatum(overview)) void fetchRosterOverview(id, () => true, true)
   }, [fetchRosterOverview, updateRosterData])
+
+  // No entry means no updates seen yet. null forces a fresh read, including
+  // when the last update was withdrawn and the signature is empty.
+  const profileReads = useRef(new Map<string, {
+    signature: string
+    status: 'pending' | 'done' | 'failed'
+    poll: number | undefined
+    duringSave: boolean
+    view?: typeof requestedProfile
+  } | null>())
+  const oneRm = useTrainingOneRm((id, lift, kg) => {
+    // A PUT confirms only its own field. Discard older reads, including ones
+    // started during this write, without rolling back other lifts.
+    rosterDataRequestVersions.current.invalidate(`profile:${id}`)
+    const read = profileReads.current.get(id)
+    if (read?.status === 'pending' || read?.duringSave) profileReads.current.set(id, null)
+    const profile = rosterDataByStudentRef.current[id]?.profile
+    if (profile) applyTrainingOneRm(id, { ...profile, [`${lift}_1rm_kg`]: kg }, { [lift]: kg })
+  })
+  const savingOneRm = oneRm.drafts[studentId]?.status === 'saving'
 
   // Tracking tab reuses the roster overview cache — one GET per student, ever (rate-limit budget).
   const ensureTrackingOverview = useCallback((id: string) => {
@@ -629,20 +664,77 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const fetchRosterProfile = useCallback(async (
     id: string,
     canApply: () => boolean = () => true,
+    syncOneRm = false,
   ): Promise<StudentOnboardingProfile | null | undefined> => {
     const key = `profile:${id}`
     const version = rosterDataRequestVersions.current.issue(key)
     try {
       const profile = await getStudentOnboarding(id)
       if (!canApply() || !rosterDataRequestVersions.current.isLatest(key, version)) return undefined
-      updateRosterData(id, { profile, profileError: false })
+      if (syncOneRm && profile) {
+        applyTrainingOneRm(id, profile, {
+          squat: profile.squat_1rm_kg ?? null,
+          bench: profile.bench_1rm_kg ?? null,
+          deadlift: profile.deadlift_1rm_kg ?? null,
+        })
+      } else updateRosterData(id, { profile, profileError: false })
       return profile
-    } catch {
+    } catch (error) {
       if (!canApply() || !rosterDataRequestVersions.current.isLatest(key, version)) return undefined
-      updateRosterData(id, { profile: undefined, profileError: true })
+      if (error instanceof ApiException && error.status === 404 && error.code === 'ONBOARDING_NOT_FOUND') {
+        updateRosterData(id, { profile: null, profileError: false })
+        return null
+      }
+      updateRosterData(id, { profile: rosterDataByStudentRef.current[id]?.profile, profileError: true })
       return undefined
     }
-  }, [updateRosterData])
+  }, [applyTrainingOneRm, updateRosterData])
+
+  // The map is keyed by student. Only the lift and weights of each update
+  // affect the profile, regardless of order or changes to the alert copy.
+  const signature = useMemo(() => (alerts.data?.one_rm_updates ?? [])
+    .filter(u => u.student_id === studentId)
+    .map(u => JSON.stringify([u.id, u.lift, u.from_kg, u.to_kg])).sort().join('|'),
+  [studentId, alerts.data])
+  // Switching reloads onboarding and supersedes the outgoing student's GET.
+  // An identical poll never runs this cleanup.
+  useEffect(() => {
+    const reads = profileReads.current
+    return () => {
+      if (reads.get(studentId)?.status === 'pending') reads.set(studentId, null)
+    }
+  }, [studentId, studentSwitching])
+  useEffect(() => {
+    if (studentSwitching || !studentId) return
+    const reads = profileReads.current
+    const previous = reads.get(studentId)
+    const view = requestedProfile?.card.studentId === studentId ? requestedProfile : undefined
+    if (previous?.signature === signature) {
+      if (previous.status === 'pending') {
+        previous.view = view
+        previous.poll = alerts.poll
+        return
+      }
+      if (!view && (previous.status === 'done' || previous.poll === alerts.poll)) return
+    } else if (previous === undefined && !signature && !view) return
+
+    // A View can join a poll already in flight. Replacing the entry on a
+    // correction or withdrawal invalidates the old read, even for A → B → A.
+    const read = { signature, status: 'pending' as const, poll: alerts.poll, view, duringSave: savingOneRm }
+    reads.set(studentId, read)
+    const current = () => reads.get(studentId) === read
+    void fetchRosterProfile(studentId, current, true).then(profile => {
+      if (!current()) return
+      reads.set(studentId, { ...read, view: undefined, status: profile === undefined ? 'failed' : 'done' })
+      const request = read.view
+      if (!request || request.sequence !== intentSequence.current) return
+      if (profile) setProfileUpdate({ ...request, phase: 'ready' })
+      else {
+        clearProfileUpdate()
+        void alert(profile === null ? S.stats.context.profileMissing : S.stats.context.recordsFailed)
+      }
+    })
+  }, [signature, alerts.poll, studentId, studentSwitching, fetchRosterProfile, savingOneRm, requestedProfile, clearProfileUpdate, alert])
 
   const fetchRosterWeekTonnage = useCallback(async (
     id: string,
@@ -1004,6 +1096,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   }, [activeStudents.length, catalog, loadStudent, loadRosterBackground])
 
   const nextEditorIntent = () => {
+    clearProfileUpdate()
     // Only read-only day lookups use the intent number. Never release a running save here.
     releaseFreeze(intentSequence.current)
     return ++intentSequence.current
@@ -1551,11 +1644,17 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     if (!opened) { setEditorIntent(null); return }
     setEditorIntent({ studentId: id, kind, ready: true })
   }
-  const openReminder = async (id: string, { kind, target, endDate }: {kind:TrainingAlert['type']|'plan_ending';target?:TrainingAlert;endDate?:string}) => {
+  const openReminder = async (id: string, reminder: OneRmAlertCard | {
+    kind: TrainingAlert['type'] | 'plan_ending'; target?: TrainingAlert; endDate?: string
+  }) => {
+    const target = reminder.kind === 'one_rm' ? undefined : reminder.target
     cancelEditorIntent()
     const sequence = intentSequence.current
     const modal = document.querySelector<HTMLDialogElement>('dialog[open]')
-    if (!(await openStudentEditor(id, true, target?.plan_day_id)) || sequence !== intentSequence.current) return
+    if (reminder.kind === 'one_rm') setProfileUpdate({ card: reminder, sequence, phase: 'opening' })
+    const opened = await openStudentEditor(id, true, target?.plan_day_id)
+    if (sequence !== intentSequence.current) return
+    if (!opened) return clearProfileUpdate()
     closePlanDialogs()
     setEditorFeedback(null)
     setReminderNavigation(sequence)
@@ -1564,7 +1663,10 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       // Use the native cancel handler so the owner can release its modal state.
       modal.dispatchEvent(new Event('cancel', { cancelable: true }))
     }
-    if (kind === 'plan_ending') {
+    if (reminder.kind === 'one_rm') {
+      setProfileUpdate({ card: reminder, sequence, phase: 'reading' })
+    } else if (reminder.kind === 'plan_ending') {
+      const { endDate } = reminder
       if (vip.enforced && blockPlan(vip.state)) return
       setNewPlanStart(endDate ? shiftISODate(endDate, 1) : undefined)
       setCreationDialog('manual')
@@ -1579,13 +1681,17 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       const names = index?.namesById(id)
       return names ? fmt.exerciseName(names) : id
     },
-    onView: (card: SetAlertCard) => { void openReminder(card.studentId, { kind: card.kind, target: card.items[0] }) },
+    onView: (card: SetAlertCard | OneRmAlertCard) => {
+      void openReminder(card.studentId, card.kind === 'one_rm' ? card : { kind: card.kind, target: card.items[0] })
+    },
     onPlanNext: (card: Extract<TrainingAlertCard, { kind: 'plan_ending' }>) => { void openReminder(card.studentId, card) },
   }
-  const dismissAlerts = (selected: TrainingAlertCard[]) => {
-    const students = new Set(selected.filter(card => card.kind !== 'plan_ending').map(card => card.studentId))
+  const dismissAlerts = (target: TrainingAlertCard | 'all') => {
+    if (profileUpdate && (target === 'all' || target.alertKey === profileUpdate.card.alertKey)) nextEditorIntent()
+    const selected = target === 'all' ? delivery.visible : [target]
+    const students = new Set(selected.filter(card => 'items' in card).map(card => card.studentId))
     for (const id of students) acknowledgePlanView(id, view === 'editor' && studentId === id)
-    delivery.dismissByKey(selected.filter(card => card.kind === 'plan_ending'))
+    delivery.dismissByKey(selected.filter(card => !('items' in card)))
   }
   const alertProps = {
     ...alertActions,
@@ -1593,10 +1699,10 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     onDismiss: (card: TrainingAlertCard) => {
       // plan-viewed clears both set types. While a sibling is still visible,
       // acknowledge only the selected key, keeping the other card actionable.
-      if (card.kind !== 'plan_ending' && delivery.visible.some(other =>
-        other.studentId === card.studentId && other.kind !== 'plan_ending' && other.kind !== card.kind)) {
+      if ('items' in card && delivery.visible.some(other =>
+        other.studentId === card.studentId && 'items' in other && other.kind !== card.kind)) {
         delivery.dismissByKey([card])
-      } else dismissAlerts([card])
+      } else dismissAlerts(card)
     },
   }
   const openExerciseFromCommand = async (id: string) => {
@@ -1640,10 +1746,18 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     }} /></>
 
   return (
+    <TrainingOneRmProvider value={{
+      ...oneRm, profileError: rosterDataByStudent[studentId]?.profileError,
+      openUpdate: profileUpdate?.phase === 'ready' ? profileUpdate.card.update : undefined,
+      onDisplayed: update => {
+        if (profileUpdate?.phase !== 'ready' || profileUpdate.sequence !== intentSequence.current || update !== profileUpdate.card.update) return
+        dismissAlerts(profileUpdate.card)
+      },
+    }}>
     <CoachShell
       reminderNavigation={reminderNavigation}
       alertBell={<TrainingAlertToasts coachId={me.id} {...alertProps} cards={delivery.visible} batch={delivery.batch}
-        onCollapse={delivery.collapse} onClear={() => dismissAlerts(delivery.visible)} />}
+        onCollapse={delivery.collapse} onClear={() => dismissAlerts('all')} />}
       view={view}
       onChange={(next) => { void changeView(next) }}
       me={me}
@@ -1687,16 +1801,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         </div>
       )}
     {view === 'editor' && !showEditorPreview && <div ref={editorShellRef} style={{ position: 'relative', height: '100%' }}>
-      <CoachMeetResultsProvider key={studentId} studentId={studentEnded ? undefined : studentId} onAdopted={(id, values) => {
-        const profile = rosterDataByStudentRef.current[id]?.profile
-        if (values && profile) {
-          rosterDataRequestVersions.current.invalidate(`profile:${id}`)
-          updateRosterData(id, { profile: { ...profile, ...values } })
-        } else {
-          void fetchRosterProfile(id)
-        }
-        refreshRosterOverview(id)
-      }}>
+      <CoachMeetResultsProvider key={studentId} studentId={studentEnded ? undefined : studentId}>
       <PlanEditor
         key={planId || `empty-${studentId}`}
         creation={creation.current}
@@ -2008,6 +2113,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       }})}
       {showTour && <CoachTour onView={changeView} onComplete={() => setShowTour(false)} />}
     </CoachShell>
+    </TrainingOneRmProvider>
   )
 }
 
