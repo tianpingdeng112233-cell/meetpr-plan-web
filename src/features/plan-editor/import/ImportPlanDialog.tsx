@@ -152,11 +152,15 @@ export function ImportPlanDialog(p: ImportPlanDialogProps) {
       for (let offset = 0; offset < indexes.length; offset += 4) {
         if (!retry) setBusy(S.sheetImport.progress(offset + 1, indexes.length))
         const batch = indexes.slice(offset, offset + 4)
-        const weeks: WeekRequest[] = batch.map(index => ({
-          index, cells: cellsFor(index, retry?.region),
-          day_starts: retry?.region ? undefined : retry?.day_starts ?? dayStarts[index],
-          ...(retry?.only_days && { only_days: retry.only_days }),
-        }))
+        const weeks: WeekRequest[] = batch.map(index => {
+          const start_date = block.weeks.find(w => w.index === index)?.start_date
+          return {
+            index, cells: cellsFor(index, retry?.region),
+            ...(start_date && { start_date }),
+            day_starts: retry?.region ? undefined : retry?.day_starts ?? dayStarts[index],
+            ...(retry?.only_days && { only_days: retry.only_days }),
+          }
+        })
         const response = await recognizeImportWeeks(outline.import_id, {
           weeks,
           header_cells: regionCells(cells, block.header_region_by_sheet[block.sheets[0]] ?? null),
