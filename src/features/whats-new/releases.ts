@@ -15,8 +15,7 @@ interface Entry extends Release {
 
 export const releases:Entry[] = [{
   key:'coach_web_batch_import',
-  // Set to the real launch time when this ships.
-  released:'2026-12-28T20:45:00+08:00',
+  released:'2026-12-30T00:25:00+08:00',
   applies: context => context.canImport(),
   async load() {
     const content = await import('./content')
