@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>训练 1RM：教练可改 + 自动更新提醒（稿 v1）</title>
+<style>
+  :root {
+    --ink: #111827; --ink-press: #374151; --txt: #111827; --sec: #3f4a5a; --mut: #5c6371;
+    --ter: #8a909b; --bd: #dddcd9; --line: #ececea; --page: #f5f5f3; --card: #ffffff;
+    --bad: #b42318; --warn: #b45309; --good: #15703d;
+    --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #e9e9e6; color: var(--txt); font-family: var(--font); }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+
+  /* 演示条：在产品界面之外，只给看稿的人用 */
+  .demo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; background: #1f2430; color: #d6d9df; font-size: 13px; }
+  .demo b { color: #fff; font-weight: 600; margin-right: 2px; }
+  .demo .sep { width: 1px; height: 18px; background: #454b59; margin: 0 4px; }
+  .demo button { padding: 5px 12px; border-radius: 7px; border: 1px solid #5a6172; color: #fff; background: #2c3342; }
+  .demo button:hover { background: #3a4254; }
+  .demo button[aria-pressed="true"] { background: #fff; color: #111827; border-color: #fff; }
+
+  .stage { overflow-x: auto; }
+  .shell { position: relative; width: 1180px; height: 700px; margin: 0 auto; background: var(--page); overflow: hidden; transform-origin: top left; }
+
+  /* 顶栏 42px */
+  .coach-header { height: 42px; display: flex; align-items: center; gap: 4px; padding: 0 12px; background: var(--card); border-bottom: 1px solid var(--bd); }
+  .wordmark { font-weight: 800; font-style: italic; letter-spacing: -.02em; font-size: 15px; margin-right: 18px; }
+  .tab { padding: 6px 12px; border-radius: 7px; font-size: 13px; color: var(--sec); }
+  .tab[data-on] { background: #eef0f3; color: var(--ink); font-weight: 600; }
+  .bell { position: relative; margin-left: auto; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; color: #4b5563; }
+  .bell:hover, .bell[aria-expanded="true"] { background: #eef0f3; color: var(--ink); }
+  .bell-count { position: absolute; top: 0; right: -2px; width: 19px; height: 19px; border-radius: 10px; background: #b91c1c; color: #fff; border: 1.5px solid #fff; font-size: 10px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+  .bell-count[hidden] { display: none; }
+  .account { margin-left: 6px; width: 28px; height: 28px; border-radius: 7px; background: #eef0f3; display: grid; place-items: center; font-size: 13px; font-weight: 600; color: #4b5563; }
+
+  .body { display: grid; grid-template-columns: 208px 1fr 312px; height: calc(100% - 42px); }
+
+  /* 左：学员名单 */
+  .roster { background: var(--card); border-right: 1px solid var(--bd); padding: 10px 8px; }
+  .group { display: inline-block; margin: 6px 6px 6px; padding: 1px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; }
+  .group.done { background: #e3f4e8; color: var(--good); }
+  .group.todo { background: #fdeed8; color: var(--warn); }
+  .who { display: flex; gap: 9px; align-items: center; padding: 7px 6px; border-radius: 8px; }
+  .who[data-on] { background: #eef0f3; }
+  .who i { flex: none; width: 34px; height: 34px; border-radius: 8px; background: #e8e9ec; display: grid; place-items: center; font-style: normal; font-weight: 600; color: #4b5563; font-size: 14px; }
+  .who div { min-width: 0; }
+  .who b { display: block; font-size: 13px; font-weight: 600; }
+  .who span { display: block; font-size: 11px; color: var(--ter); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* 中：计划（只画骨架） */
+  .plan { padding: 14px; overflow: hidden; }
+  .plan h2 { margin: 0 0 12px; font-size: 15px; font-weight: 700; }
+  .plan h2 small { font-weight: 400; color: var(--ter); font-size: 12px; margin-left: 8px; }
+  .days { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .day { background: var(--card); border: 1px solid var(--bd); border-radius: 10px; padding: 10px; }
+  .day header { display: flex; justify-content: space-between; font-size: 12px; color: var(--sec); font-weight: 600; margin-bottom: 8px; }
+  .day header span { color: var(--ter); font-weight: 400; }
+  .ex { display: grid; grid-template-columns: 1fr 34px 34px 44px; gap: 6px; align-items: center; padding: 5px 0; border-top: 1px solid var(--line); font-size: 12px; }
+  .ex em { font-style: normal; font-family: var(--mono); font-size: 11px; color: var(--sec); text-align: right; }
+  .ex em.pct { color: var(--ink); font-weight: 600; }
+
+  /* 右：学员资料卡 */
+  .rail { background: var(--card); border-left: 1px solid var(--bd); padding: 14px; }
+  .rail-head { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .rail-head i { width: 38px; height: 38px; border-radius: 9px; background: #e8e9ec; display: grid; place-items: center; font-style: normal; font-weight: 600; color: #4b5563; }
+  .rail-head b { font-size: 15px; }
+  .rail-head span { display: block; font-size: 11px; color: var(--ter); margin-top: 1px; }
+  .profile { margin: 0; display: grid; grid-template-columns: 65px 1fr; row-gap: 11px; font-size: 12px; align-items: center; }
+  .profile dt { color: var(--ter); }
+  .profile dd { margin: 0; color: var(--sec); line-height: 1.35; }
+
+  /* 训练 1RM：三个有边框的格，点开原位改 */
+  .rm { display: flex; gap: 6px; }
+  .rm-cell { flex: 1; min-width: 0; height: 44px; padding: 4px 8px; border: 1px solid var(--bd); border-radius: 8px; background: var(--card); text-align: left; display: flex; flex-direction: column; justify-content: center; }
+  .rm-cell:hover { border-color: var(--ink); }
+  .rm-cell small { display: block; font-size: 10px; color: var(--ter); line-height: 1.2; }
+  .rm-cell b { display: block; font-family: var(--mono); font-size: 14px; font-weight: 700; color: var(--txt); line-height: 1.3; }
+  .rm-cell.editing { border-color: var(--ink); box-shadow: 0 0 0 2px rgb(17 24 39 / 12%); cursor: text; }
+  .rm-cell input { width: 100%; border: 0; outline: 0; padding: 0; background: transparent; font-family: var(--mono); font-size: 14px; font-weight: 700; color: var(--txt); line-height: 1.3; -moz-appearance: textfield; }
+  .rm-cell input::-webkit-outer-spin-button, .rm-cell input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .rm-cell.flash { animation: flash 1.6s ease-out; }
+  @keyframes flash { 0%, 35% { background: #dff3e5; border-color: var(--good); } 100% { background: var(--card); } }
+  .rm-actions { grid-column: 2; display: flex; justify-content: flex-end; gap: 6px; margin-top: -4px; }
+  .rm-actions[hidden] { display: none; }
+  .btn { padding: 4px 14px; border-radius: 7px; font-size: 12px; line-height: 1.5; }
+  .btn.primary { background: var(--ink); color: #fff; border: 1px solid var(--ink); }
+  .btn.primary:hover { background: var(--ink-press); }
+  .btn.primary:disabled { background: #c9ccd2; border-color: #c9ccd2; cursor: default; }
+  .btn.secondary { background: var(--card); color: var(--ink); border: 1px solid var(--bd); }
+  .btn.secondary:hover { border-color: var(--ink); }
+
+  /* 右上角提醒卡片（沿用 spec 053 的结构与尺寸） */
+  .stack { position: absolute; z-index: 5; top: 42px; right: 0; width: 368px; padding: 10px 14px 24px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+  .stack[hidden] { display: none; }
+  .tools { display: flex; justify-content: flex-end; }
+  .tools button { pointer-events: auto; font-size: 12px; color: var(--mut); padding: 2px 8px; border-radius: 6px; background: #fff; border: 1px solid var(--bd); }
+  .tools button:hover { color: var(--ink); border-color: var(--ink); }
+  .empty { pointer-events: auto; padding: 14px; border: 1px solid #e5e7eb; border-radius: 10px; background: #fff; color: var(--mut); font-size: 12px; box-shadow: 0 10px 28px rgb(17 24 39 / 14%); }
+  .alert { pointer-events: auto; font-size: 12px; display: flex; gap: 10px; padding: 12px 12px 12px 14px; border: 1px solid #f6cfcb; border-radius: 10px; background: #fef4f3; color: var(--ink); line-height: 1.5; box-shadow: 0 14px 32px -10px rgb(17 24 39 / 22%), 0 2px 6px rgb(17 24 39 / 6%); animation: in 200ms ease-out; --c: var(--bad); }
+  @keyframes in { from { transform: translateX(24px); opacity: 0; } }
+  .alert[data-kind="plan_ending"] { background: #fff9eb; border-color: #f3dfaa; --c: var(--warn); }
+  .alert[data-kind="one_rm"] { background: #f0f9f2; border-color: #c5e6cf; --c: var(--good); }
+  .shell[data-tone="yellow"] .alert[data-kind="one_rm"] { background: #fff9eb; border-color: #f3dfaa; --c: var(--warn); }
+  .alert i { flex: 0 0 32px; height: 32px; border-radius: 7px; background: #fff; display: grid; place-items: center; font-style: normal; font-size: 14px; font-weight: 600; color: #4b5563; }
+  .alert-body { flex: 1; min-width: 0; }
+  .alert-head { display: flex; align-items: baseline; gap: 6px; }
+  .alert-head strong { font-size: 14px; font-weight: 600; }
+  .alert-head span { font-size: 12px; font-weight: 500; color: var(--c); }
+  .alert-head time { margin-left: auto; font-size: 11px; color: var(--mut); }
+  .x { flex: none; width: 28px; height: 28px; margin: -5px -6px 0 2px; display: grid; place-items: center; border-radius: 7px; color: var(--mut); font-size: 18px; line-height: 1; }
+  .x:hover { background: #eef0f3; color: var(--ink); }
+  .alert-detail { margin-top: 3px; color: var(--mut); }
+  .alert-detail .chg { display: flex; align-items: baseline; gap: 6px; }
+  .alert-detail .chg b { font-family: var(--mono); font-weight: 700; color: var(--ink); font-size: 13px; }
+  .alert-detail .chg u { text-decoration: none; font-family: var(--mono); }
+  .alert-detail .chg small { margin-left: auto; font-size: 11px; }
+  .alert-go { display: block; margin: 6px 0 0 auto; padding: 2px 10px; border-radius: 6px; background: var(--ink); color: #fff; font-size: 12px; line-height: 1.5; }
+  .alert-go:hover { background: var(--ink-press); }
+
+  /* 底部深色胶囊（spec 053 现成的回执） */
+  .capsule { position: absolute; z-index: 6; left: 50%; bottom: 22px; transform: translateX(-50%); padding: 8px 16px; border-radius: 999px; background: #1f2430; color: #fff; font-size: 13px; box-shadow: 0 10px 28px rgb(17 24 39 / 28%); display: flex; align-items: center; gap: 8px; }
+  .capsule[hidden] { display: none; }
+  .capsule svg { color: #6fdc93; }
+</style>
+</head>
+<body>
+
+<div class="demo">
+  <b>演示</b>
+  <button id="simPr">学员练完，深蹲做起 155</button>
+  <button id="simMeet">学员登记比赛，硬拉 170</button>
+  <button id="reset">重置</button>
+  <span class="sep"></span>
+  <b>提醒卡颜色</b>
+  <button data-tone="green" aria-pressed="true">淡绿（新增）</button>
+  <button data-tone="yellow" aria-pressed="false">淡黄（现成）</button>
+</div>
+
+<div class="stage">
+<div class="shell" id="shell" data-tone="green">
+  <header class="coach-header">
+    <span class="wordmark">MEETPR</span>
+    <span class="tab">总览</span>
+    <span class="tab" data-on>计划工作台</span>
+    <span class="tab">动作库</span>
+    <button class="bell" id="bell" aria-label="训练提醒" aria-expanded="false">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg>
+      <span class="bell-count" id="count">1</span>
+    </button>
+    <span class="account">陈</span>
+  </header>
+
+  <div class="body">
+    <aside class="roster">
+      <span class="group done">已完成</span>
+      <div class="who" data-on><i>林</i><div><b>林可</b><span>今天 18:40 完成</span></div></div>
+      <div class="who"><i>Z</i><div><b>Zoe</b><span>[视频]</span></div></div>
+      <span class="group todo">待练</span>
+      <div class="who"><i>周</i><div><b>周野</b><span>我：这周卧推先别加</span></div></div>
+      <div class="who"><i>何</i><div><b>何川</b><span>收到</span></div></div>
+    </aside>
+
+    <main class="plan">
+      <h2>林可<small>第 3 周 · 12/28 – 1/3</small></h2>
+      <div class="days">
+        <section class="day"><header>周一 12/28<span>已完成</span></header>
+          <div class="ex">深蹲<em>3×5</em><em class="pct">75%</em><em id="kg75">115</em></div>
+          <div class="ex">暂停卧推<em>4×4</em><em>RPE 7</em><em>50</em></div>
+          <div class="ex">直腿硬拉<em>3×8</em><em>RPE 7</em><em>90</em></div>
+        </section>
+        <section class="day"><header>周二 12/29<span>已完成</span></header>
+          <div class="ex">深蹲<em>1×1</em><em>RPE 9</em><em>155</em></div>
+          <div class="ex">深蹲<em>3×3</em><em class="pct">85%</em><em>130</em></div>
+          <div class="ex">卧推<em>5×3</em><em class="pct">85%</em><em>52.5</em></div>
+        </section>
+        <section class="day"><header>周四 12/31<span>待练</span></header>
+          <div class="ex">深蹲<em>4×4</em><em class="pct">80%</em><em id="kg80">122.5</em></div>
+          <div class="ex">硬拉<em>3×3</em><em class="pct">85%</em><em id="kgD85">137.5</em></div>
+          <div class="ex">卧推<em>4×5</em><em class="pct">75%</em><em id="kgB75">47.5</em></div>
+        </section>
+      </div>
+    </main>
+
+    <aside class="rail">
+      <div class="rail-head"><i>林</i><div><b>林可</b><span>跟教练 · 服务期到 3/31</span></div></div>
+      <dl class="profile">
+        <dt>基础</dt><dd>女 · 158 cm · 83 kg</dd>
+        <dt>年限</dt><dd>3 年 · 每周 4 练</dd>
+        <dt>风格</dt><dd>低杆深蹲 · 传统硬拉</dd>
+        <dt>训练 1RM</dt>
+        <dd class="rm" id="rm">
+          <button class="rm-cell" data-lift="squat"><small>深蹲</small><b>152.5</b></button>
+          <button class="rm-cell" data-lift="bench"><small>卧推</small><b>62.5</b></button>
+          <button class="rm-cell" data-lift="deadlift"><small>硬拉</small><b>162.5</b></button>
+        </dd>
+        <div class="rm-actions" id="rmActions" hidden>
+          <button class="btn secondary" id="rmCancel">取消</button>
+          <button class="btn primary" id="rmSave">保存</button>
+        </div>
+        <dt>伤病</dt><dd>无</dd>
+        <dt>比赛</dt><dd>暂无备赛</dd>
+      </dl>
+    </aside>
+  </div>
+
+  <aside class="stack" id="stack" hidden></aside>
+  <div class="capsule" id="capsule" hidden>
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+    <span id="capsuleText"></span>
+  </div>
+</div>
+</div>
+
+<script>
+(() => {
+  const NAMES = { squat: '深蹲', bench: '卧推', deadlift: '硬拉' }
+  const START = { squat: 152.5, bench: 62.5, deadlift: 162.5 }
+  let rm, cards, pinned, hovered, timer, editing, capsuleTimer
+  const $ = id => document.getElementById(id)
+  const shell = $('shell'), stack = $('stack'), bell = $('bell')
+  const show = n => String(Number(n))
+  const round = n => Math.round(n / 2.5) * 2.5
+
+  function paintValues() {
+    for (const cell of document.querySelectorAll('.rm-cell')) {
+      if (cell !== editing) cell.querySelector('b').textContent = show(rm[cell.dataset.lift])
+    }
+    // 计划里按百分比的组跟着训练 1RM 现算
+    $('kg75').textContent = show(round(START.squat * .75))
+    $('kg80').textContent = show(round(rm.squat * .8))
+    $('kgD85').textContent = show(round(rm.deadlift * .85))
+    $('kgB75').textContent = show(round(rm.bench * .75))
+  }
+
+  function paintStack() {
+    $('count').textContent = cards.length
+    $('count').hidden = cards.length === 0
+    bell.setAttribute('aria-expanded', pinned)
+    const visible = pinned ? cards : cards.filter(c => c.fresh)
+    stack.hidden = !pinned && visible.length === 0
+    stack.innerHTML =
+      (pinned && cards.length > 1 ? '<div class="tools"><button data-act="clear">全部清除</button></div>' : '') +
+      (pinned && cards.length === 0 ? '<div class="empty">暂无提醒</div>' : '') +
+      visible.map(c => `<article class="alert" data-kind="${c.kind}">
+        <i>${c.name[0]}</i>
+        <div class="alert-body">
+          <div class="alert-head"><strong>${c.name}</strong><span>${c.title}</span><time>${c.time}</time>
+            <button class="x" data-act="dismiss" data-id="${c.id}" aria-label="关闭">×</button></div>
+          <div class="alert-detail">${c.detail}</div>
+          <button class="alert-go" data-act="go" data-id="${c.id}">${c.action}</button>
+        </div></article>`).join('')
+  }
+
+  function collapseLater() {
+    clearTimeout(timer)
+    if (pinned || hovered) return
+    timer = setTimeout(() => { cards.forEach(c => c.fresh = false); paintStack() }, 5000)
+  }
+
+  function pushOneRm(lift, to, source) {
+    const from = rm[lift]
+    if (to <= from) return
+    rm[lift] = to
+    cancelEdit()
+    paintValues()
+    cards = cards.filter(c => c.id !== 'rm-' + lift)
+    cards.unshift({
+      id: 'rm-' + lift, kind: 'one_rm', name: '林可', title: '训练 1RM 更新', time: '18:42', fresh: true, lift, action: '查看',
+      detail: `<div class="chg"><span>${NAMES[lift]}</span><u>${show(from)}</u><span>→</span><b>${show(to)}</b><small>${source}</small></div>`,
+    })
+    paintStack(); collapseLater()
+  }
+
+  function flash(lift) {
+    const cell = document.querySelector(`.rm-cell[data-lift="${lift}"]`)
+    cell.classList.remove('flash'); void cell.offsetWidth; cell.classList.add('flash')
+  }
+
+  function capsule(text) {
+    $('capsuleText').textContent = text
+    $('capsule').hidden = false
+    clearTimeout(capsuleTimer)
+    capsuleTimer = setTimeout(() => { $('capsule').hidden = true }, 2600)
+  }
+
+  // 资料卡：点格子原位改
+  function startEdit(cell) {
+    if (editing === cell) return
+    cancelEdit()
+    editing = cell
+    cell.classList.add('editing')
+    const b = cell.querySelector('b')
+    const input = document.createElement('input')
+    input.type = 'number'; input.step = 'any'; input.inputMode = 'decimal'; input.value = show(rm[cell.dataset.lift])
+    input.setAttribute('aria-label', NAMES[cell.dataset.lift] + ' 训练 1RM')
+    b.replaceWith(input)
+    input.focus(); input.select()
+    input.addEventListener('input', validate)
+    $('rmActions').hidden = false
+    validate()
+  }
+  function validate() {
+    const v = Number(editing?.querySelector('input').value)
+    $('rmSave').disabled = !(Number.isFinite(v) && v > 0 && v <= 600)
+  }
+  function cancelEdit() {
+    if (!editing) return
+    const b = document.createElement('b')
+    b.textContent = show(rm[editing.dataset.lift])
+    editing.querySelector('input').replaceWith(b)
+    editing.classList.remove('editing')
+    editing = null
+    $('rmActions').hidden = true
+  }
+  function saveEdit() {
+    if (!editing || $('rmSave').disabled) return
+    const lift = editing.dataset.lift
+    rm[lift] = Number(editing.querySelector('input').value)
+    cancelEdit(); paintValues(); flash(lift)
+    capsule(`已保存 · ${NAMES[lift]} ${show(rm[lift])}`)
+  }
+
+  $('rm').addEventListener('click', e => { const cell = e.target.closest('.rm-cell'); if (cell) startEdit(cell) })
+  $('rm').addEventListener('keydown', e => {
+    if (!editing) return
+    if (e.key === 'Enter') { e.preventDefault(); saveEdit() }
+    if (e.key === 'Escape') { e.preventDefault(); cancelEdit() }
+  })
+  $('rmSave').addEventListener('click', saveEdit)
+  $('rmCancel').addEventListener('click', cancelEdit)
+
+  // 铃铛与提醒卡
+  bell.addEventListener('click', () => { pinned = !pinned; if (!pinned) cards.forEach(c => c.fresh = false); paintStack() })
+  stack.addEventListener('mouseenter', () => { hovered = true; clearTimeout(timer) })
+  stack.addEventListener('mouseleave', () => { hovered = false; collapseLater() })
+  stack.addEventListener('click', e => {
+    const btn = e.target.closest('[data-act]'); if (!btn) return
+    const card = cards.find(c => c.id === btn.dataset.id)
+    if (btn.dataset.act === 'clear') cards = []
+    if (btn.dataset.act === 'dismiss') cards = cards.filter(c => c !== card)
+    if (btn.dataset.act === 'go') {
+      // 看过即消：跳到这位学员的资料卡，把变了的那格亮一下
+      pinned = false
+      cards.forEach(c => c.fresh = false)
+      if (card.lift) { cards = cards.filter(c => c !== card); flash(card.lift) }
+    }
+    paintStack()
+  })
+
+  // 演示条
+  $('simPr').addEventListener('click', () => pushOneRm('squat', 155, '今天训练'))
+  $('simMeet').addEventListener('click', () => pushOneRm('deadlift', 170, '12/27 比赛'))
+  $('reset').addEventListener('click', reset)
+  for (const b of document.querySelectorAll('[data-tone]')) b.addEventListener('click', () => {
+    shell.dataset.tone = b.dataset.tone
+    document.querySelectorAll('[data-tone]').forEach(x => x.setAttribute('aria-pressed', x === b))
+  })
+
+  function reset() {
+    clearTimeout(timer)
+    editing && cancelEdit()
+    rm = { ...START }; pinned = false; hovered = false
+    cards = [{ id: 'rpe', kind: 'rpe', name: '周野', title: 'RPE 超了 2 组', time: '12/28', fresh: false, action: '查看',
+      detail: '<div>周一 卧推 第 3 组 RPE 9.5（计划 8）</div><div>周一 卧推 第 4 组 RPE 10（计划 8）</div>' }]
+    paintValues(); paintStack()
+  }
+
+  // 窄屏整体缩小，保证手机上也能看全
+  function fit() { shell.style.zoom = Math.min(1, document.documentElement.clientWidth / 1180) }
+  addEventListener('resize', fit); fit()
+  reset()
+})()
+</script>
+</body>
+</html>
