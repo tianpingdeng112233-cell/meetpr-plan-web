@@ -3,32 +3,21 @@ import { SheetSource } from './SheetSource'
 import type { AIWeek, ImportBlock } from '../../../api/planImports'
 import { S } from '../../../i18n/strings'
 import type { SheetCell } from './sheets'
-import { applyWeekdayAnswers, conflictingDay, weekdayQuestions, type WeekdayQuestion } from './weekdayQuestions'
+import { resolvedWeekdays, conflictingDay, answerWeekday, type WeekdayQuestion } from './weekdayQuestions'
 import './weekday-questions.css'
 
 export function useWeekdayQuestions(source: AIWeek[]) {
   const [answers, setAnswers] = useState(new Map<string, number>())
-  const questions = weekdayQuestions(source, answers)
-  const pending = questions.filter(q => q.answer === undefined).length
-  // Record all covered weeks so a later retry can split or rejoin questions.
-  const retained = new Map<string, number>()
-  for (const q of questions) {
-    if (q.answer !== undefined) for (const m of q.members) retained.set(m.key, q.answer)
-  }
+  const { questions, pending, retained, weeks } = resolvedWeekdays(source,answers)
   if (answers.size !== retained.size || [...retained].some(([k, v]) => answers.get(k) !== v)) {
     setAnswers(retained)
   }
   function answer(question: WeekdayQuestion, value?: number) {
-    const next = new Map(answers)
-    for (const { key } of question.members) {
-      if (value === undefined) next.delete(key)
-      else next.set(key, value)
-    }
-    setAnswers(next)
+    setAnswers(answerWeekday(answers,question,value))
   }
   return {
     questions, pending, answer, reset: () => setAnswers(new Map()),
-    weeks: applyWeekdayAnswers(source, questions),
+    weeks,
   }
 }
 
@@ -65,7 +54,7 @@ function QuestionText({ question }: { question: WeekdayQuestion }) {
 
 export function WeekdayCard({ q, state, cellsFor, block }: {
   q: WeekdayQuestion
-  state: ReturnType<typeof useWeekdayQuestions>
+  state: Omit<ReturnType<typeof useWeekdayQuestions>, 'reset'>
   cellsFor: (index: number) => SheetCell[]
   block?: ImportBlock
 }) {

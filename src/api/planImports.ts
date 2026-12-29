@@ -63,6 +63,7 @@ export const outlineImport = (input: { trainee_id: string; source: 'file' | 'pas
 export type SheetAxis = 'row' | 'col'
 export interface WeekRequest {
   index: number
+  sheet?: string
   cells: SheetCell[]
   start_date?: string
   day_starts?: { axis: SheetAxis; at: number[] }
@@ -71,8 +72,8 @@ export interface WeekRequest {
 export const recognizeImportWeeks = (id: string, input: { weeks: WeekRequest[]; header_cells: SheetCell[]; header_cells_by_sheet?: Record<string, SheetCell[]> }) =>
   api.post<{ weeks: AIWeekResult[] }>(`/coach/plan-imports/${encodeURIComponent(id)}/weeks`, {
     partial_weekdays: true, detailed_failures: true,
-    weeks: input.weeks.map(({ index, cells, start_date, day_starts, only_days }) => ({
-      index, cells, ...(start_date && { start_date }), ...(day_starts && { day_starts }), ...(only_days && { only_days }),
+    weeks: input.weeks.map(({ index, sheet, cells, start_date, day_starts, only_days }) => ({
+      index, ...(sheet && { sheet }), cells, ...(start_date && { start_date }), ...(day_starts && { day_starts }), ...(only_days && { only_days }),
     })), header_cells: input.header_cells,
     ...(input.header_cells_by_sheet ? { header_cells_by_sheet: input.header_cells_by_sheet } : {}),
   }, { retryRateLimit: false })

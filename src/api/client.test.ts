@@ -21,6 +21,13 @@ describe('request 429 retry', () => {
   })
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
+  it('uses target version 3 when deleting an import item', async () => {
+    const { deleteItem } = await import('./batchImports')
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(res(204, null))
+    await deleteItem('a')
+    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get('X-MeetPR-Targets')).toBe('3')
+  })
+
   it('opts into nullable set weights and preserves null from the 065 fixture', async () => {
     const fixture = await import('../features/chat/fixtures/exercise-note.json')
     const fetchMock = vi.fn().mockResolvedValue(res(200, { logs: [fixture.default.set] }))

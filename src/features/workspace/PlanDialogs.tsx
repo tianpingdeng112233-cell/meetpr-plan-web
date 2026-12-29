@@ -244,10 +244,11 @@ export function NewPlanDialog({ creation, plans = [], competitionDate, onCreateT
   </div>
 }
 
-export function DeletePlanDialog({ open, name, weeks, trainingDays, deleting, error, onClose, onDelete }: {
+export function DeletePlanDialog({ open, history, name, weeks, trainingDays, deleting, error, onClose, onDelete }: {
   open: boolean
   name: string
   weeks: number
+  history?: boolean
   trainingDays: number
   deleting: boolean
   error: string
@@ -259,13 +260,13 @@ export function DeletePlanDialog({ open, name, weeks, trainingDays, deleting, er
     <div onMouseDown={() => { if (!deleting) onClose() }} style={overlay}>
       <div role="dialog" aria-modal="true" aria-labelledby="delete-plan-title" onMouseDown={(event) => event.stopPropagation()} style={{ ...panel, width: 390 }}>
         <div>
-          <h3 id="delete-plan-title" style={{ margin: 0, fontSize: 18 }}>{S.workspace.dialogs.deleteDraftTitle}</h3>
+          <h3 id="delete-plan-title" style={{ margin: 0, fontSize: 18 }}>{history ? S.batch.deleteTitle : S.workspace.dialogs.deleteDraftTitle}</h3>
           <div style={{ marginTop: 8, color: 'var(--fg-secondary)', fontFamily: 'var(--font-mono)', fontSize: 12 }}>
-            {name} · {S.workspace.dialogs.draftSummary(weeks, trainingDays)}
+            {name} · {history ? S.batch.weeks(weeks) : S.workspace.dialogs.draftSummary(weeks, trainingDays)}
           </div>
         </div>
         <p style={{ margin: 0, color: 'var(--fg-secondary)', lineHeight: 1.6 }}>
-          {S.workspace.dialogs.deleteDraftWarning}
+          {history ? S.batch.warning : S.workspace.dialogs.deleteDraftWarning}
         </p>
         {error && <div role="alert" style={{ color: 'var(--brand-red)', fontSize: 12 }}>{error}</div>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--sp-sm)' }}>

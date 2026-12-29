@@ -180,7 +180,8 @@ function BrickContent({ locations, row, weekNumber, day, actuals, readOnly, drag
   const missingTop = missingTopSet(day, row)
   const missingTarget = locations && needsTarget(row, locations)
   const keys = [row, ...row.backoffs ?? []].map(s => s.reference?.rowKey)
-  const prescription = useMemo(() => shorthand(row, locations), [row, locations])
+  // Without sets the note is all there is to read. Only the editor shows what is still missing.
+  const prescription = useMemo(() => readOnly && !row.boxes.length && row.note || shorthand(row, locations), [readOnly, row, locations])
   const actual = !!actuals?.length
   // null means logs are unavailable. An empty list confirms every log was cancelled.
   const showCheck = row.hasLogs && actuals?.length !== 0

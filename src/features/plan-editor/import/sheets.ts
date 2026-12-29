@@ -3,7 +3,7 @@ import * as XLSX from 'xlsx'
 export type SheetCell = [row: number, col: number, text: string]
 export interface ImportSheet { name: string; cells: SheetCell[] }
 export interface SheetRegion { r1: number; c1: number; r2: number; c2: number }
-const MAX_WORKBOOK_BYTES = 10 * 1024 * 1024
+export const MAX_WORKBOOK_BYTES = 10 * 1024 * 1024
 const MAX_SHEET_CELLS = 60_000
 
 export function workbookToSheets(workbook: XLSX.WorkBook): ImportSheet[] {

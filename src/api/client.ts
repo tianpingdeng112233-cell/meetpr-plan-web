@@ -112,7 +112,7 @@ interface ReqOpts {
 
 async function raw(path: string, opts: ReqOpts, session?: RequestSession): Promise<Response> {
   const headers: Record<string, string> = { 'X-MeetPR-Locale': localeTag(), 'X-MeetPR-Caps': 'set-weight-nullable,tempo' }
-  if (path.startsWith('/coach/plan-templates') || /^\/plans(?:[/?]|$)/.test(path) || /\/exercise-stats(?:\?|$)/.test(path)) {
+  if ((opts.method === 'DELETE' && path.startsWith('/coach/plan-imports/items/')) || path.startsWith('/coach/plan-templates') || /^\/plans(?:[/?]|$)/.test(path) || /\/exercise-stats(?:\?|$)/.test(path)) {
     headers['X-MeetPR-Targets'] = '3'
   }
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
@@ -173,6 +173,12 @@ interface RequestSession {
 
 function isCurrent(session: RequestSession) {
   return session.generation === suspensionGeneration && session.id === sessionId()
+}
+
+// A background import spans several requests and must not resume under a different login.
+export function captureSessionGuard() {
+  const session = { id: sessionId(), generation: suspensionGeneration }
+  return () => isCurrent(session)
 }
 
 // raw() + bounded 429 backoff. Shared by request() AND refreshTokens() so a rate-limited

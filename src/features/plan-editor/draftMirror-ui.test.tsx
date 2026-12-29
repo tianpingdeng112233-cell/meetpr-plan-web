@@ -1,4 +1,4 @@
-import { answerPrompt, promptDialog, promptText } from '../../test/prompt'
+import { acknowledge, answerPrompt, promptDialog, promptText } from '../../test/prompt'
 const measured = vi.hoisted(() => vi.fn())
 vi.mock('../../analytics/coach', () => ({ captureCoach: () => ({ track: measured, id: () => 'operation' }) }))
 
@@ -839,6 +839,59 @@ describe('PlanEditor local draft recovery', () => {
     expect(locked()).toBe(false)
     openBlockDay(host)
     expect(host.querySelector<HTMLTextAreaElement>('[data-c="note"] textarea')!.value).toBe('cloud')
+  })
+
+  it('067 locks an imported draft until its snapshot is read, then holds back the incomplete rows', async () => {
+    vi.useFakeTimers()
+    // 3×5 without a load: the plan holds a free weight, the snapshot what the sheet said.
+    const read: ExerciseRow = {...row('慢放'),intensity:null,weightMode:'uniform',boxes:Array.from({length:3},() => ({val:'',empty:true}))}
+    const holding = (exercise: ExerciseRow) => weeks('').map(w => ({...w,days:w.days.map(d => d.rows.length ? {...d,rows:[exercise]} : d)}))
+    const remote = createDraftMirror('plan',{weeks:holding(read),weeksCount:1,planStartDate:'2026-01-01'})
+    pendingApi.getPendingRevision.mockRejectedValueOnce(Error('offline')).mockResolvedValue({plan_id:'plan',version:remote.version,
+      content_hash:remote.contentHash,content:remote.content,saved_at:'2026-08-22T09:00:00.001Z'})
+    const onPublish = vi.fn(async () => {}), onSave = vi.fn(async (next: Week[]) => ({changedDays:0,degradedRows:0,skippedRows:0,weeks:next}))
+    await act(async () => root.render(<PlanEditor initialWeeks={holding({...read,weightMode:'free_weight'})} weeksCount={1}
+      onSave={onSave} onPublish={onPublish} pendingRevisionSavedAt="2026-08-22T09:00:00.001Z" planUpdatedAt="2026-08-22T09:00:00Z"
+      planStartDate="2026-01-01" studentName="A" planName="B" currentPlanId="plan"/>))
+    const locked = () => host.querySelector('.block-layout')!.hasAttribute('inert')
+    expect(locked()).toBe(true)
+    await act(async () => host.querySelector<HTMLButtonElement>('.block-primary')!.click())
+    expect(promptText()).toContain('云端')
+    await acknowledge()
+    expect(onPublish).not.toHaveBeenCalled()
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+    expect(locked()).toBe(false)
+    await act(async () => host.querySelector<HTMLButtonElement>('.block-primary')!.click())
+    expect(promptText()).toContain('还不能发布：有 1 个动作')
+    await acknowledge()
+    expect(onPublish).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['incomplete', {boxes:[{val:'',empty:true}]}, true], ['unbound', {exerciseId:null}, true],
+    ['doubtful', {importDoubts:['inferred' as const]}, true], ['complete', {note:'改过'}, false],
+  ] as const)('067 does not publish past a recovery notice whose copy is %s', async (_, change, blocked) => {
+    const copy = weeks('')
+    copy[0].days[0].rows = [{...row('x'),...change} as ExerciseRow]
+    // Stored here after the plan was first opened, so it is newer than both the plan and the cloud copy.
+    saveDraftMirror('plan',{weeks:copy,weeksCount:1,planStartDate:'2026-01-01'},localStorage,() => new Date('2026-08-22T10:00:00Z'))
+    const remote = createDraftMirror('plan',{weeks:copy,weeksCount:1,planStartDate:'2026-01-01'})
+    pendingApi.getPendingRevision.mockResolvedValue({plan_id:'plan',version:remote.version,content_hash:remote.contentHash,
+      content:remote.content,saved_at:'2026-08-22T09:00:00.001Z'})
+    const onPublish = vi.fn(async () => {}), onSave = vi.fn(async (next: Week[]) => ({changedDays:0,degradedRows:0,skippedRows:0,weeks:next}))
+    await act(async () => root.render(<PlanEditor initialWeeks={weeks('')} weeksCount={1} onSave={onSave} onPublish={onPublish}
+      pendingRevisionSavedAt="2026-08-22T09:00:00.001Z" planUpdatedAt="2026-08-22T09:00:00Z"
+      planStartDate="2099-01-01" studentName="A" planName="B" currentPlanId="plan"/>))
+    expect(host.querySelector('[data-testid=draft-mirror-banner]')).not.toBeNull()
+    const publish = () => act(async () => host.querySelector<HTMLButtonElement>('.block-primary')!.click())
+    await publish()
+    if (!blocked) return expect(onPublish).toHaveBeenCalledOnce()
+    expect(promptText()).toContain('先处理上面的恢复提示，再发布。')
+    await acknowledge()
+    expect(onPublish).not.toHaveBeenCalled()
+    act(() => click(host,'丢弃'))
+    await publish()
+    expect(onPublish).toHaveBeenCalledOnce()
   })
 
   it('066 reads the cloud copy when a read-only plan becomes editable', async () => {

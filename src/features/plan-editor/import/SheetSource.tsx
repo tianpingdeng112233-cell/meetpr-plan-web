@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { utils } from 'xlsx'
 import type { ImportBlock, SheetAxis, SourceCell } from '../../../api/planImports'
 import { S } from '../../../i18n/strings'
@@ -41,8 +41,40 @@ export function SheetSource({ index, hits, labels = [], cells, block, hideLocati
   const marked = new Set(hits.map(address))
   const box = useRef<HTMLDivElement>(null)
   const activeCell = useRef<HTMLTableCellElement>(null)
+  const { rows, cols, values, headings } = useMemo(() => {
+    const content = cells.filter(c => c[2].trim())
+    return {
+      rows: [...new Set(content.map(c => c[0]))].sort((a,b) => a-b),
+      cols: [...new Set(content.map(c => c[1]))].sort((a,b) => a-b),
+      values: new Map(content.map(([r, c, text]) => [address([r, c]), text])),
+      headings: new Set(content.filter(([, , text]) => /^(组数|組數|sets)$/i.test(text.trim())).map(c => c[0])),
+    }
+  }, [cells])
+  const days = new Set(labels.map(address))
+  // A sparse selection can have far more intersections than source cells.
+  // Keep the full scroll range but mount just the viewport plus overscan.
+  const large = rows.length * cols.length > 1600
+  const [offset, setOffset] = useState({ row: 0, col: 0 })
+  const fromRow = large ? Math.max(0, offset.row - 8) : 0
+  const fromCol = large ? Math.max(0, offset.col - 5) : 0
+  const visibleRows = large ? rows.slice(fromRow, fromRow + 26) : rows
+  const visibleCols = large ? cols.slice(fromCol, fromCol + 20) : cols
+  const left = fromCol * 132
+  const right = (cols.length - fromCol - visibleCols.length) * 132
+  const top = fromRow * 32
+  const bottom = (rows.length - fromRow - visibleRows.length) * 32
+  function updateWindow(node: HTMLDivElement) {
+    const row = Math.floor(node.scrollTop/32), col = Math.floor(node.scrollLeft/132)
+    setOffset(prev => prev.row === row && prev.col === col ? prev : {row,col})
+  }
   useLayoutEffect(() => {
     const container = box.current
+    if (large && container) {
+      container.scrollTop = first ? Math.max(0, rows.indexOf(first[0])-2)*32 : 0
+      container.scrollLeft = first ? Math.max(0, cols.indexOf(first[1])-1)*132 : 0
+      updateWindow(container)
+      return
+    }
     const cell = activeCell.current
     if (!container || !cell) return
     // Leave room for both sticky headers. Only move this sheet, never the dialog.
@@ -53,14 +85,8 @@ export function SheetSource({ index, hits, labels = [], cells, block, hideLocati
     if (!question) container.scrollLeft += rect.left - viewport.left - 35
     else if (rect.left < viewport.left + 35) container.scrollLeft += rect.left - viewport.left - 35
     else if (rect.right > viewport.right) container.scrollLeft += rect.right - viewport.right + 16
-  }, [hit, index])
+  }, [hit, index, large])
 
-  const content = cells.filter(c => c[2].trim())
-  const values = new Map(content.map(([r, c, text]) => [address([r, c]), text]))
-  const days = new Set(labels.map(address))
-  const headings = new Set(content.filter(([, , text]) => /^(组数|組數|sets)$/i.test(text.trim())).map(c => c[0]))
-  const rows = [...new Set(content.map(c => c[0]))].sort((a, b) => a - b)
-  const cols = [...new Set(content.map(c => c[1]))].sort((a, b) => a - b)
   const t = S.weekdayQuestions
   function selected(axis: SheetAxis, n: number) {
     if (!pick || axis !== pick.axis) return false
@@ -84,13 +110,14 @@ export function SheetSource({ index, hits, labels = [], cells, block, hideLocati
       <b>{!tabs && `W${index + 1} · `}{hit}</b>
       {sheet && hit && <CopyLocation key={sheet + hit} location={`${sheet}!${hit}`} />}
     </div>}
-    <div className={pick ? "weekday-sheet pick" : "weekday-sheet"} ref={box}>
-      <table><thead><tr><th />{cols.map(c => <th key={c} className={selected('col',c) ? 'in' : undefined}>{header('col',c)}</th>)}</tr></thead>
-        <tbody>{rows.map(r => <tr key={r} className={selected('row',r) ? 'in' : headings.has(r) ? 'head' : undefined}><td className="rn">{header('row',r)}</td>{cols.map(c => {
+    <div className={pick ? "weekday-sheet pick" : "weekday-sheet"} ref={box}
+      onScroll={large ? e => updateWindow(e.currentTarget) : undefined} data-windowed={large || undefined}>
+      <table><thead><tr><th />{left>0 && <th style={{minWidth:left}}/>}{visibleCols.map(c => <th key={c} className={selected('col',c) ? 'in' : undefined}>{header('col',c)}</th>)}{right>0 && <th style={{minWidth:right}}/>}</tr></thead>
+        <tbody>{top>0 && <tr aria-hidden="true" style={{height:top}}/>}{visibleRows.map(r => <tr key={r} className={selected('row',r) ? 'in' : headings.has(r) ? 'head' : undefined}><td className="rn">{header('row',r)}</td>{left>0 && <td style={{minWidth:left}}/>}{visibleCols.map(c => {
           const ref = address([r, c])
           return <td key={c} ref={ref === hit ? activeCell : undefined} aria-label={ref}
             data-day={dayTag(r,c)} className={marked.has(ref) ? 'hit' : selected('col',c) ? 'in' : days.has(ref) ? 'day' : undefined}>{values.get(ref)}</td>
-        })}</tr>)}</tbody>
+        })}{right>0 && <td style={{minWidth:right}}/>}</tr>)}{bottom>0 && <tr aria-hidden="true" style={{height:bottom}}/>}</tbody>
       </table>
     </div>
   </div>

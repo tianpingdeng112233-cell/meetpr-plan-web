@@ -3389,6 +3389,11 @@ export function PlanEditor(props: PlanEditorProps) {
     if (vip.enforced && blockPlan(vip.state)) { operation?.publish('blocked'); return }
     if (previousDirty && !currentConfirmed) { setCurrentDeliveryOpen(true); return }
     if (readingRemote) { await alert(S.editor.checkingRemoteBeforeUpdate); return }
+    if (recoveryMirror && findIssueRows(recoveryMirror.mirror.content.weeks).length) {
+      operation?.publish('blocked')
+      await alert(S.editor.recoverBeforePublish)
+      return
+    }
     // Pre-flight: rows the publish would lose or that the backend will refuse. Zero-set bound
     // rows make the server reject with PLAN_PUBLISH_INCOMPLETE — block up front with a pointer
     // to the ⚠ chip instead of letting the coach discover it as an opaque failure.
