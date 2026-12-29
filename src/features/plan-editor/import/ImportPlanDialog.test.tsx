@@ -146,10 +146,41 @@ it('selects the latest block, switches its week list and recognizes only the cho
   expect([...host.querySelectorAll('input[type=checkbox]')].map(input => input.getAttribute('aria-label'))).toEqual(['基础 W1', '基础 W2'])
   await click('识别这 2 周')
   expect(imports.recognizeImportWeeks).toHaveBeenLastCalledWith('blocks-run', {
-    weeks: [{ index: 0, cells: [[2, 1, 'Squat'], [2, 2, '100']] }, { index: 1, cells: [[3, 1, 'Bench'], [3, 2, '60']] }],
+    weeks: [{ index: 0, start_date: '2026-09-07', cells: [[2, 1, 'Squat'], [2, 2, '100']] }, { index: 1, start_date: '2026-09-14', cells: [[3, 1, 'Bench'], [3, 2, '60']] }],
     header_cells: [[1, 1, '基础表头']], header_cells_by_sheet: { 基础: [[1, 1, '基础表头']] },
   })
   expect(imports.outlineImport).toHaveBeenCalledTimes(1)
+})
+it('sends each outline start date to /weeks on recognition, week retry and day retry', async () => {
+  const outline = blockOutline()
+  const block = outline.blocks[0]
+  block.weeks[0].start_date = null
+  vi.mocked(imports.outlineImport).mockResolvedValue({ ...outline, blocks: [block] })
+  const actual = await vi.importActual<typeof imports>('../../../api/planImports')
+  const recognize = vi.mocked(imports.recognizeImportWeeks)
+  recognize.mockImplementationOnce(actual.recognizeImportWeeks)
+    .mockImplementationOnce(actual.recognizeImportWeeks).mockImplementationOnce(actual.recognizeImportWeeks)
+  const requests: imports.WeekRequest[][] = []
+  const partialWeek = { index: 1, start_date: null, days: [
+    { day_index: 1, weekday: 0, rest: false, exercises: [], failed: 'INCOMPLETE' },
+  ] }
+  installLocalStorageMock()
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    expect(url).toMatch(/\/blocks-run\/weeks$/)
+    requests.push(JSON.parse(String(init.body)).weeks)
+    return Response.json({ weeks: requests.length === 1 ? [
+      { index: 0, start_date: null, days: [] },
+      { index: 1, error: 'PARSE_FAILED', reason: 'SERVICE_UNAVAILABLE' },
+    ] : [partialWeek] })
+  }))
+  try {
+    await render(); await uploadBlocks(); await click('识别这 2 周')
+    await click('再试一次'); await click('再读这一天')
+    expect(requests[0][0]).not.toHaveProperty('start_date')
+    expect.soft(requests[0][1]).toMatchObject({ index: 1, start_date: '2026-09-14' })
+    expect.soft(requests[1]).toEqual([expect.objectContaining({ index: 1, start_date: '2026-09-14' })])
+    expect.soft(requests[2]).toEqual([expect.objectContaining({ index: 1, start_date: '2026-09-14', only_days: [1] })])
+  } finally { vi.unstubAllGlobals() }
 })
 it('reads each week and its retry from the correct sheet in a cross-sheet block', async () => {
   const outline = blockOutline()
@@ -166,13 +197,13 @@ it('reads each week and its retry from the correct sheet in a cross-sheet block'
   await act(async () => host.querySelector<HTMLInputElement>('input[type=radio]')!.click())
   await click('选这个 block，下一步选周'); await click('识别这 2 周')
   expect(imports.recognizeImportWeeks).toHaveBeenLastCalledWith('blocks-run', {
-    weeks: [{ index: 0, cells: [[2, 1, 'Squat'], [2, 2, '100']] }, { index: 1, cells: [[2, 1, 'Deadlift'], [2, 2, '150']] }],
+    weeks: [{ index: 0, start_date: '2026-09-07', cells: [[2, 1, 'Squat'], [2, 2, '100']] }, { index: 1, start_date: '2026-09-14', cells: [[2, 1, 'Deadlift'], [2, 2, '150']] }],
     header_cells: [[1, 1, '基础表头']], header_cells_by_sheet: { 基础: [[1, 1, '基础表头']], 比赛: [[1, 1, '比赛表头']] },
   })
   expect(host.querySelector('[aria-label="B2"]')?.textContent).toBe('150')
   await click('2'); await click('确定')
   expect(imports.recognizeImportWeeks).toHaveBeenLastCalledWith('blocks-run', {
-    weeks: [{ index: 1, cells: [[2, 1, 'Deadlift'], [2, 2, '150']], day_starts: { axis: 'row', at: [2] } }],
+    weeks: [{ index: 1, start_date: '2026-09-14', cells: [[2, 1, 'Deadlift'], [2, 2, '150']], day_starts: { axis: 'row', at: [2] } }],
     header_cells: [[1, 1, '基础表头']], header_cells_by_sheet: { 基础: [[1, 1, '基础表头']], 比赛: [[1, 1, '比赛表头']] },
   })
 })
@@ -192,7 +223,7 @@ it.each(['single', 'legacy'] as const)('skips the block picker for a %s file res
   expect(host.textContent).toContain(shape === 'single' ? 'Synthetic.xlsx · 「比赛 block」识别到 1 周' : 'Synthetic.xlsx · 在「比赛」页识别到 1 周')
   await click('识别这 1 周')
   expect(imports.recognizeImportWeeks).toHaveBeenLastCalledWith('blocks-run', {
-    weeks: [{ index: 0, cells: [[2, 1, 'Deadlift'], [2, 2, '150']] }], header_cells: [[1, 1, '比赛表头']],
+    weeks: [{ index: 0, start_date: '2026-10-26', cells: [[2, 1, 'Deadlift'], [2, 2, '150']] }], header_cells: [[1, 1, '比赛表头']],
     ...(shape === 'single' ? { header_cells_by_sheet: { 比赛: [[1, 1, '比赛表头']] } } : {}),
   })
 })
@@ -208,7 +239,7 @@ it('keeps pasted content in one block even when the response includes multiple b
   expect(host.querySelector<HTMLInputElement>('input:not([type])')?.value).toBe('导入计划')
   await click('识别这 1 周')
   expect(imports.recognizeImportWeeks).toHaveBeenLastCalledWith('blocks-run', {
-    weeks: [{ index: 0, cells: [[1, 1, 'Squat'], [1, 2, '4*8'], [1, 3, '100']] }],
+    weeks: [{ index: 0, start_date: '2026-10-26', cells: [[1, 1, 'Squat'], [1, 2, '4*8'], [1, 3, '100']] }],
     header_cells: [], header_cells_by_sheet: { Paste: [] },
   })
 })
@@ -236,7 +267,7 @@ it('clears day starts and recognition results when switching blocks with the sam
   await act(async () => host.querySelector<HTMLInputElement>('input[type=radio]')!.click())
   await click('选这个 block，下一步选周'); await click('识别这 2 周')
   expect(imports.recognizeImportWeeks).toHaveBeenLastCalledWith('blocks-run', {
-    weeks: [{ index: 0, cells: [[2, 1, 'Squat'], [2, 2, '100']] }, { index: 1, cells: [[3, 1, 'Bench'], [3, 2, '60']] }],
+    weeks: [{ index: 0, start_date: '2026-09-07', cells: [[2, 1, 'Squat'], [2, 2, '100']] }, { index: 1, start_date: '2026-09-14', cells: [[3, 1, 'Bench'], [3, 2, '60']] }],
     header_cells: [[1, 1, '基础表头']], header_cells_by_sheet: { 基础: [[1, 1, '基础表头']] },
   })
   expect(host.textContent).not.toContain('999')
@@ -418,7 +449,7 @@ it('sends only the selected region and preserves the original cells on retry', a
   await click('1'); await click('1')
   vi.mocked(imports.recognizeImportWeeks).mockResolvedValueOnce({ weeks: [{ index: 1, start_date: null, days: [{ weekday: 2, day_index: 1, rest: false, exercises: [aiExercise] }] }] })
   await click('确定')
-  expect(imports.recognizeImportWeeks).toHaveBeenLastCalledWith('run', { weeks: [{ index: 1, cells: [[1, 1, 'Squat'], [1, 2, '4*8'], [1, 3, '100']] }], header_cells: [[1, 1, 'Squat']] })
+  expect(imports.recognizeImportWeeks).toHaveBeenLastCalledWith('run', { weeks: [{ index: 1, start_date: '2026-10-19', cells: [[1, 1, 'Squat'], [1, 2, '4*8'], [1, 3, '100']] }], header_cells: [[1, 1, 'Squat']] })
   await click('这周先空着')
   expect(host.textContent).toContain('3 周 · 2 个训练日 · 2 个动作')
   expect(host.textContent).toContain('无内容周')
@@ -512,7 +543,7 @@ it('isolates region answers and empty-week decisions when replacing a spreadshee
     host.querySelector('textarea')!.dispatchEvent(event)
   })
   await click('开始识别'); await click('识别这 3 周')
-  expect(imports.recognizeImportWeeks).toHaveBeenLastCalledWith('run', expect.objectContaining({ weeks: [0,1,2].map(index => ({ index, cells: [[1,1,'New source'],[1,2,'5'],[1,3,'200']] })) }))
+  expect(imports.recognizeImportWeeks).toHaveBeenLastCalledWith('run', expect.objectContaining({ weeks: [0,1,2].map(index => ({ index, start_date: '2026-10-19', cells: [[1,1,'New source'],[1,2,'5'],[1,3,'200']] })) }))
   expect(host.querySelector('[data-doubt-count=empty_week]')).toBeNull()
 })
 
