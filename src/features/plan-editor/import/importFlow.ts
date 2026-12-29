@@ -73,14 +73,19 @@ export async function readWeeks(
   retry?: Retry,
 ) {
   const { cells, cellsFor } = sourceCells(sheets, block, regions)
-  const weeks: WeekRequest[] = batch.map((index) => ({
-    index,
-    // The header differs per sheet. One-sheet requests stay as they were.
-    ...(block.sheets.length > 1 && { sheet: sourceBounds(block, index).sheet }),
-    cells: cellsFor(index, retry?.region),
-    day_starts: retry?.region ? undefined : (retry?.day_starts ?? dayStarts[index]),
-    ...(retry?.only_days && { only_days: retry.only_days }),
-  }))
+  const weeks: WeekRequest[] = batch.map((index) => {
+    // The server picks the year of a yearless date by the whole workbook. Later reads must agree with it.
+    const start_date = block.weeks.find((w) => w.index === index)?.start_date
+    return {
+      index,
+      // The header differs per sheet. One-sheet requests stay as they were.
+      ...(block.sheets.length > 1 && { sheet: sourceBounds(block, index).sheet }),
+      cells: cellsFor(index, retry?.region),
+      ...(start_date && { start_date }),
+      day_starts: retry?.region ? undefined : (retry?.day_starts ?? dayStarts[index]),
+      ...(retry?.only_days && { only_days: retry.only_days }),
+    }
+  })
   const response = await read(outline.import_id, {
     weeks,
     header_cells: regionCells(cells, block.header_region_by_sheet[block.sheets[0]] ?? null),
