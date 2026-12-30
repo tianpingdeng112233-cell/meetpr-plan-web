@@ -197,13 +197,13 @@ it('reads each week and its retry from the correct sheet in a cross-sheet block'
   await act(async () => host.querySelector<HTMLInputElement>('input[type=radio]')!.click())
   await click('选这个 block，下一步选周'); await click('识别这 2 周')
   expect(imports.recognizeImportWeeks).toHaveBeenLastCalledWith('blocks-run', {
-    weeks: [{ index: 0, start_date: '2026-09-07', cells: [[2, 1, 'Squat'], [2, 2, '100']] }, { index: 1, start_date: '2026-09-14', cells: [[2, 1, 'Deadlift'], [2, 2, '150']] }],
+    weeks: [{ index: 0, sheet: '基础', start_date: '2026-09-07', cells: [[2, 1, 'Squat'], [2, 2, '100']] }, { index: 1, sheet: '比赛', start_date: '2026-09-14', cells: [[2, 1, 'Deadlift'], [2, 2, '150']] }],
     header_cells: [[1, 1, '基础表头']], header_cells_by_sheet: { 基础: [[1, 1, '基础表头']], 比赛: [[1, 1, '比赛表头']] },
   })
   expect(host.querySelector('[aria-label="B2"]')?.textContent).toBe('150')
   await click('2'); await click('确定')
   expect(imports.recognizeImportWeeks).toHaveBeenLastCalledWith('blocks-run', {
-    weeks: [{ index: 1, start_date: '2026-09-14', cells: [[2, 1, 'Deadlift'], [2, 2, '150']], day_starts: { axis: 'row', at: [2] } }],
+    weeks: [{ index: 1, sheet: '比赛', start_date: '2026-09-14', cells: [[2, 1, 'Deadlift'], [2, 2, '150']], day_starts: { axis: 'row', at: [2] } }],
     header_cells: [[1, 1, '基础表头']], header_cells_by_sheet: { 基础: [[1, 1, '基础表头']], 比赛: [[1, 1, '比赛表头']] },
   })
 })

@@ -7,12 +7,12 @@ import { isoDate, planDayDate } from '../plan-editor/mapping'
 
 export const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86400000
 export function priority(
-  plans: readonly Pick<PlanResponse, 'status' | 'end_date'>[] | undefined,
+  plans: readonly Pick<PlanResponse, 'status' | 'end_date' | 'imported_history'>[] | undefined,
   term: string | null | undefined,
   today: string,
 ) {
   const last = plans
-    ?.filter((p) => p.status === 'published' || p.status === 'completed')
+    ?.filter((p) => !p.imported_history && (p.status === 'published' || p.status === 'completed'))
     .map((p) => p.end_date)
     .sort()
     .at(-1)
@@ -23,6 +23,22 @@ export function priority(
   const service = daysBetween(today, term)
   if (service <= 7) return { kind: 'service', rank: 2, value: service, last } as const
   return { kind: 'normal', rank: 4, value: remaining, last } as const
+}
+/** The draft that arranging this student should continue; undefined means start a new block. */
+export function draftToOpen(
+  plans: readonly Pick<PlanResponse, 'id' | 'status' | 'start_date' | 'end_date' | 'imported_history'>[] | undefined,
+  today: string,
+) {
+  const lastPublished = plans
+    ?.filter((p) => p.status === 'published')
+    .map((p) => p.end_date)
+    .sort()
+    .at(-1)
+  // An old draft behind the published block is a leftover, not the next block.
+  const drafts = (plans ?? [])
+    .filter((p) => p.status === 'draft' && !p.imported_history && (!lastPublished || p.end_date > lastPublished))
+    .sort((a, b) => a.start_date.localeCompare(b.start_date))
+  return drafts.find((p) => p.end_date >= today) ?? drafts.at(-1)
 }
 export function trainingDays(plan: PlanWithChildren) {
   return plan.days

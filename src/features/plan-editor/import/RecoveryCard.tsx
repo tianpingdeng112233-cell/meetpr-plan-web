@@ -13,6 +13,7 @@ export interface RecoveryState {
   reading: Set<number>
   regions: Record<number, SheetRegion>
   limit: boolean
+  noBlank?: boolean
   recover: (q: Recovery, action: RecoveryAction) => void
 }
 
@@ -115,7 +116,7 @@ export function RecoveryCard({ q, state, cellsFor, fileBlock }: {
   const first = region ? cellsFor(index)[0] : cells[0]
   const target: SourceCell = first ? [first[0],first[1]] : [current.r1,current.c1]
   const options = <>
-    <button type="button" className={pick ? undefined : 'opt'} onClick={() => answer('blank')}>{blank}</button>
+    {!(state.noBlank && q.reason !== 'EMPTY_WEEK') && <button type="button" className={pick ? undefined : 'opt'} onClick={() => answer('blank')}>{blank}</button>}
     <button type="button" className={pick ? undefined : 'opt'} onClick={() => answer('skip')}>{skip}</button>
   </>
   return <div className="weekday-question import-question">

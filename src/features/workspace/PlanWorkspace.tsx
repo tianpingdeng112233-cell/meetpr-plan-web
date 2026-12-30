@@ -16,7 +16,11 @@ import { communicationDraftKey, type CommunicationDrafts } from '../chat/Communi
 import { registerReloadBlocker } from '../../reloadSafety'
 import type { ChatExerciseRefV1 } from '../../api/types'
 import type { ExerciseNoteHandle, PlanEditorProps } from '../plan-editor/PlanEditor'
-import { ImportPlanDialog, type ImportedPlan } from '../plan-editor/import/ImportPlanDialog'
+import { BatchContext, useBatch } from '../plan-editor/import/batch/session'
+import { deleteOutsideImport } from '../plan-editor/import/batch/lifecycle'
+import { BatchDialog } from '../plan-editor/import/batch/BatchDialog'
+import { ImportPage } from '../plan-editor/import/batch/ImportPage'
+import type { ImportedPlan } from '../plan-editor/import/ImportPlanDialog'
 import { getImportStatus, type ImportStatus } from '../../api/planImports'
 import type { PlanAction } from '../plan-editor/components/TopBar'
 import { getAlertStates, getOverviewAlerts, markPlanViewed, postAlertStates, type AlertState, type OverviewAlerts, type TrainingAlert } from '../../api/overviewAlerts'
@@ -41,7 +45,7 @@ import { createCustomExercise, deleteCustomExercise, getExerciseUsageStats, list
 import type { CreateCustomExerciseInput } from '../../api/exercises'
 import { ApiException } from '../../api/client'
 import { deriveStudentPlanCursor, mapPlanToWeeks, shiftISODate, type Catalog } from '../plan-editor/mapping'
-import { displayExerciseName, ExerciseIndex } from '../plan-editor/exerciseIndex'
+import { displayExerciseName, ExerciseIndex, type DeadliftStylePreference } from '../plan-editor/exerciseIndex'
 import { reconcileImportedPlan, resizeServerPlanWeeks } from '../plan-editor/reconcile'
 import { saveBlockPlan } from '../plan-editor/saveBlockPlan'
 import { PlanEditor } from '../plan-editor/PlanEditor'
@@ -78,12 +82,17 @@ type Loaded = { plan: PlanWithChildren; weeks: Week[]; weeksCount: number; serve
 type WorkspaceRetry =
   | { kind: 'plans'; id: string; fallback: string }
   | { kind: 'boot'; fallback: string }
-  | { kind: 'student'; id: string; fallback: string; openEditor: boolean }
+  | { kind: 'student'; id: string; fallback: string; openEditor: boolean; targetPlanId?: string }
   | { kind: 'plan'; id: string; fallback: string; newDraftWeekdays?: number[] }
 type WorkspaceError = { message: string; retry: WorkspaceRetry }
+const NO_EXERCISES: ExerciseResponse[] = []
+const catalogEntry = (e: ExerciseResponse) => ({ name: displayExerciseName(e.name), nameEn: e.name_en, custom: e.created_by_coach_id != null })
+const catalogOf = (exercises: ExerciseResponse[]): Catalog => new Map(exercises.map(e => [e.id, catalogEntry(e)]))
 const LAST_PLAN_PREFIX = 'mpw.lastPlan.'
 const BIND_REQUESTS_KEY = 'bind-requests'
+// The first plan is what opens by default, so freshly imported history must not lead.
 const sortedPlans = (list: PlanResponse[]) => [...list].sort((a, b) => (
+  Number(!!a.imported_history) - Number(!!b.imported_history) ||
   new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
 ))
 
@@ -223,11 +232,13 @@ async function readPreparedPlan(id: string, newDraftWeekdays?: number[], guard?:
 }
 
 export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
-  const { alert, dialog } = usePromptDialog()
+  const { alert, confirm, dialog } = usePromptDialog()
   const vip = useVip()
-  const [catalog, setCatalog] = useState<Catalog | null>(null)
-  const [exerciseList, setExerciseList] = useState<ExerciseResponse[]>([])
-  const [index, setIndex] = useState<ExerciseIndex | null>(null)
+  // One exercise library. Names, search and binding all derive from it.
+  const [library, setLibrary] = useState<ExerciseResponse[] | null>(null)
+  const [deadliftStyle, setDeadliftStyle] = useState<DeadliftStylePreference>()
+  const exerciseList = library ?? NO_EXERCISES
+  const catalog = useMemo(() => library && catalogOf(library), [library])
   const [students, setStudents] = useState<CoachStudent[]>([])
   const activeStudents = useMemo(() => students.filter(student => student.bond_status !== 'ended'), [students])
   const [studentId, setStudentId] = useState<string>('')
@@ -431,6 +442,8 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const rosterBackgroundGeneration = useRef(0)
   const rosterVersion = useRef(0)
   const planRequestVersions = useRef(createKeyedRequestVersions())
+  // The plan list a student is being opened with. A background refresh waits for it.
+  const foregroundPlans = useRef<Promise<unknown>>()
   const videoRequestVersions = useRef(createKeyedRequestVersions())
   const rosterDataRequestVersions = useRef(createKeyedRequestVersions())
   const rosterOverviewRequests = useRef(new Map<string, {
@@ -443,6 +456,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   // Shared across per-student ExerciseIndex instances so in-session picks keep
   // influencing ordering after the coach switches students.
   const exerciseUsage = useRef(new Map<string, number>())
+  const index = useMemo(() => library && new ExerciseIndex(library, { deadliftStyle }, exerciseUsage.current), [library, deadliftStyle])
   const leaveGuardRef = useRef<(() => Promise<boolean>) | null>(null)
   const viewTransitioning = useRef(false)
   // Several exits can overlap (e.g. a student click during a cycle GET).
@@ -838,7 +852,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     setActionPlan(null); setCreationDialog(null); setSettingsTarget(null)
   }, [])
 
-  const loadStudent = useCallback(async (id: string, cat: Catalog, exercises: ExerciseResponse[] = exerciseList, resolvedTarget?: { plan: PlanWithChildren; token: number }) => {
+  const loadStudent = useCallback(async (id: string, cat: Catalog, resolvedTarget?: { plan: PlanWithChildren; token: number }) => {
     const generation = ++loadGeneration.current
     // Invalidate any background fetch for this student before exposing the new
     // selection, and remove both the current list and its cached mount in the
@@ -856,23 +870,29 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       setPlansByStudent(next)
     }
     try {
+      const request: Promise<unknown> = fetchStudentPlans(id).finally(() => {
+        if (foregroundPlans.current === request) foregroundPlans.current = undefined
+      })
+      foregroundPlans.current = request
       const [list, onboarding] = await Promise.all([
-        fetchStudentPlans(id),
+        request as ReturnType<typeof fetchStudentPlans>,
         fetchRosterProfile(id),
         Object.hasOwn(rosterDataByStudentRef.current[id] ?? {}, 'overview')
           ? Promise.resolve()
           : fetchRosterOverview(id),
       ])
       if (generation !== loadGeneration.current || resolvedTarget && resolvedTarget.token !== intentSequence.current) return false
-      setIndex(new ExerciseIndex(exercises, { deadliftStyle: onboarding?.deadlift_style }, exerciseUsage.current))
+      setDeadliftStyle(onboarding?.deadlift_style)
       if (!list) return false
-      setPlans(list)
+      // A background refresh may have brought a newer list while the profile loaded.
+      const latest = plansByStudentRef.current[id] ?? list
+      setPlans(latest)
       if (resolvedTarget) {
         showLoadedPlan(resolvedTarget.plan, cat)
         return true
       }
       const remembered = localStorage.getItem(`${LAST_PLAN_PREFIX}${id}`)
-      const initial = list.find((plan) => plan.id === remembered) ?? list[0]
+      const initial = latest.find((plan) => plan.id === remembered) ?? latest[0]
       if (initial) return await loadPlan(initial.id, cat, generation)
       return true
     } catch (e) {
@@ -881,7 +901,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     } finally {
       if (generation === loadGeneration.current) setStudentSwitching(false)
     }
-  }, [exerciseList, fetchRosterOverview, fetchRosterProfile, fetchStudentPlans, loadPlan, closePlanDialogs, showLoadedPlan, replaceEditor])
+  }, [fetchRosterOverview, fetchRosterProfile, fetchStudentPlans, loadPlan, closePlanDialogs, showLoadedPlan, replaceEditor])
 
   const loadRosterBackground = useCallback(async (roster: CoachStudent[], skipPlanStudentId?: string) => {
     const generation = ++rosterBackgroundGeneration.current
@@ -1012,8 +1032,8 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         ])
         if (!alive) return
         exerciseUsage.current = new Map(usage.map((stat) => [stat.exercise_id, stat.plan_count]))
-        const cat: Catalog = new Map(ex.map((e) => [e.id, { name: displayExerciseName(e.name), nameEn: e.name_en, custom: e.created_by_coach_id != null }]))
-        setExerciseList(ex); setCatalog(cat); setIndex(new ExerciseIndex(ex, {}, exerciseUsage.current)); setStudents(st)
+        const cat = catalogOf(ex)
+        setLibrary(ex); setDeadliftStyle(undefined); setStudents(st)
         const active = st.filter(student => student.bond_status !== 'ended')
         const page = tourPending ? null : legacy ?? pageSession.read(active)
         const defaultView = active.length || requests?.length ? 'board' : 'editor'
@@ -1034,7 +1054,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
             }
           }
           const initialStudentId = st.find(student => student.id === preferredId)?.id ?? active[0]?.id ?? st[0].id
-          await loadStudent(initialStudentId, cat, ex)
+          await loadStudent(initialStudentId, cat)
           if (!alive) return
           void refreshInbox()
           void loadRosterBackground(active, initialStudentId)
@@ -1284,11 +1304,15 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
 
   const deleteCurrentPlan = async () => {
     const target = actionPlan ?? loaded?.plan
-    if (!target || students.find(student => student.id === target.trainee_id)?.bond_status === 'ended' || target.status !== 'draft' || !catalog || deleting) return
+    if (!target || students.find(student => student.id === target.trainee_id)?.bond_status === 'ended' || (!target.imported_history && target.status !== 'draft') || !catalog || deleting) return
     const generation = loadGeneration.current
     setDeleting(true); setDeleteError('')
     try {
-      await deletePlan(target.id)
+      const remove = () => deletePlan(target.id)
+      if (batch?.queue) {
+        await remove()
+        batch.queue.forgetPlan(target.id)
+      } else if (!await deleteOutsideImport(me.id, target, remove)) return setDeleteError(S.batch.elsewhere)
       clearDraftMirror(target.id)
       const remaining = sortedPlans((plansByStudentRef.current[target.trainee_id] ?? []).filter(plan => plan.id !== target.id))
       updateStudentPlans(target.trainee_id, current => current.filter(plan => plan.id !== target.id))
@@ -1344,6 +1368,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     if (!target || !catalog || students.find(student => student.id === target.trainee_id)?.bond_status === 'ended') return
     const generation = loadGeneration.current
     try {
+      if (target.imported_history && action !== 'delete') return
       if (action === 'rename') {
         if (target.status !== 'draft' && target.status !== 'published') return
         const name = window.prompt(S.editor.planNamePrompt, target.name)?.trim()
@@ -1351,7 +1376,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         const updated = await patchPlan(id, { name })
         updateStudentPlans(target.trainee_id, prev => prev.map(plan => plan.id === id ? { ...plan, ...updated } : plan))
         setLoaded(prev => prev?.plan.id === id ? { ...prev, plan: { ...prev.plan, ...updated } } : prev)
-      } else if (action === 'delete' && target.status === 'draft') {
+      } else if (action === 'delete' && (target.status === 'draft' || target.imported_history)) {
         const fullPlan = id === loaded?.plan.id ? loaded.plan : await getPlan(id)
         if (generation !== loadGeneration.current) return
         setActionTrainingDays(fullPlan.days.length)
@@ -1369,11 +1394,8 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   }
 
   const recordCreatedExercise = (exercise: ExerciseResponse) => {
-    const entry = { name: displayExerciseName(exercise.name), nameEn: exercise.name_en, custom: exercise.created_by_coach_id != null }
-    setExerciseList(prev => prev.some(item => item.id === exercise.id) ? prev : [...prev, exercise])
-    setCatalog(prev => new Map(prev).set(exercise.id, entry))
-    setIndex(prev => prev ? prev.withAdded(exercise) : new ExerciseIndex([exercise], {}, exerciseUsage.current))
-    return entry
+    setLibrary(prev => prev?.some(item => item.id === exercise.id) ? prev : [...prev ?? [], exercise])
+    return catalogEntry(exercise)
   }
   const dialogGeneration = loadGeneration.current
   const dialogSession = planDialogSession.current
@@ -1401,26 +1423,13 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     const original = exerciseList.find((item) => item.id === id)
     if (!original) throw new Error(`exercise ${id} is not in the loaded catalog`)
     const exercise = await updateCustomExercise(id, input, original)
-    const custom = exercise.created_by_coach_id != null
-    setExerciseList((prev) => prev.map((item) => item.id === exercise.id ? exercise : item))
-    setCatalog((prev) => {
-      const next = new Map(prev ?? [])
-      next.set(exercise.id, { name: displayExerciseName(exercise.name), nameEn: exercise.name_en, custom })
-      return next
-    })
-    setIndex((prev) => prev?.withUpdated(exercise) ?? new ExerciseIndex([exercise], {}, exerciseUsage.current))
+    setLibrary((prev) => prev?.map((item) => item.id === exercise.id ? exercise : item) ?? [exercise])
     return exercise
   }
 
   const handleDeleteExercise = async (id: string) => {
     await deleteCustomExercise(id)
-    setExerciseList((prev) => prev.filter((item) => item.id !== id))
-    setCatalog((prev) => {
-      const next = new Map(prev ?? [])
-      next.delete(id)
-      return next
-    })
-    setIndex((prev) => prev?.without(id) ?? null)
+    setLibrary((prev) => prev?.filter((item) => item.id !== id) ?? null)
   }
 
   const setLeaveGuard = useCallback((guard: (() => Promise<boolean>) | null) => {
@@ -1481,7 +1490,10 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     try {
       if (action.kind === 'plans') await refreshPlanMenu(action.id)
       else if (action.kind === 'student') {
-        if (!(await loadStudent(action.id, catalog))) return
+        const token = intentSequence.current
+        const plan = action.targetPlanId ? await getPlan(action.targetPlanId) : undefined
+        if (plan && (plan.trainee_id !== action.id || token !== intentSequence.current)) return
+        if (!(await loadStudent(action.id, catalog, plan ? { plan, token } : undefined))) return
         acknowledgePlanView(action.id)
         if (action.openEditor) setView('editor')
       } else {
@@ -1534,6 +1546,22 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   }, [vip.paidVersion])
   useEffect(() => { if (vip.overviewVersion) void changeView('board') }, [vip.overviewVersion])
 
+  const batch = useBatch({ probe: !booting, deferProbe: view === 'editor' && !!studentId && !importStatus, coach: me.id, index, exercises: exerciseList, students, plans: plansByStudent,
+    refresh: async (id, deleted) => {
+      if (deleted && loaded?.plan.id === deleted) {
+        ++loadGeneration.current
+        setLoaded(null)
+        replaceEditor('')
+        clearDraftMirror(deleted)
+        localStorage.removeItem(LAST_PLAN_PREFIX + id)
+      }
+      // Do not outdate the list of a plan the coach is opening.
+      while (foregroundPlans.current) await foregroundPlans.current.catch(() => {})
+      await refreshPlanMenu(id)
+    },
+    created: recordCreatedExercise, reloaded: setLibrary, onBoard: view === 'board', board: () => changeView('board'),
+    blocked: () => vip.enforced && blockPlan(vip.state), onClose: () => setCreationDialog(null) })
+  const confirmLeave = async () => (!batch?.queue?.unsafe || await confirm(S.batch.leave, S.common.leave, {danger:true})) && await confirmWorkspaceLeave()
   if (error) {
     return (
       <Centered>
@@ -1543,7 +1571,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
           <button type="button" onClick={() => { void retryWorkspace() }} disabled={errorRetrying} style={{ ...btn, background: 'var(--ink)', color: 'var(--white)' }}>
             {errorRetrying ? S.common.loadingEllipsis : S.common.retry}
           </button>
-          <button type="button" onClick={signOut} style={btn}>{S.workspace.plan.signInAgain}</button>
+          <button type="button" onClick={async () => { if (await confirmLeave()) await signOut() }} style={btn}>{S.workspace.plan.signInAgain}</button>
         </div>
       </Centered>
     )
@@ -1555,12 +1583,12 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const studentEnded = selectedStudent?.bond_status === 'ended'
   const creatingPlan = !studentEnded && creationDialog === 'manual'
   const importingPlan = !studentEnded && creationDialog === 'import' && !!importStatus && !!index
-  const deletingDraft = !studentEnded && deleteOpen && (actionPlan ?? loaded?.plan)?.status === 'draft'
+  const deletingDraft = !studentEnded && deleteOpen && (actionPlan?.imported_history || (actionPlan ?? loaded?.plan)?.status === 'draft')
   const studentName = selectedStudent?.alias ?? selectedStudent?.display_name ?? ''
   const studentOpts = students.map((s) => ({ id: s.id, label: s.alias ?? s.display_name, tag: s.status === 'in_evaluation' ? S.workspace.plan.assessment : undefined }))
   const videoCount = activeStudents.reduce((total, student) => total + pendingVideos(student, videosByStudent[student.id]), 0)
   const unreadCount = unreadTotal(conversations?.filter(conversation => !students.some(student => student.id === conversation.other_party.id && student.bond_status === 'ended')) ?? null)
-  const openStudentEditor = async (id: string, preserveIntent = false, targetDayId?: string) => {
+  const openStudentEditor = async (id: string, preserveIntent = false, targetDayId?: string, targetPlanId?: string) => {
     if (!preserveIntent) cancelEditorIntent()
     const sequence = intentSequence.current
     if (!catalog) return false
@@ -1573,7 +1601,10 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       // Resolve the day read-only. A stale alert or failed GET must leave the
       // current plan (and its unsaved editor) in place.
       let resolvedTarget: { plan: PlanWithChildren; token: number } | undefined
-      if (targetDayId) {
+      if (targetPlanId) {
+        resolvedTarget = { plan: await getPlan(targetPlanId), token: sequence }
+        if (sequence !== intentSequence.current || resolvedTarget.plan.trainee_id !== id) return false
+      } else if (targetDayId) {
         resolvedTarget = await withEditorFrozen(async () => {
           const list = await getStudentPlans(id)
           const candidates = [...list].sort((a, b) => Number(b.status === 'published') - Number(a.status === 'published'))
@@ -1592,7 +1623,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         ++loadGeneration.current
         closePlanDialogs()
         showLoadedPlan(resolvedTarget.plan, catalog)
-      } else if (!(await loadStudent(id, catalog, exerciseList, resolvedTarget)) || sequence !== intentSequence.current) return false
+      } else if (!(await loadStudent(id, catalog, resolvedTarget)) || sequence !== intentSequence.current) return false
       if (view !== 'editor') setView('editor')
       acknowledgePlanView(id)
       return true
@@ -1600,7 +1631,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       if (sequence !== intentSequence.current) return false
       if (targetDayId) { await alert(S.workspace.overview.targetMissing); return false }
       const fallback = S.workspace.plan.openStudentPlanFailed
-      setError({ message: errText(e, fallback), retry: { kind: 'student', id, fallback, openEditor: true } })
+      setError({ message: errText(e, fallback), retry: { kind: 'student', id, fallback, openEditor: true, targetPlanId } })
       return false
     }
   }
@@ -1622,7 +1653,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         if (view === 'editor' && leaveGuardRef.current && !(await withEditorFrozen(leaveGuardRef.current))) return
         if (sequence !== intentSequence.current) return
         if (id !== studentId) {
-          if (!(await loadStudent(id, catalog, exerciseList, { plan: full, token: sequence }))) return
+          if (!(await loadStudent(id, catalog, { plan: full, token: sequence }))) return
           if (sequence !== intentSequence.current) return
         } else {
           ++loadGeneration.current
@@ -1724,15 +1755,15 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   }
   const planOpts = plans.map((p) => ({
     id: p.id,
-    label: p.name,
+    label: p.name, importedHistory: p.imported_history, estimated: p.date_estimated,
     group: p.group,
     status: p.status,
     startDate: p.start_date,
     sub: S.workspace.plan.startSummary(fmtStart(p.start_date), p.plan_weeks),
-    tag: [statusTag(p.status), handoffTag(p), p.pending_revision_saved_at ? S.common.pendingChanges : ''].filter(Boolean).join(' · '),
+    tag: p.imported_history ? S.batch.history : [statusTag(p.status), handoffTag(p), p.pending_revision_saved_at ? S.common.pendingChanges : ''].filter(Boolean).join(' · '),
   }))
-  const historicalReadOnly = loaded?.plan.status === 'completed' || loaded?.plan.status === 'paused'
-  const planContentEditable = !studentEnded && (loaded?.plan.status === 'draft' || loaded?.plan.status === 'published')
+  const historicalReadOnly = !!loaded?.plan.imported_history || loaded?.plan.status === 'completed' || loaded?.plan.status === 'paused'
+  const planContentEditable = !loaded?.plan.imported_history && !studentEnded && (loaded?.plan.status === 'draft' || loaded?.plan.status === 'published')
   const currentStudentPlan = plans.find(plan => plan.status === 'published' && plan.start_date <= today && today <= plan.end_date)
   const studentPlanCursor = handoff?.current_plan_id
     ? rosterDataByStudent[studentId]?.planCursor
@@ -1757,12 +1788,12 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         dismissAlerts(profileUpdate.card)
       },
     }}>
-    <CoachShell
+    <BatchContext.Provider value={batch}><CoachShell
       reminderNavigation={reminderNavigation}
       alertBell={<TrainingAlertToasts coachId={me.id} {...alertProps} cards={delivery.visible} batch={delivery.batch}
         onCollapse={delivery.collapse} onClear={() => dismissAlerts('all')} />}
       view={view}
-      onChange={(next) => { void changeView(next) }}
+      onChange={(next) => { batch?.hide(); void changeView(next) }}
       me={me}
       exerciseCount={exerciseList.length}
       overviewItems={overviewItems}
@@ -1770,7 +1801,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       videoCount={videoCount}
       lastSyncedAt={lastSyncedAt}
       onLogout={signOut}
-      onConfirmLeave={confirmWorkspaceLeave}
+      onConfirmLeave={confirmLeave}
       commandStudents={students.map((student) => ({ id: student.id, label: student.alias ?? student.display_name, student }))}
       commandExercises={exerciseList.map((exercise) => ({
         id: exercise.id,
@@ -1968,7 +1999,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         onImportPlan={studentEnded ? undefined : importPlan}
         onDeleteCurrentDraft={!studentEnded && loaded?.plan.status === 'draft' ? () => { setDeleteError(''); setDeleteOpen(true) } : undefined}
         onMarkComplete={!studentEnded && loaded?.plan.status === 'published' ? () => { setCompleteError(''); setCompleteOpen(true) } : undefined}
-        onBackfillHistory={!studentEnded && loaded && loaded.plan.status !== 'draft' && loaded.plan.start_date < todayISO()
+        onBackfillHistory={!studentEnded && loaded && !loaded.plan.imported_history && loaded.plan.status !== 'draft' && loaded.plan.start_date < todayISO()
           ? () => { setBackfillError(''); setBackfillOpen(true) }
           : undefined}
         onOpenVideos={() => editorFeedbackRef.current?.openFeedbackVideo()}
@@ -2020,7 +2051,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
                 <div style={{ color: 'var(--fg-secondary)', marginBottom: 14 }}>{S.workspace.plan.studentNoPlan(studentName)}</div>
                 <div style={{ display: 'grid', gridAutoFlow: 'column', gridAutoColumns: '1fr', gap: 10, pointerEvents: 'auto' }}>
                   <button disabled={studentEnded} onClick={newPlan} style={btn}>{S.workspace.plan.newPlan}</button>
-                  {importPlan && <button disabled={studentEnded} onClick={importPlan} style={btn}>↑ {S.sheetImport.title}</button>}
+                  {importPlan && <button disabled={studentEnded} onClick={importPlan} style={btn}>↑ {batch && !batch.readOnly ? S.batch.title : S.sheetImport.title}{batch?.readOnly && ' · ' + S.batch.elsewhere}</button>}
                 </div>
               </>}
         </div>
@@ -2040,12 +2071,14 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         onCreateGroup={(...args) => withEditorFrozen(() => createGroup(...args))} key={studentId + ':' + (newPlanStart ?? '')} initialStartDate={newPlanStart}
         open={creatingPlan} traineeId={studentId} studentName={studentName}
         onClose={() => setCreationDialog(null)} onCreate={(...args) => withEditorFrozen(() => createNewPlan(...args))} />
-      {importingPlan && <ImportPlanDialog
-        key={'import:' + studentId} creation={creation} traineeId={studentId} studentName={studentName} exerciseIndex={index}
-        status={importStatus} onCreated={acceptImportedPlan} onClose={() => setCreationDialog(null)}
-        onRemainingChange={remaining => setStudentImport(prev => prev?.studentId === studentId ? { ...prev, remaining_today: remaining } : prev)} />}
+      {importingPlan && (() => {
+        const single = { creation, traineeId: studentId, studentName, exerciseIndex: index, status: importStatus,
+          onCreated: acceptImportedPlan, onClose: () => setCreationDialog(null),
+          onRemainingChange: (remaining:number) => setStudentImport(prev => prev?.studentId === studentId ? { ...prev, remaining_today: remaining } : prev) }
+        return <BatchDialog key={'import:' + studentId} single={single} students={batch?.students ?? []} onStart={batch?.readOnly ? undefined : batch?.start} onClose={single.onClose}/>
+      })()}
       <DeletePlanDialog
-        open={deletingDraft}
+        open={deletingDraft} history={actionPlan?.imported_history}
         name={(actionPlan ?? loaded?.plan)?.name ?? ''}
         weeks={(actionPlan ?? loaded?.plan)?.plan_weeks ?? 0}
         trainingDays={actionPlan ? actionTrainingDays : loaded?.plan.days.length ?? 0}
@@ -2076,12 +2109,16 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       commandExerciseId={commandExerciseId}
       onCommandExerciseHandled={() => setCommandExerciseId(null)}
     />}
-    {view === 'board' && <div className="overview-page">
+    {view === 'board' && (batch && batch.target !== undefined && catalog && index
+      ? <ImportPage session={batch} catalog={catalog} index={index}
+          open={item=>void openStudentEditor(item.trainee_id!,false,undefined,item.plan_id!)} />
+      : <div className="overview-page">
       <OverviewWall students={students} plans={plansByStudent} data={rosterDataByStudent} acceptedId={accepted?.student_id} acceptedRequestId={accepted?.id}
         invitation={loadOverviewInvitation} requests={{ requests: bindRequests ?? [], onRequestsChanged:applyBindRequests,onAccepted:refreshStudentsAfterAccept }}
         exerciseName={alertActions.exerciseName}
         open={async (id,day)=>{ if(await openStudentEditor(id,false,day) && day)setDayIntent({token:intentSequence.current,planDayId:day}) }}
         newPlan={(id,endDate)=>void openReminder(id,{kind:'plan_ending',endDate})}
+        openPlan={(id,planId)=>void openStudentEditor(id,false,undefined,planId)}
         beforeUnbind={async()=>await confirmWorkspaceLeave()}
         onChanged={patch=>{
           ++rosterVersion.current
@@ -2089,7 +2126,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
           if(patch.bond_status==='ended'){vip.refresh();void refreshAlerts()}
         }}
       />
-    </div>}
+    </div>)}
     {view === 'tracking' && <TrackingDashboard
           coachId={me.id}
           loadInvitation={loadOverviewInvitation}
@@ -2116,9 +2153,11 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
           changeChatOpen(true)
           setTemplateTarget({student:id})
         }
-      }})}
+      },tryBatchImport:async () => { if (await changeView('board')) batch?.launch() }})}
       {showTour && <CoachTour onView={changeView} onComplete={() => setShowTour(false)} />}
-    </CoachShell>
+      {batch?.toast}
+      {batch?.dialog && <BatchDialog students={batch.students} onStart={batch.start} onView={batch.groups.length ? () => {batch.close(); void batch.go()} : undefined} onClose={batch.close}/>}
+    </CoachShell></BatchContext.Provider>
     </TrainingOneRmProvider>
   )
 }

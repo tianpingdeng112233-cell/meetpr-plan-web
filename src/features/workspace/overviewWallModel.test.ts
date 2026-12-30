@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { priority, weeklySummary, weekCells } from './overviewWallModel'
+import { draftToOpen, priority, weeklySummary, weekCells } from './overviewWallModel'
 import type { PlanWithChildren } from '../../api/types'
 const today = '2026-12-11'
 it.each([
@@ -138,4 +138,25 @@ it('classifies weekly progress and excludes rest days from the denominator', () 
   expect(weeklySummary([])).toEqual({ group: 'onTrack', done: 0, total: 0 })
   expect(weeklySummary(['done','rest','due','plan'])).toEqual({ group: 'onTrack', done: 1, total: 3 })
   expect(weeklySummary(['done','miss'])).toEqual({ group: 'behind', done: 1, total: 2 })
+})
+
+const block = (id: string, status: PlanResponse['status'], start_date: string, end_date: string, imported_history = false) =>
+  ({ id, status, start_date, end_date, imported_history })
+it.each([
+  ['nothing loaded', undefined, undefined],
+  ['no draft', [block('p', 'published', '2026-11-16', '2026-12-13')], undefined],
+  ['imported history is never a draft', [block('h', 'draft', '2026-10-05', '2026-10-25', true)], undefined],
+  ['the earliest block still ahead', [
+    block('late', 'draft', '2027-01-11', '2027-02-07'), block('next', 'draft', '2026-12-14', '2027-01-10'),
+    block('old', 'draft', '2026-10-05', '2026-10-25')], 'next'],
+  ['the latest when every draft has passed', [
+    block('older', 'draft', '2026-09-07', '2026-10-04'), block('old', 'draft', '2026-10-05', '2026-10-25')], 'old'],
+  ['a leftover behind the published block', [
+    block('p', 'published', '2026-11-16', '2026-12-13'), block('old', 'draft', '2026-10-05', '2026-10-25')], undefined],
+  ['the block after the published one', [
+    block('p', 'published', '2026-11-16', '2026-12-13'), block('next', 'draft', '2026-12-14', '2027-01-10')], 'next'],
+  ['a completed block does not hide a draft', [
+    block('c', 'completed', '2026-11-02', '2026-11-29'), block('old', 'draft', '2026-10-05', '2026-10-25')], 'old'],
+] as const)('picks the draft to open: %s', (_, plans, id) => {
+  expect(draftToOpen(plans, today)?.id).toBe(id)
 })

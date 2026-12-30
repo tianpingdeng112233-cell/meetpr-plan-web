@@ -1,3 +1,4 @@
+import { ImportButton } from '../plan-editor/import/batch/session'
 import { captureCoach } from '../../analytics/coach'
 import { w } from '../../i18n/strings-wall'
 import { useEffect, useState } from 'react'
@@ -36,6 +37,7 @@ export function OverviewInvite({ preview = false, modal = false, loadInvitation 
             {!preview && <a href={link}>{link}</a>}
             <div className="overview-invitation-actions">
               <button className="primary" onClick={() => void copy(invitationMessage(link, data.code!, data.name))}>{text('复制邀请消息', 'Copy invitation')}</button>
+              {preview && <ImportButton />}
               <button onClick={() => void copy(link, true)}>{S.workspace.overview.copyLink}</button>
               {!preview && <span ref={setDownloadContainer} />}
             </div>
@@ -43,5 +45,6 @@ export function OverviewInvite({ preview = false, modal = false, loadInvitation 
           </div>
           <QrImage value={link} label={text('学员邀请二维码', 'Student invitation QR')} downloadable={!preview} downloadContainer={downloadContainer} downloadLabel={S.workspace.overview.downloadQr} />
         </div>}
+    {preview && (error || !data?.code) && <div className="overview-invitation-actions"><ImportButton /></div>}
   </section>
 }

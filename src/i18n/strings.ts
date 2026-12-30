@@ -1,3 +1,4 @@
+import { zhBatch, enBatch } from './strings-batch'
 import { enImportQuestions, zhImportQuestions } from './strings-import-questions'
 import { enWeekdayQuestions, zhWeekdayQuestions } from './strings-weekday-questions'
 import { enImport, zhImport } from './strings-import'
@@ -21,6 +22,7 @@ import { enStates, zhStates } from './strings-states'
 import type { Translations } from './types'
 
 const zh = {
+  batch: zhBatch,
   importQuestions: zhImportQuestions,
   weekdayQuestions: zhWeekdayQuestions,
   sheetImport: zhImport,
@@ -40,6 +42,7 @@ const zh = {
 } as const
 
 const en = {
+  batch: enBatch,
   importQuestions: enImportQuestions,
   weekdayQuestions: enWeekdayQuestions,
   sheetImport: enImport,

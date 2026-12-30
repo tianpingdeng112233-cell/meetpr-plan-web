@@ -1,3 +1,5 @@
+import * as batchApi from '../../api/batchImports'
+import * as batchBrowser from '../plan-editor/import/batch/browser'
 import * as uploads from '../../api/uploads'
 import { readFileSync } from 'node:fs'
 import { acknowledge, answerPrompt, promptDialog, promptText } from '../../test/prompt'
@@ -992,6 +994,7 @@ describe('PlanWorkspace editor remount', () => {
     // The existing editor scenarios open the workbench explicitly.
     history.replaceState(null, '', '/coach?view=editor')
     vi.spyOn(planImports, 'getImportStatus').mockResolvedValue({ enabled: false, daily_limit: 3, remaining_today: 0 })
+    vi.spyOn(batchApi, 'listItems').mockResolvedValue([])
     api.getPendingRevision.mockResolvedValue(null)
     api.putPendingRevision.mockImplementation(async (id, mirror) => ({ plan_id: id, version: 1, content_hash: mirror.contentHash, saved_at: new Date().toISOString() }))
     api.deletePendingRevision.mockResolvedValue(undefined)
@@ -1906,6 +1909,296 @@ describe('PlanWorkspace editor remount', () => {
 
   const importAvailable = { enabled: true, daily_limit: 3, remaining_today: 1 }
 
+  it('067 opens the block in use rather than newer imported history', async () => {
+    const current = { ...plan('current'), id: 'current', updated_at: '2026-01-01T00:00:00Z' }
+    const history = { ...plan('history'), id: 'history', status: 'completed' as const, imported_history: true, updated_at: '2026-06-01T00:00:00Z' }
+    api.getStudentPlans.mockResolvedValue([history, current])
+    api.getPlan.mockClear().mockImplementation(async (id: string) => id === 'history' ? history : current)
+    await act(async () => { root.render(<PlanWorkspace me={me} onLogout={vi.fn()} />); await settle() })
+    expect(api.getPlan.mock.calls[0][0]).toBe('current')
+    expect(localStorage.getItem('mpw.lastPlan.student')).toBe('current')
+  })
+
+  it('067 waiting tab reads items without opening storage or deleting via the plan menu, then takes over', async () => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'locks')
+    let take!: () => Promise<void>
+    const request = vi.fn(async (_: string, options: LockOptions, run: (lock?: object | null) => Promise<void>) => {
+      if (options.ifAvailable) return run(null)
+      take = () => run({})
+    })
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } })
+    try {
+      const current = plan('draft')
+      api.getStudentPlans.mockResolvedValue([current])
+      api.getPlan.mockResolvedValue(current)
+      vi.mocked(planImports.getImportStatus).mockResolvedValue(importAvailable)
+      const list = vi.fn(async () => [])
+      const browser = vi.spyOn(batchBrowser, 'browserStore').mockReturnValue({ list, save: async () => {}, remove: async () => {} })
+      vi.spyOn(batchApi, 'batchStatus').mockResolvedValue(importAvailable)
+      const items = vi.spyOn(batchApi, 'listItems').mockResolvedValue([{ client_key: 'k', id: 'i', plan_id: current.id, trainee_id: 'student', student_label:'A', start_date:'2026-01-05', plan_weeks:1 } as batchApi.ImportItem])
+      await act(async () => { root.render(<PlanWorkspace me={me} onLogout={vi.fn()} />); await settle() })
+      expect(items).toHaveBeenCalledTimes(1)
+      expect(browser).not.toHaveBeenCalled()
+      await act(async () => api.captureEditorProps.mock.lastCall![0].onPlanAction(current.id, 'delete'))
+      await act(async () => { clickButton(host, '删除计划'); await settle() })
+      expect(host.querySelector('[role=alert]')!.textContent).toBe('正在另一个标签页导入')
+      expect(api.deletePlan).not.toHaveBeenCalled()
+      await act(async () => clickButton(host.querySelector('[aria-labelledby=delete-plan-title]')!, '取消'))
+      items.mockClear()
+      const calls = api.listExercises.mock.calls.length
+      await act(async () => { void take(); await settle() })
+      expect(api.listExercises).toHaveBeenCalledTimes(calls + 1)
+      expect(items).toHaveBeenCalledTimes(1)
+      expect(list).toHaveBeenCalledTimes(1)
+      await act(async () => api.captureEditorProps.mock.lastCall![0].onPlanAction(current.id, 'delete'))
+      await act(async () => { clickButton(host, '删除计划'); await settle() })
+      expect(api.deletePlan).toHaveBeenCalledWith(current.id)
+    } finally {
+      if (previous) Object.defineProperty(navigator, 'locks', previous)
+      else Reflect.deleteProperty(navigator, 'locks')
+    }
+  })
+
+  it.each([
+    ['another tab saved it after the last poll', 'imported', null, false],
+    ['the list cannot be read', 'offline', null, false],
+    ['the plan is not an import', 'ordinary', null, true],
+    ['nobody holds the import lock', 'imported', {}, true],
+    ['the server has no imports', 'legacy', null, true],
+  ] as const)('067 checks the server before deleting while the import status is unknown: %s', async (_, reply, lock, deleted) => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'locks')
+    const request = vi.fn(async (_name: string, _options: LockOptions, run: (lock: object | null) => Promise<unknown>) => run(lock))
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } })
+    try {
+      const current = plan('draft')
+      api.getStudentPlans.mockResolvedValue([current])
+      api.getPlan.mockResolvedValue(current)
+      api.deletePlan.mockClear().mockResolvedValue(undefined)
+      vi.spyOn(batchBrowser, 'browserStore').mockReturnValue({ list: async () => [], save: async () => {}, remove: async () => {} })
+      // Still backing off, so this tab does not know whether anyone is importing.
+      vi.spyOn(batchApi, 'batchStatus').mockReturnValue(new Promise(() => {}))
+      await act(async () => { root.render(<PlanWorkspace me={me} onLogout={vi.fn()} />); await settle() })
+      await act(async () => api.captureEditorProps.mock.lastCall![0].onPlanAction(current.id, 'delete'))
+      const items = vi.mocked(batchApi.listItems)
+      if (reply === 'offline') items.mockRejectedValue(new Error('offline'))
+      if (reply === 'legacy') items.mockRejectedValue(new ApiException(404, 'NOT_FOUND'))
+      if (reply === 'imported') items.mockResolvedValue([{ client_key: 'k', plan_id: current.id } as batchApi.ImportItem])
+      await act(async () => { clickButton(host, '删除计划'); await settle() })
+      expect(api.deletePlan).toHaveBeenCalledTimes(Number(deleted))
+      if (!deleted) expect(host.querySelector('[role=alert]')!.textContent).toBe(reply === 'offline' ? '删除失败，请稍后重试' : '正在另一个标签页导入')
+    } finally {
+      if (previous) Object.defineProperty(navigator, 'locks', previous)
+      else Reflect.deleteProperty(navigator, 'locks')
+    }
+  })
+
+  it('067 names an exercise in the preview that only the reloaded library knows', async () => {
+    history.replaceState(null, '', '/coach')
+    api.getPlan.mockResolvedValue(plan('other'))
+    const added = { ...exercise, id: 'added', name: '甲动作', created_by_coach_id: 'coach' }
+    // The first list missed the exercise: its creation succeeded, but the answer was lost.
+    api.listExercises.mockResolvedValueOnce([exercise]).mockResolvedValue([exercise, added])
+    vi.spyOn(batchBrowser, 'browserStore').mockReturnValue({ list: async () => [], save: async () => {}, remove: async () => {} })
+    vi.spyOn(batchApi, 'batchStatus').mockResolvedValue(importAvailable)
+    vi.mocked(batchApi.listItems).mockResolvedValue([{ client_key: 'k', id: 'i', name: '旧周期', plan_id: 'history', ended: true, student_label: 'A', trainee_id: 'student', plan_weeks: 1, start_date: '2026-01-05', created_at: '2026-01-01' } as batchApi.ImportItem])
+    await act(async () => { root.render(<PlanWorkspace me={me} onLogout={vi.fn()} />); await settle() })
+    await act(async () => clickButton(host, '导入计划'))
+    await act(async () => clickButton(host.querySelector('.import-dialog')!, '看计划'))
+    const saved = plan('')
+    saved.days[0].exercises[0].exercise_id = added.id
+    api.getPlan.mockResolvedValue(saved)
+    await act(async () => { clickButton(host.querySelector('.batch-cycle')!, '看计划'); await settle() })
+    const preview = host.querySelector('.batch-preview')!
+    expect(preview.textContent).toContain('甲动作')
+    expect(preview.textContent).not.toContain('未知动作')
+  })
+
+  it.each(['plan list', 'profile'])('067 opens an imported draft even if another one is saved while its %s loads', async slow => {
+    history.replaceState(null, '', '/coach')
+    api.refreshCoachStudents.mockResolvedValue(['student', 'b'].map(id => ({ id, display_name: id, status: 'active' })))
+    const target = { ...plan('target'), id: 'target', trainee_id: 'b' }
+    const second = { ...plan('second'), id: 'second', trainee_id: 'b', name: '第二份' }
+    api.getPlan.mockImplementation(async (id: string) => id === 'target' ? target : plan('other'))
+    api.getStudentPlans.mockImplementation(async (id: string) => id === 'b' ? [target] : [plan('other')])
+    let finish!: () => void
+    vi.spyOn(batchApi, 'postItem').mockImplementation(body => new Promise(resolve => {
+      finish = () => resolve({ ...body, trainee_id: 'b', plan_id: 'second', id: 'i2', created_at: '', assigned_at: null, ended: false })
+    }))
+    vi.spyOn(batchBrowser, 'browserStore').mockReturnValue({ save: async () => {}, remove: async () => {},
+      list: async () => [{ id: 'j', fileId: 'j', filename: 'f', order: Date.now(), student_label: 'B', trainee_id: 'b', parts: [],
+        prepared: [{ body: { client_key: 'k2', name: '第二份', start_date: '2026-02-02', plan_weeks: 1 } as batchApi.ImportBody }] }] })
+    vi.spyOn(batchApi, 'batchStatus').mockResolvedValue(importAvailable)
+    vi.mocked(batchApi.listItems).mockResolvedValue([{ client_key: 'k', id: 'i', name: '第一份', plan_id: 'target', student_label: 'B', trainee_id: 'b', plan_weeks: 1, start_date: '2026-01-05', created_at: '2026-01-01' } as batchApi.ImportItem])
+    await act(async () => { root.render(<PlanWorkspace me={me} onLogout={vi.fn()} />); await settle() })
+    await act(async () => clickButton(host, '导入计划'))
+    await act(async () => clickButton(host.querySelector('.import-dialog')!, '看计划'))
+    let profile = () => {}
+    if (slow === 'profile') api.getStudentOnboarding.mockImplementationOnce(() => new Promise(resolve => { profile = () => resolve(null) }))
+    let first!: () => void
+    api.getStudentPlans.mockImplementationOnce(() => new Promise(resolve => { first = () => resolve([target]) }))
+      .mockResolvedValue([target, second])
+    await act(async () => { clickButton([...host.querySelectorAll<HTMLElement>('.batch-cycle')].find(row => row.textContent!.includes('第一份'))!, '打开'); await settle() })
+    if (slow === 'plan list') await act(async () => { finish(); await settle() })
+    await act(async () => { first(); await settle() })
+    if (slow === 'profile') await act(async () => { finish(); await settle() })
+    await act(async () => { profile(); await settle() })
+    const props = api.captureEditorProps.mock.lastCall![0]
+    expect(props.currentPlanId).toBe('target')
+    expect(props.plans.map((option: { id: string }) => option.id)).toContain('second')
+    expect(host.querySelector('.batch-page')).toBeNull()
+  })
+
+  it('067 forgets the unanswered save of a draft that is deleted before imports start', async () => {
+    const current = plan('draft')
+    api.getStudentPlans.mockResolvedValue([current])
+    api.getPlan.mockResolvedValue(current)
+    api.deletePlan.mockClear().mockResolvedValue(undefined)
+    const entry = (key: string) => ({ sending: true, body: { client_key: key, name: key, start_date: '2026-01-05', plan_weeks: 1 } as batchApi.ImportBody })
+    const job = (id: string, ...keys: string[]) => ({ id, fileId: id, filename: id, order: Date.now(), student_label: 'A', trainee_id: 'student', parts: [], prepared: keys.map(entry) })
+    const save = vi.fn(async () => {}), remove = vi.fn(async () => {})
+    vi.spyOn(batchBrowser, 'browserStore').mockReturnValue({ save, remove, list: async () => [job('one', 'k'), job('two', 'k', 'other'), job('three', 'other')] })
+    vi.spyOn(batchApi, 'batchStatus').mockReturnValue(new Promise(() => {}))
+    vi.mocked(batchApi.listItems).mockResolvedValue([{ client_key: 'k', plan_id: current.id } as batchApi.ImportItem])
+    await act(async () => { root.render(<PlanWorkspace me={me} onLogout={vi.fn()} />); await settle() })
+    await act(async () => api.captureEditorProps.mock.lastCall![0].onPlanAction(current.id, 'delete'))
+    await act(async () => { clickButton(host, '删除计划'); await settle() })
+    expect(api.deletePlan).toHaveBeenCalledOnce()
+    expect(remove.mock.calls).toEqual([['one']])
+    expect(save.mock.calls).toEqual([[expect.objectContaining({ id: 'two', prepared: [entry('other')] })]])
+  })
+
+  it('067 keeps the plan if its unanswered save cannot be forgotten', async () => {
+    const current = plan('draft')
+    api.getStudentPlans.mockResolvedValue([current])
+    api.getPlan.mockResolvedValue(current)
+    api.deletePlan.mockClear().mockResolvedValue(undefined)
+    vi.spyOn(batchBrowser, 'browserStore').mockReturnValue({ save: async () => {}, remove: async () => { throw Error('aborted') },
+      list: async () => [{ id: 'one', fileId: 'one', filename: 'f', order: Date.now(), student_label: 'A', trainee_id: 'student', parts: [],
+        prepared: [{ sending: true, body: { client_key: 'k' } as batchApi.ImportBody }] }] })
+    vi.spyOn(batchApi, 'batchStatus').mockReturnValue(new Promise(() => {}))
+    vi.mocked(batchApi.listItems).mockResolvedValue([{ client_key: 'k', plan_id: current.id } as batchApi.ImportItem])
+    await act(async () => { root.render(<PlanWorkspace me={me} onLogout={vi.fn()} />); await settle() })
+    await act(async () => api.captureEditorProps.mock.lastCall![0].onPlanAction(current.id, 'delete'))
+    await act(async () => { clickButton(host, '删除计划'); await settle() })
+    expect(api.deletePlan).not.toHaveBeenCalled()
+    expect(host.querySelector('[role=alert]')!.textContent).toBe('删除失败，请稍后重试')
+  })
+
+  it('067 opens the first plan of a student that was imported while the profile loads', async () => {
+    api.refreshCoachStudents.mockResolvedValue(['student', 'b'].map(id => ({ id, display_name: id, status: 'active' })))
+    const first = { ...plan('first'), id: 'first', trainee_id: 'b' }
+    api.getPlan.mockImplementation(async (id: string) => id === 'first' ? first : plan('other'))
+    api.getStudentPlans.mockImplementation(async (id: string) => id === 'b' ? [] : [plan('other')])
+    let finish!: () => void
+    vi.spyOn(batchApi, 'postItem').mockImplementation(body => new Promise(resolve => {
+      finish = () => resolve({ ...body, trainee_id: 'b', plan_id: 'first', id: 'i', created_at: '', assigned_at: null, ended: false })
+    }))
+    vi.spyOn(batchBrowser, 'browserStore').mockReturnValue({ save: async () => {}, remove: async () => {},
+      list: async () => [{ id: 'j', fileId: 'j', filename: 'f', order: Date.now(), student_label: 'B', trainee_id: 'b', parts: [],
+        prepared: [{ body: { client_key: 'k', name: '第一份', start_date: '2026-01-05', plan_weeks: 1 } as batchApi.ImportBody }] }] })
+    vi.mocked(planImports.getImportStatus).mockResolvedValue(importAvailable)
+    vi.spyOn(batchApi, 'batchStatus').mockResolvedValue(importAvailable)
+    await act(async () => { root.render(<PlanWorkspace me={me} onLogout={vi.fn()} />); await settle() })
+    let profile!: () => void
+    api.getStudentOnboarding.mockImplementationOnce(() => new Promise(resolve => { profile = () => resolve(null) }))
+    await act(async () => { void api.captureEditorProps.mock.lastCall![0].onSwitchStudent('b'); await settle() })
+    api.getStudentPlans.mockResolvedValue([first])
+    await act(async () => { finish(); await settle() })
+    await act(async () => { profile(); await settle() })
+    expect(api.captureEditorProps.mock.lastCall![0].currentPlanId).toBe('first')
+  })
+
+  it('067 a waiting tab knows the exercises of plans another tab has just imported', async () => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'locks')
+    const request = vi.fn(async (_: string, options: LockOptions, run: (lock?: object | null) => Promise<void>) => {
+      if (options.ifAvailable) return run(null)
+    })
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } })
+    try {
+      history.replaceState(null, '', '/coach')
+      api.getPlan.mockResolvedValue(plan('other'))
+      const added = { ...exercise, id: 'added', name: '甲动作', created_by_coach_id: 'coach' }
+      api.listExercises.mockResolvedValueOnce([exercise]).mockResolvedValue([exercise, added])
+      vi.spyOn(batchApi, 'batchStatus').mockResolvedValue(importAvailable)
+      vi.mocked(batchApi.listItems).mockResolvedValue([{ client_key: 'k', id: 'i', name: '旧周期', plan_id: 'history', ended: true, student_label: 'A', trainee_id: 'student', plan_weeks: 1, start_date: '2026-01-05', created_at: '2026-01-01' } as batchApi.ImportItem])
+      await act(async () => { root.render(<PlanWorkspace me={me} onLogout={vi.fn()} />); await settle() })
+      await act(async () => clickButton(host, '正在另一个标签页导入'))
+      const saved = plan('')
+      saved.days[0].exercises[0].exercise_id = added.id
+      api.getPlan.mockResolvedValue(saved)
+      await act(async () => { clickButton(host.querySelector('.batch-cycle')!, '看计划'); await settle() })
+      expect(host.querySelector('.batch-preview')!.textContent).toContain('甲动作')
+    } finally {
+      if (previous) Object.defineProperty(navigator, 'locks', previous)
+      else Reflect.deleteProperty(navigator, 'locks')
+    }
+  })
+
+  it('067 confirms before signing in again from the error page with unsaved imports', async () => {
+    api.getPlan.mockResolvedValue(plan('other')); history.replaceState(null, '', '/coach')
+    const fail = async () => { throw new Error('blocked') }
+    // Storage is unavailable, so the refused submission exists only in this tab.
+    vi.spyOn(batchBrowser, 'browserStore').mockReturnValue({ save: fail, remove: fail, setIntent: fail,
+      list: async () => [{ id: 'j', fileId: 'j', filename: 'f', order: Date.now(), student_label: 'B', trainee_id: null, parts: [],
+        prepared: [{ body: { client_key: 'x', name: 'x', start_date: '2026-01-05', plan_weeks: 1 } as batchApi.ImportBody }] }] })
+    vi.spyOn(batchApi, 'postItem').mockRejectedValue(new ApiException(409, 'IMPORT_ITEM_LIMIT'))
+    vi.spyOn(batchApi, 'batchStatus').mockResolvedValue(importAvailable)
+    vi.spyOn(batchApi, 'listItems').mockResolvedValue([{ client_key: 'k', id: 'i', name: '导入草稿', plan_id: 'target', student_label: 'A', trainee_id: 'student', plan_weeks: 1, start_date: '2026-01-05', created_at: '2026-01-01' } as batchApi.ImportItem])
+    const onLogout = vi.fn()
+    await act(async () => { root.render(<PlanWorkspace me={me} onLogout={onLogout} />); await settle() })
+    await act(async () => clickButton(host, '导入计划'))
+    await act(async () => clickButton(host.querySelector('.import-dialog')!, '看计划'))
+    api.getPlan.mockRejectedValue(Error('offline'))
+    await act(async () => clickButton([...host.querySelectorAll<HTMLElement>('.batch-cycle')].find(row => row.textContent!.includes('导入草稿'))!, '打开'))
+    await act(async () => clickButton(host, '退出重登'))
+    expect(document.body.textContent).toContain('离开会丢失尚未读完的表格')
+    await act(async () => clickButton(document.body, '取消'))
+    expect(onLogout).not.toHaveBeenCalled()
+    await act(async () => clickButton(host, '退出重登'))
+    await act(async () => clickButton(document.body, '离开'))
+    expect(onLogout).toHaveBeenCalledOnce()
+  })
+
+  it('067 keeps single import mounted if a background plan refresh fails', async () => {
+    api.realEditor = true
+    api.getPlan.mockResolvedValue(plan('原计划'))
+    vi.mocked(planImports.getImportStatus).mockResolvedValue(importAvailable)
+    vi.spyOn(batchApi, 'batchStatus').mockResolvedValue(importAvailable)
+    vi.spyOn(batchApi, 'listItems').mockResolvedValue([])
+    let finish!: () => void
+    vi.spyOn(batchApi, 'postItem').mockImplementation(body => new Promise(resolve => {
+      finish = () => resolve({ ...body, trainee_id:'student', plan_id:'p', id:'i', created_at:'', assigned_at:null, ended:false })
+    }))
+    vi.spyOn(batchBrowser,'browserStore').mockReturnValue({
+      list:async()=>[{id:'j',fileId:'j',filename:'f',order:Date.now(),student_label:'A',trainee_id:'student',parts:[],
+        prepared:[{body:{client_key:'k',name:'draft',start_date:'2026-01-05',plan_weeks:1} as batchApi.ImportBody}]}],
+      save:async()=>{},remove:async()=>{},
+    })
+    await act(async () => { root.render(<PlanWorkspace me={me} onLogout={vi.fn()} />); await settle() })
+    act(() => host.querySelector<HTMLButtonElement>('[data-plan-menu-trigger]')!.click())
+    await act(async () => clickButton(document.querySelector('[role="menu"]')!, '↑ 导入计划'))
+    const input = host.querySelector('.import-dialog textarea')
+    expect(input).toBeTruthy()
+    api.getStudentPlans.mockRejectedValueOnce(Error('offline'))
+    await act(async()=>{finish(); await settle()})
+    expect(host.querySelector('.import-dialog textarea')).toBe(input)
+  })
+
+  it('067 retries opening the exact imported draft after a failed read', async()=>{
+    api.getPlan.mockResolvedValue(plan('other')); history.replaceState(null,'','/coach')
+    vi.spyOn(batchBrowser,'browserStore').mockReturnValue({list:async()=>[],save:async()=>{},remove:async()=>{}})
+    vi.spyOn(batchApi,'batchStatus').mockResolvedValue(importAvailable)
+    vi.spyOn(batchApi,'listItems').mockResolvedValue([{client_key:'k', id:'i',name:'导入草稿',plan_id:'target',student_label:'A',trainee_id:'student',plan_weeks:1,start_date:'2026-01-05',created_at:'2026-01-01'} as batchApi.ImportItem])
+    await act(async()=>{root.render(<PlanWorkspace me={me} onLogout={vi.fn()}/>);await settle()})
+    expect(host.textContent).toContain('导入计划')
+    await act(async()=>clickButton(host,'导入计划'))
+    await act(async()=>clickButton(host.querySelector('.import-dialog')!,'看计划'))
+    api.getPlan.mockClear().mockRejectedValueOnce(Error('offline')).mockResolvedValue({...plan('target'),id:'target'})
+    await act(async()=>clickButton(host.querySelector('.batch-cycle')!,'打开'))
+    await act(async()=>clickButton(host,'重试'))
+    expect(api.getPlan.mock.calls.map(call=>call[0])).toEqual(['target','target'])
+  })
+
   it('054 refreshes an exhausted quota on the next day for the same student', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2026, 11, 21, 23, 59))
@@ -2027,6 +2320,28 @@ describe('PlanWorkspace editor remount', () => {
       await settle()
     })
   }
+
+  it.each([true,false])('068 introduces batch import to a coach without students when recognition is %s', async enabled => {
+    history.replaceState(null,'','/coach')
+    vi.useFakeTimers({toFake:['Date']})
+    vi.setSystemTime(new Date('2027-01-02T00:00:00Z'))
+    const writes:string[] = []
+    vi.spyOn(globalThis,'fetch').mockImplementation(async (url,init) => {
+      if (url === '/api/me/intros') return Response.json({seen:[],registered_at:'2020-01-01T00:00:00Z'})
+      if (String(url).includes('/plan-imports') && String(url).includes('/status')) return Response.json({enabled,daily_limit:60,remaining_today:60})
+      if (init?.method === 'PUT') { writes.push(String(url)); return new Response(null,{status:204}) }
+      return url === '/api/coach/plan-templates' ? Response.json([]) : new Response(null,{status:404})
+    })
+    api.refreshCoachStudents.mockResolvedValue([])
+    await act(async () => root.render(<PlanWorkspace me={me} onLogout={vi.fn()} />))
+    await act(async () => vi.dynamicImportSettled())
+    const intro = host.querySelector<HTMLElement>('dialog[aria-label="新功能"]')
+    if (!enabled) { expect(intro).toBeNull(); expect(writes).toEqual([]); return }
+    expect(intro?.textContent).toContain('一次全导进来')
+    expect(intro?.textContent).not.toContain('1 / 2')
+    await act(async () => clickButton(intro!,'去试试'))
+    expect(writes).toEqual(['/api/me/intros/coach_web_batch_import'])
+  })
 
   it('068 does not acknowledge the save-template tour when new blocks are blocked', async () => {
     history.replaceState(null,'','/coach')
