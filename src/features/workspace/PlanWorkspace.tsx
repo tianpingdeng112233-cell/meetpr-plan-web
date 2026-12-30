@@ -3,6 +3,7 @@ import { TrainingOneRmProvider, useTrainingOneRm } from '../plan-editor/componen
 import { DraftChanged, type CreationDraft } from '../plan-editor/creationDraft'
 import { saveTemplateBlocks, UnconfirmedCreation, type TemplateBlocks } from './createTemplateBlocks'
 import { usePromptDialog } from '../../components/PromptDialog'
+import { DaySkipContext, useDaySkips } from '../daySkips'
 import { useCoachToast } from './useCoachToast'
 import type { PlanObservation } from '../plan-editor/planObservation'
 import { beginOperation, type CoachOperation } from './coachOperation'
@@ -23,7 +24,7 @@ import { ImportPage } from '../plan-editor/import/batch/ImportPage'
 import type { ImportedPlan } from '../plan-editor/import/ImportPlanDialog'
 import { getImportStatus, type ImportStatus } from '../../api/planImports'
 import type { PlanAction } from '../plan-editor/components/TopBar'
-import { getAlertStates, getOverviewAlerts, markPlanViewed, postAlertStates, type AlertState, type OverviewAlerts, type TrainingAlert } from '../../api/overviewAlerts'
+import { getAlertStates, getOverviewAlerts, markPlanViewed, postAlertStates, type AlertState, type SkipRequest, type OverviewAlerts, type TrainingAlert } from '../../api/overviewAlerts'
 import { TrainingAlertBanners, TrainingAlertToasts } from './TrainingAlertToasts'
 import { deriveTrainingAlerts, pendingAlertKeys, type SetAlertCard, type TrainingAlertCard } from './trainingAlertsModel'
 import { overviewItemKeys, type AlertsState } from './overviewBoard'
@@ -158,7 +159,7 @@ function useTrainingAlertDelivery(coachId: string, cards: TrainingAlertCard[], s
   const visible = useMemo(() => {
     const hidden = new Set(dismissed)
     for (const state of states ?? []) if (state.dismissed_at) hidden.add(state.key)
-    return cards.filter(card => !hidden.has(card.alertKey))
+    return cards.filter(card => card.kind === 'skip' || !hidden.has(card.alertKey))
   }, [cards, dismissed, states])
 
   useEffect(() => {
@@ -194,7 +195,8 @@ function useTrainingAlertDelivery(coachId: string, cards: TrainingAlertCard[], s
     void postAlertStates('dismissed', keys).catch(() => { setFailedFor(states); saveLocally() })
   }
 
-  return { visible, batch, collapse, dismissByKey }
+  const hideArrival = (key: string) => setBatch(current => current.filter(k => k !== key))
+  return { visible, batch, collapse, hideArrival, dismissByKey }
 }
 
 function rejectsCreateAnchorWeekday(error: unknown): error is ApiException {
@@ -271,10 +273,17 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   }, [templateTarget, view])
   const [alerts, setAlerts] = useState<AlertsState & { data?: OverviewAlerts }>({ status: 'loading' })
   const today = todayISO()
+  const [blockNotice, setBlockNotice] = useCoachToast(3500)
+  const { byDay, readRequests, readSkips, busy, decide } = useDaySkips(setBlockNotice, () => refreshAlerts(true))
   const previousCards = useRef<TrainingAlertCard[]>([])
   const cards = useMemo(() => alerts.data
     ? deriveTrainingAlerts(alerts.data, new Set(activeStudents.map(s => s.id)), today, previousCards.current)
-    : [], [alerts.data, activeStudents, today])
+      .filter(card => {
+        if (card.kind !== 'skip') return true
+        const skip = byDay.get(card.request.plan_day_id)
+        return skip?.status === 'pending' && skip.id === card.request.request_id
+      })
+    : [], [alerts.data, activeStudents, today, byDay])
   useEffect(() => { previousCards.current = cards }, [cards])
   const [alertStates, setAlertStates] = useState<AlertState[]>()
 
@@ -282,7 +291,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   // plan-viewed response removes them from the shared polling result.
   const [visitAlerts, setVisitAlerts] = useState<SetAlertCard[]>([])
   const rememberAlerts = useCallback((id: string) => {
-    const red = cards.filter((c): c is SetAlertCard => c.studentId === id && c.kind !== 'plan_ending')
+    const red = cards.filter((c): c is SetAlertCard => c.studentId === id && 'items' in c)
     setVisitAlerts(previous => {
       const retained = previous.filter(c => c.studentId === id)
       const added = red.filter(c => !retained.some(item => item.kind === c.kind))
@@ -297,7 +306,6 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const [reminderNavigation, setReminderNavigation] = useState(0)
   const [newPlanStart, setNewPlanStart] = useState<string | undefined>()
   const [todayIntent, setTodayIntent] = useState<{ date: string; token: number } | null>(null)
-  const [blockNotice, setBlockNotice] = useCoachToast(3500)
   const [dayIntent, setDayIntent] = useState<import('../plan-editor/PlanEditor').PlanDayIntent | null>(null)
   const [accepted, setAccepted] = useState<CoachBindRequest | null>(null)
   useEffect(() => { if (view !== 'board') setAccepted(null) }, [view])
@@ -397,6 +405,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     setPreviousResult({ owner, id })
     void getPlan(id).then(plan => {
       if (!cancelled && generation === loadGeneration.current) {
+        readSkips(plan)
         setPreviousResult({ owner, id, full: plan })
       }
     }).catch(() => {
@@ -423,6 +432,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         return result
       } : undefined,
     onPlanRefreshed: plan => {
+      readSkips(plan)
       setPreviousResult(current => current?.id === plan.id ? { ...current, full: plan } : current)
       updateStudentPlans(plan.trainee_id, plans => plans.map(item => item.id === plan.id ? plan : item))
     },
@@ -487,16 +497,18 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   }, [viewSwitching])
 
   const errText = (e: unknown, fb: string) => (e instanceof ApiException ? `${fb}（${e.code}）` : fb)
-  const refreshAlerts = useCallback(async () => {
+  const refreshAlerts = useCallback(async (fresh = false) => {
     const version = ++alertsVersion.current
     // A stalled optional endpoint must not stop the existing overview poll.
     let timeout: number | undefined
     try {
       const unavailable = new Promise<undefined>(resolve => { timeout = window.setTimeout(resolve, 5000) })
-      const [data, states] = await Promise.all([
-        getOverviewAlerts(),
-        Promise.race([getAlertStates().then(result => result.states), unavailable]).catch(() => undefined),
-      ])
+      const stateRequest = Promise.race([getAlertStates().then(result => result.states), unavailable]).catch(() => undefined)
+      const data = await getOverviewAlerts(fresh)
+      if (version !== alertsVersion.current) return
+      // A slow shown/dismissed lookup must not reorder this snapshot after a newer plan detail.
+      readRequests(data.skip_requests ?? [])
+      const states = await stateRequest
       if (version !== alertsVersion.current) return
       setAlerts({ status: 'ready', data })
       // useVisiblePolling rechecks server state when the tab becomes visible.
@@ -506,7 +518,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     } finally {
       window.clearTimeout(timeout)
     }
-  }, [])
+  }, [readRequests])
   useVisiblePolling(refreshAlerts, REQUEST_POLL_INTERVAL_MS, { enabled: !sessionDead, immediate: true })
   useEffect(() => {
     if (view === 'board') void refreshAlerts()
@@ -746,9 +758,10 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     }
     if (!canApply() || !rosterDataRequestVersions.current.isLatest(key, version)) return handoff
     setHandoffByStudent(current => ({ ...current, [id]: handoff }))
+    if (currentPlan) readSkips(currentPlan)
     updateRosterData(id, { weekTonnageKg, planCursor, currentPlan })
     return handoff
-  }, [updateRosterData])
+  }, [updateRosterData, readSkips])
 
   // Refresh only progression metadata; never remount or replace the coach's editor.
   useVisiblePolling(async () => {
@@ -790,11 +803,12 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   }, [refreshRosterWeekTonnage])
 
   const showLoadedPlan = useCallback((plan: PlanWithChildren, cat: Catalog) => {
+    readSkips(plan)
     setLoaded({ plan, weeks: mapPlanToWeeks(plan, cat), weeksCount: plan.plan_weeks })
     replaceEditor(plan.id)
     try { localStorage.setItem(`${LAST_PLAN_PREFIX}${plan.trainee_id}`, plan.id) }
     catch { /* Remembering the last plan is optional when local storage is full. */ }
-  }, [replaceEditor])
+  }, [replaceEditor, readSkips])
 
   const loadPlan = useCallback(async (id: string, cat: Catalog, generation = ++loadGeneration.current, newDraftWeekdays?: number[], dialogStillCurrent: () => boolean = () => true) => {
     try {
@@ -1568,7 +1582,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     const sequence = intentSequence.current
     if (!catalog) return false
     if (students.find(student => student.id === id)?.bond_status === 'ended') setOpenedEndedId(id)
-    if (view === 'editor' && id === studentId && (!targetDayId || loaded?.plan.days.some(day => day.id === targetDayId))) {
+    if (view === 'editor' && id === studentId && (!targetPlanId || loaded?.plan.id === targetPlanId) && (!targetDayId || loaded?.plan.days.some(day => day.id === targetDayId))) {
       acknowledgePlanView(id)
       return true
     }
@@ -1579,6 +1593,10 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       if (targetPlanId) {
         resolvedTarget = { plan: await getPlan(targetPlanId), token: sequence }
         if (sequence !== intentSequence.current || resolvedTarget.plan.trainee_id !== id) return false
+        if (targetDayId && !resolvedTarget.plan.days.some(day => day.id === targetDayId)) {
+          await alert(S.workspace.overview.targetMissing)
+          return false
+        }
       } else if (targetDayId) {
         resolvedTarget = await withEditorFrozen(async () => {
           const list = await getStudentPlans(id)
@@ -1652,12 +1670,18 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     if (!opened) { setEditorIntent(null); return }
     setEditorIntent({ studentId: id, kind, ready: true })
   }
-  const openReminder = async (id: string, { kind, target, endDate }: {kind:TrainingAlert['type']|'plan_ending';target?:TrainingAlert;endDate?:string}) => {
+  const openReminder = async (id: string, { kind, target, endDate, skip }: {
+    kind: TrainingAlert['type'] | 'plan_ending' | 'skip'
+    target?: TrainingAlert
+    endDate?: string
+    skip?: SkipRequest
+  }) => {
     cancelEditorIntent()
     const sequence = intentSequence.current
     const modal = document.querySelector<HTMLDialogElement>('dialog[open]')
-    if (!(await openStudentEditor(id, true, target?.plan_day_id)) || sequence !== intentSequence.current) return
+    if (!(await openStudentEditor(id, true, skip?.plan_day_id ?? target?.plan_day_id, skip?.plan_id)) || sequence !== intentSequence.current) return
     closePlanDialogs()
+    if (skip) batch?.close()
     setEditorFeedback(null)
     setReminderNavigation(sequence)
     if (showTour) setShowTour(false)
@@ -1669,6 +1693,8 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       if (vip.enforced && blockPlan(vip.state)) return
       setNewPlanStart(endDate ? shiftISODate(endDate, 1) : undefined)
       setCreationDialog('manual')
+    } else if (skip) {
+      setDayIntent({ token: sequence, planDayId: skip.plan_day_id, highlightOnly: true })
     } else if (target) {
       setDayIntent({ token: sequence, planDayId: target.plan_day_id,
         ...(target.type === 'incomplete' ? { incompleteAlert: true } : {}),
@@ -1676,6 +1702,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     }
   }
   const alertActions = {
+    onSkip: (skip: SkipRequest) => { void openReminder(skip.student_id, { kind: 'skip', skip }) },
     exerciseName: (id: string) => {
       const names = index?.namesById(id)
       return names ? fmt.exerciseName(names) : id
@@ -1683,8 +1710,14 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     onView: (card: SetAlertCard) => { void openReminder(card.studentId, { kind: card.kind, target: card.items[0] }) },
     onPlanNext: (card: Extract<TrainingAlertCard, { kind: 'plan_ending' }>) => { void openReminder(card.studentId, card) },
   }
+  const skipLinks = new Map<string, () => void>()
+  for (const card of cards) {
+    if (card.kind === 'skip' && card.request.message_id) {
+      skipLinks.set(card.request.message_id, () => alertActions.onSkip(card.request))
+    }
+  }
   const dismissAlerts = (selected: TrainingAlertCard[]) => {
-    const students = new Set(selected.filter(card => card.kind !== 'plan_ending').map(card => card.studentId))
+    const students = new Set(selected.filter(card => 'items' in card).map(card => card.studentId))
     for (const id of students) acknowledgePlanView(id, view === 'editor' && studentId === id)
     delivery.dismissByKey(selected.filter(card => card.kind === 'plan_ending'))
   }
@@ -1692,10 +1725,11 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     ...alertActions,
     studentName: (id: string) => studentOpts.find(s => s.id === id)?.label ?? '',
     onDismiss: (card: TrainingAlertCard) => {
+      if (card.kind === 'skip') return delivery.hideArrival(card.alertKey)
       // plan-viewed clears both set types. While a sibling is still visible,
       // acknowledge only the selected key, keeping the other card actionable.
-      if (card.kind !== 'plan_ending' && delivery.visible.some(other =>
-        other.studentId === card.studentId && other.kind !== 'plan_ending' && other.kind !== card.kind)) {
+      if ('items' in card && delivery.visible.some(other =>
+        other.studentId === card.studentId && 'items' in other && other.kind !== card.kind)) {
         delivery.dismissByKey([card])
       } else dismissAlerts([card])
     },
@@ -1742,6 +1776,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
 
   return (
     <TrainingOneRmProvider value={{ ...oneRm, openProfile: profileRequest, onProfileOpened: clearProfileRequest }}>
+    <DaySkipContext.Provider value={{ byDay, studentName, busy, decide: (id, choice) => void decide(id, choice, studentName) }}>
     <BatchContext.Provider value={batch}><CoachShell
       reminderNavigation={reminderNavigation}
       alertBell={<TrainingAlertToasts coachId={me.id} {...alertProps} cards={delivery.visible} batch={delivery.batch}
@@ -1842,6 +1877,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         totalShiftDays={loaded?.plan.total_shift_days}
         latestShift={loaded?.plan.latest_shift}
         onPlanRefreshed={catalog ? (plan) => {
+          readSkips(plan)
           updateStudentPlans(plan.trainee_id, plans => plans.map(item => item.id === plan.id ? plan : item))
           setLoaded((current) => current?.plan.id === plan.id
             ? { plan, weeks: mapPlanToWeeks(plan, catalog), weeksCount: plan.plan_weeks }
@@ -1982,7 +2018,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
           setCommunicationDrafts(all => ({ ...all, [key]: { ...(all[key] ?? { text: '', images: [] }), images: [...(all[key]?.images ?? []), image] } }))
           changeChatOpen(true)
         }}
-        renderCommunication={context => (<EditorChat {...context} communicationDrafts={communicationDrafts} setCommunicationDrafts={setCommunicationDrafts}
+        renderCommunication={context => (<EditorChat {...context} skipLinks={skipLinks} communicationDrafts={communicationDrafts} setCommunicationDrafts={setCommunicationDrafts}
         me={me} students={students} selectedStudentId={studentId} conversations={conversations}
         bindLostIds={bindLostIds} sessionDead={sessionDead} activeId={chatActiveId} drafts={chatDrafts}
         onPlayVideo={(id, target) => { if (id === studentId) setChatVideoIntent({ studentId: id, target }) }}
@@ -2123,6 +2159,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       {batch?.toast}
       {batch?.dialog && <BatchDialog students={batch.students} onStart={batch.start} onView={batch.groups.length ? () => {batch.close(); void batch.go()} : undefined} onClose={batch.close}/>}
     </CoachShell></BatchContext.Provider>
+    </DaySkipContext.Provider>
     </TrainingOneRmProvider>
   )
 }

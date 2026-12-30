@@ -27,7 +27,22 @@ export interface MeetPrompt {
   meet_date: string
   name: string
 }
+export interface SkipRequest {
+  request_id: string
+  message_id: string | null
+  student_id: string
+  plan_id: string
+  plan_day_id: string
+  week_number: number
+  day_number: number
+  date: string
+  reason: string
+  requested_at: string
+  first_exercise_id: string | null
+  exercise_count: number
+}
 export interface OverviewAlerts {
+  skip_requests?: SkipRequest[]
   meet_prompts?: MeetPrompt[]
   generated_at: string
   plan_ending: { student_id: string; plan_id: string; plan_name: string; end_date: string; days_left: number }[]
@@ -35,9 +50,9 @@ export interface OverviewAlerts {
 }
 // The wall and workspace can refresh together. Share only a live request from the same session.
 let pending: { token: string | null; request: Promise<OverviewAlerts> } | undefined
-export function getOverviewAlerts() {
+export function getOverviewAlerts(fresh = false) {
   const token = getAccessToken()
-  if (pending && pending.token === token) return pending.request
+  if (!fresh && pending && pending.token === token) return pending.request
   const request = api.get<OverviewAlerts>('/coach/overview-alerts').finally(() => {
     if (pending?.request === request) pending = undefined
   })

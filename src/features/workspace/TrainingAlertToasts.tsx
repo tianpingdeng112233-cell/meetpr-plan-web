@@ -3,12 +3,13 @@ import { createPortal } from 'react-dom'
 import { fmt, S } from '../../i18n/strings'
 import { dowLabel, isoDate, mdLabel } from '../plan-editor/mapping'
 import { useVipReminder } from '../vip/context'
-import type { SetAlertCard, TrainingAlertCard } from './trainingAlertsModel'
+import type { SkipCard, SetAlertCard, TrainingAlertCard } from './trainingAlertsModel'
 
 type EndingCard = Extract<TrainingAlertCard, { kind: 'plan_ending' }>
 interface AlertProps {
   cards: TrainingAlertCard[]
   exerciseName: (id: string) => string
+  onSkip?: (request: SkipCard['request']) => void
   onView: (card: SetAlertCard) => void
   onPlanNext: (card: EndingCard) => void
 }
@@ -16,6 +17,16 @@ interface AlertProps {
 function Details({ card, exerciseName }: Pick<AlertProps, 'exerciseName'> & { card: TrainingAlertCard }) {
   const copy = S.workspace.trainingAlerts
   if (card.kind === 'plan_ending') return <div>{copy.endingDetail(mdLabel(fmt.parseDate(card.endDate)))}</div>
+  if (card.kind === 'skip') {
+    const request = card.request
+    const date = fmt.parseDate(request.date)
+    const first = request.first_exercise_id && request.exercise_count ? exerciseName(request.first_exercise_id) : ''
+    return <>
+      <div>W{request.week_number} D{request.day_number} · {dowLabel(date)} {mdLabel(date)}
+        {first && ' · ' + first + (request.exercise_count > 1 ? copy.exercises(request.exercise_count) : '')}</div>
+      <div className="skip-reason">{request.reason}</div>
+    </>
+  }
   return <>{card.items.slice(0, 2).map((item, i) => {
     const result = item.type === 'incomplete' ? copy.failedDetail : copy.rpeDetail(item.actual_rpe, item.target_rpe)
     const line = [dowLabel(fmt.parseDate(item.date)), exerciseName(item.exercise_id), S.workspace.overview.setNumber(item.set_index + 1), result].join(' ')
@@ -26,8 +37,9 @@ function Details({ card, exerciseName }: Pick<AlertProps, 'exerciseName'> & { ca
   })}</>
 }
 
-function AlertAction({ card, banner, onView, onPlanNext }: Pick<AlertProps, 'onView' | 'onPlanNext'> & { card: TrainingAlertCard; banner?: boolean }) {
+function AlertAction({ card, banner, onView, onPlanNext, onSkip }: Pick<AlertProps, 'onSkip' | 'onView' | 'onPlanNext'> & { card: TrainingAlertCard; banner?: boolean }) {
   const copy = S.workspace.trainingAlerts
+  if (card.kind === 'skip') return <button type="button" className="training-alert-action" onClick={() => onSkip?.(card.request)}>{copy.viewDay}</button>
   return card.kind === 'plan_ending'
     ? <button type="button" className="training-alert-action" onClick={() => onPlanNext(card)}>{copy.planNext}</button>
     : <button type="button" className="training-alert-action" onClick={() => onView(card)}>{banner ? copy.locate : copy.view}</button>
@@ -140,7 +152,11 @@ function AlertStack({ cards, vip, pinned, onCollapse, onClear, ...props }: Stack
     className="training-alert-stack" aria-label={copy.label}
     onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
     {pinned && count > 1 && <div className="training-alert-tools">
-      <button type="button" onClick={() => { vip?.dismiss(); onClear() }}>{copy.clear}</button>
+      <button type="button" onClick={() => {
+        vip?.dismiss()
+        onClear()
+        if (cards.some(card => card.kind === 'skip')) onCollapse()
+      }}>{copy.clear}</button>
     </div>}
     {!count && <div className="training-alert-empty">{copy.empty}</div>}
     {vip && <article className="training-alert-card" data-kind="vip">
@@ -157,7 +173,7 @@ function AlertStack({ cards, vip, pinned, onCollapse, onClear, ...props }: Stack
   </aside>, surface)
 }
 
-export function TrainingAlertToasts({ coachId, cards, batch, onCollapse, onView, onPlanNext, ...props }: Omit<StackProps, 'pinned'> & { coachId: string; batch: string[] }) {
+export function TrainingAlertToasts({ coachId, cards, batch, onCollapse, onView, onPlanNext, onDismiss, onClear, onSkip, ...props }: Omit<StackProps, 'pinned'> & { coachId: string; batch: string[] }) {
   const { reminder, collapse: collapseVip } = useVipReminder(coachId)
   const [pinned, setPinned] = useState(false)
   const close = useCallback(() => { setPinned(false); collapseVip(); onCollapse() }, [collapseVip, onCollapse])
@@ -184,6 +200,12 @@ export function TrainingAlertToasts({ coachId, cards, batch, onCollapse, onView,
       {count > 0 && <span className="training-alert-count" data-single={count < 10}>{count > 99 ? '99+' : count}</span>}
     </button>
     {(pinned || vip || listed.length > 0) && <AlertStack {...props} vip={vip} cards={listed} pinned={pinned} onCollapse={close}
+      onDismiss={card => {
+        if (card.kind === 'skip' && pinned) close()
+        else onDismiss(card)
+      }}
+      onClear={onClear}
+      onSkip={request => { close(); onSkip?.(request) }}
       onView={card => { if (pinned) close(); onView(card) }}
       onPlanNext={card => { if (pinned) close(); onPlanNext(card) }} />}
   </div>

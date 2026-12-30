@@ -281,3 +281,16 @@ it('pins one list through arrivals, individual dismissals, clear-all and the emp
   act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
   expect(list()).toBeNull()
 })
+
+it.each([[3, ' · 深蹲等 3 个动作'], [1, ' · 深蹲'], [0, '']] as const)('070 W2 shows the request with %i exercises and a plain-text reason', (count, detail) => {
+  const reason = '<img src=x>' + 'a'.repeat(189)
+  const request = { request_id: 'r', student_id: 'a', message_id: null, plan_id: 'p', plan_day_id: 'day',
+    week_number: 3, day_number: 2, date: '2026-12-23', requested_at: '2026-12-23T12:00:00Z',
+    reason, first_exercise_id: count ? 'squat' : null, exercise_count: count }
+  const { stack, onCollapse } = show([{ kind: 'skip', request, studentId: 'a', alertKey: 'skip:r', title: '申请跳过一天', at: request.requested_at }])
+  expect(stack.querySelector('.training-alert-details')?.textContent).toBe('W3 D2 · 周三 12/23' + detail + reason)
+  expect(stack.querySelector('img')).toBeNull()
+  expect(stack.querySelector('.training-alert-action')?.textContent).toBe('查看这天')
+  advance(5000)
+  expect(onCollapse).toHaveBeenCalledOnce()
+})

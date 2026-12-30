@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>训练 1RM · 提醒教练一键采用（稿）</title>
+<style>
+  :root{--ink:#111827;--mut:#6b7280;--ter:#9ca3af;--bd:#e5e7eb;--bg:#f4f4f5;--card:#fff;--red:#b42318;--green:#15703d;--mono:ui-monospace,"SF Mono",Menlo,monospace}
+  *{box-sizing:border-box}
+  body{margin:0;font:13px/1.5 -apple-system,"PingFang SC","Helvetica Neue",sans-serif;color:var(--ink);background:var(--bg)}
+  button{font:inherit;cursor:pointer}
+  /* 演示条：不属于产品 */
+  .demo{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 14px;background:#1f2937;color:#e5e7eb;font-size:12px}
+  .demo b{color:#fff;margin-right:4px}
+  .demo button{padding:4px 10px;border-radius:6px;border:1px solid #4b5563;background:#374151;color:#fff}
+  .demo button.on{background:#f5a623;border-color:#f5a623;color:#111827}
+  .demo span.sep{width:1px;height:18px;background:#4b5563;margin:0 4px}
+  /* 顶栏 */
+  .top{display:flex;align-items:center;gap:14px;height:44px;padding:0 16px;background:#fff;border-bottom:1px solid var(--bd)}
+  .logo{font-weight:900;letter-spacing:-.5px;background:var(--ink);color:#fff;padding:1px 6px;border-radius:3px}
+  .crumb{color:var(--mut);font-size:12px}
+  .search{flex:0 0 290px;height:26px;border:1px solid var(--bd);border-radius:13px;padding:0 12px;display:flex;align-items:center;color:var(--ter);font-size:12px}
+  .bell{margin-left:auto;position:relative;width:30px;height:30px;border:1px solid var(--bd);border-radius:8px;background:#fff;display:grid;place-items:center}
+  .bell i{position:absolute;top:-6px;right:-6px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--red);color:#fff;font:700 10px/16px var(--mono);text-align:center;font-style:normal}
+  .me{width:28px;height:28px;border-radius:50%;background:#e5e7eb;display:grid;place-items:center;font-size:12px}
+  .shell{display:grid;grid-template-columns:132px 1fr;min-height:calc(100vh - 86px)}
+  nav{padding:14px 8px;border-right:1px solid var(--bd);background:#fafafa;color:#374151}
+  nav small{display:block;padding:0 8px 6px;color:var(--ter);font-size:11px}
+  nav div{padding:6px 10px;border-radius:8px}
+  nav div.on{background:#fff;box-shadow:0 0 0 1px var(--bd);font-weight:600}
+  nav div.on::before{content:"●";color:#f5a623;font-size:8px;vertical-align:2px;margin-right:6px}
+  main{padding:18px 24px 80px;max-width:1180px}
+  h2{font-size:18px;margin:0 0 10px}
+  h2 small{font-weight:400;color:var(--mut);font-size:13px;margin-left:6px}
+  /* 总览墙 */
+  .group{border:1px solid var(--bd);border-radius:12px;background:#fff;margin-bottom:12px;overflow:hidden}
+  .group header{padding:9px 14px;font-size:12px;color:#374151}
+  .group header::before{content:"●";font-size:9px;margin-right:8px}
+  .group.late header{background:#fdf1f0}.group.late header::before{color:var(--red)}
+  .group.ok header{background:#eef6f0}.group.ok header::before{color:var(--green)}
+  .group header span{color:var(--mut);margin-left:6px}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;padding:10px}
+  .pill{display:grid;grid-template-columns:24px 1fr auto;column-gap:8px;align-items:center;padding:6px 12px 6px 8px;border:1px solid var(--bd);border-radius:18px;background:#fff;text-align:left;color:inherit}
+  .group.late .pill{border-color:#f1c7c2}
+  .pill:hover{border-color:var(--ink)}
+  .av{width:24px;height:24px;border-radius:6px;background:#eceff1;display:grid;place-items:center;font-size:12px;color:#4b5563}
+  .pill b{font-weight:600}
+  .pill .wk{font:11px var(--mono);color:var(--mut);display:flex;gap:6px;align-items:center}
+  .dots i{display:inline-block;width:6px;height:6px;border-radius:50%;background:#d1d5db;margin-right:2px}
+  .dots i.x{background:var(--red)}.dots i.h{background:#f5a623}
+  /* 三项训练 1RM：小卡第二行 */
+  .rm{grid-column:2 / -1;display:flex;gap:10px;margin-top:2px;font:11px var(--mono);color:var(--mut)}
+  .rm span b{font:600 11px var(--mono);color:var(--ink);margin-left:3px}
+  .rm span.up b{color:var(--green)}
+  body.rm-big .pill .rm{display:none}
+  /* 点开的大卡 */
+  .big{position:relative;margin:0 10px 12px;width:300px;border:1.5px solid #f5a623;border-radius:12px;background:#fff;padding:12px 14px;box-shadow:0 10px 24px -12px rgb(17 24 39 / .25)}
+  .big h3{margin:0 0 8px;font-size:14px;display:flex;align-items:center;gap:8px}
+  .big h3 em{font-style:normal;font-weight:400;font-size:11px;background:#f3f4f6;border-radius:10px;padding:1px 8px;color:#374151}
+  .big p{margin:4px 0;color:var(--mut);font-size:12px}
+  .big .warn{color:#b45309}
+  .big .rmrow{display:none;grid-template-columns:auto 1fr;gap:8px;align-items:center;margin-top:8px}
+  body.rm-big .big .rmrow{display:grid}
+  .cells{display:flex;gap:6px}
+  .cell{flex:1;border:1px solid var(--bd);border-radius:8px;padding:3px 8px;background:#fff}
+  .cell small{display:block;font-size:10px;color:var(--ter)}
+  .cell b{font:700 13px var(--mono)}
+  /* 右上角提醒卡 */
+  .stack{position:fixed;top:92px;right:14px;z-index:40;display:flex;flex-direction:column;gap:8px;width:340px}
+  .alert{display:flex;gap:10px;padding:10px 12px;border-radius:12px;border:1px solid #c5e6cf;background:#f0f9f2;box-shadow:0 14px 32px -10px rgb(17 24 39 / .22)}
+  .alert .av{width:32px;height:32px;flex:0 0 32px;border-radius:7px;background:#fff;font-size:14px}
+  .alert .body{flex:1;min-width:0}
+  .alert .head{display:flex;align-items:baseline;gap:6px}
+  .alert .head b{font-size:13px}
+  .alert .head span{color:var(--green);font-size:12px}
+  .alert .head time{margin-left:auto;font:11px var(--mono);color:var(--mut)}
+  .alert .chg{display:flex;align-items:baseline;gap:6px;margin-top:2px;color:#374151}
+  .alert .chg i{font-style:normal;font-family:var(--mono)}
+  .alert .chg b{font:700 13px var(--mono)}
+  .alert .chg small{margin-left:auto;font-size:11px;color:var(--mut)}
+  .alert .act{display:flex;justify-content:flex-end;gap:6px;margin-top:8px}
+  .btn{padding:4px 12px;border-radius:7px;border:1px solid #cfd4dc;background:#fff;color:var(--ink);font-size:12px}
+  .btn:hover{border-color:var(--ink)}
+  .btn.pri{background:var(--ink);border-color:var(--ink);color:#fff}
+  .btn.pri b{font-family:var(--mono)}
+  /* 资料卡 */
+  .profile{width:340px;border:1px solid var(--bd);border-radius:12px;background:#fff;padding:14px 16px;margin-top:18px}
+  .profile h3{margin:0 0 8px;font-size:16px}
+  .profile dl{display:grid;grid-template-columns:62px 1fr;gap:6px 8px;margin:0;color:#374151}
+  .profile dt{color:var(--ter)}
+  .profile dd{margin:0}
+  .profile .cell{padding:4px 8px;height:44px;display:flex;flex-direction:column;justify-content:center}
+  .profile .cell b{font-size:14px}
+  .meets{border-top:1px solid var(--bd);margin-top:10px;padding-top:8px;font-size:12px}
+  .meets header{display:flex;justify-content:space-between;margin-bottom:4px}
+  .meets header span{color:var(--mut)}
+  .meets li{display:flex;gap:8px;list-style:none;padding:2px 0;color:#374151}
+  .meets ul{margin:0;padding:0}
+  .meets time{font-family:var(--mono);color:var(--mut)}
+  .meets li b{margin-left:auto;font-family:var(--mono)}
+  .gone{margin-top:8px;padding:8px 10px;border:1px dashed #d1d5db;border-radius:8px;color:var(--ter);font-size:12px;text-decoration:line-through}
+  .row2{display:flex;gap:28px;align-items:flex-start;flex-wrap:wrap}
+  .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:8px 18px;border-radius:18px;font-size:13px;opacity:0;transition:opacity .2s;z-index:60}
+  .toast.on{opacity:1}
+  .flash{animation:fl 1.6s ease-out}
+  @keyframes fl{0%,35%{background:#dff3e5}100%{background:transparent}}
+</style>
+</head>
+<body>
+<div class="demo">
+  <b>演示条（不属于产品）</b>
+  <button id="d-train">学员今天练破了</button>
+  <button id="d-meet">学员录了更高的比赛成绩</button>
+  <span class="sep"></span>
+  总览墙上 1RM 放哪：
+  <button id="d-small" class="on">小卡上直接显示</button>
+  <button id="d-big">点开的大卡里显示</button>
+  <span class="sep"></span>
+  <button id="d-reset">重置</button>
+</div>
+
+<div class="top">
+  <span class="logo">MEETPR</span><span class="crumb">COACH / 总览</span>
+  <span class="search">跳转学员、屏幕、动作…</span>
+  <button class="bell" aria-label="训练提醒">🔔<i id="count">0</i></button>
+  <span class="me">教</span>
+</div>
+
+<div class="stack" id="stack"></div>
+
+<div class="shell">
+  <nav><small>工作区</small><div class="on">总览</div><div>计划工作台</div><div>动作库</div><div>追踪</div></nav>
+  <main>
+    <h2>在训<small>7</small></h2>
+    <section class="group late">
+      <header>本周落后<span>2</span></header>
+      <div class="cards" id="late"></div>
+    </section>
+    <section class="group ok">
+      <header>本周正常<span>5</span></header>
+      <div class="cards" id="ok"></div>
+      <div class="big">
+        <h3><span class="av">林</span>林可 <em>力量积累 · 8 周</em></h3>
+        <p>力量积累 · 8 周 　第 8 / 8 周</p>
+        <p class="warn">计划已结束 2 天</p>
+        <div class="rmrow"><span style="color:var(--ter);font-size:12px">训练 1RM</span><div class="cells" id="bigcells"></div></div>
+        <p>服务至 12月30日</p>
+      </div>
+    </section>
+
+    <div class="row2">
+      <div>
+        <h2 style="margin-top:8px">学员资料卡<small>点顶栏「学员」打开</small></h2>
+        <div class="profile">
+          <h3>林可</h3>
+          <dl>
+            <dt>基础</dt><dd>女 · 26 岁 · 163cm · 57.2kg · 训练 2 年</dd>
+            <dt>风格</dt><dd>高杠 · 相扑 · 标准</dd>
+            <dt style="align-self:center">训练 1RM</dt><dd><div class="cells" id="cardcells"></div></dd>
+            <dt>伤病</dt><dd>无</dd>
+          </dl>
+          <div class="gone">比赛成绩更高，是否采用（这一块删除，改到右上角提醒卡）</div>
+          <div class="meets">
+            <header><b>比赛成绩</b><span>9 场</span></header>
+            <ul>
+              <li><time>12/08</time>Upgrade Cup<b>350</b></li>
+              <li><time>08/30</time>华东装备赛<b>385</b></li>
+              <li><time>06/14</time>全国力量举冠军赛<b>345</b></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const lifts = {squat:'深蹲', bench:'卧推', deadlift:'硬拉'}
+const seed = () => ([
+  {id:'chen', name:'陈屿', group:'late', dots:'xx..', week:'0/4', rm:{squat:185, bench:120, deadlift:220}},
+  {id:'xu',   name:'许诺', group:'late', dots:'xh.',  week:'0/3', rm:{squat:160, bench:105, deadlift:190}},
+  {id:'lin',  name:'林可', group:'ok',   dots:'',     week:'0/0', rm:{squat:125, bench:75,  deadlift:150}},
+  {id:'gu',   name:'顾晨', group:'ok',   dots:'',     week:'0/0', rm:{squat:null, bench:null, deadlift:null}},
+  {id:'su',   name:'苏晴', group:'ok',   dots:'',     week:'0/0', rm:{squat:95, bench:52.5, deadlift:115}},
+  {id:'tang', name:'唐蔚', group:'ok',   dots:'',     week:'0/0', rm:{squat:82.5, bench:50, deadlift:105}},
+  {id:'shen', name:'沈一舟', group:'ok', dots:'',     week:'0/0', rm:{squat:210, bench:140, deadlift:250}},
+])
+let students, alerts, flashed
+const $ = id => document.getElementById(id)
+const kg = v => v == null ? '—' : String(v)
+function cells(rm, big) {
+  return Object.entries(lifts).map(([k, name]) => big
+    ? `<div class="cell${flashed === 'lin:' + k ? ' flash' : ''}"><small>${name}</small><b>${kg(rm[k])}</b></div>`
+    : `<span class="${flashed && flashed.endsWith(':' + k) ? '' : ''}">${name}<b>${kg(rm[k])}</b></span>`).join('')
+}
+function render() {
+  for (const g of ['late', 'ok']) $(g).innerHTML = students.filter(s => s.group === g).map(s => `
+    <button class="pill${flashed && flashed.startsWith(s.id + ':') ? ' flash' : ''}">
+      <span class="av">${s.name[0]}</span><b>${s.name}</b>
+      <span class="wk"><span class="dots">${[...s.dots].map(c => `<i class="${c === '.' ? '' : c}"></i>`).join('')}</span>${s.week}</span>
+      <span class="rm">${cells(s.rm, false)}</span>
+    </button>`).join('')
+  const lin = students.find(s => s.id === 'lin')
+  $('bigcells').innerHTML = cells(lin.rm, true)
+  $('cardcells').innerHTML = cells(lin.rm, true)
+  $('count').textContent = alerts.length
+  $('count').style.display = alerts.length ? '' : 'none'
+  $('stack').innerHTML = alerts.map((a, i) => `
+    <article class="alert">
+      <span class="av">${a.name[0]}</span>
+      <div class="body">
+        <div class="head"><b>${a.name}</b><span>训练 1RM 可更新</span><time>${a.time}</time></div>
+        <div class="chg">${lifts[a.lift]} <i>${kg(a.from)}</i> → <b>${a.to}</b><small>${a.source}</small></div>
+        <div class="act">
+          <button class="btn" data-ignore="${i}">忽略</button>
+          <button class="btn pri" data-adopt="${i}">采用 <b>${a.to}</b></button>
+        </div>
+      </div>
+    </article>`).join('')
+}
+function toast(text) {
+  $('toast').textContent = text; $('toast').classList.add('on')
+  clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').classList.remove('on'), 2200)
+}
+function push(a) {
+  if (alerts.some(x => x.id === a.id)) return
+  alerts.unshift(a); flashed = null; render()
+}
+$('d-train').onclick = () => push({id:'t', student:'lin', name:'林可', lift:'squat', from:125, to:130, source:'今天训练', time:'10:48'})
+$('d-meet').onclick = () => push({id:'m', student:'xu', name:'许诺', lift:'deadlift', from:190, to:200, source:'12/28 比赛', time:'09:15'})
+$('stack').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return
+  if (b.dataset.adopt !== undefined) {
+    const a = alerts.splice(+b.dataset.adopt, 1)[0]
+    students.find(s => s.id === a.student).rm[a.lift] = a.to
+    flashed = a.student + ':' + a.lift
+    render(); toast(`已采用 · ${a.name} ${lifts[a.lift]} ${a.to}`)
+  } else if (b.dataset.ignore !== undefined) {
+    alerts.splice(+b.dataset.ignore, 1); flashed = null; render()
+  }
+}
+const place = big => { document.body.classList.toggle('rm-big', big); $('d-big').classList.toggle('on', big); $('d-small').classList.toggle('on', !big) }
+$('d-small').onclick = () => place(false)
+$('d-big').onclick = () => place(true)
+$('d-reset').onclick = () => { students = seed(); alerts = []; flashed = null; render() }
+students = seed(); alerts = []; render()
+</script>
+</body>
+</html>

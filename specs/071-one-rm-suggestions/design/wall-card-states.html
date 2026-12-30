@@ -1,0 +1,331 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>总览墙大卡 · 训练 1RM 的各种情况</title><style>
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"PingFang SC",sans-serif;background:#fafafa}button{font:inherit;color:inherit}
+.overview-wall {
+--ink:#111827; --mut:#5C6371; --faint:#9AA0A8;
+  --bd:#dddcd9; --line:#e9ebee; --tint:#f2f2f0; --panel:#f7f7f5; --page:#fafafa;
+  --bad:#A81E17; --warn:#A15C00; --ok:#2E9E5B; --due:#E2A21B;
+  --font-sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;
+  --font-mono:ui-monospace,"SF Mono",Menlo,monospace;
+color:var(--ink);background:var(--page);padding-bottom:24px;
+button{cursor:pointer}
+.who button.name{border:0;padding:0;background:none;text-align:left;font-size:13px;font-weight:600;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.btn{border:1px solid var(--bd);background:white;border-radius:8px;padding:0 10px;height:30px}
+.btn.p{background:var(--ink);color:white}
+.stats{display:grid;grid-template-columns:minmax(300px,1fr) 2fr;gap:10px;padding:14px 20px 0}
+.panel{background:#fff;border:1px solid var(--bd);border-radius:12px;padding:12px 14px;min-width:0;height:142px;box-sizing:border-box;display:flex;flex-direction:column}
+.panel h3{margin:0;font-size:12px;font-weight:500;color:var(--mut)}
+.scale{display:flex;align-items:flex-end;gap:14px;margin-top:2px}
+.scale .big{font:700 30px/1 var(--font-sans);letter-spacing:-.02em}
+.scale .big small{font-size:13px;font-weight:500;color:var(--mut);margin-left:3px}
+.scale .bars{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.scale .bars{position:relative}
+.scale svg{width:100%;height:58px;display:block;overflow:visible}
+.scale .hz{position:absolute;inset:-4px 0 0;display:flex;z-index:3}
+.scale .hz div{flex:1;border-radius:6px;cursor:default}
+.scale .hz div:hover{background:rgba(17,24,39,.05)}
+.scale .tip{position:absolute;top:2px;background:#111827;color:#fff;border-radius:8px;padding:6px 9px;font-size:11.5px;line-height:1.5;white-space:nowrap;pointer-events:none;z-index:5}
+.scale .tip b{font-weight:600}
+.scale .tip .add{color:#7FD3A2}
+.scale .tip .drop{color:#F2A49C}
+.scale .xl{display:flex;font-size:10.5px;color:var(--faint)}
+.scale .xl span{flex:1;text-align:center}
+.scale .xl span.cur{color:var(--ink);font-weight:600}
+.facts{display:flex;gap:16px;margin-top:auto;font-size:12px;color:var(--mut);white-space:nowrap}
+.facts b{color:var(--ink);font-weight:600;margin-left:3px}
+.facts button{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer}
+.facts button:hover{color:var(--ink);text-decoration:underline}
+.facts button.on{color:var(--ink);font-weight:600}
+.tl{position:relative;flex:1;margin-top:4px}
+.tl .axis{position:absolute;left:0;right:0;bottom:16px;height:1px;background:var(--bd)}
+.tl .mon{position:absolute;bottom:0;font-size:10.5px;color:var(--faint);transform:translateX(-1px);border-left:1px solid var(--bd);padding-left:4px;height:20px;line-height:26px;box-sizing:border-box}
+.tl .now{position:absolute;bottom:12px;width:9px;height:9px;border-radius:50%;background:#FCEFC4;box-shadow:inset 0 0 0 1.5px var(--ink);transform:translateX(-4px)}
+.tl .mt{position:absolute;transform:translateX(-4px);display:flex;flex-direction:column;align-items:flex-start;gap:2px;border:0;background:none;padding:0;cursor:pointer}
+.tl .mt i{width:8px;height:8px;border-radius:50%;background:var(--bad)}
+.tl .mt .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--bad);margin-right:5px;vertical-align:0}
+.tl .mt.multi .dot{width:16px;height:16px;color:#fff;font-size:10px;font-style:normal;font-weight:700;font-variant-numeric:tabular-nums;line-height:16px;text-align:center;vertical-align:middle}
+.tl .mt span{font-size:11.5px;color:var(--ink);white-space:nowrap;line-height:14px}
+.tl .mt small{font-size:10.5px;color:var(--faint);white-space:nowrap;line-height:12px}
+.tl .mt:hover span{text-decoration:underline}
+.tl .stem{position:absolute;width:1px;background:#E6B4AF;transform:translateX(-0.5px)}
+.tl .none{position:absolute;left:0;top:18px;font-size:12px;color:var(--faint)}
+.fchip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 6px 0 10px;border-radius:13px;background:var(--ink);color:#fff;font-size:12px}
+.fchip button{border:0;background:none;color:#fff;cursor:pointer;font-size:14px;line-height:1;padding:0 4px}
+
+/* sections */
+.gh{display:flex;align-items:baseline;gap:6px;padding:18px 20px 8px;font-size:12px;color:var(--mut)}
+.gh b{color:var(--ink);font-size:13px}
+.gh button{border:0;background:none;padding:0;cursor:pointer;color:var(--mut);font-size:12px}
+.wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;padding:0 20px}
+
+/* card: compact, one fixed structure for every student */
+.card{background:#fff;border:1px solid var(--bd);border-radius:10px;padding:9px 11px 8px;display:flex;flex-direction:column;gap:6px;min-width:0;position:relative}
+.ch{display:flex;align-items:center;gap:7px;min-width:0;height:22px}
+.av{flex:0 0 22px;width:22px;height:22px;border-radius:6px;background:#E4E3E0;color:#4B5563;display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:600}
+.who{flex:1;min-width:0;display:flex;align-items:center;gap:6px}
+.who b{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.who input{flex:1;min-width:0;height:22px;border:1px solid var(--ink);border-radius:5px;padding:0 5px;font:600 12.5px var(--font-sans)}
+.who .btn{height:22px;padding:0 8px;font-size:11.5px}
+.more{width:22px;height:22px;border:0;border-radius:5px;background:none;color:var(--faint);cursor:pointer;font-size:14px;line-height:1;opacity:0}
+.card:hover .more,.more[aria-expanded=true]{opacity:1}
+.more:hover,.more[aria-expanded=true]{background:var(--tint);color:var(--ink)}
+.meta{font-size:11.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:16px;margin-top:-3px}
+.st{display:flex;align-items:center;gap:6px;height:22px}
+.st span{flex:1;min-width:0;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st.org span{color:var(--warn)}
+.st.red span{color:var(--bad)}
+.st .btn{flex:0 0 auto;height:22px;padding:0 8px;font-size:11.5px;border-radius:6px}
+.bar{display:flex;align-items:center;gap:6px;font:10.5px var(--font-mono);color:var(--faint);height:12px}
+.bar i{flex:1;height:3px;border-radius:2px;background:#ECEBE8;position:relative;overflow:hidden}
+.bar em{position:absolute;left:0;top:0;bottom:0;background:var(--ink);border-radius:2px}
+
+/* week: state only, no text */
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+.dl{text-align:center;font-size:9.5px;color:var(--faint);line-height:12px}
+.dl.today{color:var(--ink);font-weight:700;background:#FCEFC4;border-radius:3px}
+.day{height:18px;border-radius:4px}
+.day.train{cursor:pointer}
+.day:disabled{cursor:default}
+.day.done{background:#5DB585}
+.day.miss{background:#E39C95}
+.day.due{background:#FFF6D6;box-shadow:inset 0 0 0 1.5px var(--ink)}
+.day.plan{background:#E9E8E5}
+.day.rest{background:none}
+.day.train:hover{outline:2px solid var(--ink);outline-offset:1px}
+.day.sel{outline:2px solid var(--ink);outline-offset:1px}
+.noweek{height:26px;display:flex;align-items:center;color:var(--faint);font-size:11.5px}
+
+.cf{display:flex;align-items:center;gap:8px;height:15px;font-size:11px;color:var(--faint);white-space:nowrap}
+.term{border:0;background:none;padding:0;cursor:pointer;color:var(--faint);font-size:11px;min-width:0;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.term:hover{color:var(--ink);text-decoration:underline}
+.meet{margin-left:auto;color:var(--mut);white-space:nowrap;flex:0 0 auto}
+
+
+/* finder: locate a student's card on this page */
+.fbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:10px;padding:12px 20px 0;background:var(--page)}
+.fbox{position:relative;width:260px}
+.fbox input{width:100%;box-sizing:border-box;height:30px;border:1px solid var(--bd);border-radius:8px;padding:0 10px 0 28px;font:13px var(--font-sans);background:#fff;color:var(--ink);outline:none}
+.fbox input:focus{border-color:var(--ink)}
+.fbox svg{position:absolute;left:9px;top:8px;width:14px;height:14px;color:var(--faint);pointer-events:none}
+.fl{position:absolute;left:0;right:0;top:34px;background:#fff;border:1px solid var(--bd);border-radius:10px;box-shadow:0 8px 24px rgba(17,24,39,.12);padding:4px;max-height:320px;overflow:auto}
+.fl button{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;padding:6px 8px;border-radius:7px;cursor:pointer;font:13px var(--font-sans);color:var(--ink);text-align:left}
+.fl button .av{flex:0 0 22px;width:22px;height:22px;font-size:11.5px;border-radius:6px}
+.fl button b{flex:1;font-weight:500}
+.fl button small{color:var(--faint);font-size:11.5px}
+.fl button.on{background:var(--tint)}
+.fl .none{padding:8px 10px;color:var(--faint);font-size:12px}
+.found{animation:wall-found 2.2s ease-out}
+
+
+/* ended */
+.ended{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;padding:0 20px}
+.erow{display:flex;align-items:center;gap:9px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--mut)}
+.erow .av{flex-basis:26px;width:26px;height:26px;font-size:12px;border-radius:6px;opacity:.7}
+.erow b{color:var(--ink);font-weight:500;flex:1}
+.erow small{font-size:11.5px}
+
+/* menus / popovers */
+.menu{position:absolute;z-index:40;min-width:168px;background:#fff;border:1px solid var(--bd);border-radius:10px;box-shadow:0 14px 30px -12px rgb(17 24 39/35%);padding:4px}
+.menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:7px 10px;border-radius:7px;font-size:12.5px;cursor:pointer}
+.menu button:hover{background:var(--tint)}
+.menu hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
+.menu .danger{color:var(--bad)}
+.pop{position:absolute;z-index:40;width:290px;background:#fff;border-radius:12px;box-shadow:0 0 0 1.5px var(--ink),0 18px 36px -16px rgb(17 24 39/40%);padding:12px}
+.pop h4{margin:0 0 10px;font-size:13px}
+.pop label{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut)}
+.pop input[type=date]{flex:1;height:30px;border:1px solid var(--bd);border-radius:7px;padding:0 8px;font:13px var(--font-sans)}
+.pop .sc{display:flex;gap:6px;margin:8px 0 6px}
+.pop .base{font-size:11.5px;color:var(--faint);margin:0}
+.pop footer{display:flex;align-items:center;gap:6px;margin-top:12px}
+.pop footer .sp{flex:1}
+.pop .clear{border:0;background:none;color:var(--bad);font-size:12px;cursor:pointer;padding:0}
+.dim{position:fixed;inset:0;background:rgb(17 24 39/32%);z-index:50;display:flex;align-items:center;justify-content:center}
+.dlg{width:380px;background:#fff;border-radius:14px;padding:18px 18px 14px;box-shadow:0 24px 60px rgb(0 0 0/22%)}
+.dlg h3{margin:0 0 10px;font-size:16px}
+.dlg ul{margin:0;padding-left:18px;color:var(--mut);font-size:12.5px}
+.dlg li{margin:4px 0}
+.dlg footer{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.dlg .danger{background:var(--bad);border-color:var(--bad);color:#fff}
+
+/* day pop (from v1) */
+.nc{position:absolute;z-index:30;width:330px;background:#fff;border-radius:12px;box-shadow:0 0 0 1.5px var(--ink),0 18px 36px -16px rgb(17 24 39/40%);padding:10px}
+.nc[hidden]{display:none}
+.nh2{display:flex;align-items:center;gap:6px;padding:0 2px 8px}
+.nh2 strong{font-size:13.5px}
+.nh2 .d{color:var(--mut);font-size:12px}
+.badge{height:19px;display:inline-flex;align-items:center;padding:0 7px;border-radius:999px;font-size:11px;border:1px solid var(--bd);color:var(--mut)}
+.badge.done{border-color:#CBE8D7;background:#E8F5EE;color:#1E6B4F}
+.badge.miss{border-color:#F0D2CF;background:#FBEFEE;color:var(--bad)}
+.badge.due{border-color:#F1D79A;background:#FFF8E6;color:var(--warn)}
+.nh2 .sp{flex:1}
+.x{width:24px;height:24px;border:0;background:none;color:var(--faint);cursor:pointer;font-size:15px;padding:0}
+.ex{background:var(--panel);border-radius:8px;padding:6px 9px;margin-bottom:4px}
+.ex .l1{display:flex;align-items:baseline;gap:8px}
+.ex .l1 b{font-size:12.5px;font-weight:600;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ex.aux .l1 b{font-weight:400;color:var(--mut)}
+.ex .l1 span{font:11.5px var(--font-mono);white-space:nowrap}
+.ex .l2{font:11px var(--font-mono);color:#1E6B4F;margin-top:2px}
+.ex .l2.miss{color:var(--bad)}
+.ex .l2 em{font-style:normal;color:var(--bad);font-weight:600}
+.go{display:block;width:100%;height:28px;margin-top:6px;border-radius:8px;border:1px solid var(--bd);background:#fff;font-size:12px;cursor:pointer}
+.go:hover{border-color:var(--ink)}
+
+.toast{opacity:0;transition:opacity .15s;pointer-events:none}
+.toast.on{opacity:1}
+.foot{height:26px;flex:0 0 26px;border-top:1px solid #e5e3df;background:#fff;display:flex;align-items:center;padding:0 12px;font:11px var(--font-mono);color:var(--faint)}
+
+}
+.overview-wall .wall-invite{width:min(510px,95vw);position:relative}
+.wall-invite .x{position:absolute;right:12px;top:9px;background:none;border:0;font-size:20px}
+.wall-invite .overview-invite ol{grid-template-columns:repeat(2,1fr)}
+.wall-invite button{white-space:nowrap}
+.overview-wall .day{border:0;padding:0}
+.overview-wall .card:focus-within .more{opacity:1}
+.overview-wall .reqact{margin-top:auto;display:flex;justify-content:flex-end;gap:6px}
+.overview-wall .newtag{margin-left:auto;background:#FCEFC4;padding:1px 6px;font-size:11px;border-radius:4px}
+.overview-page{overflow:auto}
+.overview-wall .overview-top{max-height:none}
+.overview-wall .tl .mt span{max-width:100%;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.overview-wall .pop,.overview-wall .nc{max-height:calc(100vh - 20px);overflow:auto}
+.overview-wall .wall-invite .overview-invite{display:flex;flex-direction:column}
+.wall-invite .overview-invite ol{order:3}
+
+@keyframes wall-found{0%,35%{box-shadow:0 0 0 2px var(--ink);background:#FFF6D6}100%{box-shadow:0 0 0 0 transparent}}
+
+.overview-wall {
+  .gh {padding:28px 20px 10px;font-size:14px}
+  .gh>b {font-size:20px;font-weight:700}
+  .panel h3,.tg>header {font-size:15px;font-weight:700}
+  .pill,.btag {display:inline-flex;align-items:center;background:#efeeea;color:var(--mut);border-radius:999px;padding:1px 7px;font-size:11px;margin-left:6px}
+  .todo {display:grid;align-items:start;gap:10px;padding:0 20px}
+  .tg {min-width:0;background:white;border:1px solid var(--bd);border-radius:12px;padding:0 10px}
+  .tg>header {display:flex;align-items:center;gap:6px;min-height:40px;cursor:grab}
+  .tg>header i {background:var(--ink);width:7px;height:7px;border-radius:50%}
+  .tg[data-category=schedule] header i {background:var(--warn)}
+  .tg[data-category=term] header i {background:var(--bad)}
+  .tg[data-category=missing] header i {background:var(--faint)}
+  .tg>header small,.tg>header span,.trow small,.mini-body>small {color:var(--faint)}
+  .tg>header span,.trow>.primary,.trow .reqact {margin-left:auto}
+  .trow,.trow .reqact {display:flex;align-items:center;gap:5px}
+  .trow {min-height:40px;border-top:1px solid var(--line)}
+  .trow .reqact {margin-top:0}
+  .trow .tn {font-weight:600;text-align:left;font-size:14px;background:none;border:0;padding:0}
+  .trow small {font-size:12px}
+  .org,.trow .org {color:var(--warn)}
+  .red,.trow .red {color:var(--bad)}
+  .trow .btn {height:23px;padding:0 7px;font-size:12px;white-space:nowrap}
+  .trow:hover .primary,.reqcard .btn.p {background:var(--ink);color:white}
+  .wall {grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+  .mini {padding:0;border-radius:12px}
+  .mini-body,.detail {padding:15px 16px;display:grid;gap:13px}
+  .mini-body {cursor:pointer}
+  .mini .ch {height:30px;gap:8px}
+  .mini .ch .av {width:30px;height:30px;flex-basis:30px;border-radius:8px;font-size:13.5px}
+  .mini .who:has(.name) {flex:1 0 auto}
+  .mini .who .name {flex:none;overflow:visible;text-overflow:clip}
+  .mini .ch .x {flex:none}
+  .mini .more {opacity:1;width:26px;height:26px;flex:none}
+  .btag {flex:0 1 auto;min-width:0;white-space:nowrap;height:22px;padding:0 10px;font-size:11.5px;font-weight:600;color:var(--ink);gap:5px}
+  .btag .cycle-name {min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .btag em {flex:none;font-style:normal;color:var(--faint)}
+  .wk-progress {display:flex;align-items:center;gap:5px;font-size:13px}
+  .wk-progress i {flex:1;height:2px;background:#ecebe8;margin-left:5px}
+  .wk-progress em {display:block;background:var(--ink);height:100%}
+  .detail {position:absolute;inset:-1px -1px auto;z-index:20;border:2px solid #F5A623;border-radius:12px;background:white;box-shadow:0 18px 36px -16px rgb(17 24 39/35%);font-size:12px}
+  .week-symbols {display:grid;grid-template-columns:auto repeat(7,minmax(0,1fr)) auto;gap:3px;align-items:center}
+  .week-symbols small {font-size:10px;color:var(--mut)}
+  .week-symbols .day {background:none;box-shadow:none;font-weight:700}
+  .week-symbols .done {color:#28845b}
+  .week-symbols .miss {color:var(--bad)}
+  .week-symbols .plan {color:var(--faint)}
+  .meet-prompt label {margin:6px 0}
+  .meet-prompt label span {margin-left:auto}
+  button,.btn,.trow .btn,.who .btn {border-radius:999px}
+}
+@media (width < 1400px){.overview-wall .trow>.av{display:none}}
+.overview-wall {
+  .scale .big {font-size:40px}
+  .scale .big small,.facts b {font-size:14px}
+  .facts {font-size:12px}
+  .mini .who button.name {font-size:15.5px;font-weight:700}
+  .trow small.org,.trow small.red {font-weight:600;font-size:13px}
+}
+/* The editor has a wider minimum canvas. The overview fits the viewport. */
+.coach-shell:has(.overview-page) {min-width:0}
+.overview-wall .trow .tn,.overview-wall .trow small {min-width:0;overflow-wrap:anywhere}
+.overview-wall .trow .av {width:24px;height:24px;flex-basis:24px}
+.overview-wall .trow .primary,.overview-wall .reqact {flex-shrink:0}
+
+.overview-wall {
+  .panel {height:248px;padding:18px 20px}
+  .panel h3 {font-size:17px}
+  .scale {flex:1;margin-top:10px}
+  .scale .bars {justify-content:flex-end}
+  .scale svg {height:112px}
+  .scale .big {font-size:56px}
+  .scale .big small,.facts b {font-size:16px}
+  .scale .xl {margin-top:4px;font-size:12px}
+  .facts {font-size:13px;margin-top:12px}
+  .tl .mt span {font-size:14px;line-height:18px}
+  .tl .mt small,.tl .mon {font-size:12px}
+  .tg>footer {border-top:1px solid var(--line);padding:8px 0;text-align:right}
+  .tg>footer button {border:0;background:none;cursor:pointer}
+  .drawer-mask {position:fixed;inset:0;background:rgb(17 24 39/32%);z-index:35;display:flex;justify-content:flex-end}
+  .todo-drawer {background:white;width:min(520px,100vw);box-sizing:border-box;padding:20px;overflow:auto;animation:wall-drawer .18s ease-out}
+  .todo-drawer header {display:flex;align-items:center;gap:8px}
+  .todo-drawer .x {margin-left:auto}
+  .todo-drawer input {width:100%;margin:14px 0;padding:8px;border:1px solid var(--bd);border-radius:8px}
+  .todo-drawer small,.drawer-empty {color:var(--faint)}
+  .weekly-group {margin:0 20px 10px;background:white;border:1px solid var(--bd);border-radius:12px}
+  .weekly-group h4 {display:flex;gap:8px;align-items:center;margin:0;padding:11px 14px;border-bottom:1px solid var(--line);border-radius:12px 12px 0 0;font-size:14px}
+  .weekly-group h4 b {font-weight:500;color:var(--faint)}
+  .weekly-group h4 i {width:8px;height:8px;border-radius:50%;background:#D9D7D2}
+  .behind h4 {background:#FDF3F2}
+  .behind h4 i,.dots .miss {background:#D2463C}
+  .onTrack h4 {background:#F1F8F4}
+  .onTrack h4 i,.dots .done {background:#1F8A5B}
+  .weekly-group .wall {padding:10px;gap:6px}
+  .card.mini {height:38px;border-radius:999px;box-sizing:border-box}
+  .behind .mini {border-color:#F3C9C4}
+  .onTrack .mini {border-color:#CDE6D6}
+  .noPlan .mini {background:#FBFBFA}
+  .noPlan .mini-body .name {color:var(--mut)}
+  .mini-body {padding:0 12px;height:100%}
+  .mini-body .ch {height:100%;gap:6px}
+  .mini-body .ch .av {width:24px;height:24px;flex-basis:24px;border-radius:50%;font-size:11.5px}
+  .mini-body .who button.name {font-size:14px}
+  .mini-body .more {opacity:0;width:24px;height:24px;margin-right:-6px}
+  .mini:hover .more,.mini:focus-within .more,.mini .more[aria-expanded=true] {opacity:1}
+  .dots {display:flex;gap:3px}
+  .dots i {width:7px;height:7px;border-radius:50%;background:#E8E6E2}
+  .dots i.done {background:#1F8A5B}
+  .dots i.miss {background:#D2463C}
+  .dots .due {background:#FDF3D2;box-shadow:inset 0 0 0 1.5px #E3B341}
+  .detail {width:340px;box-sizing:border-box;right:auto}
+}
+@keyframes wall-drawer {from {transform:translateX(100%)}}
+
+.overview-wall .pop {
+  position:fixed;
+  box-sizing:border-box;
+  max-width:calc(100vw - 16px);
+  z-index:45;
+}
+.overview-wall .timeline-scroll {display:flex;flex:1;overflow-x:auto;overflow-y:hidden;padding:0 0 6px 4px;margin-left:-4px}
+
+.sheet{display:grid;grid-template-columns:repeat(auto-fill,340px);gap:26px 24px;padding:24px;justify-content:center;align-items:start}
+.sheet figure{margin:0}.sheet figcaption{font-size:13px;color:#5C6371;margin:0 0 8px 2px}
+.overview-wall.sheet .card.mini{height:auto;border:0;padding:0;background:none;display:block}
+.overview-wall.sheet .detail{position:static;width:340px}
+.sheet .week-symbols .day{height:18px}
+/* 新增的一行 */
+.rmrow{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:10px}
+.rmrow .lab{color:var(--mut);font-size:12px;white-space:nowrap}
+.rmrow .ts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.rmrow .t{background:var(--panel);border-radius:8px;padding:5px 4px 4px;text-align:center}
+.rmrow .t b{display:block;font:700 14px/18px var(--font-mono);color:var(--ink)}
+.rmrow .t small{display:block;font-size:10.5px;line-height:14px;color:var(--mut)}
+.rmrow .t.flash{animation:fl 1.8s ease-out infinite}
+.rmrow .t .sk{width:34px;height:10px;margin:4px auto;border-radius:4px;background:#e4e3e0}
+.rmrow .fail{color:var(--mut);display:flex;align-items:center;gap:8px}.rmrow .fail .btn{height:24px;font-size:12px}
+@keyframes fl{0%,45%{background:#dff3e5}100%{background:var(--panel)}}
+</style></head><body><div class="overview-wall sheet"><figure><figcaption>1. 平常在练</figcaption><article class="card mini"><div class="detail"><header class="ch"><span class="av">陈</span><div class="who"><button class="name">陈屿</button></div><span class="btag"><span class="cycle-name">全国赛备赛</span> <em>1/1</em></span><button class="x">×</button></header><div>全国赛备赛<span class="pill">第 7 / 12 周</span></div><div class="wk-progress">周 <span><b>7</b>/12</span><i><em style="width:58.333333333333336%"></em></i></div><div class="week-symbols"><span></span><span class="dl ">一</span><span class="dl ">二</span><span class="dl today">三</span><span class="dl ">四</span><span class="dl ">五</span><span class="dl ">六</span><span class="dl ">日</span><span></span><small>本周</small><button class="day done" >✓</button><button class="day rest" disabled></button><button class="day due" >○</button><button class="day rest" disabled></button><button class="day plan" >◦</button><button class="day plan" >◦</button><button class="day rest" disabled></button><small>练了 1/4</small></div><div class="rmrow"><span class="lab">训练 1RM</span><div class="ts"><div class="t"><b>185</b><small>深蹲</small></div><div class="t"><b>120</b><small>卧推</small></div><div class="t"><b>220</b><small>硬拉</small></div></div></div><footer class="cf"><button class="term">服务至 1月31日</button></footer></div></article></figure><figure><figcaption>2. 计划快结束</figcaption><article class="card mini"><div class="detail"><header class="ch"><span class="av">许</span><div class="who"><button class="name">许诺</button></div><span class="btag"><span class="cycle-name">力量积累</span> <em>1/1</em></span><button class="x">×</button></header><div>力量积累<span class="pill">第 8 / 8 周</span></div><div class="org">计划还剩 4 天</div><div class="wk-progress">周 <span><b>8</b>/8</span><i><em style="width:100.0%"></em></i></div><div class="week-symbols"><span></span><span class="dl ">一</span><span class="dl ">二</span><span class="dl today">三</span><span class="dl ">四</span><span class="dl ">五</span><span class="dl ">六</span><span class="dl ">日</span><span></span><small>本周</small><button class="day done" >✓</button><button class="day miss" >✕</button><button class="day due" >○</button><button class="day rest" disabled></button><button class="day plan" >◦</button><button class="day rest" disabled></button><button class="day rest" disabled></button><small>练了 1/4</small></div><div class="rmrow"><span class="lab">训练 1RM</span><div class="ts"><div class="t"><b>160</b><small>深蹲</small></div><div class="t"><b>105</b><small>卧推</small></div><div class="t"><b>190</b><small>硬拉</small></div></div></div><footer class="cf"><button class="term">服务至 1月31日</button></footer></div></article></figure><figure><figcaption>3. 计划已经结束</figcaption><article class="card mini"><div class="detail"><header class="ch"><span class="av">林</span><div class="who"><button class="name">林可</button></div><span class="btag"><span class="cycle-name">力量积累 · 8 周</span> <em>1/1</em></span><button class="x">×</button></header><div>力量积累 · 8 周<span class="pill">第 8 / 8 周</span></div><div class="org">计划已结束 2 天</div><div class="wk-progress">周 <span><b>8</b>/8</span><i><em style="width:100.0%"></em></i></div><div class="week-symbols"><span></span><span class="dl ">一</span><span class="dl ">二</span><span class="dl today">三</span><span class="dl ">四</span><span class="dl ">五</span><span class="dl ">六</span><span class="dl ">日</span><span></span><small>本周</small><button class="day rest" disabled></button><button class="day rest" disabled></button><button class="day rest" disabled></button><button class="day rest" disabled></button><button class="day rest" disabled></button><button class="day rest" disabled></button><button class="day rest" disabled></button><small>练了 0/0</small></div><div class="rmrow"><span class="lab">训练 1RM</span><div class="ts"><div class="t"><b>125</b><small>深蹲</small></div><div class="t"><b>75</b><small>卧推</small></div><div class="t"><b>150</b><small>硬拉</small></div></div></div><footer class="cf"><button class="term">服务至 12月30日</button></footer></div></article></figure><figure><figcaption>4. 新学员，还没排计划</figcaption><article class="card mini"><div class="detail"><header class="ch"><span class="av">苏</span><div class="who"><button class="name">苏晴</button></div><button class="x">×</button></header><div class="org">还没排计划</div><small>没有进行中的计划</small><div class="rmrow"><span class="lab">训练 1RM</span><div class="ts"><div class="t"><b>95</b><small>深蹲</small></div><div class="t"><b>52.5</b><small>卧推</small></div><div class="t"><b>115</b><small>硬拉</small></div></div></div><footer class="cf"><button class="term">未设服务期</button></footer></div></article></figure><figure><figcaption>5. 三项都没填</figcaption><article class="card mini"><div class="detail"><header class="ch"><span class="av">顾</span><div class="who"><button class="name">顾晨</button></div><span class="btag"><span class="cycle-name">基础期</span> <em>1/1</em></span><button class="x">×</button></header><div>基础期<span class="pill">第 2 / 6 周</span></div><div class="wk-progress">周 <span><b>2</b>/6</span><i><em style="width:33.333333333333336%"></em></i></div><div class="week-symbols"><span></span><span class="dl ">一</span><span class="dl ">二</span><span class="dl today">三</span><span class="dl ">四</span><span class="dl ">五</span><span class="dl ">六</span><span class="dl ">日</span><span></span><small>本周</small><button class="day done" >✓</button><button class="day rest" disabled></button><button class="day plan" >◦</button><button class="day rest" disabled></button><button class="day plan" >◦</button><button class="day rest" disabled></button><button class="day rest" disabled></button><small>练了 1/3</small></div><div class="rmrow"><span class="lab">训练 1RM</span><div class="ts"><div class="t"><b>—</b><small>深蹲</small></div><div class="t"><b>—</b><small>卧推</small></div><div class="t"><b>—</b><small>硬拉</small></div></div></div><footer class="cf"><button class="term">服务至 1月31日</button></footer></div></article></figure><figure><figcaption>6. 只填了一部分</figcaption><article class="card mini"><div class="detail"><header class="ch"><span class="av">唐</span><div class="who"><button class="name">唐蔚</button></div><span class="btag"><span class="cycle-name">基础期</span> <em>1/2</em></span><button class="x">×</button></header><div>基础期<span class="pill">第 4 / 6 周</span></div><div class="wk-progress">周 <span><b>4</b>/6</span><i><em style="width:66.66666666666667%"></em></i></div><div class="week-symbols"><span></span><span class="dl ">一</span><span class="dl ">二</span><span class="dl today">三</span><span class="dl ">四</span><span class="dl ">五</span><span class="dl ">六</span><span class="dl ">日</span><span></span><small>本周</small><button class="day done" >✓</button><button class="day rest" disabled></button><button class="day done" >✓</button><button class="day rest" disabled></button><button class="day plan" >◦</button><button class="day rest" disabled></button><button class="day rest" disabled></button><small>练了 2/3</small></div><div class="rmrow"><span class="lab">训练 1RM</span><div class="ts"><div class="t"><b>82.5</b><small>深蹲</small></div><div class="t"><b>—</b><small>卧推</small></div><div class="t"><b>105</b><small>硬拉</small></div></div></div><footer class="cf"><button class="term">服务至 1月31日</button></footer></div></article></figure><figure><figcaption>7. 备赛中，快比赛了</figcaption><article class="card mini"><div class="detail"><header class="ch"><span class="av">沈</span><div class="who"><button class="name">沈一舟</button></div><span class="btag"><span class="cycle-name">减量周</span> <em>3/3</em></span><button class="x">×</button></header><div>减量周<span class="pill">第 1 / 2 周</span></div><div class="wk-progress">周 <span><b>1</b>/2</span><i><em style="width:50.0%"></em></i></div><div class="week-symbols"><span></span><span class="dl ">一</span><span class="dl ">二</span><span class="dl today">三</span><span class="dl ">四</span><span class="dl ">五</span><span class="dl ">六</span><span class="dl ">日</span><span></span><small>本周</small><button class="day done" >✓</button><button class="day rest" disabled></button><button class="day due" >○</button><button class="day rest" disabled></button><button class="day plan" >◦</button><button class="day rest" disabled></button><button class="day rest" disabled></button><small>练了 1/3</small></div><div class="rmrow"><span class="lab">训练 1RM</span><div class="ts"><div class="t"><b>210</b><small>深蹲</small></div><div class="t"><b>140</b><small>卧推</small></div><div class="t"><b>250</b><small>硬拉</small></div></div></div><footer class="cf"><button class="term">服务至 1月31日</button><span class="meet">距比赛 10 天</span></footer></div></article></figure><figure><figcaption>8. 服务期过期</figcaption><article class="card mini"><div class="detail"><header class="ch"><span class="av">周</span><div class="who"><button class="name">周正</button></div><span class="btag"><span class="cycle-name">力量积累</span> <em>1/1</em></span><button class="x">×</button></header><div>力量积累<span class="pill">第 5 / 8 周</span></div><div class="red">服务已过期 24 天</div><div class="wk-progress">周 <span><b>5</b>/8</span><i><em style="width:62.5%"></em></i></div><div class="week-symbols"><span></span><span class="dl ">一</span><span class="dl ">二</span><span class="dl today">三</span><span class="dl ">四</span><span class="dl ">五</span><span class="dl ">六</span><span class="dl ">日</span><span></span><small>本周</small><button class="day done" >✓</button><button class="day miss" >✕</button><button class="day miss" >✕</button><button class="day rest" disabled></button><button class="day plan" >◦</button><button class="day rest" disabled></button><button class="day rest" disabled></button><small>练了 1/4</small></div><div class="rmrow"><span class="lab">训练 1RM</span><div class="ts"><div class="t"><b>172.5</b><small>深蹲</small></div><div class="t"><b>112.5</b><small>卧推</small></div><div class="t"><b>205</b><small>硬拉</small></div></div></div><footer class="cf"><button class="term">服务至 12月6日</button></footer></div></article></figure><figure><figcaption>9. 名字和数字都很长</figcaption><article class="card mini"><div class="detail"><header class="ch"><span class="av">欧</span><div class="who"><button class="name">欧阳慕容</button></div><span class="btag"><span class="cycle-name">全国锦标赛冲刺专项强化期</span> <em>2/4</em></span><button class="x">×</button></header><div>2027 全年备赛 · 全国锦标赛冲刺专项强化期<span class="pill">第 11 / 16 周</span></div><div class="wk-progress">周 <span><b>11</b>/16</span><i><em style="width:68.75%"></em></i></div><div class="week-symbols"><span></span><span class="dl ">一</span><span class="dl ">二</span><span class="dl today">三</span><span class="dl ">四</span><span class="dl ">五</span><span class="dl ">六</span><span class="dl ">日</span><span></span><small>本周</small><button class="day done" >✓</button><button class="day done" >✓</button><button class="day due" >○</button><button class="day done" >✓</button><button class="day plan" >◦</button><button class="day plan" >◦</button><button class="day rest" disabled></button><small>练了 3/6</small></div><div class="rmrow"><span class="lab">训练 1RM</span><div class="ts"><div class="t"><b>262.25</b><small>深蹲</small></div><div class="t"><b>182.75</b><small>卧推</small></div><div class="t"><b>302.25</b><small>硬拉</small></div></div></div><footer class="cf"><button class="term">服务至 1月31日</button><span class="meet">距比赛 5 周</span></footer></div></article></figure><figure><figcaption>10. 刚点了「采用 130」</figcaption><article class="card mini"><div class="detail"><header class="ch"><span class="av">林</span><div class="who"><button class="name">林可</button></div><span class="btag"><span class="cycle-name">力量积累 · 8 周</span> <em>1/1</em></span><button class="x">×</button></header><div>力量积累 · 8 周<span class="pill">第 6 / 8 周</span></div><div class="wk-progress">周 <span><b>6</b>/8</span><i><em style="width:75.0%"></em></i></div><div class="week-symbols"><span></span><span class="dl ">一</span><span class="dl ">二</span><span class="dl today">三</span><span class="dl ">四</span><span class="dl ">五</span><span class="dl ">六</span><span class="dl ">日</span><span></span><small>本周</small><button class="day done" >✓</button><button class="day rest" disabled></button><button class="day done" >✓</button><button class="day rest" disabled></button><button class="day plan" >◦</button><button class="day rest" disabled></button><button class="day rest" disabled></button><small>练了 2/3</small></div><div class="rmrow"><span class="lab">训练 1RM</span><div class="ts"><div class="t flash"><b>130</b><small>深蹲</small></div><div class="t"><b>75</b><small>卧推</small></div><div class="t"><b>150</b><small>硬拉</small></div></div></div><footer class="cf"><button class="term">服务至 1月31日</button></footer></div></article></figure><figure><figcaption>11. 资料还在读</figcaption><article class="card mini"><div class="detail"><header class="ch"><span class="av">陈</span><div class="who"><button class="name">陈屿</button></div><span class="btag"><span class="cycle-name">全国赛备赛</span> <em>1/1</em></span><button class="x">×</button></header><div>全国赛备赛<span class="pill">第 7 / 12 周</span></div><div class="wk-progress">周 <span><b>7</b>/12</span><i><em style="width:58.333333333333336%"></em></i></div><div class="week-symbols"><span></span><span class="dl ">一</span><span class="dl ">二</span><span class="dl today">三</span><span class="dl ">四</span><span class="dl ">五</span><span class="dl ">六</span><span class="dl ">日</span><span></span><small>本周</small><button class="day done" >✓</button><button class="day rest" disabled></button><button class="day due" >○</button><button class="day rest" disabled></button><button class="day plan" >◦</button><button class="day plan" >◦</button><button class="day rest" disabled></button><small>练了 1/4</small></div><div class="rmrow"><span class="lab">训练 1RM</span><div class="ts"><div class="t"><b class="sk"></b><small>深蹲</small></div><div class="t"><b class="sk"></b><small>卧推</small></div><div class="t"><b class="sk"></b><small>硬拉</small></div></div></div><footer class="cf"><button class="term">服务至 1月31日</button></footer></div></article></figure><figure><figcaption>12. 资料没读到</figcaption><article class="card mini"><div class="detail"><header class="ch"><span class="av">陈</span><div class="who"><button class="name">陈屿</button></div><span class="btag"><span class="cycle-name">全国赛备赛</span> <em>1/1</em></span><button class="x">×</button></header><div>全国赛备赛<span class="pill">第 7 / 12 周</span></div><div class="wk-progress">周 <span><b>7</b>/12</span><i><em style="width:58.333333333333336%"></em></i></div><div class="week-symbols"><span></span><span class="dl ">一</span><span class="dl ">二</span><span class="dl today">三</span><span class="dl ">四</span><span class="dl ">五</span><span class="dl ">六</span><span class="dl ">日</span><span></span><small>本周</small><button class="day done" >✓</button><button class="day rest" disabled></button><button class="day due" >○</button><button class="day rest" disabled></button><button class="day plan" >◦</button><button class="day plan" >◦</button><button class="day rest" disabled></button><small>练了 1/4</small></div><div class="rmrow"><span class="lab">训练 1RM</span><span class="fail">没读到 <button class="btn">重试</button></span></div><footer class="cf"><button class="term">服务至 1月31日</button></footer></div></article></figure></div></body></html>

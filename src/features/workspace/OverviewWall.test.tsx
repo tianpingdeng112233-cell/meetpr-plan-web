@@ -257,6 +257,29 @@ const squatLog = (plan_exercise_id: string, logged_date: string, set_index: numb
   logged_at: logged_date + 'T12:00:00Z',
 } as StudentSetLog)
 
+it('070 leaves approved skips out of both WallCard counts without renumbering later days', async () => {
+  const date = '2026-12-10'
+  const plan = {
+    name: 'Block', start_date: '2026-12-07', end_date: '2026-12-13', plan_weeks: 1, status: 'published',
+    days: [
+      { ...squatDay(1, null, 'mon'), skip: { status: 'approved' } },
+      squatDay(3, '2026-12-09', 'wed'),
+    ],
+  } as PlanWithChildren
+  vi.spyOn(coach, 'getStudentSetLogs').mockResolvedValue([])
+  await act(async () => root.render(
+    <WallCard student={makeStudent('A')} today={date} plan={plan} status={priority([plan], null, date)}
+      accepted={false} onChanged={vi.fn()} beforeUnbind={guard} open={vi.fn()} newPlan={vi.fn()} exerciseName={id => id} />,
+  ))
+  expect(host.querySelector('.mini-body .ch small')?.textContent).toBe('1/1')
+  expect([...host.querySelectorAll('.dots i')].map(dot => dot.className)).toEqual(['done'])
+  await click(host.querySelector('.name'))
+  expect(host.querySelector('.week-symbols')?.textContent).toContain(w('trained', 1, 1))
+  expect(host.querySelector('.week-symbols .day')?.matches('.rest:disabled')).toBe(true)
+  await click(host.querySelector('.day.done'))
+  expect(host.querySelector('.nc')?.textContent).toContain('第 1 周第 2 练')
+})
+
 async function openWednesday(plan: PlanWithChildren, today: string, logs: StudentSetLog[]) {
   vi.spyOn(coach, 'getStudentSetLogs').mockImplementation(async (_, from, to) =>
     logs.filter(row => row.logged_date >= from && row.logged_date < to),

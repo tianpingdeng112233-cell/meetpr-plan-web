@@ -338,7 +338,7 @@ export function deriveStudentPlanCursor(
       || a.day.day_of_week - b.day.day_of_week
       || a.stableIndex - b.stableIndex
     ))
-  const pending = ordered.find(({ day }) => day.completed_at == null)?.day
+  const pending = ordered.find(({ day }) => day.completed_at == null && day.skip?.status !== 'approved')?.day
   if (!pending) return { kind: 'completed' }
 
   const weekDows = trainingDays

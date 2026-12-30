@@ -81,6 +81,7 @@ function Harness({
   initialStudentId = 'student',
   initialActiveId = null,
   initialBindLostIds = [],
+  skipLinks,
   onOpenPlan = vi.fn(),
   onPlayVideo = vi.fn(),
   pendingVideoCounts = {},
@@ -92,6 +93,7 @@ function Harness({
   initialStudentId?: string
   initialActiveId?: string | null
   initialBindLostIds?: string[]
+  skipLinks?: MessagesPageProps['skipLinks']
   onOpenPlan?: MessagesPageProps['onOpenPlan']
   onPlayVideo?: NonNullable<MessagesPageProps['onPlayVideo']>
   pendingVideoCounts?: Record<string, number>
@@ -106,7 +108,7 @@ function Harness({
       : item) ?? []
   ))
   return <div data-selected-student={selectedStudentId}>
-    <MessagesPage visible={visible} timeline={timeline}
+    <MessagesPage skipLinks={skipLinks} visible={visible} timeline={timeline}
       me={me}
       students={students}
       selectedStudentId={selectedStudentId}
@@ -149,6 +151,21 @@ const originalLayoutDescriptors = LAYOUT_PROPS.map((name) => [
 describe('MessagesPage', () => {
   let host: HTMLDivElement
   let root: Root
+
+  it('070 W4/W6 links only the exact request message and removes the link when handled', async () => {
+    const open = vi.fn()
+    const messages = [message(), message({ id: 'second', seq: 2, client_id: 'two' })]
+    chatApi.getMessages.mockResolvedValue({ messages, meta: { other_last_read: null, has_more: false } })
+    await act(async () => { root.render(<Harness skipLinks={new Map([['second', open]])} />); await settle() })
+    const bubbles = host.querySelectorAll('.chat-bubble')
+    expect(bubbles[0].querySelector('button')).toBeNull()
+    expect(bubbles[1].textContent).toBe('请看一下动作查看这天')
+    act(() => bubbles[1].querySelector('button')!.click())
+    expect(open).toHaveBeenCalledOnce()
+    act(() => root.render(<Harness skipLinks={new Map()} />))
+    expect(host.textContent).not.toContain('查看这天')
+    expect(host.querySelectorAll('.chat-bubble')).toHaveLength(2)
+  })
 
   it('does not regroup old feedback or allocate a clock per message on a parent update', async () => {
     const messages = Array.from({ length: 50 }, (_, i) => message({ id: 'm' + i, seq: i + 1, client_id: 'c' + i }))

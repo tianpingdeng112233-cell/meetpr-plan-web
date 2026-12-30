@@ -38,6 +38,24 @@ it('places shifted training on its effective calendar date', () => {
   ])
 })
 
+it.each(['approved', 'pending', 'declined'] as const)('070 counts past, due and future days with skip status %s', status => {
+  const plan = {
+    start_date: '2026-12-07',
+    days: [
+      { day_of_week: 1, week_number: 1, completed_at: '2026-12-07' },
+      ...[3, 5, 6].map(day_of_week => ({ day_of_week, week_number: 1, skip: { status } })),
+    ],
+  } as PlanWithChildren
+  const states = weekCells(plan, today).map(c => c.state)
+  if (status === 'approved') {
+    expect(states).toEqual(['done', 'rest', 'rest', 'rest', 'rest', 'rest', 'rest'])
+    expect(weeklySummary(states)).toEqual({ group: 'onTrack', done: 1, total: 1 })
+  } else {
+    expect(states).toEqual(['done', 'rest', 'miss', 'rest', 'due', 'plan', 'rest'])
+    expect(weeklySummary(states)).toEqual({ group: 'behind', done: 1, total: 4 })
+  }
+})
+
 import { wallModel } from './overviewWallModel'
 import type { CoachStudent, PlanResponse, StudentOnboardingProfile } from '../../api/types'
 it('orders gaps, terms and active plans, groups same-day meets and switches at three active students', () => {

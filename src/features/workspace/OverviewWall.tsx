@@ -1,6 +1,7 @@
 import { Assignment, ImportButton, ImportStrip, useImports } from '../plan-editor/import/batch/session'
 import { useCoachToast } from './useCoachToast'
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
+import { DaySkipContext } from '../daySkips'
 import type { CoachStudent, PlanResponse } from '../../api/types'
 import { w, wallDate } from '../../i18n/strings-wall'
 import { S } from '../../i18n/strings'
@@ -238,14 +239,16 @@ export function OverviewWall({
         ))
       : empty
   }
+  const skips = useContext(DaySkipContext)?.byDay
   const groups = { behind: [], onTrack: [], noPlan: [] } as Record<
     'behind' | 'onTrack' | 'noPlan',
-    typeof todo.training
+    Array<(typeof todo.training)[number] & { cells: ReturnType<typeof weekCells> }>
   >
   for (const row of todo.training) {
     const plan = data[row.student.id]?.currentPlan
-    const summary = weeklySummary(plan ? weekCells(plan, today).map((c) => c.state) : null)
-    groups[summary.group].push(row)
+    const cells = plan ? weekCells(plan, today, skips) : []
+    const summary = weeklySummary(plan ? cells.map((c) => c.state) : null)
+    groups[summary.group].push({ ...row, cells })
   }
   const toggle = (k: string) => setFilter((f) => (f === k ? '' : k))
   return (

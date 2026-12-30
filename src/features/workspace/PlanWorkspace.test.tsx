@@ -90,7 +90,8 @@ vi.mock('../../api/client', async importOriginal => ({ ...await importOriginal<t
 vi.mock('../../api/onboarding', () => ({ getPublicInvite: api.publicInvite }))
 vi.mock('../../api/overviewAlerts', () => ({ getAlertStates: api.getAlertStates, postAlertStates: api.postAlertStates, getOverviewAlerts: api.getOverviewAlerts, markPlanViewed: api.markPlanViewed }))
 vi.mock('../../api/invite', async importOriginal => ({ ...await importOriginal<typeof import('../../api/invite')>(), getInviteCodes: api.getInviteCodes }))
-vi.mock('../../api/plans', () => ({
+vi.mock('../../api/plans', async importOriginal => ({
+  decideDaySkip: (await importOriginal<typeof import('../../api/plans')>()).decideDaySkip,
   shiftPlan: api.shiftPlan, undoPlanShift: api.undoPlanShift,
   getStudentPlanHandoff: api.getStudentPlanHandoff,
   getStudentPlans: api.getStudentPlans,
@@ -3084,6 +3085,397 @@ describe('PlanWorkspace editor remount', () => {
     api.getPlan.mockResolvedValue(plan('训练计划'))
     await act(async () => { root.render(<PlanWorkspace me={me} onLogout={() => {}} />); await settle() })
   }
+
+  const skipRequest = { request_id: 'req', student_id: 'student', message_id: 'msg', plan_id: 'plan', plan_day_id: 'day',
+    week_number: 1, day_number: 1, date: '2026-01-05', requested_at: '2026-12-23T12:00:00Z',
+    reason: '出差', first_exercise_id: 'exercise', exercise_count: 1 }
+  const skipAlerts = { generated_at: '', plan_ending: [], training: [], skip_requests: [skipRequest] }
+
+  it('070 W3 keeps pending requests after close, RPE acknowledgement, clear and reload', async () => {
+    api.getOverviewAlerts.mockResolvedValue({ ...skipAlerts, skip_requests: [skipRequest,
+      { ...skipRequest, request_id: 'second', plan_day_id: 'other' }], training: [{
+      student_id: 'student', latest_at: skipRequest.requested_at, items: [{ type: 'rpe_over', actual_rpe: '9',
+        target_rpe: '8', date: skipRequest.date, plan_day_id: 'd', plan_exercise_id: 'row', exercise_id: 'exercise', set_index: 0 }],
+    }] })
+    await openAlerts()
+    expect(bell().textContent).toBe('3')
+    await act(async () => { clickButton(alertList().querySelector('[data-kind=skip]')!, '×'); await settle() })
+    expect(bell().textContent).toBe('3')
+    expect(alertList().querySelectorAll('article')).toHaveLength(2)
+    expect(api.markPlanViewed).not.toHaveBeenCalled()
+    await act(async () => { clickButton(alertList().querySelector('[data-kind=rpe_over]')!, '×'); await settle() })
+    expect(bell().textContent).toBe('2')
+    act(() => bell().click())
+    expect(alertList().querySelectorAll('[data-kind=skip]')).toHaveLength(2)
+    await act(async () => { clickButton(alertList(), '全部清除'); await settle() })
+    expect(alertList()).toBeNull()
+    expect(bell().textContent).toBe('2')
+    expect(api.markPlanViewed).toHaveBeenCalledOnce()
+    expect(api.postAlertStates).not.toHaveBeenCalledWith('dismissed', expect.anything())
+    act(() => root.render(null))
+    api.getAlertStates.mockResolvedValue({ states: [{ key: 'skip:req', shown_at: skipRequest.requested_at, dismissed_at: null }] })
+    api.getOverviewAlerts.mockResolvedValue(skipAlerts)
+    await openAlerts()
+    expect(alertList()).toBeNull()
+    expect(bell().textContent).toBe('1')
+    act(() => bell().click())
+    expect(alertList().textContent).toContain('出差')
+  })
+
+  it.each(['总览', '动作库', '新建弹窗', '其他学员'])('070 W4 jumps from %s to the exact plan and briefly highlights without editing', async source => {
+    vi.useFakeTimers()
+    api.realEditor = true
+    const scroll = vi.fn<Element['scrollIntoView']>()
+    const original = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: scroll })
+    onTestFinished(() => {
+      if (original) Object.defineProperty(Element.prototype, 'scrollIntoView', original)
+      else Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    })
+    const layout = ['动作库', '其他学员'].includes(source) ? 'by-day' : 'by-week'
+    localStorage.setItem('meetpr.plan-editor.block-layout', layout)
+    const target = { ...plan('目标', 'published'), id: 'target', trainee_id: 'b' }
+    target.days[0].id = 'requested'
+    const other = plan('草稿')
+    api.refreshCoachStudents.mockResolvedValue(['student', 'b'].map(id => ({ id, display_name: id, status: 'active' })))
+    api.getStudentPlans.mockImplementation(async id => id === 'b' ? [target] : [other])
+    api.getPlan.mockImplementation(async id => id === 'target' ? target : other)
+    api.getOverviewAlerts.mockResolvedValue({ ...skipAlerts, skip_requests: [{ ...skipRequest, student_id: 'b', plan_id: 'target', plan_day_id: 'requested' }] })
+    await act(async () => { root.render(<PlanWorkspace me={me} onLogout={() => {}} />); await settle() })
+    if (source === '新建弹窗') {
+      await act(async () => { api.captureEditorProps.mock.lastCall![0].onNewPlan(); await settle() })
+      expect(host.querySelector('form[role=dialog]')).not.toBeNull()
+    } else if (source !== '其他学员') await act(async () => { clickNav(host, source); await settle() })
+    await act(async () => { clickButton(alertList(), '查看这天'); await settle() })
+    expect(api.captureEditorProps.mock.lastCall![0]).toMatchObject({ currentStudentId: 'b', currentPlanId: 'target' })
+    expect(host.querySelector('form[role=dialog], .block-edit-head')).toBeNull()
+    const highlighted = host.querySelector('[data-layout=' + layout + '] [data-block-day-id=requested].day-feedback-highlight')
+    expect(highlighted).not.toBeNull()
+    expect(highlighted?.querySelector('.skip-actions')?.textContent).toBe('不同意同意跳过')
+    act(() => vi.advanceTimersByTime(32))
+    const targetScroll = scroll.mock.contexts.lastIndexOf(highlighted!)
+    expect(scroll.mock.calls[targetScroll]).toEqual([{ block: 'center', inline: 'nearest' }])
+    act(() => vi.advanceTimersByTime(1600))
+    expect(host.querySelector('.day-feedback-highlight')).toBeNull()
+  })
+
+  const skip = { id: 'req', status: 'pending' as const, reason: '出差', requested_at: skipRequest.requested_at, decided_at: null }
+  const dayCell = () => host.querySelector<HTMLElement>('[data-block-day-id=day]')!
+  async function openSkipPlan(current = plan('备注', 'published')) {
+    api.realEditor = true
+    api.getPlan.mockResolvedValue(current)
+    api.getStudentPlans.mockResolvedValue([current])
+    await act(async () => { root.render(<PlanWorkspace me={me} onLogout={() => {}} />); await settle() })
+  }
+
+  it.each(['paused', 'completed', 'history'] as const)('070 W9 displays reason without decisions on %s plans', async state => {
+    const current = plan('原样', state === 'history' ? 'published' : state)
+    current.imported_history = state === 'history'
+    current.days[0].skip = skip
+    await openSkipPlan(current)
+    expect(dayCell().textContent).toContain('申请跳过')
+    expect(dayCell().textContent).toContain('学员：出差')
+    expect(dayCell().textContent).not.toContain('同意')
+    openBlockDay(host)
+    expect(dayCell().textContent).not.toContain('同意')
+  })
+
+  it('070 W9 keeps approved days editable, replacing the badge on a later request and clearing withdrawn requests', async () => {
+    const current = plan('原样', 'published')
+    current.days[0].skip = { ...skip, status: 'approved' }
+    await openSkipPlan(current)
+    expect(dayCell().textContent).toContain('已跳过')
+    openBlockDay(host)
+    expect(dayCell().querySelector<HTMLTextAreaElement>('textarea')?.disabled).toBe(false)
+    api.getOverviewAlerts.mockResolvedValue({ ...skipAlerts, skip_requests: [{ ...skipRequest, request_id: 'later' }] })
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await settle() })
+    expect(dayCell().textContent).toContain('学员：出差')
+    expect(dayCell().textContent).toContain('不同意同意跳过')
+    api.getOverviewAlerts.mockResolvedValue({ ...skipAlerts, skip_requests: [] })
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await settle() })
+    expect(dayCell().textContent).not.toContain('跳过')
+    expect(bell().textContent).toBe('')
+  })
+
+  function decisionHttp() {
+    let finish!: (response: Response) => void
+    const send = vi.fn((_init?: RequestInit) => new Promise<Response>(resolve => { finish = resolve }))
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) =>
+      url === '/api/plans/days/day/skip-decision' ? send(init) : Response.json([]))
+    return { send, reply: async (body: unknown, status = 200) => act(async () => {
+      finish(Response.json(body, { status }))
+      await settle()
+    }) }
+  }
+
+  it.each(['approve', 'decline'] as const)('070 W6/W8 %s submits once without selecting, opening or dragging', async decision => {
+    const http = decisionHttp()
+    api.listConversations.mockResolvedValue([chatConversation(1)])
+    api.getOverviewAlerts.mockResolvedValue({ ...skipAlerts, skip_requests: [{ ...skipRequest, message_id: chatMessage.id }] })
+    await openSkipPlan()
+    const cell = dayCell()
+    const bubble = host.querySelector<HTMLElement>('.editor-communication .chat-bubble')!
+    expect(bubble.textContent).toContain('查看这天')
+    await act(async () => { clickButton(bubble, '查看这天'); await settle() })
+    expect(cell.classList.contains('day-feedback-highlight')).toBe(true)
+    const before = cell.className
+    const buttons = [...cell.querySelectorAll<HTMLButtonElement>('.skip-actions button')]
+    expect(buttons.map(b => b.textContent)).toEqual(['不同意', '同意跳过'])
+    const action = buttons[decision === 'approve' ? 1 : 0]
+    act(() => {
+      action.focus()
+      action.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+      window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 80, clientY: 80 }))
+    })
+    expect(document.activeElement).toBe(action)
+    expect(host.querySelector('.block-marquee, .block-fill-ghost, .block-brick-drag-ghost')).toBeNull()
+    act(() => {
+      window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+      action.click()
+      action.click()
+    })
+    expect(cell.className).toBe(before)
+    expect(cell.querySelector('.block-edit-head')).toBeNull()
+    expect(buttons.every(b => b.disabled)).toBe(true)
+    expect(http.send).toHaveBeenCalledOnce()
+    const init = http.send.mock.calls[0][0]!
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(String(init.body))).toEqual({ request_id: 'req', decision })
+    await http.reply({ skip: { ...skip, status: decision === 'approve' ? 'approved' : 'declined', decided_at: '2026-12-24T00:00:00Z' } })
+    expect(host.querySelector('.editor-communication .chat-bubble')?.textContent).toBe('新消息')
+    expect(cell.textContent).not.toContain('同意')
+    expect(cell.textContent?.includes('已跳过')).toBe(decision === 'approve')
+    expect(host.textContent).toContain(decision === 'approve' ? '已同意，学员会收到通知' : '已告诉学员')
+    expect(alertList()).toBeNull()
+    expect(bell().textContent).toBe('')
+    expect(api.reconcilePlan).not.toHaveBeenCalled()
+    // A late poll can still carry the resolved ID.
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await settle() })
+    expect(bell().textContent).toBe('')
+    expect(cell.querySelector('.skip-actions')).toBeNull()
+    expect(cell.textContent?.includes('已跳过')).toBe(decision === 'approve')
+  })
+
+  it('070 W5 keeps dirty edits and undo history through approval and updating the plan', async () => {
+    vi.useFakeTimers()
+    const http = decisionHttp()
+    api.getOverviewAlerts.mockResolvedValue(skipAlerts)
+    await openSkipPlan()
+    openBlockDay(host)
+    const input = () => dayCell().querySelector<HTMLInputElement>('[data-c=weight] input')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input(), '125')
+      input().dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    api.getPlan.mockClear()
+    act(() => clickButton(dayCell(), '同意跳过'))
+    await http.reply({ skip: { ...skip, status: 'approved' } })
+    expect(api.getPlan).not.toHaveBeenCalled()
+    expect(input().value).toBe('125')
+    await act(async () => { await vi.advanceTimersByTimeAsync(3100) })
+    expect(api.putPendingRevision).toHaveBeenCalledOnce()
+    const local = localStorage.getItem('meetpr.planEditor.draftMirror.plan')
+    for (const snapshot of [local, JSON.stringify(api.putPendingRevision.mock.calls[0][1].content)]) {
+      expect(snapshot).toContain('125')
+      expect(snapshot).not.toContain('出差')
+      expect(snapshot).not.toContain('approved')
+    }
+    await blockKey('z', { metaKey: true })
+    expect(input().value).toBe('100')
+    await blockKey('z', { metaKey: true, shiftKey: true })
+    expect(input().value).toBe('125')
+    await act(async () => { clickButton(host, '更新计划'); await settle() })
+    expect(api.reconcilePlan).toHaveBeenCalledOnce()
+    expect(JSON.stringify(api.reconcilePlan.mock.calls[0][1])).not.toContain('出差')
+    expect(dayCell().textContent).toContain('已跳过')
+  })
+
+  it('070 W7 refreshes both sources on SKIP_REQUEST_CHANGED without replacing editor contents', async () => {
+    const http = decisionHttp()
+    api.getOverviewAlerts.mockResolvedValue(skipAlerts)
+    await openSkipPlan()
+    openBlockDay(host)
+    const changed = plan('服务器改动', 'published')
+    changed.days[0].skip = { ...skip, status: 'approved' }
+    api.getOverviewAlerts.mockClear().mockResolvedValue({ ...skipAlerts, skip_requests: [] })
+    api.getPlan.mockClear().mockResolvedValue(changed)
+    act(() => clickButton(dayCell(), '不同意'))
+    await http.reply({ error: 'SKIP_REQUEST_CHANGED' }, 409)
+    expect(host.textContent).toContain('这条申请已经变了')
+    expect(api.getOverviewAlerts).toHaveBeenCalledOnce()
+    expect(api.getPlan).toHaveBeenCalledWith('plan')
+    expect(dayCell().textContent).toContain('已跳过')
+    expect(dayCell().querySelector<HTMLTextAreaElement>('.note-cell textarea')?.value).toBe('备注')
+    expect(bell().textContent).toBe('')
+  })
+
+  it('070 W7 restores buttons and does not resend after network loss', async () => {
+    const http = decisionHttp()
+    http.send.mockRejectedValue(new TypeError('offline'))
+    api.getOverviewAlerts.mockResolvedValue(skipAlerts)
+    await openSkipPlan()
+    await act(async () => { clickButton(dayCell(), '同意跳过'); await settle() })
+    expect(dayCell().querySelectorAll('.skip-actions button:enabled')).toHaveLength(2)
+    expect(host.textContent).toContain('更新失败')
+    expect(http.send).toHaveBeenCalledOnce()
+    expect(bell().textContent).toBe('1')
+  })
+
+  it('070 W10 renders Traditional Chinese alerts, actions and the decision receipt', async () => {
+    setLocale('zh-Hant')
+    const http = decisionHttp()
+    api.getOverviewAlerts.mockResolvedValue(skipAlerts)
+    await openSkipPlan()
+    expect(alertList().textContent).toContain('申請跳過一天')
+    expect(alertList().textContent).toContain('檢視這天')
+    expect(dayCell().textContent).toContain('申請跳過')
+    expect(dayCell().textContent).toContain('不同意同意跳過')
+    act(() => clickButton(dayCell(), '同意跳過'))
+    await http.reply({ skip: { ...skip, status: 'approved' } })
+    expect(dayCell().textContent).toContain('已跳過')
+    expect(host.textContent).toContain('已同意，学员會收到通知')
+  })
+
+  it('070 W3 clears RPE, failed sets, countdown and VIP while keeping only skip requests in the bell', async () => {
+    vi.useFakeTimers()
+    api.getPlan.mockResolvedValue(plan('训练计划'))
+    const item = { date: skipRequest.date, plan_day_id: 'd', plan_exercise_id: 'row', exercise_id: 'exercise', set_index: 0 }
+    api.getOverviewAlerts.mockResolvedValue({ ...skipAlerts, plan_ending: [endingAlert],
+      skip_requests: [skipRequest, { ...skipRequest, request_id: 'second', plan_day_id: 'other' }],
+      training: [{ student_id: 'student', latest_at: skipRequest.requested_at, items: [
+        { ...item, type: 'rpe_over', actual_rpe: '9', target_rpe: '8' },
+        { ...item, type: 'incomplete', reason: 'failed' },
+      ] }],
+    })
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+      billingEnforced: true, status: 'vip', until: '2026-12-26', daysLeft: 2, lastDates: { vipUntil: '2026-12-26' },
+    }))
+    await act(async () => { root.render(<VipProvider><PlanWorkspace me={me} onLogout={vi.fn()} /></VipProvider>); await settle() })
+    expect(bell().textContent).toBe('6')
+    act(() => bell().click())
+    await act(async () => { clickButton(alertList(), '全部清除'); await settle() })
+    expect(alertList()).toBeNull()
+    expect(bell().textContent).toBe('2')
+    expect(api.markPlanViewed).toHaveBeenCalledOnce()
+    expect(api.markPlanViewed).toHaveBeenCalledWith('student')
+    expect(api.postAlertStates.mock.calls.filter(([action]) => action === 'dismissed')).toEqual([['dismissed', ['ending:p:3']]])
+    act(() => bell().click())
+    expect([...alertList().querySelectorAll('article')].map(card => card.dataset.kind)).toEqual(['skip', 'skip'])
+  })
+
+  it('070 W4 closes the overview batch import dialog on a successful jump', async () => {
+    history.replaceState(null, '', '/coach')
+    vi.spyOn(batchBrowser, 'browserStore').mockReturnValue({ list: async () => [], save: async () => {}, remove: async () => {} })
+    vi.spyOn(batchApi, 'batchStatus').mockResolvedValue(importAvailable)
+    api.getOverviewAlerts.mockResolvedValue(skipAlerts)
+    await openSkipPlan()
+    await act(async () => clickButton(host, '导入计划'))
+    expect(host.querySelector('.import-dialog')).not.toBeNull()
+    await act(async () => { clickButton(alertList(), '查看这天'); await settle() })
+    expect(host.querySelector('.import-dialog')).toBeNull()
+    expect(dayCell().classList.contains('day-feedback-highlight')).toBe(true)
+  })
+
+  it('070 W6 updates the overview group and WallCard count immediately after approving a missed day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 0, 7, 12))
+    const http = decisionHttp()
+    api.getStudentPlanHandoff.mockResolvedValue({ current_plan_id: 'plan', plans: [] })
+    api.getOverviewAlerts.mockResolvedValue(skipAlerts)
+    const current = plan('原样', 'published')
+    current.days[0].skip = skip
+    await openSkipPlan(current)
+    act(() => clickButton(dayCell(), '同意跳过'))
+    await http.reply({ skip: { ...skip, status: 'approved' } })
+    await act(async () => { clickNav(host, '总览'); await settle() })
+    expect(host.querySelector('.weekly-group .mini-body .ch small')?.textContent).toBe('0/0')
+    expect(host.querySelector('.weekly-group.behind')).toBeNull()
+    expect(host.querySelector('.weekly-group.onTrack')).not.toBeNull()
+  })
+
+  it('070 W6 applies remote approval and recovery from existing plan polling', async () => {
+    api.getStudentPlanHandoff.mockResolvedValue({ current_plan_id: 'plan', plans: [] })
+    const current = plan('原样', 'published')
+    await openSkipPlan(current)
+    const poll = async () => act(async () => { document.dispatchEvent(new Event('visibilitychange')); await settle() })
+    current.days[0].skip = { ...skip, status: 'approved' }
+    await poll()
+    expect(dayCell().textContent).toContain('已跳过')
+    current.days[0].skip = null
+    await poll()
+    expect(dayCell().textContent).not.toContain('跳过')
+  })
+
+  it('070 W6 an older overview waiting for alert states cannot override a newer approval', async () => {
+    let finish!: () => void
+    api.getAlertStates.mockReturnValueOnce(new Promise(resolve => { finish = () => resolve({ states: [] }) }))
+    api.getOverviewAlerts.mockResolvedValue(skipAlerts)
+    const current = plan('原样', 'published')
+    current.days[0].skip = { ...skip, status: 'approved' }
+    await openSkipPlan(current)
+    expect(dayCell().textContent).toContain('已跳过')
+    await act(async () => { finish(); await settle() })
+    expect(dayCell().textContent).toContain('已跳过')
+    expect(bell().textContent).toBe('')
+  })
+
+  it.each(['cancel', 'missing'])('070 W4 preserves the current editor when navigation fails (%s)', async reason => {
+    api.getOverviewAlerts.mockResolvedValue({ ...skipAlerts, skip_requests: [{ ...skipRequest, plan_id: 'target' }] })
+    await openAlerts()
+    api.guardLeave.mockResolvedValue(false)
+    const target = { ...plan('其他', 'published'), id: 'target' }
+    if (reason === 'missing') target.days = []
+    api.getPlan.mockResolvedValue(target)
+    await act(async () => { clickButton(alertList(), '查看这天'); await settle() })
+    if (reason === 'cancel') expect(api.guardLeave).toHaveBeenCalledOnce()
+    else expect(promptText()).toContain('未找到提醒对应的训练日')
+    expect(host.querySelector('[data-testid=editor-note]')?.textContent).toBe('训练计划')
+    expect(bell().textContent).toBe('1')
+  })
+
+  it('070 W9 leaves an unbound student read-only even with a pending plan detail', async () => {
+    api.refreshCoachStudents.mockResolvedValue([{ id: 'student', display_name: '学员', bond_status: 'ended',
+      ended_at: '2026-10-11', status: 'active', evaluation: null }])
+    const current = plan('历史', 'published')
+    current.days[0].skip = skip
+    await openSkipPlan(current)
+    await act(async () => { clickNav(host, '总览'); await settle() })
+    await act(async () => host.querySelector<HTMLButtonElement>('.ended-head button')!.click())
+    await act(async () => { host.querySelector<HTMLButtonElement>('.erow')!.click(); await settle() })
+    expect(dayCell().textContent).toContain('申请跳过')
+    expect(dayCell().querySelector('.skip-actions')).toBeNull()
+  })
+
+  it('070 W9 keeps existing progress when a skip snapshot conflicts with training logs', async () => {
+    const current = plan('原样', 'published')
+    current.days[0].skip = skip
+    current.days[0].exercises[0].has_logs = true
+    api.getStudentSetLogs.mockResolvedValue([{ id: 'log', plan_exercise_id: 'plan-exercise', logged_date: '2026-01-05',
+      logged_at: '2026-01-05T20:00:00Z', weight_kg: '100', reps: 5, set_index: 0, completed: true }])
+    await openSkipPlan(current)
+    expect(dayCell().textContent).toContain('全部完成')
+    expect(dayCell().textContent).not.toContain('跳过')
+  })
+
+  it('070 W9 advances the existing student cursor past approved days without renumbering D2', async () => {
+    api.getStudentPlanHandoff.mockResolvedValue({ current_plan_id: 'plan', plans: [] })
+    const current = plan('原样', 'published')
+    current.days[0].completed_at = null
+    current.days.push({ ...current.days[0], id: 'next', day_of_week: 3 })
+    current.days[0].skip = { ...skip, status: 'approved' }
+    await openSkipPlan(current)
+    expect(api.captureEditorProps.mock.lastCall![0].studentPlanCursor).toMatchObject({ dayId: 'next', dayOrdinal: 2 })
+  })
+
+  it('070 W1 renders the existing editor without either new field', async () => {
+    await openSkipPlan()
+    expect(bell().textContent).toBe('')
+    expect(dayCell().textContent).toContain('深蹲')
+    expect(dayCell().textContent).not.toContain('跳过')
+    expect(dayCell().querySelector('.skip-actions')).toBeNull()
+    openBlockDay(host)
+    expect(dayCell().querySelector('.block-edit-head')).not.toBeNull()
+  })
 
   it('062 still delivers VIP reminders across workspace views when student alerts are offline', async () => {
     vi.useFakeTimers()

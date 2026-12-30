@@ -51,6 +51,11 @@ export const zhWorkspace = {
     completed: (time: string) => `${time} 完成`, scheduled: '今日未练', rest: '休息日',
   },
   trainingAlerts: {
+    skipChanged: '这条申请已经变了',
+    approvedSkip: (name: string) => `已同意，${name}会收到通知`, declinedSkip: (name: string) => `已告诉${name}`,
+    pendingSkip: '申请跳过', skipped: '已跳过', approve: '同意跳过', decline: '不同意',
+    reasonFrom: (name: string) => `${name}：`,
+    skipTitle: '申请跳过一天', viewDay: '查看这天', exercises: (n: number) => `等 ${n} 个动作`,
     label: '训练提醒', view: '查看', locate: '定位', planNext: '去排下周',
     rpe: (n: number) => `RPE 超了 ${n} 组`, failed: (n: number) => `有 ${n} 组没完成`,
     remaining: (n: number) => `计划还剩 ${n} 天`, endsToday: '计划今天结束', ended: (n: number) => `计划已结束 ${n} 天`,
@@ -216,6 +221,11 @@ export const enWorkspace = {
     completed: (time: string) => `Completed at ${time}`, scheduled: 'Not trained today', rest: 'Rest day',
   },
   trainingAlerts: {
+    skipChanged: 'This request has changed',
+    approvedSkip: (name: string) => `Approved. ${name} will be notified.`, declinedSkip: (name: string) => `${name} has been notified.`,
+    pendingSkip: 'Skip requested', skipped: 'Skipped', approve: 'Approve skip', decline: 'Decline',
+    reasonFrom: (name: string) => `${name}: `,
+    skipTitle: 'Requested to skip a day', viewDay: 'View day', exercises: (n: number) => ` and ${n - 1} more`,
     label: 'Training alerts', view: 'View', locate: 'Locate set', planNext: 'Plan next week',
     rpe: n => `RPE exceeded on ${countUnit(n, 'set', 'sets')}`, failed: n => `${countUnit(n, 'failed set', 'failed sets')}`,
     remaining: n => `${countUnit(n, 'day', 'days')} left in plan`, endsToday: 'Plan ends today', ended: n => `Plan ended ${countUnit(n, 'day', 'days')} ago`,

@@ -45,6 +45,11 @@ export interface WeekBandDayView {
   weekdayLabel: string | null
 }
 
+export interface DaySkipView {
+  badge: React.ReactNode
+  panel: React.ReactNode
+}
+
 interface Props {
   templateMode?: boolean
   warmupBaseline?: DayCol['warmupOverrides']
@@ -52,6 +57,7 @@ interface Props {
   editingWeights?: ReadonlyMap<string, EmptyWeightChoice>
   onWeightChoice?: (rowId: string, choice: EmptyWeightChoice) => void
   feedbackMarker?: React.ReactNode
+  skipView?: DaySkipView
   videoGroups?: ReadonlyMap<string, VideoGroup>
   onOpenVideo?: (videoId: string) => void
   videoMarker?: (row: ExerciseRow) => React.ReactNode
@@ -397,7 +403,7 @@ function TierHeader({ label, accent, width, summary }: { label: string; accent?:
 }
 
 export function DayColumn({
-  feedbackMarker, videoMarker, videoGroups, onOpenVideo, addedVideoMarker, highlightedVideo, highlightedExerciseId, flashingExerciseId,
+  feedbackMarker, skipView, videoMarker, videoGroups, onOpenVideo, addedVideoMarker, highlightedVideo, highlightedExerciseId, flashingExerciseId,
   templateMode, warmupBaseline, onWarmupChange, blockView, editingWeights, onWeightChoice,
   weekNumber = 0,
   columnLetter,
@@ -609,6 +615,7 @@ export function DayColumn({
                 onChange={event => { blockView.onDate(event.target.value); setDateOpen(false) }} />}
             </span>}
           </div>
+          {skipView?.badge}
           {feedbackMarker}
           <div className="block-edit-actions"><button type="button" onClick={event => { stop(event); blockView.onClose() }}>{S.editor.blockClose}</button></div>
         </div>
@@ -745,6 +752,7 @@ export function DayColumn({
           </div>
         ))}
 
+        {skipView?.panel && <div className="edit-skip">{skipView.panel}</div>}
         {!blockView && dividers.map((d) => (
           <div key={d.col} className="coldiv" style={{ left: d.left }}
             onMouseDown={(e) => onResizeStart(d.col, e)} onClick={(e) => e.stopPropagation()} />
