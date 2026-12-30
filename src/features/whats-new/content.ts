@@ -6,6 +6,10 @@ import picker from './shots/picker.webp'
 import selected from './shots/selected.webp'
 import created from './shots/created.webp'
 import save from './shots/save.webp'
+import oneRmWorkspace from './shots/onerm-workspace.webp'
+import oneRmCard from './shots/onerm-card.webp'
+import oneRmEdit from './shots/onerm-edit.webp'
+import oneRmAlert from './shots/onerm-alert.webp'
 
 // 1440 × 900 logical pixels. Camera x/y locate the top-left of the
 // 630 × 520 viewport before zoom. Leave room around the left menu ring.
@@ -34,4 +38,20 @@ export function blockTemplate(hasTemplates:boolean) {
   const labels = hasTemplates ? copy.use : copy.save
   const steps:Step[] = (hasTemplates ? use : create).map((frame,i) => ({...frame,text:labels[i]}))
   return {title:copy.blockTitle,steps}
+}
+
+// Demo athlete 林可. The card and its 训练 1RM row share one camera so the
+// frame holds still between "click the number" and "click 保存".
+const profileCard = {x:250,y:60,scale:1.3}
+const oneRm = [
+  {image:oneRmWorkspace, target:{x:284,y:52,width:87,height:36}, menu:nav, camera:{x:-6,y:0,scale:1.17}},
+  {image:oneRmCard, target:{x:366,y:233,width:76,height:44}, camera:profileCard},
+  {image:oneRmEdit, target:{x:553,y:284,width:54,height:28}, camera:profileCard},
+  {image:oneRmAlert, target:{x:1086,y:52,width:340,height:98}, camera:{x:955,y:0,scale:1.3}},
+]
+
+export function trainingOneRm() {
+  const copy = S.workspace.whatsNew
+  const steps:Step[] = oneRm.map((frame,i) => ({...frame,text:copy.oneRm[i]}))
+  return {title:copy.oneRmTitle,steps}
 }

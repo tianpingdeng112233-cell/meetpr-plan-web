@@ -6,6 +6,8 @@ export const zhWorkspace = {
     label:'新功能', tryIt:'去试试', previous:'上一条新功能', next:'下一条新功能', blockTitle:'新建周期，\n直接用模板',
     use:['打开**计划工作台**，点上面的**周期**','点**＋ 新建周期**','在**用模板**下面，点一个模板','点**创建周期**，整份计划就排好了'],
     save:['打开**计划工作台**','点右边的**模板**，再点**＋ 新建模板**，把这份计划存成模板','以后点**周期** → **＋ 新建周期**','在**用模板**下面，点它就行'],
+    oneRmTitle:'训练 1RM，\n能改也会自动更新',
+    oneRm:['打开**计划工作台**，点上面的**学员**','点**训练 1RM** 里的数字','改好点**保存**，学员端马上生效','学员练破了或比赛更高，会自动更新，右上角提醒你'],
   },
   blocks: {
     changed:'计划已变更，已停止写入。请在周期菜单核对草稿。',
@@ -169,6 +171,8 @@ export const enWorkspace = {
     label:'What’s new', tryIt:'Try it', previous:'Previous feature', next:'Next feature', blockTitle:'Start a new block\nfrom a template',
     use:['Open **Plan workspace** and click **Block** at the top','Click **+ New block**','Pick a template under **Use template**','Click **Create block** to fill the plan'],
     save:['Open **Plan workspace**','Click **Templates** on the right, then **＋ New template** to save this plan','Next time, click **Block** → **+ New block**','Select it under **Use template**'],
+    oneRmTitle:'Training 1RM:\nedit it, and it updates itself',
+    oneRm:['Open **Plan workspace** and click **Student** at the top','Click a number under **Training 1RM**','Edit it and click **Save**. The student\u2019s app updates right away','A heavier lift in training or at a meet updates it and tells you at the top right'],
   },
   blocks: {
     changed:'The plan changed. Saving stopped. Check the drafts in the block menu.',

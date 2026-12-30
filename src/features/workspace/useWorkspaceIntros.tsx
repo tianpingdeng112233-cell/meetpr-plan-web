@@ -11,6 +11,8 @@ interface Startup {
   blocked:boolean
   hasStudents:boolean
   hasPlan:boolean
+  /** Undefined until the alerts that carry it have loaded. */
+  oneRmAuto?:boolean
 }
 
 interface Presentation {
@@ -20,7 +22,7 @@ interface Presentation {
 }
 
 const otherDialog = () => document.querySelector('dialog[open]:not(.whats-new), [role="dialog"]')
-export function useWorkspaceIntros({coach,booting,waiting,blocked,hasStudents,hasPlan}: Startup) {
+export function useWorkspaceIntros({coach,booting,waiting,blocked,hasStudents,hasPlan,oneRmAuto}: Startup) {
   const templates = useRef<Promise<boolean>>()
   const skipped = useRef(false)
   const [presentation,setPresentation] = useState<Presentation>()
@@ -59,7 +61,7 @@ export function useWorkspaceIntros({coach,booting,waiting,blocked,hasStudents,ha
         pickIntros(releases,account.seen,account.registeredAt,applies,now)
       const eligible = select(() => true).mark
       const applicable = await Promise.all(releases.filter(entry => eligible.includes(entry.key)).map(async entry =>
-        await entry.applies({hasStudents,hasPlan,...sources}) ? entry : null))
+        await entry.applies({hasStudents,hasPlan,oneRmAuto:oneRmAuto === true,...sources}) ? entry : null))
       const {show,mark} = select(entry => applicable.includes(entry))
       // Another student's plans can arrive later in the serial roster load.
       if (!live || skipped.current || !show.length) return
@@ -70,7 +72,7 @@ export function useWorkspaceIntros({coach,booting,waiting,blocked,hasStudents,ha
     }
     void prepare().catch(() => { if (live) skipped.current = true })
     return () => { live = false }
-  },[booting,waiting,blocked,account,hasStudents,hasPlan])
+  },[booting,waiting,blocked,account,hasStudents,hasPlan,oneRmAuto])
 
   return (actions:WorkspaceActions) => {
     if (!presentation) return null

@@ -34,6 +34,8 @@ export interface OneRmUpdate {
 }
 export interface OverviewAlerts {
   one_rm_updates?: OneRmUpdate[]
+  /** Backend 107: training and meet results now raise the training 1RM on their own. */
+  one_rm_auto_update?: boolean
   generated_at: string
   plan_ending: { student_id: string; plan_id: string; plan_name: string; end_date: string; days_left: number }[]
   training: { student_id: string; latest_at: string; items: TrainingAlert[] }[]

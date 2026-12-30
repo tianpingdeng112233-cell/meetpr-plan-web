@@ -289,6 +289,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   }>()
   const requestedProfile = profileUpdate?.phase === 'reading' ? profileUpdate : undefined
   const clearProfileUpdate = useCallback(() => setProfileUpdate(undefined), [])
+  const [profileRequest, setProfileRequest] = useState<{ studentId: string; token: number }>()
   const [reminderNavigation, setReminderNavigation] = useState(0)
   const [newPlanStart, setNewPlanStart] = useState<string | undefined>()
   const [todayIntent, setTodayIntent] = useState<{ date: string; token: number } | null>(null)
@@ -338,6 +339,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     ? [] : activeStudents.filter(s => plansByStudent[s.id]?.length)
   const whatsNew = useWorkspaceIntros({
     coach:me.id, booting, hasStudents:hasActiveStudents, hasPlan:studentsWithPlans.length > 0,
+    oneRmAuto:alerts.data?.one_rm_auto_update,
     waiting:!!vip.loading || (view === 'editor' && !!planId && recoveryBlocked === undefined),
     blocked:!!error || sessionDead || showTour || !!vip.dialogOpen || !!recoveryBlocked || view === 'template',
   })
@@ -1749,6 +1751,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     <TrainingOneRmProvider value={{
       ...oneRm, profileError: rosterDataByStudent[studentId]?.profileError,
       openUpdate: profileUpdate?.phase === 'ready' ? profileUpdate.card.update : undefined,
+      openProfile: profileRequest,
       onDisplayed: update => {
         if (profileUpdate?.phase !== 'ready' || profileUpdate.sequence !== intentSequence.current || update !== profileUpdate.card.update) return
         dismissAlerts(profileUpdate.card)
@@ -2096,7 +2099,10 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
           overview={isFailedRosterDatum(rosterDataByStudent[studentId]?.overview) ? null : rosterDataByStudent[studentId]?.overview}
           onEnsureOverview={ensureTrackingOverview}
         />}
-      {whatsNew({tryBlockTemplate:async hasTemplates => {
+      {whatsNew({tryOneRm:async () => {
+        const id = activeStudents.find(s => s.id === studentId)?.id ?? activeStudents[0]?.id
+        if (id && await openStudentEditor(id)) setProfileRequest(request => ({ studentId: id, token: (request?.token ?? 0) + 1 }))
+      }, tryBlockTemplate:async hasTemplates => {
         const candidates = hasTemplates ? activeStudents : studentsWithPlans
         const id = candidates.find(s => s.id === studentId)?.id ?? candidates[0]?.id
         if (!id) return

@@ -56,6 +56,8 @@ export function useTrainingOneRm(onSaved: (id: string, lift: LiftFamily, kg: str
 export const TrainingOneRmContext = createContext<ReturnType<typeof useTrainingOneRm> & {
   profileError?: boolean
   openUpdate?: OneRmUpdate
+  /** Opens the top-bar profile card of this student; a new token opens it again. */
+  openProfile?: { studentId: string; token: number }
   onDisplayed: (update: OneRmUpdate) => void
 } | null>(null)
 export const TrainingOneRmProvider = TrainingOneRmContext.Provider

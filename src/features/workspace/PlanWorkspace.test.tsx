@@ -2094,6 +2094,38 @@ describe('PlanWorkspace editor remount', () => {
     expect(host.querySelector('dialog[aria-label="新功能"]')).toBeNull()
   })
 
+  it.each([true,false])('069 introduces training 1RM only once automatic updates are on (on=%s)', async on => {
+    api.realEditor = true
+    history.replaceState(null,'','/coach')
+    vi.useFakeTimers({toFake:['Date']})
+    vi.setSystemTime(new Date(2027,0,2))
+    api.getPlan.mockResolvedValue(plan(''))
+    api.getOverviewAlerts.mockResolvedValue({ generated_at: '', plan_ending: [], training: [], one_rm_updates: [], one_rm_auto_update: on })
+    const writes:string[] = []
+    vi.spyOn(globalThis,'fetch').mockImplementation(async (url,init) => {
+      // The block-template intro was already seen: only the new one is in play.
+      if (url === '/api/me/intros') return Response.json({seen:['coach_web_block_template'],registered_at:'2020-01-01T00:00:00Z'})
+      if (init?.method === 'PUT') { writes.push(String(url)); return new Response(null,{status:204}) }
+      return url === '/api/coach/plan-templates' ? Response.json([]) : new Response(null,{status:404})
+    })
+    await act(async () => root.render(<PlanWorkspace onLogout={vi.fn()} me={me}/>))
+    await act(async () => vi.dynamicImportSettled())
+    const intro = host.querySelector<HTMLElement>('dialog[aria-label="新功能"]')
+    if (!on) {
+      // Not applicable yet, and not marked as seen: it appears once the switch is on.
+      expect(intro).toBeNull()
+      expect(writes).toEqual([])
+      return
+    }
+    expect(intro?.textContent).toContain('点训练 1RM 里的数字')
+    expect(intro?.textContent).toContain('会自动更新')
+    await act(async () => clickButton(intro!,'去试试'))
+    await act(async () => vi.dynamicImportSettled())
+    expect(writes).toEqual(['/api/me/intros/coach_web_training_one_rm'])
+    expect(host.querySelector('dialog[aria-label="新功能"]')).toBeNull()
+    expect(document.querySelector('.student-profile-card')?.textContent).toContain('训练 1RM')
+  })
+
   it.each(['edit','tour','payment','results','recovery','new','none','offline'])('068 defers on %s without acknowledging or interrupting later', async reason => {
     api.realEditor = true
     vi.useFakeTimers({toFake:['Date']})

@@ -25,7 +25,7 @@ export function StudentProfileCard({ student, studentName, profile, overview, di
   overview?: ExerciseStatsOverview | null
   disabled?: boolean
 }) {
-  const openUpdate = useContext(TrainingOneRmContext)?.openUpdate
+  const { openUpdate, openProfile } = useContext(TrainingOneRmContext) ?? {}
   const [open, setOpen] = useState(false)
   const [, relayout] = useState(0)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -36,6 +36,10 @@ export function StudentProfileCard({ student, studentName, profile, overview, di
     if (!available || !openUpdate || openUpdate.student_id !== student?.id) return
     setOpen(true)
   }, [available, openUpdate, student?.id])
+  // "Try it" in the what's-new dialog: a new token opens the card again.
+  useEffect(() => {
+    if (available && openProfile && openProfile.studentId === student?.id) setOpen(true)
+  }, [available, openProfile, student?.id])
   useEffect(() => {
     if (!open) return
     const outside = (event: MouseEvent) => {
