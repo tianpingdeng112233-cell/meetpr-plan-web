@@ -3990,6 +3990,18 @@ textarea {
   border: 1px solid #f6cfcb; border-radius: 10px; background: #fef4f3; color: var(--ink);
   box-shadow: 0 14px 32px -10px rgb(17 24 39 / 22%), 0 2px 6px rgb(17 24 39 / 6%); pointer-events: auto;
 }
+.training-alert-card[data-kind="one_rm"] { --alert-color: #15703d; background: #f0f9f2; border-color: #c5e6cf; }
+.training-alert-card[data-kind="one_rm"] [role="alert"] { color: var(--bad); margin-top: 6px; }
+.suggestion-change { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; margin-top: 2px; color: #374151; font-size: 13px; }
+.suggestion-change span, .suggestion-change b, .suggestion-actions b { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+.suggestion-change small { margin-left: auto; color: var(--mut); font-size: 11px; }
+.suggestion-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+.suggestion-actions button { padding: 4px 12px; border: 1px solid #cfd4dc; border-radius: 7px; background: #fff; color: var(--ink); }
+.suggestion-actions button:not([aria-disabled="true"]):hover { border-color: var(--ink); }
+.suggestion-actions button:last-child { border-color: var(--ink); background: var(--ink); color: white; }
+.suggestion-actions button:last-child:not([aria-disabled="true"]):hover { background: var(--ink-press); }
+.suggestion-actions button[aria-disabled="true"] { opacity: .55; cursor: default; }
+.suggestion-actions button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .training-alert-card[data-kind="skip"] .training-alert-action { margin-top: 8px; min-height: 28px; padding-inline: 12px; }
 .training-alert-card[data-kind="skip"] .training-alert-details { overflow-wrap: anywhere; }
 .skip-reason {

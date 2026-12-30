@@ -77,9 +77,10 @@ describe('training 1RM editing', () => {
       return (response: Response) => act(async () => finish(response))
     }
     const onLogout = vi.fn()
-    // What GET …/meet-results answers, and the pending "adopt this result?" write.
-    let meets: object = { items: [], one_rm_prompt: null }
-    const adopt = vi.fn<() => Promise<Response>>()
+    let meets: object = { items: [] }
+    const suggested = { student_id: student.id, lift: 'squat', current_kg: '240.00', kg: '245.00', source: 'meet',
+      source_id: meet.id, source_date: meet.meet_date, at: '2026-12-05T12:00:00Z', seen_through: '2026-12-05T13:00:00Z' }
+    let pending = false
     const start = async (initial = profile, students = [student], unreadStudent?: typeof student) => {
       // The fake server: reads answer with what the writes below left behind.
       let server: object = initial
@@ -90,10 +91,10 @@ describe('training 1RM editing', () => {
       vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
       fetchMock.mockImplementation(async (url, init) => {
         const path = String(url).split('?')[0]
-        if (path.endsWith('/one-rm-prompt')) {
-          const response = await adopt()
-          if (response.ok) server = { ...server, ...(await response.clone().json()).one_rm }
-          return response
+        if (path.endsWith('/one-rm-suggestions/squat')) {
+          pending = false
+          server = { ...server, squat_1rm_kg: '245.00' }
+          return Response.json({ ...server, updated_at: suggested.seen_through })
         }
         if (path.endsWith('/meet-results')) return Response.json(meets)
         if (path.endsWith('/one-rm')) {
@@ -107,7 +108,7 @@ describe('training 1RM editing', () => {
         }] })
         if (path.endsWith('/onboarding')) return read(path)
         if (path.endsWith('/exercise-stats')) return Response.json(overview)
-        if (path.endsWith('/overview-alerts')) return Response.json({ training: [], plan_ending: [] })
+        if (path.endsWith('/overview-alerts')) return Response.json({ training: [], plan_ending: [], one_rm_suggestions: pending ? [suggested] : [] })
         if (path.endsWith('/plan-templates')) return Response.json(init?.method === 'POST'
           ? { id: 't', name: '模板 A', weeks_count: 1, content: { weeks: [{ days: [] }] } } : [])
         if (path.endsWith('/warmup-templates')) return Response.json([])
@@ -123,9 +124,66 @@ describe('training 1RM editing', () => {
       write.mockReset()
       read.mockReset()
       onLogout.mockReset()
-      adopt.mockReset()
-      meets = { items: [], one_rm_prompt: null }
+      pending = false
+      meets = { items: [] }
     })
+    it.each([true, false])('071 adopts into the open profile before the re-read, preserving a draft (%s)', async editing => {
+      pending = true
+      meets = { items: [meet] }
+      await start()
+      const finish = delayResponse(read)
+      if (editing) change(edit('深蹲240'), '251')
+      const adopt = button('采用 245')!
+      act(() => adopt.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
+      await act(async () => adopt.click())
+      expect(document.querySelector('.student-profile-card .rail-meets')?.textContent).toContain(meet.name)
+      expect(document.querySelector('.training-rm .flash')?.textContent).toContain('深蹲')
+      if (editing) expect(document.querySelector<HTMLInputElement>('.training-rm input')?.value).toBe('251')
+      else expect(button('深蹲245')).toBeDefined()
+      expect(button('采用 245')).toBeUndefined()
+      await finish(Response.json({ ...profile, squat_1rm_kg: '247.50' }))
+      if (editing) {
+        expect(document.querySelector<HTMLInputElement>('.training-rm input')?.value).toBe('251')
+        act(() => button('取消')!.click())
+      }
+      expect(button('深蹲247.5')).toBeDefined()
+      expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/meet-results'))).toHaveLength(1)
+    })
+
+    it('071 S14 preserves the open draft while the overview refreshes after a conflict', async () => {
+      pending = true
+      await start()
+      const input = edit('深蹲240')
+      change(input, '251')
+      const original = fetchMock.getMockImplementation()!
+      let finish!: () => void
+      fetchMock.mockImplementation(async (url, init) => {
+        if (String(url).endsWith('/one-rm-suggestions/squat'))
+          return Response.json({ error: 'ONE_RM_SUGGESTION_CHANGED' }, { status: 409 })
+        if (String(url).endsWith('/exercise-stats'))
+          return new Promise(resolve => { finish = () => resolve(Response.json(overview)) })
+        return original(url, init)
+      })
+      read.mockResolvedValueOnce(Response.json({ ...profile, squat_1rm_kg: '249' }))
+      await act(async () => button('采用 245')!.click())
+      expect(button('采用 245')?.getAttribute('aria-disabled')).toBe('false')
+      await act(async () => finish())
+      expect(button('采用 245')?.getAttribute('aria-disabled')).toBe('false')
+      expect(document.querySelector<HTMLInputElement>('.training-rm input')?.value).toBe('251')
+      act(() => button('取消')!.click())
+      expect(button('深蹲249')).toBeDefined()
+    })
+
+    it('071 treats the onboarding 404 as missing and keeps the read-only meet list', async () => {
+      meets = { items: [meet] }
+      read.mockResolvedValueOnce(Response.json({ error: 'ONBOARDING_NOT_FOUND' }, { status: 404 }))
+      await start()
+      const card = document.querySelector('.student-profile-card')!
+      expect(card.textContent).toContain('学员未填写画像')
+      expect(card.querySelector('.rail-meets')?.textContent).toContain(meet.name)
+      expect(card.querySelector('.training-rm, form')).toBeNull()
+    })
+
     it('blocks a build reload and a browser refresh while a 1RM draft is unsaved, saving or failed', async () => {
       // The browser's own refresh or tab close asks first, like the plan editor does.
       const leaving = () => {
@@ -175,46 +233,6 @@ describe('training 1RM editing', () => {
       expect(isReloadBlocked()).toBe(false)
     })
 
-    it('reads the meet prompt again after a save, holds it meanwhile, and keeps both writes', async () => {
-      const prompt = (lifts: object[]) => ({ items: [meet], one_rm_prompt: {
-        meet_result_id: meet.id, meet_date: meet.meet_date, name: meet.name, lifts,
-      } })
-      const squat = { lift: 'squat', current_one_rm_kg: '240.00', meet_kg: '245.00' }
-      meets = prompt([squat])
-      await start(profile)
-      const adoptButton = () => button('采纳')!
-      expect(adoptButton().disabled).toBe(false)
-      // The coach means to adopt a slightly lower squat than the meet result.
-      const promptInputs = () => [...document.querySelectorAll<HTMLInputElement>('.rail-one-rm-prompt input')]
-      change(promptInputs()[0], '243')
-      // Lowering bench makes the same meet's bench result eligible too.
-      let finishMeets!: (response: Response) => void
-      const input = edit('卧推100')
-      change(input, '90')
-      const defaultFetch = fetchMock.getMockImplementation()!
-      fetchMock.mockImplementation(async (url, init) => String(url).endsWith('/meet-results')
-        ? new Promise<Response>(resolve => { finishMeets = resolve }) : defaultFetch(url, init))
-      // While the typed number is on its way the prompt is about to change: not actionable.
-      const finishSave = delayResponse(write)
-      await press(input, 'Enter')
-      expect(adoptButton().disabled).toBe(true)
-      await finishSave(Response.json({ ...profile, bench_1rm_kg: '90' }))
-      expect(button('卧推90')).toBeDefined()
-      // The prompt on screen was computed against the old number: not actionable until re-read.
-      expect(adoptButton().disabled).toBe(true)
-      fetchMock.mockImplementation(defaultFetch)
-      await act(async () => finishMeets(Response.json(prompt([squat, { lift: 'bench', current_one_rm_kg: '90.00', meet_kg: '100.00' }]))))
-      expect(adoptButton().disabled).toBe(false)
-      // The lift that just became eligible starts from its meet result; the typed 243 stays.
-      expect(promptInputs().map(el => el.value)).toEqual(['243', '100'])
-      adopt.mockResolvedValueOnce(Response.json({ one_rm: { squat_1rm_kg: '243', bench_1rm_kg: '100', deadlift_1rm_kg: '270' } }))
-      await act(async () => adoptButton().click())
-      expect(JSON.parse(String(fetchMock.mock.calls.find(([url]) => String(url).endsWith('/one-rm-prompt'))?.[1]?.body)))
-        .toEqual({ action: 'adopt', one_rm: { squat_1rm_kg: '243', bench_1rm_kg: '100' } })
-      expect(button('深蹲243')).toBeDefined()
-      expect(button('卧推100')).toBeDefined()
-    })
-
     it('shows what the server holds when an older response arrives after a newer write', async () => {
       await start(profile)
       // The typed 105 reached the server first; its response is slow.
@@ -222,10 +240,27 @@ describe('training 1RM editing', () => {
       const input = edit('卧推100')
       change(input, '105')
       await press(input, 'Enter')
-      // Meanwhile the number was changed again elsewhere (a meet result adopted on the overview, say).
+      // Meanwhile the number was changed again elsewhere.
       read.mockImplementation(async () => Response.json({ ...profile, bench_1rm_kg: '110' }))
       await finishSave(Response.json({ ...profile, bench_1rm_kg: '105' }))
       expect(button('卧推110')).toBeDefined()
+    })
+
+    it('071 S6 keeps both writes when an older profile arrives and the repeat fails', async () => {
+      pending = true
+      await start()
+      const finish = delayResponse(read)
+      write.mockResolvedValueOnce(Response.json({ ...profile, bench_1rm_kg: '105' }))
+      const input = edit('卧推100')
+      change(input, '105')
+      await press(input, 'Enter')
+      await act(async () => button('采用 245')!.click())
+      expect(button('深蹲245')).toBeDefined()
+      read.mockResolvedValueOnce(Response.json({ error: 'UNAVAILABLE' }, { status: 503 }))
+      await finish(Response.json({ ...profile, bench_1rm_kg: '105' }))
+      expect(read).toHaveBeenCalledTimes(3)
+      expect(button('深蹲245')).toBeDefined()
+      expect(button('卧推105')).toBeDefined()
     })
 
     it('keeps the profile on screen when the read after a save fails', async () => {
@@ -263,6 +298,9 @@ describe('training 1RM editing', () => {
       await finishSave(Response.json({ error: 'UNAVAILABLE' }, { status: 503 }))
       expect(document.activeElement).toBe(document.body)
       await key({ key: 'Escape' })
+      // 071: typing into the background input must not edit the draft either.
+      change(document.querySelector<HTMLInputElement>('.training-rm input')!, '999')
+      expect(document.querySelector<HTMLInputElement>('.training-rm input')?.value).toBe('105')
       // Shift+Tab out of a modal without a focus trap can land on these buttons.
       const writes = write.mock.calls.length
       act(() => button('保存')!.click())
@@ -292,6 +330,27 @@ describe('training 1RM editing', () => {
       await escape()
       modal.remove()
       expect(document.querySelector<HTMLInputElement>('.student-profile-card .training-rm input')?.value).toBe('105')
+    })
+
+    it('071 S8 scrolls only the profile card to reveal controls in both Tab directions', async () => {
+      await start()
+      const card = document.querySelector<HTMLElement>('.student-profile-card')!
+      const trigger = host.querySelector<HTMLButtonElement>('[data-student-profile-trigger]')!
+      const rect = (top: number, bottom: number) => ({ top, bottom } as DOMRect)
+      vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(rect(100, 260))
+      vi.spyOn(button('深蹲240')!, 'getBoundingClientRect').mockImplementation(() => rect(110 - card.scrollTop, 140 - card.scrollTop))
+      vi.spyOn(button('卧推100')!, 'getBoundingClientRect').mockImplementation(() => rect(280 - card.scrollTop, 310 - card.scrollTop))
+      const tab = (shiftKey = false) => act(() => {
+        document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true }))
+      })
+      act(() => trigger.focus())
+      tab()
+      expect(card.scrollTop).toBe(0)
+      tab()
+      expect(button('卧推100')!.getBoundingClientRect().bottom).toBeLessThanOrEqual(260)
+      tab(true)
+      expect(button('深蹲240')!.getBoundingClientRect().top).toBeGreaterThanOrEqual(100)
+      expect(window.scrollY).toBe(0)
     })
 
     it('reaches the cells from the student button with Tab and returns with Shift+Tab', async () => {
@@ -351,6 +410,25 @@ describe('training 1RM editing', () => {
       expect(button('卧推102.5')).toBeDefined()
     })
 
+    it('071 P5 shows one shared receipt for adoption and manual save across the template editor', async () => {
+      pending = true
+      await start()
+      const finish = delayResponse(write)
+      const input = edit('卧推100')
+      change(input, '105')
+      await press(input, 'Enter')
+      await act(async () => button('采用 245')!.click())
+      const receipts = () => [...document.querySelectorAll('.coach-toast')].map(el => el.textContent)
+      expect(receipts()).toEqual(['已采用 · 林可 深蹲 245'])
+      for (const name of ['模板', '＋ 新建模板', '新建空白模板']) {
+        await act(async () => button(name)!.click())
+      }
+      await finish(Response.json({ ...profile, bench_1rm_kg: '105' }))
+      expect(receipts()).toEqual(['已保存 · 卧推 105'])
+      await act(async () => host.querySelector<HTMLButtonElement>('.template-page header button')!.click())
+      expect(receipts()).toEqual(['已保存 · 卧推 105'])
+    })
+
     it('keeps the write locked through a round trip to the template editor', async () => {
       await start()
       const finish = delayResponse(write)
@@ -404,32 +482,26 @@ describe('training 1RM editing', () => {
     it('sends only the edited lift, locks while saving and updates just that cell and the receipt', async () => {
       await start()
       const complete = delayResponse(write)
-      const toast = vi.fn()
-      window.addEventListener('meetpr:toast', toast)
-      try {
-        const squat = edit('深蹲240')
-        change(squat, '155')
-        act(() => {
-          squat.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
-          button('保存')!.click()
-        })
-        expect(write).toHaveBeenCalledOnce()
-        expect(squat.disabled && button('保存')?.disabled && button('取消')?.disabled).toBe(true)
-        const [url, init] = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/one-rm'))!
-        expect([url, init?.method, JSON.parse(String(init?.body))]).toEqual([
-          '/api/coach/students/student-1/one-rm', 'PUT', { squat_1rm_kg: '155' },
-        ])
-        toggle()
-        toggle()
-        expect(document.querySelector<HTMLInputElement>('.training-rm input')?.disabled).toBe(true)
-        await complete(Response.json({ squat_1rm_kg: '155.00', bench_1rm_kg: '101.25', deadlift_1rm_kg: null }))
-        expect(document.querySelector('.training-rm')?.textContent).toContain('深蹲155卧推100硬拉270')
-        expect(button('深蹲155')?.classList.contains('flash')).toBe(true)
-        expect(button('保存')).toBeUndefined()
-        expect(toast).toHaveBeenCalledWith(expect.objectContaining({ detail: '已保存 · 深蹲 155' }))
-      } finally {
-        window.removeEventListener('meetpr:toast', toast)
-      }
+      const squat = edit('深蹲240')
+      change(squat, '155')
+      act(() => {
+        squat.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+        button('保存')!.click()
+      })
+      expect(write).toHaveBeenCalledOnce()
+      expect(squat.disabled && button('保存')?.disabled && button('取消')?.disabled).toBe(true)
+      const [url, init] = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/one-rm'))!
+      expect([url, init?.method, JSON.parse(String(init?.body))]).toEqual([
+        '/api/coach/students/student-1/one-rm', 'PUT', { squat_1rm_kg: '155' },
+      ])
+      toggle()
+      toggle()
+      expect(document.querySelector<HTMLInputElement>('.training-rm input')?.disabled).toBe(true)
+      await complete(Response.json({ squat_1rm_kg: '155.00', bench_1rm_kg: '101.25', deadlift_1rm_kg: null }))
+      expect(document.querySelector('.training-rm')?.textContent).toContain('深蹲155卧推100硬拉270')
+      expect(button('深蹲155')?.classList.contains('flash')).toBe(true)
+      expect(button('保存')).toBeUndefined()
+      expect([...document.querySelectorAll('.coach-toast')].map(el => el.textContent)).toEqual(['已保存 · 深蹲 155'])
     })
 
     it.each([

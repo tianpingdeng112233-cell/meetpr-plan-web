@@ -2,7 +2,7 @@ import {wallDate} from '../../../i18n/strings-wall'
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { CoachStudent, ExerciseStatsOverview, StudentOnboardingProfile } from '../../../api/types'
-import { frontLayerOpen, TrainingOneRmContext } from './TrainingOneRmRow'
+import { frontLayerOpen, isSuggestionTarget, TrainingOneRmContext } from './TrainingOneRmRow'
 import { metricCells, Profile } from './ContextRail'
 import { useGlobalKeyboardHandler } from '../../workspace/globalKeyboard'
 import { S } from '../../../i18n/strings'
@@ -47,6 +47,7 @@ export function StudentProfileCard({ student, studentName, profile, overview, di
       const target = event.target
       if (!(target instanceof Node)) return
       if (trigger.current?.contains(target) || card.current?.contains(target)) return
+      if (isSuggestionTarget(target)) return
       // A click elsewhere must leave the 1RM draft and any save error visible.
       if (card.current?.querySelector('.training-rm input')) return
       setOpen(false)
@@ -80,7 +81,16 @@ export function StudentProfileCard({ student, studentName, profile, overview, di
     if (index < 0) return false
     if (event.key === 'Tab' && items.length > 1) {
       event.preventDefault()
-      items[(index + (event.shiftKey ? items.length - 1 : 1)) % items.length].focus({ preventScroll: true })
+      const next = items[(index + (event.shiftKey ? items.length - 1 : 1)) % items.length]
+      next.focus({ preventScroll: true })
+      const panel = card.current
+      if (panel?.contains(next)) {
+        const bounds = panel.getBoundingClientRect()
+        const control = next.getBoundingClientRect()
+        // Leave room for the focus ring without scrolling the page behind the card.
+        if (control.top < bounds.top + 4) panel.scrollTop += control.top - bounds.top - 4
+        else if (control.bottom > bounds.bottom - 4) panel.scrollTop += control.bottom - bounds.bottom + 4
+      }
     }
     return true
   }, 1000)

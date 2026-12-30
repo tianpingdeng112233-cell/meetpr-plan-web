@@ -71,3 +71,18 @@ it('070 W1/W2 keeps one card per pending request, including two from the same st
   ])
   expect(cards.slice(2)).toEqual(previous)
 })
+
+it('071 mixes suggestions for active students by time and uses the original decimal in shown keys', () => {
+  const suggestion = { student_id: 'a', lift: 'squat', current_kg: '125.00', kg: '130.00', source: 'training',
+    source_id: 'log', source_date: today, at: '2026-12-10T12:00:00Z', seen_through: '2026-12-10T12:30:00Z' } as const
+  expect(deriveTrainingAlerts(data, active, today).some(c => c.kind === 'one_rm')).toBe(false)
+  const cards = deriveTrainingAlerts({ ...data, training: [], one_rm_suggestions: [suggestion,
+    { ...suggestion, student_id: 'ended' },
+    { ...suggestion, lift: 'bench', source: 'meet', source_id: 'cup', at: '2026-12-09T12:00:00Z' },
+  ] }, active, today)
+  expect(cards).toMatchObject([
+    { kind: 'one_rm', title: '训练 1RM 可更新', alertKey: 'onerm:a:squat:log:130.00', suggestion },
+    { kind: 'plan_ending' },
+    { kind: 'one_rm', alertKey: 'onerm:a:bench:cup:130.00' },
+  ])
+})

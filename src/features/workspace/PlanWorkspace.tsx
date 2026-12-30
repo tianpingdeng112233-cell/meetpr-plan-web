@@ -25,8 +25,9 @@ import type { ImportedPlan } from '../plan-editor/import/ImportPlanDialog'
 import { getImportStatus, type ImportStatus } from '../../api/planImports'
 import type { PlanAction } from '../plan-editor/components/TopBar'
 import { getAlertStates, getOverviewAlerts, markPlanViewed, postAlertStates, type AlertState, type SkipRequest, type OverviewAlerts, type TrainingAlert } from '../../api/overviewAlerts'
+import { suggestionVersion, useOneRmSuggestions } from './useOneRmSuggestions'
 import { TrainingAlertBanners, TrainingAlertToasts } from './TrainingAlertToasts'
-import { deriveTrainingAlerts, pendingAlertKeys, type SetAlertCard, type TrainingAlertCard } from './trainingAlertsModel'
+import { deriveTrainingAlerts, pendingAlertKeys, requiresDecision, type SetAlertCard, type TrainingAlertCard } from './trainingAlertsModel'
 import { overviewItemKeys, type AlertsState } from './overviewBoard'
 import { loadCoachInvitation } from '../onboarding/invitation'
 import { CoachTour } from './CoachTour'
@@ -105,7 +106,7 @@ function readDismissals(key: string): Set<string> {
   return new Set()
 }
 
-function useTrainingAlertDelivery(coachId: string, cards: TrainingAlertCard[], states?: AlertState[]) {
+function useTrainingAlertDelivery(coachId: string, cards: TrainingAlertCard[], states?: AlertState[], status?: ReturnType<typeof useOneRmSuggestions>['status']) {
   // Keep the legacy ending storage format readable by older clients.
   const stores = useMemo(() => [
     { key: `meetpr:plan-ending-dismissed:${coachId}`, prefix: 'ending:' },
@@ -115,7 +116,7 @@ function useTrainingAlertDelivery(coachId: string, cards: TrainingAlertCard[], s
     [...readDismissals(key)].map(id => prefix + id)), [stores])
   const [dismissed, setDismissed] = useState(() => new Set(localKeys()))
   const [batch, setBatch] = useState<string[]>([])
-  const collapse = useCallback(() => setBatch([]), [])
+  const collapse = useCallback((keep: string[] = []) => setBatch(keep), [])
   const shown = useRef(new Set<string>())
   const retryShown = useRef(new Set<string>())
   const [failedFor, setFailedFor] = useState<AlertState[]>()
@@ -159,11 +160,15 @@ function useTrainingAlertDelivery(coachId: string, cards: TrainingAlertCard[], s
   const visible = useMemo(() => {
     const hidden = new Set(dismissed)
     for (const state of states ?? []) if (state.dismissed_at) hidden.add(state.key)
-    return cards.filter(card => card.kind === 'skip' || !hidden.has(card.alertKey))
+    return cards.filter(card => requiresDecision(card) || !hidden.has(card.alertKey))
   }, [cards, dismissed, states])
 
   useEffect(() => {
-    if (!online || document.visibilityState !== 'visible') { collapse(); return }
+    if (document.visibilityState !== 'visible' || !online) {
+      const keep = new Set(visible.filter(card => card.kind === 'one_rm' && status?.(card)).map(card => card.alertKey))
+      setBatch(previous => previous.filter(key => keep.has(key)))
+      return
+    }
     const pending = pendingAlertKeys(visible, states)
     const fresh = pending.filter(key => !shown.current.has(key))
     const current = new Set(visible.map(card => card.alertKey))
@@ -176,7 +181,7 @@ function useTrainingAlertDelivery(coachId: string, cards: TrainingAlertCard[], s
       writes.forEach(key => retryShown.current.add(key))
       setFailedFor(states)
     })
-  }, [visible, states, online, collapse])
+  }, [visible, states, online, status])
 
   const dismissByKey = (selected: TrainingAlertCard[]) => {
     if (!selected.length) return
@@ -275,15 +280,22 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const today = todayISO()
   const [blockNotice, setBlockNotice] = useCoachToast(3500)
   const { byDay, readRequests, readSkips, busy, decide } = useDaySkips(setBlockNotice, () => refreshAlerts(true))
+  const [suggestionNotice, showSuggestionNotice] = useCoachToast(2200)
+  const suggestions = useOneRmSuggestions(
+    (id, lift, kg) => oneRm.adopt(id, lift, kg), showSuggestionNotice, () => refreshAlerts(true),
+    id => noteOneRmWrite(id), alerts.data?.one_rm_suggestions,
+  )
+  const { resolved } = suggestions
   const previousCards = useRef<TrainingAlertCard[]>([])
   const cards = useMemo(() => alerts.data
     ? deriveTrainingAlerts(alerts.data, new Set(activeStudents.map(s => s.id)), today, previousCards.current)
       .filter(card => {
+        if (card.kind === 'one_rm') return !resolved.has(suggestionVersion(card))
         if (card.kind !== 'skip') return true
         const skip = byDay.get(card.request.plan_day_id)
         return skip?.status === 'pending' && skip.id === card.request.request_id
       })
-    : [], [alerts.data, activeStudents, today, byDay])
+    : [], [alerts.data, activeStudents, today, byDay, resolved])
   useEffect(() => { previousCards.current = cards }, [cards])
   const [alertStates, setAlertStates] = useState<AlertState[]>()
 
@@ -358,7 +370,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   useEffect(() => {
     if (shellVisible) pageSession.save(view, showEditorPreview ? null : studentId)
   }, [shellVisible, pageSession, view, showEditorPreview, studentId])
-  const delivery = useTrainingAlertDelivery(me.id, cards, shellVisible ? alertStates : undefined)
+  const delivery = useTrainingAlertDelivery(me.id, cards, shellVisible ? alertStates : undefined, shellVisible ? suggestions.status : undefined)
   const [bootAttempt, setBootAttempt] = useState(0)
   const [studentSwitching, setStudentSwitching] = useState(false)
   const [errorRetrying, setErrorRetrying] = useState(false)
@@ -454,7 +466,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     writes: number
   }>())
   // Spec 069: counted per athlete whenever a training 1RM write is known to
-  // have finished (a number typed in the profile card, a meet result adopted).
+  // have finished (a number typed in the profile card, a suggestion adopted).
   // A profile or overview read that was in flight across such a write may hold
   // the older number, so it is read again instead of applied: what the page
   // shows always comes from a read that began after the last known write.
@@ -650,7 +662,8 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     } catch {
       if (!canApply() || !rosterDataRequestVersions.current.isLatest(key, request.version)) return
       if (stale()) return read(id, canApply, true)
-      updateRosterData(id, { overview: FAILED_ROSTER_DATUM })
+      if (rosterDataByStudentRef.current[id]?.overview === undefined)
+        updateRosterData(id, { overview: FAILED_ROSTER_DATUM })
     }
   }, [updateRosterData])
 
@@ -664,6 +677,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     canApply: () => boolean = () => true,
   ): Promise<StudentOnboardingProfile | null | undefined> => {
     const key = `profile:${id}`
+    if (rosterDataByStudentRef.current[id]?.profileError) updateRosterData(id, { profileError: false })
     // Only the newest read counts as "in flight": an older one that a newer
     // read has superseded will return without applying or repeating anything.
     const mine = {}
@@ -677,7 +691,10 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         const writes = oneRmWrites.current.get(id) ?? 0
         const superseded = () => !canApply() || !rosterDataRequestVersions.current.isLatest(key, version)
         try {
-          const profile = await getStudentOnboarding(id)
+          const profile = await getStudentOnboarding(id).catch(error => {
+            if (error instanceof ApiException && error.status === 404 && error.code === 'ONBOARDING_NOT_FOUND') return null
+            throw error
+          })
           if (superseded()) return undefined
           // A training 1RM write finished while this was in flight: read again.
           if ((oneRmWrites.current.get(id) ?? 0) !== writes) { earlier = { profile }; continue }
@@ -686,13 +703,13 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         } catch {
           if (superseded()) return undefined
           if ((oneRmWrites.current.get(id) ?? 0) !== writes) continue
-          // Keep a profile we already have rather than blank the card over a
-          // failed re-read. Its numbers may be one write behind until the next read.
-          const kept = earlier ?? (Object.hasOwn(rosterDataByStudentRef.current[id] ?? {}, 'profile') && rosterDataByStudentRef.current[id]?.profile !== undefined
-            ? { profile: rosterDataByStudentRef.current[id]?.profile ?? null } : undefined)
-          if (kept) {
-            updateRosterData(id, { profile: kept.profile, profileError: false })
-            return kept.profile
+          // The cached profile already includes optimistic writes. The earlier
+          // response is only a fallback for a first load (including stance).
+          const cached = rosterDataByStudentRef.current[id]?.profile
+          const kept = cached ?? (earlier ? earlier.profile : cached)
+          if (kept !== undefined) {
+            updateRosterData(id, { profile: kept, profileError: false })
+            return kept
           }
           updateRosterData(id, { profile: undefined, profileError: true })
           return undefined
@@ -716,7 +733,6 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
 
   // Spec 069: the coach edits a training 1RM in the profile card. Show the
   // saved number at once, then read the athlete again (see oneRmWrites).
-  const [meetReloads, setMeetReloads] = useState<Record<string, number>>({})
   const oneRm = useTrainingOneRm((id, lift, kg) => {
     const { profile, overview } = rosterDataByStudentRef.current[id] ?? {}
     updateRosterData(id, {
@@ -724,9 +740,9 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       ...(overview && !isFailedRosterDatum(overview) && { overview: { ...overview, one_rm: { ...overview.one_rm, [lift]: kg } } }),
     })
     noteOneRmWrite(id)
-    // The "adopt this meet result?" prompt is computed against the training 1RM.
-    setMeetReloads(counts => ({ ...counts, [id]: (counts[id] ?? 0) + 1 }))
-  })
+    // A manual edit also answers the suggestion for that lift.
+    void refreshAlerts(true)
+  }, showSuggestionNotice)
   // An athlete unbound while a number was being typed: nothing to save to.
   const { drafts: oneRmDrafts, release: releaseOneRm } = oneRm
   useEffect(() => {
@@ -1723,9 +1739,10 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   }
   const alertProps = {
     ...alertActions,
+    suggestions,
     studentName: (id: string) => studentOpts.find(s => s.id === id)?.label ?? '',
     onDismiss: (card: TrainingAlertCard) => {
-      if (card.kind === 'skip') return delivery.hideArrival(card.alertKey)
+      if (requiresDecision(card)) return delivery.hideArrival(card.alertKey)
       // plan-viewed clears both set types. While a sibling is still visible,
       // acknowledge only the selected key, keeping the other card actionable.
       if ('items' in card && delivery.visible.some(other =>
@@ -1765,7 +1782,8 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     ? rosterDataByStudent[studentId]?.planCursor
     : null
 
-  if (view === 'template' && templateSession && catalog) return <>{dialog}<TemplateEditor template={templateSession.template}
+  const suggestionToast = suggestionNotice && <div role="status" className="coach-toast">{suggestionNotice}</div>
+  if (view === 'template' && templateSession && catalog) return <>{dialog}{suggestionToast}<TemplateEditor template={templateSession.template}
     isNew={templateSession.isNew} student={studentName} catalog={catalog} index={index} onDone={async () => {
       setTemplateTarget({plan:planId})
       if (await changeView('editor')) {
@@ -1824,14 +1842,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         </div>
       )}
     {view === 'editor' && !showEditorPreview && <div ref={editorShellRef} style={{ position: 'relative', height: '100%' }}>
-      <CoachMeetResultsProvider key={studentId} studentId={studentEnded ? undefined : studentId} reload={meetReloads[studentId] ?? 0}
-        busy={oneRm.drafts[studentId]?.status === 'saving'} onAdopted={(id, values) => {
-        // Show what was adopted at once, then read the athlete again: this
-        // response may be older than a number the coach typed meanwhile.
-        const profile = rosterDataByStudentRef.current[id]?.profile
-        if (values && profile) updateRosterData(id, { profile: { ...profile, ...values } })
-        noteOneRmWrite(id)
-      }}>
+      <CoachMeetResultsProvider key={studentId} studentId={studentEnded ? undefined : studentId}>
       <PlanEditor
         key={planId || `empty-${studentId}`}
         creation={creation.current}
@@ -2112,8 +2123,11 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       : <div className="overview-page">
       <OverviewWall students={students} plans={plansByStudent} data={rosterDataByStudent} acceptedId={accepted?.student_id} acceptedRequestId={accepted?.id}
         invitation={loadOverviewInvitation} requests={{ requests: bindRequests ?? [], onRequestsChanged:applyBindRequests,onAccepted:refreshStudentsAfterAccept }}
+        onReadProfile={id => {
+          // Superseding a read in flight would leave the editor without the stance it waits for.
+          if (!latestProfileRead.current.has(id)) void fetchRosterProfile(id)
+        }}
         exerciseName={alertActions.exerciseName}
-        onOneRmAnswered={noteOneRmWrite}
         open={async (id,day)=>{ if(await openStudentEditor(id,false,day) && day)setDayIntent({token:intentSequence.current,planDayId:day}) }}
         newPlan={(id,endDate)=>void openReminder(id,{kind:'plan_ending',endDate})}
         openPlan={(id,planId)=>void openStudentEditor(id,false,undefined,planId)}
@@ -2160,6 +2174,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       {batch?.dialog && <BatchDialog students={batch.students} onStart={batch.start} onView={batch.groups.length ? () => {batch.close(); void batch.go()} : undefined} onClose={batch.close}/>}
     </CoachShell></BatchContext.Provider>
     </DaySkipContext.Provider>
+    {suggestionToast}
     </TrainingOneRmProvider>
   )
 }

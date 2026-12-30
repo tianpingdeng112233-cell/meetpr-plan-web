@@ -1,3 +1,5 @@
+import type { LiftFamily } from './types'
+import type { TrainingOneRm } from './meetResults'
 import { api, getAccessToken } from './client'
 
 export type TrainingAlert =
@@ -21,12 +23,25 @@ export type TrainingAlert =
       reason: 'missing' | 'failed'
     }
   | { type: 'behind'; recommended_date: string; plan_day_id: string; week_number: number }
-export interface MeetPrompt {
+export interface OneRmSuggestion {
   student_id: string
-  meet_result_id: string
-  meet_date: string
-  name: string
+  lift: LiftFamily
+  current_kg: string
+  kg: string
+  source: 'training' | 'meet'
+  source_id: string
+  source_date: string
+  at: string
+  seen_through: string
 }
+
+export type SuggestionAction = 'adopt' | 'ignore'
+export function decideOneRmSuggestion({ student_id, lift, kg, seen_through }: OneRmSuggestion, action: SuggestionAction) {
+  return api.post<(TrainingOneRm & { updated_at: string }) | undefined>(
+    `/coach/students/${student_id}/one-rm-suggestions/${lift}`, { action, kg, seen_through }, { retryRateLimit: false },
+  )
+}
+
 export interface SkipRequest {
   request_id: string
   message_id: string | null
@@ -42,8 +57,8 @@ export interface SkipRequest {
   exercise_count: number
 }
 export interface OverviewAlerts {
+  one_rm_suggestions?: OneRmSuggestion[]
   skip_requests?: SkipRequest[]
-  meet_prompts?: MeetPrompt[]
   generated_at: string
   plan_ending: { student_id: string; plan_id: string; plan_name: string; end_date: string; days_left: number }[]
   training: { student_id: string; latest_at: string; items: TrainingAlert[] }[]

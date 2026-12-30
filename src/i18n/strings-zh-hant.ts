@@ -981,11 +981,11 @@ const hantStates = {
 
 const hantStats = {
     meetResults: {
-        higher: (date: string) => `${date} \u6BD4\u8CFD\u6210\u7E3E\u66F4\u9AD8`, adopt: "\u63A1\u7D0D", dismiss: "\u5FFD\u7565",
-        loadFailed: "\u6BD4\u8CFD\u6210\u7E3E\u8F09\u5165\u5931\u6557", saveFailed: "\u8655\u7406\u5931\u6557\uFF0C\u8ACB\u91CD\u8A66",
+        loadFailed: "\u6BD4\u8CFD\u6210\u7E3E\u8F09\u5165\u5931\u6557",
         title: "\u6BD4\u8CFD\u6210\u7E3E", count: (n: number) => `${n} \u5834`, place: (n: number) => `\u7B2C ${n}`,
     },
     capacity: { title: "\u672C\u9031\u8AB2\u8868\u5BB9\u91CF", subtitle: (plan: string, week: number) => `${plan} \u00B7 \u7B2C ${week} \u9031`, loading: "\u8AB2\u8868\u5BB9\u91CF\u8F09\u5165\u4E2D\u2026", empty: "\u66AB\u7121\u8AB2\u8868\u5BB9\u91CF\u8CC7\u6599" },
+    oneRmLoadFailed: "\u6C92\u8B80\u5230",
     oneRmFailed: "\u6C92\u5132\u5B58\u4E0A\uFF0C\u518D\u8A66\u4E00\u6B21",
     oneRmSaved: (lift: string, kg: string) => `\u5DF2\u5132\u5B58 \u00B7 ${lift} ${kg}`,
     oneRmLeave: "\u8A13\u7DF4 1RM \u9084\u6C92\u5132\u5B58\uFF0C\u96E2\u958B\u6703\u4E1F\u6389\u525B\u586B\u7684\u6578\uFF0C\u4ECD\u8981\u96E2\u958B\u55CE\uFF1F",
@@ -1136,6 +1136,11 @@ const hantWorkspace = {
         approvedSkip: (name: string) => `\u5DF2\u540C\u610F\uFF0C${name}\u6703\u6536\u5230\u901A\u77E5`, declinedSkip: (name: string) => `\u5DF2\u544A\u8A34${name}`,
         pendingSkip: "\u7533\u8ACB\u8DF3\u904E", skipped: "\u5DF2\u8DF3\u904E", approve: "\u540C\u610F\u8DF3\u904E", decline: "\u4E0D\u540C\u610F",
         reasonFrom: (name: string) => `${name}\uFF1A`,
+        suggestionTitle: "\u8A13\u7DF4 1RM \u53EF\u66F4\u65B0", todayTraining: "\u4ECA\u5929\u8A13\u7DF4",
+        trainingSource: (date: string) => `${date} \u8A13\u7DF4`, meetSource: (date: string) => `${date} \u6BD4\u8CFD`,
+        ignore: "\u5FFD\u7565", adopt: "\u63A1\u7528",
+        adopted: (name: string, lift: string, kg: string) => `\u5DF2\u63A1\u7528 \u00B7 ${name} ${lift} ${kg}`,
+        suggestionChanged: "\u9019\u689D\u63D0\u9192\u5DF2\u7D93\u8B8A\u4E86",
         skipTitle: "\u7533\u8ACB\u8DF3\u904E\u4E00\u5929", viewDay: "\u6AA2\u8996\u9019\u5929", exercises: (n: number) => `\u7B49 ${n} \u500B\u52D5\u4F5C`,
         label: "\u8A13\u7DF4\u63D0\u9192", view: "\u6AA2\u8996", locate: "\u5B9A\u4F4D", planNext: "\u53BB\u6392\u4E0B\u9031",
         rpe: (n: number) => `RPE \u8D85\u4E86 ${n} \u7D44`, failed: (n: number) => `\u6709 ${n} \u7D44\u6C92\u5B8C\u6210`,

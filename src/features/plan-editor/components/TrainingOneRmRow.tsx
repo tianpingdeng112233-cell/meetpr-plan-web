@@ -19,11 +19,20 @@ interface Draft {
  */
 export const frontLayerOpen = () => !!document.querySelector('dialog[open], [aria-modal="true"], [role="menu"]')
 
+// Keep an open profile or wall detail visible through a suggestion decision.
+export const isSuggestionTarget = (target: EventTarget | null) => target instanceof Element &&
+  !!target.closest('.training-alert-card[data-kind=one_rm], .training-alert-bell[data-has-suggestions]')
+
 const validWeight = (value: string) =>
   /^\d+(?:\.\d{1,2})?$/.test(value) && Number(value) > 0 && Number(value) <= 600
 
 // PlanWorkspace stays mounted even when the template editor replaces the entire shell.
-export function useTrainingOneRm(onSaved: (id: string, lift: LiftFamily, kg: string) => void) {
+export function useTrainingOneRm(onSaved: (id: string, lift: LiftFamily, kg: string) => void, notify: (message: string) => void) {
+  const [adoption, setAdoption] = useState<{ id: string; lift: LiftFamily }>()
+  function adopt(id: string, lift: LiftFamily, kg: string) {
+    onSaved(id, lift, kg)
+    setAdoption({ id, lift })
+  }
   const [drafts, setDrafts] = useState<Record<string, Draft | undefined>>({})
   // Event handlers must see the same snapshot immediately, even before React
   // commits disabled controls (e.g. Enter followed by a click in one batch).
@@ -65,7 +74,7 @@ export function useTrainingOneRm(onSaved: (id: string, lift: LiftFamily, kg: str
     if (!draft || draft.status === 'saving') return
     const { lift, value } = draft
     // Nothing typed: saving would only write back a number that may have
-    // changed underneath meanwhile (a meet result adopted below, say).
+    // changed underneath meanwhile.
     if (value.trim() === draft.from.trim() || (validWeight(value) && Number(value) === Number(draft.from))) return replace(id)
     if (!validWeight(value)) return
     replace(id, { ...draft, status: 'saving' })
@@ -76,8 +85,7 @@ export function useTrainingOneRm(onSaved: (id: string, lift: LiftFamily, kg: str
       const kg = result[`${lift}_1rm_kg`] ?? value
       onSaved(id, lift, kg)
       replace(id)
-      const detail = S.stats.oneRmSaved(S.common.liftFamily[lift], trainingKg(kg))
-      window.dispatchEvent(new CustomEvent('meetpr:toast', { detail }))
+      notify(S.stats.oneRmSaved(S.common.liftFamily[lift], trainingKg(kg)))
     } catch {
       if (alive.current) replace(id, { ...draft, status: 'failed' })
     }
@@ -86,7 +94,7 @@ export function useTrainingOneRm(onSaved: (id: string, lift: LiftFamily, kg: str
   function release(id: string) {
     if (latest.current[id] && latest.current[id]?.status !== 'saving') replace(id)
   }
-  return { drafts, edit, cancel, save, release }
+  return { drafts, edit, cancel, save, release, adopt, adoption }
 }
 
 export const TrainingOneRmContext = createContext<ReturnType<typeof useTrainingOneRm> & {
@@ -96,6 +104,18 @@ export const TrainingOneRmContext = createContext<ReturnType<typeof useTrainingO
   onProfileOpened?: () => void
 } | null>(null)
 export const TrainingOneRmProvider = TrainingOneRmContext.Provider
+
+// Only a row already open when the coach adopts a suggestion should flash.
+export function useTrainingOneRmFlash(studentId?: string) {
+  const adoption = useContext(TrainingOneRmContext)?.adoption
+  const previous = useRef(adoption)
+  const [flash, setFlash] = useState<LiftFamily | null>(null)
+  useLayoutEffect(() => {
+    if (adoption && previous.current !== adoption && adoption.id === studentId) setFlash(adoption.lift)
+    previous.current = adoption
+  }, [adoption, studentId])
+  return [flash, setFlash] as const
+}
 
 export function TrainingOneRmRow({ profile, studentId }: {
   profile: StudentOnboardingProfile | null
@@ -108,7 +128,7 @@ export function TrainingOneRmRow({ profile, studentId }: {
   const row = useRef<HTMLElement>(null)
   const buttons = useRef<Partial<Record<LiftFamily, HTMLButtonElement | null>>>({})
   const input = useRef<HTMLInputElement>(null)
-  const [flash, setFlash] = useState<LiftFamily | null>(null)
+  const [flash, setFlash] = useTrainingOneRmFlash(studentId)
   useLayoutEffect(() => {
     const before = previous.current
     previous.current = draft
@@ -140,10 +160,11 @@ export function TrainingOneRmRow({ profile, studentId }: {
         {(['squat', 'bench', 'deadlift'] as const).map(lift => {
           const name = S.common.liftFamily[lift]
           const current = profile?.[`${lift}_1rm_kg`]
-          if (draft?.lift === lift && studentId) return <label key={lift} className="training-rm-cell editing">
+          if (draft?.lift === lift && studentId) return <label key={lift}
+            className={`training-rm-cell editing${flash === lift ? ' flash' : ''}`} onAnimationEnd={() => setFlash(null)}>
             <small>{name}</small>
             <input ref={input} disabled={saving} autoFocus inputMode="decimal" aria-label={`${name} ${label}`} value={draft.value}
-              onFocus={event => event.target.select()} onChange={event => workspace?.edit(studentId, lift, event.target.value)} />
+              onFocus={event => event.target.select()} onChange={event => !frontLayerOpen() && workspace?.edit(studentId, lift, event.target.value)} />
           </label>
           return <button type="button" key={lift} ref={el => { buttons.current[lift] = el }}
             className={`training-rm-cell${flash === lift ? ' flash' : ''}`}

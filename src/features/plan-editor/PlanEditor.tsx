@@ -2447,6 +2447,11 @@ export function PlanEditor(props: PlanEditorProps) {
     if (props.embedded ? !props.embedded.active || saveShortcut : previousActive && !saveShortcut) return false
     const target = e.target instanceof HTMLElement ? e.target : null
     if (target?.closest('.skip-actions')) return false
+    if (e.key !== 'Escape' && target?.closest('.training-alert-stack, .training-alert-bell')) return false
+    // Reach the bell even after automatic collapse, then Tab through its portal.
+    if ((e.key === 'Tab' || e.key === 'Enter') &&
+      (target?.closest('.coach-topbar') || (target === document.body && e.key === 'Tab' && !cellSelection && !selectedRow)) &&
+      document.querySelector('.training-alert-bell[data-has-suggestions]')) return false
     if (target?.closest('.warmup-day') && !e.ctrlKey && !e.metaKey && e.key !== 'Escape') return false
     if (target?.closest('[data-target-control]') && e.key !== 'Tab' && e.key !== 'Escape') return false
     if (target?.closest('.tempo-panel, .tempo-box') && (e.metaKey || e.ctrlKey) && ['z','y'].includes(e.key.toLowerCase()) && !readOnly) {

@@ -5,13 +5,17 @@ import { getStudentSetLogs, setCoachStudentAlias, setStudentServiceTerm, unbindC
 import { S } from '../../i18n/strings'
 import { w, wallDate, weekday } from '../../i18n/strings-wall'
 import { cycleTag, daysBetween, priority, trainingDays, weeklySummary, weekCells } from './overviewWallModel'
+import { isSuggestionTarget, useTrainingOneRmFlash } from '../plan-editor/components/TrainingOneRmRow'
+import { trainingKg } from './WorkspaceCommon'
+import type { RosterDataEntry } from './rosterOverview'
 import { ServiceTermDateInput } from './ServiceTermDateInput'
 import { shorthand } from '../plan-editor/prescriptionShorthand'
 import { mapExercise, shiftISODate } from '../plan-editor/mapping'
 import { groupActualsByExercise, RPE_TOLERANCE, visibleActuals } from '../plan-editor/actuals'
 import { getServiceTerm, localDate } from './serviceTerm'
 export type StudentPatch = Pick<CoachStudent, 'id'> & Partial<CoachStudent>
-export interface CardProps {
+export interface CardProps extends Pick<RosterDataEntry, 'profile' | 'profileError'> {
+  onReadProfile?: (studentId: string) => void
   student: CoachStudent
   status: ReturnType<typeof priority>
   plan?: PlanWithChildren | null
@@ -21,7 +25,6 @@ export interface CardProps {
   termAnchor?: HTMLElement | null
   expanded?: boolean
   onExpand?: (open: boolean) => void
-  resultPending?: boolean
   autoTerm?: boolean
   onAutoTerm?: () => void
   accepted: boolean
@@ -147,8 +150,36 @@ function DayDetail({
   )
 }
 
+function WallOneRm({ student, profile, profileError, onReadProfile }: Pick<CardProps, 'student' | 'profile' | 'profileError' | 'onReadProfile'>) {
+  const [flash, setFlash] = useTrainingOneRmFlash(student.id)
+  // Read again on every opening: the athlete may be newly bound, bound again,
+  // or changed in another window. The cached numbers stay on screen meanwhile.
+  const read = useRef(onReadProfile)
+  read.current = onReadProfile
+  useEffect(() => {
+    if (student.bond_status !== 'ended') read.current?.(student.id)
+  }, [student.id, student.bond_status])
+  return <div className="rmrow">
+    <span className="lab">{S.stats.context.trainingOneRm}</span>
+    {profileError ? <span className="fail">
+      {S.stats.oneRmLoadFailed}
+      <button type="button" className="btn" onClick={() => onReadProfile?.(student.id)}>{S.common.retry}</button>
+    </span> : <div className="ts" aria-busy={profile === undefined}>
+      {(['squat', 'bench', 'deadlift'] as const).map(lift => (
+        <div key={lift} className={flash === lift ? 't flash' : 't'} onAnimationEnd={() => setFlash(null)}>
+          {profile === undefined ? <b className="sk" /> : <b>{trainingKg(profile?.[`${lift}_1rm_kg`])}</b>}
+          <small>{S.common.liftFamily[lift]}</small>
+        </div>
+      ))}
+    </div>}
+  </div>
+}
+
 export function WallCard({
   student,
+  profile,
+  profileError,
+  onReadProfile,
   status,
   plan,
   today,
@@ -157,7 +188,6 @@ export function WallCard({
   expanded,
   onExpand,
   termAnchor,
-  resultPending,
   autoTerm,
   onAutoTerm,
   onChanged,
@@ -226,6 +256,7 @@ export function WallCard({
     if (!layer && !detail) return
     const outside = (e: MouseEvent) => {
       if (busy) return
+      if (isSuggestionTarget(e.target)) return
       if (!root.current?.contains(e.target as Node)) expand(false)
       const target = e.target as Element
       if (
@@ -386,7 +417,7 @@ export function WallCard({
         <div
           className="detail"
           onClick={(e) => {
-            if (!(e.target as Element).closest('button,input')) expand(false)
+            if (!(e.target as Element).closest('button,input,.rmrow')) expand(false)
           }}
         >
           <header className="ch">
@@ -402,8 +433,8 @@ export function WallCard({
               <span className="pill">{w('weekPill', week, plan.plan_weeks)}</span>
             </div>
           )}
-          {(status.kind !== 'normal' || resultPending) && (
-            <div className={gap ? 'org' : 'red'}>{status.kind === 'normal' ? w('resultBtn') : statusText}</div>
+          {status.kind !== 'normal' && (
+            <div className={gap ? 'org' : 'red'}>{statusText}</div>
           )}
           {progress}
           {plan && (
@@ -433,6 +464,7 @@ export function WallCard({
               <small>{w('trained', summary.done, summary.total)}</small>
             </div>
           )}
+          <WallOneRm {...{ student, profile, profileError, onReadProfile }} />
           <footer className="cf">
             <button className="term" onClick={(e) => show('term', e.currentTarget)}>
               {term ? w('until', wallDate(term)) : w('missing')}

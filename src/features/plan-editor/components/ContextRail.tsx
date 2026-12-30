@@ -4,7 +4,7 @@ import type { ExerciseHistorySet, ExerciseStatsDetail, ExerciseStatsOverview, St
 import type { DayCol, ExerciseRow } from '../types'
 import { rowWeightBoxes } from '../intensityModel'
 import { getBoundRowInputIssue } from '../inputGuard'
-import { MeetResultsList, OneRmPrompt } from './CoachMeetResults'
+import { MeetResultsList } from './CoachMeetResults'
 import { competitionLine, kg, profileLine, shortDate, techniqueStyleLine } from '../../workspace/WorkspaceCommon'
 import { TrainingOneRmRow } from './TrainingOneRmRow'
 import { fmt, resolveLocale, S } from '../../../i18n/strings'
@@ -546,7 +546,7 @@ export function Profile({ profile, studentId, compact = false, dayHeader = false
   compact?: boolean
   dayHeader?: boolean
 }) {
-  if (profile == null) return <><div className="empty-state">{profileEmptyMessage(profile)}</div>{!dayHeader && <><OneRmPrompt /><MeetResultsList /></>}</>
+  if (profile == null) return <><div className="empty-state">{profileEmptyMessage(profile)}</div>{!dayHeader && <MeetResultsList />}</>
   const healthRows = <>
     <dt>{S.stats.context.injuries}</dt><dd>{profile.injury_notes || profile.injury_areas?.join(resolveLocale() !== 'en' ? '、' : ', ') || S.common.noInjury}</dd>
     <dt>{S.stats.context.competition}</dt><dd>{competitionLine(profile, shortDate)}</dd>
@@ -562,7 +562,6 @@ export function Profile({ profile, studentId, compact = false, dayHeader = false
         {dayHeader && healthRows}
       </dl>
       {!dayHeader && <>
-        <OneRmPrompt />
         <dl>{healthRows}</dl>
         <MeetResultsList />
       </>}

@@ -3,11 +3,11 @@ import { countUnit } from './plural'
 
 export const zhStats = {
   meetResults: {
-    higher: (date: string) => `${date} 比赛成绩更高`, adopt: '采纳', dismiss: '忽略',
-    loadFailed: '比赛成绩载入失败', saveFailed: '处理失败，请重试',
+    loadFailed: '比赛成绩载入失败',
     title: '比赛成绩', count: (n: number) => `${n} 场`, place: (n: number) => `第 ${n}`,
   },
   capacity: { title: '本周计划容量', subtitle: (plan: string, week: number) => `${plan} · 第 ${week} 周`, loading: '计划容量加载中…', empty: '暂无计划容量数据' },
+  oneRmLoadFailed: '没读到',
   oneRmFailed: '没保存上，再试一次',
   oneRmSaved: (lift: string, kg: string) => `已保存 · ${lift} ${kg}`,
   oneRmLeave: '训练 1RM 还没保存，离开会丢掉刚填的数，仍要离开吗？',
@@ -59,11 +59,11 @@ export const zhStats = {
 
 export const enStats = {
   meetResults: {
-    higher: (date) => `Higher meet results on ${date}`, adopt: 'Adopt', dismiss: 'Dismiss',
-    loadFailed: 'Could not load meet results', saveFailed: 'Could not save. Try again.',
+    loadFailed: 'Could not load meet results',
     title: 'Meet results', count: (n) => countUnit(n, 'meet', 'meets'), place: (n) => `#${n}`,
   },
   capacity: { title: 'This week’s planned volume', subtitle: (plan, week) => `${plan} · Week ${week}`, loading: 'Loading planned volume…', empty: 'No planned volume data' },
+  oneRmLoadFailed: "Couldn't load",
   oneRmFailed: "Couldn't save. Try again.",
   oneRmSaved: (lift, kg) => `Saved · ${lift} ${kg}`,
   oneRmLeave: 'The training 1RM is not saved yet. Leave and lose the number you typed?',

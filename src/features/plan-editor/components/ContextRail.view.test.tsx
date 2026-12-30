@@ -1,11 +1,10 @@
-import { act, useState } from 'react'
+import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CoachMeetResultsProvider } from './CoachMeetResults'
 import { StudentProfileCard } from './StudentProfile'
 import { ContextRailView, Profile } from './ContextRail'
 import { RequestsPanel } from '../../workspace/RequestsPage'
-import { WallMeetPrompt } from '../../workspace/WallMeetPrompt'
 import { setLocale } from '../../../i18n/strings'
 import type { DayCol } from '../types'
 import type { CoachStudent, ExerciseStatsOverview, StudentOnboardingProfile } from '../../../api/types'
@@ -68,35 +67,11 @@ const meet = {
 const items = [meet, { ...meet, id: 'meet-2', meet_date: '2026-06-14', name: '公开赛', place: null, total_kg: null, gl_points: null }]
 const meetPath = '/api/coach/students/student-1/meet-results'
 
-const prompt = {
-  meet_result_id: meet.id, meet_date: meet.meet_date, name: meet.name,
-  lifts: [
-    { lift: 'squat', current_one_rm_kg: '240.00', meet_kg: '245.00' },
-    { lift: 'deadlift', current_one_rm_kg: '270.00', meet_kg: '275.00' },
-  ],
-}
-
-const deadliftMeet = {
-  id: 'pull', name: '硬拉公开赛', meet_date: '2026-12-12', event: 'deadlift',
-  place: null, result_kg: '275.00', result_gl: null, total_kg: null, gl_points: null,
-}
-const mixedResults = {
-  items: [deadliftMeet, ...items],
-  one_rm_prompt: {
-    meet_result_id: deadliftMeet.id, meet_date: deadliftMeet.meet_date, name: deadliftMeet.name,
-    lifts: [
-      { ...prompt.lifts[0], meet_date: meet.meet_date },
-      { ...prompt.lifts[1], meet_date: deadliftMeet.meet_date },
-    ],
-  },
-}
-
 function StudentHistory({ studentId }: { studentId: string }) {
-  const [current, setCurrent] = useState(profile)
-  return <CoachMeetResultsProvider studentId={studentId} onAdopted={(_id, values) => setCurrent(p => ({ ...p, ...values }))}>
+  return <CoachMeetResultsProvider studentId={studentId}>
     {/* Spec 042: the profile (with meet results) moved from the history tab to the top-bar card. */}
     <StudentProfileCard student={{ id: studentId, display_name: '李同学', alias: null, bond_status: 'active', service_until: null, ended_at: null } as unknown as CoachStudent}
-      studentName="李同学" profile={current} />
+      studentName="李同学" profile={profile} />
   </CoachMeetResultsProvider>
 }
 
@@ -161,7 +136,7 @@ describe('coach history rail meet results', () => {
       { ...single, id: 'd', name: 'Cup', meet_date: '2026-09-19', event: 'deadlift', result_kg: '222.50', result_gl: null },
       { ...meet, event: 'three_lift', meet_date: '2026-06-14', place: null, result_kg: '620.00', result_gl: '94.26' },
       { ...single, id: 'miss', name: 'Classic', meet_date: '2026-03-28', event: 'bench', result_kg: null, result_gl: null },
-    ], one_rm_prompt: null }))
+    ] }))
     await showRail()
     const rows = document.body.querySelectorAll('[role="dialog"] li')
     expect([...rows].map(row => [...row.children].map(cell => cell.textContent))).toEqual([
@@ -173,7 +148,7 @@ describe('coach history rail meet results', () => {
   })
 
   it('C1 shows dated read-only scores after competition status, including a meet without a total', async () => {
-    fetchMock.mockResolvedValueOnce(Response.json({ items, one_rm_prompt: null }))
+    fetchMock.mockResolvedValueOnce(Response.json({ items }))
     await showRail()
     expect(fetchMock).toHaveBeenCalledWith(meetPath, expect.objectContaining({ method: 'GET' }))
     const list = document.body.querySelector('section[aria-label="比赛成绩"]')!
@@ -190,77 +165,17 @@ describe('coach history rail meet results', () => {
     expect(button('采纳')).toBeUndefined()
   })
 
-  it('142 C3 keeps legacy scores and omits lift dates when the new fields are absent', async () => {
-    fetchMock.mockResolvedValueOnce(Response.json({ items, one_rm_prompt: prompt }))
+  it('142 C3 keeps legacy scores when the new fields are absent', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ items }))
     await showRail()
-    expect(document.body.textContent).toContain('12/05 比赛成绩更高')
+    expect(document.body.textContent).not.toContain('比赛成绩更高')
     const latest = document.body.querySelector('[role="dialog"] li')!
     expect([...latest.children].map(cell => cell.textContent)).toEqual(['12/05', '全国力量举锦标赛 · 第 3', '620', 'GL 94.3'])
-    expect(document.body.querySelector('form')?.textContent?.match(/\d\d\/\d\d/g)).toEqual(['12/05'])
-  })
-
-  it('142 C2 dates only the earlier lift and adopts edited weights against the latest meet', async () => {
-    fetchMock.mockResolvedValueOnce(Response.json(mixedResults))
-    await showRail()
-    expect(document.body.textContent).toContain('12/12 比赛成绩更高')
-    const squat = document.body.querySelector<HTMLInputElement>('[aria-label="深蹲 1RM"]')!
-    const deadlift = document.body.querySelector<HTMLInputElement>('[aria-label="硬拉 1RM"]')!
-    expect(squat.closest('label')?.textContent).toContain('12/05')
-    expect(document.getElementById(squat.getAttribute('aria-describedby')!)?.textContent).toBe('12/05')
-    expect(deadlift.closest('label')?.textContent).not.toMatch(/\d\d\/\d\d/)
-    expect(deadlift.hasAttribute('aria-describedby')).toBe(false)
-    expect(squat.valueAsNumber).toBe(245)
-    expect(deadlift.valueAsNumber).toBe(275)
-    expect(document.body.querySelector('[aria-label="卧推 1RM"]')).toBeNull()
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(squat, '242.5')
-      squat.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    fetchMock.mockResolvedValueOnce(Response.json({ one_rm: {
-      squat_1rm_kg: '242.50', bench_1rm_kg: '100.00', deadlift_1rm_kg: '275.00',
-    } }))
-    await act(async () => button('采纳')!.click())
-    const [url, init] = fetchMock.mock.calls[1]
-    expect([url, init?.method, JSON.parse(String(init?.body))]).toEqual([
-      meetPath + '/pull/one-rm-prompt', 'POST',
-      { action: 'adopt', one_rm: { squat_1rm_kg: '242.5', deadlift_1rm_kg: '275' } },
-    ])
-    expect(document.body.textContent).toContain('深蹲242.5卧推100硬拉275')
-    expect(button('采纳')).toBeUndefined()
-    expect(document.body.textContent).toContain(meet.name)
-  })
-
-  it('142 C2 also identifies the earlier lift when updating 1RM from the overview', async () => {
-    fetchMock.mockResolvedValueOnce(Response.json(mixedResults))
-    await act(async () => root.render(
-      <WallMeetPrompt prompt={{ ...mixedResults.one_rm_prompt, student_id: 'student-1' }}
-        name="李同学" anchor={host} close={() => {}} done={() => {}} />,
-    ))
-    const [squat, deadlift] = host.querySelectorAll('label')
-    expect(squat.textContent).toContain('12月5日')
-    expect(deadlift.textContent).not.toContain('12月12日')
-  })
-
-  it('142 C2 dismisses both dates without sending weights, including after reloading the student', async () => {
-    fetchMock.mockResolvedValueOnce(Response.json(mixedResults))
-    await showRail()
-    fetchMock.mockResolvedValueOnce(Response.json({ one_rm: null }))
-    await act(async () => button('忽略')!.click())
-    const [url, init] = fetchMock.mock.calls[1]
-    expect([url, init?.method, JSON.parse(String(init?.body))]).toEqual([
-      meetPath + '/pull/one-rm-prompt', 'POST', { action: 'dismiss' },
-    ])
-    expect(button('忽略')).toBeUndefined()
-    expect(document.body.textContent).toContain('深蹲240卧推100硬拉270')
-    act(() => root.render(null))
-    fetchMock.mockResolvedValueOnce(Response.json({ ...mixedResults, one_rm_prompt: null }))
-    await showRail()
-    expect(button('忽略')).toBeUndefined()
-    expect(document.body.textContent).toContain(meet.name)
+    expect(document.body.querySelector('form')).toBeNull()
   })
 
   it.each([200, 404])('C3 quietly hides the entire meet section for an empty or unavailable list (HTTP %i)', async (status) => {
-    fetchMock.mockResolvedValueOnce(Response.json({ items: [], one_rm_prompt: null }, { status }))
+    fetchMock.mockResolvedValueOnce(Response.json({ items: [] }, { status }))
     await showRail()
     expect(fetchMock).toHaveBeenCalledWith(meetPath, expect.objectContaining({ method: 'GET' }))
     expect(document.body.textContent).not.toContain('比赛成绩')
@@ -269,33 +184,13 @@ describe('coach history rail meet results', () => {
     expect(document.body.textContent).toContain('深蹲240卧推100硬拉270')
   })
 
-  it('keeps the prompt after a failed adoption and hides the section if the write endpoint is unavailable', async () => {
-    fetchMock.mockResolvedValueOnce(Response.json({ items, one_rm_prompt: prompt }))
-    await showRail()
+  it('retries a failed meet list without changing training weights', async () => {
     fetchMock.mockResolvedValueOnce(Response.json({}, { status: 500 }))
-    await act(async () => button('采纳')!.click())
-    expect(document.body.querySelector('[role="alert"]')?.textContent).toContain('处理失败')
-    expect(document.body.textContent).toContain('深蹲240卧推100硬拉270')
-    fetchMock.mockResolvedValueOnce(Response.json({}, { status: 404 }))
-    await act(async () => button('采纳')!.click())
-    expect(document.body.textContent).not.toContain('比赛成绩')
-    expect(document.body.querySelector('[role="alert"]')).toBeNull()
-  })
-
-  it('waits for a pending decision before reloading the same student’s history', async () => {
-    fetchMock.mockResolvedValueOnce(Response.json({ items, one_rm_prompt: prompt }))
     await showRail()
-    let complete!: (response: Response) => void
-    fetchMock.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
-    act(() => button('忽略')!.click())
-    act(() => root.render(null))
-    fetchMock.mockResolvedValueOnce(Response.json({ items, one_rm_prompt: null }))
-    await showRail()
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    await act(async () => complete(Response.json({ one_rm: null })))
-    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(document.querySelector('[role=alert]')?.textContent).toContain('比赛成绩载入失败')
+    fetchMock.mockResolvedValueOnce(Response.json({ items }))
+    await act(async () => button('重试')!.click())
     expect(document.body.textContent).toContain(meet.name)
-    expect(button('忽略')).toBeUndefined()
+    expect(document.body.textContent).toContain('深蹲240卧推100硬拉270')
   })
-
 })
