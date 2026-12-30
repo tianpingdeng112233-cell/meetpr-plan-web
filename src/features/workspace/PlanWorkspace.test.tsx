@@ -115,6 +115,7 @@ vi.mock('../../api/exercises', () => ({
   deleteCustomExercise: api.deleteCustomExercise,
 }))
 vi.mock('../../api/coach', () => ({
+  getRosterStats: async () => ({ months: [] }),
   getStudentSetLogs: api.getStudentSetLogs,
   getBindRequests: api.getBindRequests,
   getStudentVideos: api.getStudentVideos,
@@ -4632,6 +4633,147 @@ describe('PlanWorkspace editor remount', () => {
     expect(api.getExerciseStatsOverview).toHaveBeenCalledTimes(1)
     expect(api.getExerciseStatsOverview).toHaveBeenCalledWith('student')
   }, 15_000)
+
+  describe('roster preload', () => {
+    const roster = [
+      { id: 'a', display_name: '甲', status: 'active' },
+      { id: 'b', display_name: '乙', status: 'active' },
+    ]
+    const planA = { ...plan('甲的训练备注'), trainee_id: 'a' }
+    const planB = { ...plan('乙的训练备注'), id: 'plan-b', trainee_id: 'b', name: '乙的周期' }
+
+    beforeEach(() => {
+      api.refreshCoachStudents.mockResolvedValue(roster)
+      api.getStudentPlans.mockImplementation(async id => [planA, planB].filter(plan => plan.trainee_id === id))
+      api.getPlan.mockImplementation(async id => id === planA.id ? planA : planB)
+    })
+
+    const mount = () => act(async () => {
+      root.render(<PlanWorkspace me={me} onLogout={vi.fn()} />)
+      await settle()
+    })
+    const switchTo = (id: string) => act(async () => {
+      host.querySelector<HTMLButtonElement>(`[data-testid="switch-${id}"]`)!.click()
+      await settle()
+    })
+    async function pauseBeforeB() {
+      let finishVideos!: () => void
+      api.getStudentVideos.mockImplementationOnce(() => new Promise(resolve => { finishVideos = () => resolve([]) }))
+      await mount()
+      expect(api.getStudentVideos).toHaveBeenCalledWith('a')
+      return () => act(async () => { finishVideos(); await settle() })
+    }
+    function holdNextPlanList() {
+      let resolve!: (rows: PlanResponse[]) => void
+      let reject!: (error: Error) => void
+      api.getStudentPlans.mockImplementationOnce(() => new Promise<PlanResponse[]>((ok, fail) => {
+        resolve = ok
+        reject = fail
+      }))
+      return {
+        finish: (rows: PlanResponse[]) => act(async () => { resolve(rows); await settle() }),
+        fail: () => act(async () => { reject(new Error('offline')); await settle() }),
+      }
+    }
+
+    it('A opens the selected athlete’s plan with one plan-list request', async () => {
+      const resume = await pauseBeforeB()
+      const plans = holdNextPlanList()
+      await switchTo('b')
+      await resume()
+      await plans.finish([planB])
+
+      expect(host.querySelector('[data-testid="plan-options"]')?.textContent).toBe('乙的周期')
+      expect(host.querySelector('[data-testid="editor-note"]')?.textContent).toBe('乙的训练备注')
+      expect(api.getStudentPlans.mock.calls.filter(([id]) => id === 'b')).toHaveLength(1)
+      expect(api.getStudentPlanHandoff).toHaveBeenCalledWith('b')
+    })
+
+    it('B resolves paused deadlifts using the selected athlete’s sumo stance', async () => {
+      api.listExercises.mockResolvedValue([exercise,
+        { ...exercise, id: 'conv', name: '传统暂停硬拉' }, { ...exercise, id: 'sumo', name: '相扑暂停硬拉' },
+      ])
+      const resume = await pauseBeforeB()
+      let finishProfile!: () => void
+      api.getStudentOnboarding.mockImplementationOnce(() => new Promise(resolve => {
+        finishProfile = () => resolve({ deadlift_style: 'sumo' })
+      }))
+      await switchTo('b')
+      await resume()
+      await act(async () => { finishProfile(); await settle() })
+
+      expect(host.querySelector('[data-testid="editor-note"]')?.textContent).toBe('乙的训练备注')
+      const index = api.captureEditorProps.mock.lastCall![0].exerciseIndex
+      expect(index.resolve('暂停硬拉')?.name).toBe('相扑暂停硬拉')
+      expect(api.getStudentOnboarding.mock.calls.filter(([id]) => id === 'b')).toHaveLength(1)
+    })
+
+    it('C keeps the draft on the overview after switching A → B → A', async () => {
+      const resume = await pauseBeforeB()
+      const plans = holdNextPlanList()
+      await switchTo('b')
+      await switchTo('a')
+      expect(host.querySelector('[data-testid="current-student"]')?.textContent).toBe('a')
+      // A competing list returning empty would replace B’s pending draft in the cache.
+      api.getStudentPlans.mockResolvedValue([])
+      await resume()
+      await plans.finish([planB])
+      await act(async () => { clickNav(host, '总览'); await settle() })
+
+      const row = [...host.querySelectorAll('[data-category=schedule] .trow')]
+        .find(item => item.querySelector('.tn')?.textContent === '乙')
+      expect(row?.querySelector('small')?.textContent).toBe('草稿没发布')
+    })
+
+    it('D retries a failed foreground list and finishes preloading the next athlete', async () => {
+      api.refreshCoachStudents.mockResolvedValue([...roster, { id: 'c', display_name: '丙', status: 'active' }])
+      const resume = await pauseBeforeB()
+      const plans = holdNextPlanList()
+      await switchTo('b')
+      await resume()
+      await plans.fail()
+
+      expect(api.getStudentPlans.mock.calls.filter(([id]) => id === 'b')).toHaveLength(2)
+      expect(api.getStudentPlanHandoff).toHaveBeenCalledWith('b')
+      expect(api.getStudentVideos).toHaveBeenCalledWith('c')
+    })
+
+    it('E keeps the profile read by a new preload after accepting a binding', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date(2026, 11, 30, 12))
+      api.getBindRequests.mockResolvedValueOnce([bindRequest]).mockResolvedValue([])
+      const added = { id: bindRequest.student_id, display_name: bindRequest.display_name, status: 'active' }
+      api.refreshCoachStudents.mockResolvedValueOnce(roster).mockResolvedValue([...roster, added])
+      let finishOld!: () => void
+      api.getStudentOnboarding.mockResolvedValueOnce(null).mockImplementationOnce(() => new Promise(resolve => {
+        finishOld = () => resolve(null)
+      })).mockImplementation(async id => id === 'b' ? { is_competing: true, competition_date: '2027-01-10' } : null)
+      await mount()
+      expect(api.getStudentOnboarding.mock.calls).toEqual([['a'], ['b']])
+      await act(async () => { clickNav(host, '总览'); await settle() })
+      await act(async () => { host.querySelector<HTMLButtonElement>('.request-actions .accept')!.click(); await settle() })
+      await act(async () => { finishOld(); await settle() })
+
+      expect(host.querySelector('.timeline-scroll .mt')?.getAttribute('title')).toBe('乙')
+    })
+
+    it('waits for the newer foreground list when the same athlete is opened again', async () => {
+      const resume = await pauseBeforeB()
+      const first = holdNextPlanList()
+      await switchTo('b')
+      await resume()
+      await switchTo('a')
+      const second = holdNextPlanList()
+      await switchTo('b')
+      await first.finish([])
+      expect(api.getStudentPlans.mock.calls.filter(([id]) => id === 'b')).toHaveLength(2)
+      expect(api.getStudentPlanHandoff).not.toHaveBeenCalledWith('b')
+
+      await second.finish([planB])
+      expect(host.querySelector('[data-testid="plan-options"]')?.textContent).toBe('乙的周期')
+      expect(api.getStudentPlanHandoff).toHaveBeenCalledWith('b')
+    })
+  })
 
   it('silently boots with catalog ordering when usage stats are unavailable', async () => {
     api.getExerciseUsageStats.mockRejectedValue(new Error('404'))

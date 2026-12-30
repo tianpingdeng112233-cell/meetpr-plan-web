@@ -458,6 +458,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const planRequestVersions = useRef(createKeyedRequestVersions())
   // The plan list a student is being opened with. A background refresh waits for it.
   const foregroundPlans = useRef<Promise<unknown>>()
+  const foregroundPlansByStudent = useRef(new Map<string, Promise<unknown>>())
   const videoRequestVersions = useRef(createKeyedRequestVersions())
   const rosterDataRequestVersions = useRef(createKeyedRequestVersions())
   const rosterOverviewRequests = useRef(new Map<string, {
@@ -471,7 +472,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   // the older number, so it is read again instead of applied: what the page
   // shows always comes from a read that began after the last known write.
   const oneRmWrites = useRef(new Map<string, number>())
-  const latestProfileRead = useRef(new Map<string, object>())
+  const latestProfileRead = useRef(new Map<string, { foreground: boolean }>())
   const bindRequestVersions = useRef(createKeyedRequestVersions())
   const plansByStudentRef = useRef<Record<string, PlanResponse[]>>({})
   const rosterDataByStudentRef = useRef<RosterDataByStudent>({})
@@ -600,6 +601,14 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     }
   }, [updateRosterData])
 
+  const fetchForegroundPlans = useCallback((id: string) => {
+    const request = fetchStudentPlans(id).finally(() => {
+      if (foregroundPlansByStudent.current.get(id) === request) foregroundPlansByStudent.current.delete(id)
+    })
+    foregroundPlansByStudent.current.set(id, request)
+    return request
+  }, [fetchStudentPlans])
+
   const markEditorVideoViewed = useCallback((id: string) => {
     const existing = viewedRequests.current.get(id)
     if (existing) return existing
@@ -674,13 +683,13 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
 
   const fetchRosterProfile = useCallback(async (
     id: string,
-    canApply: () => boolean = () => true,
+    canApplyPreload?: () => boolean,
   ): Promise<StudentOnboardingProfile | null | undefined> => {
     const key = `profile:${id}`
     if (rosterDataByStudentRef.current[id]?.profileError) updateRosterData(id, { profileError: false })
     // Only the newest read counts as "in flight": an older one that a newer
     // read has superseded will return without applying or repeating anything.
-    const mine = {}
+    const mine = { foreground: !canApplyPreload }
     latestProfileRead.current.set(id, mine)
     // The answer in hand when a write made us read again. If the repeat fails,
     // it is still better than nothing: the editor waits on it for the stance.
@@ -689,7 +698,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       for (;;) {
         const version = rosterDataRequestVersions.current.issue(key)
         const writes = oneRmWrites.current.get(id) ?? 0
-        const superseded = () => !canApply() || !rosterDataRequestVersions.current.isLatest(key, version)
+        const superseded = () => canApplyPreload?.() === false || !rosterDataRequestVersions.current.isLatest(key, version)
         try {
           const profile = await getStudentOnboarding(id).catch(error => {
             if (error instanceof ApiException && error.status === 404 && error.code === 'ONBOARDING_NOT_FOUND') return null
@@ -874,12 +883,12 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       setPlansByStudent(next)
     }
     try {
-      const request: Promise<unknown> = fetchStudentPlans(id).finally(() => {
+      const request = fetchForegroundPlans(id).finally(() => {
         if (foregroundPlans.current === request) foregroundPlans.current = undefined
       })
       foregroundPlans.current = request
       const [list, onboarding] = await Promise.all([
-        request as ReturnType<typeof fetchStudentPlans>,
+        request,
         fetchRosterProfile(id),
         Object.hasOwn(rosterDataByStudentRef.current[id] ?? {}, 'overview')
           ? Promise.resolve()
@@ -905,7 +914,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     } finally {
       if (generation === loadGeneration.current) setStudentSwitching(false)
     }
-  }, [fetchRosterOverview, fetchRosterProfile, fetchStudentPlans, loadPlan, closePlanDialogs, showLoadedPlan, replaceEditor])
+  }, [fetchRosterOverview, fetchRosterProfile, fetchForegroundPlans, loadPlan, closePlanDialogs, showLoadedPlan, replaceEditor])
 
   const loadRosterBackground = useCallback(async (roster: CoachStudent[], skipPlanStudentId?: string) => {
     const generation = ++rosterBackgroundGeneration.current
@@ -913,8 +922,15 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     // Keep every roster-wide request deliberately serial. These secondary
     // signals must not burst through the backend's per-minute request budget.
     for (const student of roster) {
+      let pending = foregroundPlansByStudent.current.get(student.id)
+      const reusePlans = !!pending || student.id === skipPlanStudentId
+      while (pending) {
+        await pending.catch(() => {})
+        if (generation !== rosterBackgroundGeneration.current) return
+        pending = foregroundPlansByStudent.current.get(student.id)
+      }
       let studentPlans: PlanResponse[] | undefined = plansByStudentRef.current[student.id]
-      if (student.id !== skipPlanStudentId || !studentPlans) {
+      if (!reusePlans || !studentPlans) {
         try {
           studentPlans = await fetchStudentPlans(
             student.id,
@@ -940,7 +956,8 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       }
       if (generation !== rosterBackgroundGeneration.current) return
 
-      if (!Object.hasOwn(rosterDataByStudentRef.current[student.id] ?? {}, 'profile')) {
+      if (!Object.hasOwn(rosterDataByStudentRef.current[student.id] ?? {}, 'profile')
+        && !latestProfileRead.current.get(student.id)?.foreground) {
         await fetchRosterProfile(
           student.id,
           () => generation === rosterBackgroundGeneration.current,
@@ -1228,7 +1245,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   }
 
   const refreshPlanMenu = async (id: string) => {
-    const rows = await fetchStudentPlans(id)
+    const rows = await fetchForegroundPlans(id)
     if (rows && selectedStudentRef.current === id) setPlans(rows)
   }
   const recoverPlanMenu = async (id: string) => {
