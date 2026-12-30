@@ -1909,6 +1909,16 @@ describe('PlanWorkspace editor remount', () => {
 
   const importAvailable = { enabled: true, daily_limit: 3, remaining_today: 1 }
 
+  it('067 opens the block in use rather than newer imported history', async () => {
+    const current = { ...plan('current'), id: 'current', updated_at: '2026-01-01T00:00:00Z' }
+    const history = { ...plan('history'), id: 'history', status: 'completed' as const, imported_history: true, updated_at: '2026-06-01T00:00:00Z' }
+    api.getStudentPlans.mockResolvedValue([history, current])
+    api.getPlan.mockClear().mockImplementation(async (id: string) => id === 'history' ? history : current)
+    await act(async () => { root.render(<PlanWorkspace me={me} onLogout={vi.fn()} />); await settle() })
+    expect(api.getPlan.mock.calls[0][0]).toBe('current')
+    expect(localStorage.getItem('mpw.lastPlan.student')).toBe('current')
+  })
+
   it('067 waiting tab reads items without opening storage or deleting via the plan menu, then takes over', async () => {
     const previous = Object.getOwnPropertyDescriptor(navigator, 'locks')
     let take!: () => Promise<void>

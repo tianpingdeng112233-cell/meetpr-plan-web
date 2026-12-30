@@ -25,6 +25,22 @@ export function priority(
   if (service <= 7) return { kind: 'service', rank: 2, value: service, last } as const
   return { kind: 'normal', rank: 4, value: remaining, last } as const
 }
+/** The draft that arranging this student should continue; undefined means start a new block. */
+export function draftToOpen(
+  plans: readonly Pick<PlanResponse, 'id' | 'status' | 'start_date' | 'end_date' | 'imported_history'>[] | undefined,
+  today: string,
+) {
+  const lastPublished = plans
+    ?.filter((p) => p.status === 'published')
+    .map((p) => p.end_date)
+    .sort()
+    .at(-1)
+  // An old draft behind the published block is a leftover, not the next block.
+  const drafts = (plans ?? [])
+    .filter((p) => p.status === 'draft' && !p.imported_history && (!lastPublished || p.end_date > lastPublished))
+    .sort((a, b) => a.start_date.localeCompare(b.start_date))
+  return drafts.find((p) => p.end_date >= today) ?? drafts.at(-1)
+}
 export function trainingDays(plan: PlanWithChildren) {
   return plan.days
     .filter((d) => !d.is_placeholder && !d.is_rest)

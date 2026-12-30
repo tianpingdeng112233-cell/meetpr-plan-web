@@ -6,7 +6,7 @@ import { OverviewWall } from './OverviewWall'
 import { OverviewInvite } from './OverviewInvite'
 import { BatchContext, type BatchSession } from '../plan-editor/import/batch/session'
 import * as coach from '../../api/coach'
-import type { CoachStudent, CoachBindRequest, StudentOnboardingProfile } from '../../api/types'
+import type { CoachStudent, CoachBindRequest, PlanResponse, StudentOnboardingProfile } from '../../api/types'
 import { addServiceMonths, localDate } from './serviceTerm'
 import { w } from '../../i18n/strings-wall'
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -34,7 +34,8 @@ const invitation = vi.fn(async () => ({ code: null, email: null, name: 'Coach' }
   typeof OverviewWall
 >['invitation']
 const guard = vi.fn(async () => true)
-function Harness({ count = 3, incoming = [request] }: { count?: number; incoming?: CoachBindRequest[] }) {
+const newPlan = vi.fn(), openPlan = vi.fn()
+function Harness({ count = 3, incoming = [request], plans = {} }: { count?: number; incoming?: CoachBindRequest[]; plans?: Record<string, PlanResponse[]> }) {
   const [students, setStudents] = useState<CoachStudent[]>([
     ...['A', 'B', 'C','E','F'].slice(0, count).map(makeStudent),
     { ...makeStudent('Z'), bond_status: 'ended', ended_at: today },
@@ -48,7 +49,7 @@ function Harness({ count = 3, incoming = [request] }: { count?: number; incoming
         s.id === 'A' && s.service_until === undefined ? { ...s, service_until: today } : s,
       )}
       data={{ A: { profile: { ...profile, competition_date: today } }, B: { profile }, C: { profile } }}
-      plans={Object.fromEntries(students.map((s) => [s.id, []]))}
+      plans={{ ...Object.fromEntries(students.map((s) => [s.id, []])), ...plans }}
       acceptedId={accepted}
       invitation={invitation}
       requests={{
@@ -62,7 +63,8 @@ function Harness({ count = 3, incoming = [request] }: { count?: number; incoming
       beforeUnbind={guard}
       onChanged={(patch) => setStudents((v) => v.map((s) => (s.id === patch.id ? { ...s, ...patch } : s)))}
       open={vi.fn()}
-      newPlan={vi.fn()}
+      newPlan={newPlan}
+      openPlan={openPlan}
       exerciseName={(v) => v}
     />
   )
@@ -432,6 +434,21 @@ it('limits category previews and searches the full drawer, restoring focus on Es
   await click(host.querySelector('.more'))
   expect(host.querySelector('.menu')).toBeTruthy()
   expect(host.querySelector('.detail')).toBeNull()
+})
+
+it('opens an unpublished draft instead of offering another block', async () => {
+  newPlan.mockClear(); openPlan.mockClear()
+  const draft = { id: 'draft', status: 'draft', start_date: today, end_date: addServiceMonths(today, 1) } as PlanResponse
+  await act(async () => root.render(<Harness plans={{ A: [draft] }} />))
+  const rows = [...host.querySelectorAll('[data-category=schedule] .trow')]
+  const row = (name: string) => rows.find(r => r.querySelector('.tn')?.textContent?.trim() === name)!
+  expect(row('A').querySelector('small')?.textContent).toBe('草稿没发布')
+  await click(row('A').querySelector('.btn'))
+  expect(openPlan.mock.calls).toEqual([['A', 'draft']])
+  expect(newPlan).not.toHaveBeenCalled()
+  await click(row('B').querySelector('.btn'))
+  expect(newPlan.mock.calls).toEqual([['B', undefined]])
+  expect(openPlan).toHaveBeenCalledOnce()
 })
 
 it('updates the missing-term drawer and preview after saving a term', async () => {

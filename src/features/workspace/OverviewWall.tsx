@@ -20,6 +20,7 @@ import {
   todoModel,
 
   daysBetween,
+  draftToOpen,
   wallModel,
 } from './overviewWallModel'
 import './overviewWall.css'
@@ -29,6 +30,7 @@ const title = (k:Category) => k==='unfinished'||k==='unbound' ? S.batch[k] : w(k
 type Props = Pick<CardProps, 'open' | 'newPlan' | 'exerciseName' | 'onChanged' | 'beforeUnbind'> & {
   students: CoachStudent[]
   plans: Record<string, PlanResponse[]>
+  openPlan: (id: string, planId: string) => void
   data: RosterDataByStudent
   acceptedId?: string
   acceptedRequestId?: string
@@ -207,7 +209,11 @@ export function OverviewWall({
             <button
               className="btn primary"
               onClick={(e) => {
-                if (k === 'schedule') actions.newPlan(row.id, row.last)
+                if (k === 'schedule') {
+                  const draft = draftToOpen(plans[row.id], today)
+                  if (draft) actions.openPlan(row.id, draft.id)
+                  else actions.newPlan(row.id, row.last)
+                }
                 else if (row.prompt) setDialog({ prompt: row.prompt, name: row.name, anchor: e.currentTarget })
                 else {
                   termAnchor.current = e.currentTarget
