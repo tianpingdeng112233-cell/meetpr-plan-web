@@ -23,7 +23,24 @@ export function useTrainingOneRm(onSaved: (id: string, lift: LiftFamily, kg: str
   const latest = useRef(drafts)
   // A new build must not reload the page over a number the coach has typed,
   // is saving, or failed to save (even with the profile card closed).
-  useEffect(() => registerReloadBlocker(() => Object.values(latest.current).some(Boolean)), [])
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    const dirty = () => Object.values(latest.current).some(Boolean)
+    // Same two layers as the plan editor: our own reload, and the browser's.
+    const release = registerReloadBlocker(dirty)
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!dirty()) return
+      event.preventDefault()
+      event.returnValue = '' // Chrome still needs returnValue for the native leave prompt
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => {
+      alive.current = false
+      release()
+      window.removeEventListener('beforeunload', onBeforeUnload)
+    }
+  }, [])
   function replace(id: string, draft?: Draft) {
     latest.current = { ...latest.current, [id]: draft }
     setDrafts(latest.current)
@@ -41,16 +58,22 @@ export function useTrainingOneRm(onSaved: (id: string, lift: LiftFamily, kg: str
     replace(id, { ...draft, status: 'saving' })
     try {
       const result = await setStudentOneRm(id, lift, String(Number(value)))
+      // The workspace is gone (signed out, another account): nothing to update.
+      if (!alive.current) return
       const kg = result[`${lift}_1rm_kg`] ?? value
       onSaved(id, lift, kg)
       replace(id)
       const detail = S.stats.oneRmSaved(S.common.liftFamily[lift], trainingKg(kg))
       window.dispatchEvent(new CustomEvent('meetpr:toast', { detail }))
     } catch {
-      replace(id, { ...draft, status: 'failed' })
+      if (alive.current) replace(id, { ...draft, status: 'failed' })
     }
   }
-  return { drafts, edit, cancel, save }
+  /** The coach can no longer edit this athlete (unbound meanwhile): let go of the draft. */
+  function release(id: string) {
+    if (latest.current[id] && latest.current[id]?.status !== 'saving') replace(id)
+  }
+  return { drafts, edit, cancel, save, release }
 }
 
 export const TrainingOneRmContext = createContext<ReturnType<typeof useTrainingOneRm> & {
@@ -58,6 +81,8 @@ export const TrainingOneRmContext = createContext<ReturnType<typeof useTrainingO
   openUpdate?: OneRmUpdate
   /** Opens the top-bar profile card of this student; a new token opens it again. */
   openProfile?: { studentId: string; token: number }
+  /** The card took the request: forget it, so a remount does not open it again. */
+  onProfileOpened?: () => void
   onDisplayed: (update: OneRmUpdate) => void
 } | null>(null)
 export const TrainingOneRmProvider = TrainingOneRmContext.Provider

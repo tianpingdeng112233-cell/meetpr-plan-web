@@ -23,7 +23,7 @@ import { ImportPage } from '../plan-editor/import/batch/ImportPage'
 import type { ImportedPlan } from '../plan-editor/import/ImportPlanDialog'
 import { getImportStatus, type ImportStatus } from '../../api/planImports'
 import type { PlanAction } from '../plan-editor/components/TopBar'
-import { getAlertStates, getOverviewAlerts, markPlanViewed, postAlertStates, type AlertState, type OverviewAlerts, type TrainingAlert } from '../../api/overviewAlerts'
+import { getAlertStates, getOverviewAlerts, markPlanViewed, postAlertStates, type AlertState, type OneRmUpdate, type OverviewAlerts, type TrainingAlert } from '../../api/overviewAlerts'
 import { TrainingAlertBanners, TrainingAlertToasts } from './TrainingAlertToasts'
 import { deriveTrainingAlerts, pendingAlertKeys, type OneRmAlertCard, type SetAlertCard, type TrainingAlertCard } from './trainingAlertsModel'
 import { overviewItemKeys, type AlertsState } from './overviewBoard'
@@ -182,17 +182,27 @@ function useTrainingAlertDelivery(coachId: string, cards: TrainingAlertCard[], s
     if (!selected.length) return
     const keys = selected.map(card => card.alertKey)
     setDismissed(previous => new Set([...previous, ...keys]))
-    const saveLocally = () => {
+    const added: string[] = []
+    const store = (change: (saved: Set<string>, id: string) => void, ids: string[]) => {
       for (const { key, prefix } of stores) {
-        const matching = keys.filter(id => id.startsWith(prefix))
+        const matching = ids.filter(id => id.startsWith(prefix))
         if (!matching.length) continue
         const saved = readDismissals(key)
-        matching.forEach(id => saved.add(id.slice(prefix.length)))
-        try { localStorage.setItem(key, JSON.stringify([...saved])) } catch { /* Still dismissed in this session. */ }
+        matching.forEach(id => change(saved, id.slice(prefix.length)))
+        try {
+          if (saved.size) localStorage.setItem(key, JSON.stringify([...saved]))
+          else localStorage.removeItem(key)
+        } catch { /* Still dismissed in this session. */ }
       }
     }
-    if (!online) return saveLocally()
-    void postAlertStates('dismissed', keys).catch(() => { setFailedFor(states); saveLocally() })
+    // Before the request, not after it fails: a refresh in between must not
+    // bring the card back. Once the server has it, the local copy can go.
+    store((saved, id) => { if (!saved.has(id)) { saved.add(id); added.push(id) } }, keys)
+    if (!online) return
+    void postAlertStates('dismissed', keys).then(
+      () => store((saved, id) => { if (added.includes(id)) saved.delete(id) }, keys),
+      () => setFailedFor(states),
+    )
   }
 
   return { visible, batch, collapse, dismissByKey }
@@ -271,6 +281,8 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     if (view === 'editor' && templateTarget) setTemplateTarget(null)
   }, [templateTarget, view])
   const [alerts, setAlerts] = useState<AlertsState & { data?: OverviewAlerts; poll?: number }>({ status: 'loading' })
+  const liveOneRmUpdates = useRef<OneRmUpdate[]>([])
+  liveOneRmUpdates.current = alerts.data?.one_rm_updates ?? []
   const today = todayISO()
   const previousCards = useRef<TrainingAlertCard[]>([])
   const cards = useMemo(() => alerts.data
@@ -301,6 +313,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const requestedProfile = profileUpdate?.phase === 'reading' ? profileUpdate : undefined
   const clearProfileUpdate = useCallback(() => setProfileUpdate(undefined), [])
   const [profileRequest, setProfileRequest] = useState<{ studentId: string; token: number }>()
+  const clearProfileRequest = useCallback(() => setProfileRequest(undefined), [])
   const [reminderNavigation, setReminderNavigation] = useState(0)
   const [newPlanStart, setNewPlanStart] = useState<string | undefined>()
   const [todayIntent, setTodayIntent] = useState<{ date: string; token: number } | null>(null)
@@ -348,10 +361,16 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const [recoveryBlocked, setRecoveryBlocked] = useState<boolean>()
   const studentsWithPlans = vip.enforced && vip.state?.status === 'expired'
     ? [] : activeStudents.filter(s => plansByStudent[s.id]?.length)
+  // Decided once per page load, when the first alerts read settles. A later
+  // poll must neither pop the intro mid-session nor take it back.
+  const [oneRmAutoAtStart, setOneRmAutoAtStart] = useState<boolean>()
+  useEffect(() => {
+    if (alerts.status !== 'loading') setOneRmAutoAtStart(known => known ?? alerts.data?.one_rm_auto_update === true)
+  }, [alerts])
   const whatsNew = useWorkspaceIntros({
     coach:me.id, booting, hasStudents:hasActiveStudents, hasPlan:studentsWithPlans.length > 0,
-    oneRmAuto:alerts.data?.one_rm_auto_update,
-    waiting:!!vip.loading || (view === 'editor' && !!planId && recoveryBlocked === undefined),
+    oneRmAuto:oneRmAutoAtStart,
+    waiting:!!vip.loading || oneRmAutoAtStart === undefined || (view === 'editor' && !!planId && recoveryBlocked === undefined),
     blocked:!!error || sessionDead || showTour || !!vip.dialogOpen || !!recoveryBlocked || view === 'template',
   })
   const showEditorPreview = !hasActiveStudents && !(studentId && (openedEndedId === studentId || legacy?.studentId === studentId))
@@ -665,11 +684,22 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     // A PUT confirms only its own field. Discard older reads, including ones
     // started during this write, without rolling back other lifts.
     rosterDataRequestVersions.current.invalidate(`profile:${id}`)
+    // A PUT confirms only its own field, so normally no read is needed. But
+    // when this lift was raised automatically, the response can be older than
+    // that raise: read again, and hold a pending "view" of this athlete until
+    // the read is in, so the cell flashes the real number.
+    const raised = liveOneRmUpdates.current.some(update => update.student_id === id && update.lift === lift)
     const read = profileReads.current.get(id)
-    if (read?.status === 'pending' || read?.duringSave) profileReads.current.set(id, null)
+    if (raised || read?.status === 'pending' || read?.duringSave) profileReads.current.set(id, null)
+    if (raised) setProfileUpdate(current => current?.phase === 'ready' && current.card.studentId === id ? { ...current, phase: 'reading' } : current)
     const profile = rosterDataByStudentRef.current[id]?.profile
     if (profile) applyTrainingOneRm(id, { ...profile, [`${lift}_1rm_kg`]: kg }, { [lift]: kg })
   })
+  // An athlete unbound while a number was being typed: nothing to save to.
+  const releaseOneRm = oneRm.release
+  useEffect(() => {
+    for (const id of Object.keys(oneRm.drafts)) if (students.find(s => s.id === id)?.bond_status === 'ended') releaseOneRm(id)
+  }, [students, oneRm.drafts, releaseOneRm])
   const savingOneRm = oneRm.drafts[studentId]?.status === 'saving'
 
   // Tracking tab reuses the roster overview cache — one GET per student, ever (rate-limit budget).
@@ -744,7 +774,10 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       reads.set(studentId, { ...read, view: undefined, status: profile === undefined ? 'failed' : 'done' })
       const request = read.view
       if (!request || request.sequence !== intentSequence.current) return
-      if (profile) setProfileUpdate({ ...request, phase: 'ready' })
+      // Withdrawn while we were reading (the athlete corrected the set): there
+      // is nothing left to show, and nothing to mark as seen.
+      if (profile && !liveOneRmUpdates.current.some(update => update.id === request.card.update.id)) clearProfileUpdate()
+      else if (profile) setProfileUpdate({ ...request, phase: 'ready' })
       else {
         clearProfileUpdate()
         void alert(profile === null ? S.stats.context.profileMissing : S.stats.context.recordsFailed)
@@ -1783,6 +1816,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       ...oneRm, profileError: rosterDataByStudent[studentId]?.profileError,
       openUpdate: profileUpdate?.phase === 'ready' ? profileUpdate.card.update : undefined,
       openProfile: profileRequest,
+      onProfileOpened: clearProfileRequest,
       onDisplayed: update => {
         if (profileUpdate?.phase !== 'ready' || profileUpdate.sequence !== intentSequence.current || update !== profileUpdate.card.update) return
         dismissAlerts(profileUpdate.card)

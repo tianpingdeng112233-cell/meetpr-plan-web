@@ -2409,13 +2409,18 @@ describe('PlanWorkspace editor remount', () => {
     expect(host.querySelector('dialog[aria-label="新功能"]')).toBeNull()
   })
 
-  it.each([true,false])('069 introduces training 1RM only once automatic updates are on (on=%s)', async on => {
+  it.each([true,false,'turned on later','slow'] as const)('069 introduces training 1RM only once automatic updates are on (on=%s)', async mode => {
+    const on = mode === true || mode === 'slow'
     api.realEditor = true
     history.replaceState(null,'','/coach')
     vi.useFakeTimers({toFake:['Date']})
     vi.setSystemTime(new Date(2027,0,2))
     api.getPlan.mockResolvedValue(plan(''))
-    api.getOverviewAlerts.mockResolvedValue({ generated_at: '', plan_ending: [], training: [], one_rm_updates: [], one_rm_auto_update: on })
+    const alerts = (one_rm_auto_update:boolean) => ({ generated_at: '', plan_ending: [], training: [], one_rm_updates: [], one_rm_auto_update })
+    api.getOverviewAlerts.mockResolvedValue(alerts(on))
+    // The switch arrives with the alerts, which wait for the read states.
+    let finishStates!: (value:{states:[]}) => void
+    if (mode === 'slow') api.getAlertStates.mockReturnValue(new Promise(resolve => { finishStates = resolve }))
     const writes:string[] = []
     vi.spyOn(globalThis,'fetch').mockImplementation(async (url,init) => {
       // The block-template intro was already seen: only the new one is in play.
@@ -2425,6 +2430,18 @@ describe('PlanWorkspace editor remount', () => {
     })
     await act(async () => root.render(<PlanWorkspace onLogout={vi.fn()} me={me}/>))
     await act(async () => vi.dynamicImportSettled())
+    if (mode === 'slow') {
+      // Nothing is decided, shown or marked before the switch is known.
+      expect(host.querySelector('dialog[aria-label="新功能"]')).toBeNull()
+      await act(async () => { finishStates({states:[]}); await settle() })
+      await act(async () => vi.dynamicImportSettled())
+    }
+    if (mode === 'turned on later') {
+      // A poll during the session is not a page load: no intro until the next one.
+      api.getOverviewAlerts.mockResolvedValue(alerts(true))
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await settle() })
+      await act(async () => vi.dynamicImportSettled())
+    }
     const intro = host.querySelector<HTMLElement>('dialog[aria-label="新功能"]')
     if (!on) {
       // Not applicable yet, and not marked as seen: it appears once the switch is on.
@@ -3546,9 +3563,16 @@ describe('PlanWorkspace editor remount', () => {
     expect(api.captureEditorProps.mock.lastCall![0].currentStudentId).toBe('b')
     expect(host.querySelector<HTMLInputElement>('[role="dialog"] input[type="date"]')?.value).toBe('2027-01-01')
     expect(stack!.isConnected).toBe(true)
+    // Until the server confirms, the dismissal is kept on this device, so a
+    // refresh in between cannot bring the card back.
+    let confirm!: () => void
+    api.postAlertStates.mockImplementation((action:string) => action === 'dismissed'
+      ? new Promise<void>(resolve => { confirm = resolve }) : Promise.resolve())
     await act(async () => { clickButton(stack!, '×'); await settle() })
     expect(document.querySelector('.training-alert-stack')).toBeNull()
     expect(api.postAlertStates).toHaveBeenCalledWith('dismissed', ['ending:second:3'])
+    expect(localStorage.getItem(storageKey)).toBe('["second:3"]')
+    await act(async () => { confirm(); await settle() })
     expect(localStorage.getItem(storageKey)).toBeNull()
     api.getAlertStates.mockResolvedValue({ states: [{ key: 'ending:second:3', shown_at: null, dismissed_at: '2026-12-28' }] })
     expect(host.querySelector('.training-alert-banners')?.textContent).toContain('计划还剩 2 天')

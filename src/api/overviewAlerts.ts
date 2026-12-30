@@ -64,6 +64,7 @@ export const getAlertStates = () => api.get<{ states: AlertState[] }>('/coach/al
 export async function postAlertStates(action: 'shown' | 'dismissed', keys: string[]) {
   // Backend 087 accepts at most 200 keys per idempotent upsert.
   for (let start = 0; start < keys.length; start += 200) {
-    await api.post<void>('/coach/alert-states', { action, keys: keys.slice(start, start + 200) }, { retryRateLimit: false })
+    // keepalive: a dismissal clicked right before a refresh still reaches the server.
+    await api.post<void>('/coach/alert-states', { action, keys: keys.slice(start, start + 200) }, { retryRateLimit: false, keepalive: true })
   }
 }

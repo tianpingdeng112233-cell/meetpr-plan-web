@@ -25,7 +25,7 @@ export function StudentProfileCard({ student, studentName, profile, overview, di
   overview?: ExerciseStatsOverview | null
   disabled?: boolean
 }) {
-  const { openUpdate, openProfile } = useContext(TrainingOneRmContext) ?? {}
+  const { openUpdate, openProfile, onProfileOpened } = useContext(TrainingOneRmContext) ?? {}
   const [open, setOpen] = useState(false)
   const [, relayout] = useState(0)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -38,8 +38,10 @@ export function StudentProfileCard({ student, studentName, profile, overview, di
   }, [available, openUpdate, student?.id])
   // "Try it" in the what's-new dialog: a new token opens the card again.
   useEffect(() => {
-    if (available && openProfile && openProfile.studentId === student?.id) setOpen(true)
-  }, [available, openProfile, student?.id])
+    if (!available || !openProfile || openProfile.studentId !== student?.id) return
+    setOpen(true)
+    onProfileOpened?.()
+  }, [available, openProfile, student?.id, onProfileOpened])
   useEffect(() => {
     if (!open) return
     const outside = (event: MouseEvent) => {
@@ -57,10 +59,25 @@ export function StudentProfileCard({ student, studentName, profile, overview, di
   }, [open])
   // Escape closes only the card; the open day card stays (higher than the editor's handlers).
   useGlobalKeyboardHandler(({ event }) => {
-    if (!open || event.key !== 'Escape') return false
-    event.preventDefault()
-    setOpen(false)
-    trigger.current?.focus({ preventScroll: true })
+    if (!open) return false
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      setOpen(false)
+      trigger.current?.focus({ preventScroll: true })
+      return true
+    }
+    // The card is portalled to the end of the page, so Tab would never reach
+    // it from the name. Walk name → cells → buttons ourselves, and keep the
+    // grid's shortcuts off keys meant for the card.
+    const active = document.activeElement
+    const items = [trigger.current, ...(card.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)') ?? [])]
+      .filter((item): item is HTMLElement => !!item)
+    const index = items.findIndex(item => item === active)
+    if (index < 0) return false
+    if (event.key === 'Tab' && items.length > 1) {
+      event.preventDefault()
+      items[(index + (event.shiftKey ? items.length - 1 : 1)) % items.length].focus({ preventScroll: true })
+    }
     return true
   }, 1000)
   const rect = open ? trigger.current?.getBoundingClientRect() : undefined

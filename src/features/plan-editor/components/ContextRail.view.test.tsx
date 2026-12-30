@@ -262,17 +262,68 @@ describe('student profile and meet results', () => {
       expect(dismissed).toEqual(['深蹲155'])
     })
 
-    it('blocks a build reload while a 1RM draft is unsaved, saving or failed', async () => {
+    it('blocks a build reload and a browser refresh while a 1RM draft is unsaved, saving or failed', async () => {
+      // The browser's own refresh or tab close asks first, like the plan editor does.
+      const leaving = () => {
+        const event = new Event('beforeunload', { cancelable: true })
+        window.dispatchEvent(event)
+        return event.defaultPrevented
+      }
       await start(profile)
-      expect(isReloadBlocked()).toBe(false)
+      expect([isReloadBlocked(), leaving()]).toEqual([false, false])
       const input = edit('卧推100')
       change(input, '105')
-      expect(isReloadBlocked()).toBe(true)
+      expect([isReloadBlocked(), leaving()]).toEqual([true, true])
       write.mockImplementation(async () => Response.json({ error: 'UNAVAILABLE' }, { status: 503 }))
       await press(input, 'Enter')
-      expect(isReloadBlocked()).toBe(true)
+      toggle()
+      expect([isReloadBlocked(), leaving()]).toEqual([true, true])
+      toggle()
       await press(document.querySelector<HTMLInputElement>('.training-rm input')!, 'Escape')
-      expect(isReloadBlocked()).toBe(false)
+      expect([isReloadBlocked(), leaving()]).toEqual([false, false])
+    })
+
+    it('reaches the cells from the student button with Tab and returns with Shift+Tab', async () => {
+      await start(profile)
+      const trigger = host.querySelector<HTMLButtonElement>('[data-student-profile-trigger]')!
+      const tab = (shiftKey = false) => act(() => {
+        document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true }))
+      })
+      act(() => trigger.focus())
+      tab()
+      expect(document.activeElement).toBe(button('深蹲240'))
+      tab()
+      expect(document.activeElement).toBe(button('卧推100'))
+      tab(true)
+      tab(true)
+      expect(document.activeElement).toBe(trigger)
+    })
+
+    it('reads again before flashing when a slow save of the same lift returns after an automatic raise', async () => {
+      await start({ ...profile, squat_1rm_kg: '152.5' })
+      const finish = delayResponse(write)
+      const input = edit('深蹲152.5')
+      change(input, '153')
+      await press(input, 'Enter')
+      read.mockImplementation(async () => Response.json({ ...profile, squat_1rm_kg: '155' }))
+      await poll([{ ...update, from_kg: '153.00' }])
+      await view()
+      expect(dismissed).toEqual([])
+      // The save answers with what it wrote, which the raise has since replaced.
+      await finish(Response.json({ ...profile, squat_1rm_kg: '153' }))
+      expect(dismissed).toEqual(['深蹲155'])
+      expect(button('深蹲155')).toBeDefined()
+    })
+
+    it('does not view an update that was withdrawn while its profile was loading', async () => {
+      await start({ ...profile, squat_1rm_kg: '152.5' })
+      await poll()
+      const finishRead = delayResponse(read)
+      await view()
+      await poll([])
+      await finishRead(Response.json({ ...profile, squat_1rm_kg: '152.5' }))
+      expect(dismissed).toEqual([])
+      expect(document.querySelector('.student-profile-card button.flash')).toBeNull()
     })
 
     it('keeps the alert and draft while viewing an edited lift, then flashes the actual cell', async () => {

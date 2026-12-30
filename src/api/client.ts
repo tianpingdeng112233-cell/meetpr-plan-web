@@ -262,7 +262,7 @@ export async function request<T>(path: string, opts: ReqOpts = {}): Promise<T> {
 
 export const api = {
   get: <T>(p: string, opts: Pick<ReqOpts, 'retryRateLimit'> = {}) => request<T>(p, opts),
-  post: <T>(p: string, body?: unknown, opts: Pick<ReqOpts, 'retryRateLimit' | 'vipStudent'> = {}) =>
+  post: <T>(p: string, body?: unknown, opts: Pick<ReqOpts, 'retryRateLimit' | 'vipStudent' | 'keepalive'> = {}) =>
     request<T>(p, { ...opts, method: 'POST', body }),
   put: <T>(p: string, body?: unknown, opts: Pick<ReqOpts, 'retryRateLimit' | 'keepalive'> = {}) =>
     request<T>(p, { ...opts, method: 'PUT', body }),
