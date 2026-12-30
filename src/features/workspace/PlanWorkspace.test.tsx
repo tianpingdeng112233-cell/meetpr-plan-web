@@ -3356,8 +3356,8 @@ describe('PlanWorkspace editor remount', () => {
     })
     await openAlerts()
     await act(async () => { clickNav(host, '总览'); await settle() })
-    const expand = () => act(() => host.querySelector<HTMLElement>('[data-wall-id=student]')!.click())
-    expand()
+    const expand = () => act(async () => { host.querySelector<HTMLElement>('[data-wall-id=student]')!.click(); await settle() })
+    await expand()
     const button = suggestionButtons()[action === 'adopt' ? 1 : 0]
     act(() => button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
     await act(async () => { button.click(); await settle() })
@@ -3366,7 +3366,7 @@ describe('PlanWorkspace editor remount', () => {
     act(() => root.render(null))
     await openAlerts()
     if (!host.querySelector('.overview-wall')) await act(async () => { clickNav(host, '总览'); await settle() })
-    expand()
+    await expand()
     expect(host.querySelector('.rmrow')?.textContent).toContain(expected)
     expect(host.querySelector('.rmrow .flash')).toBeNull()
     expect(bell().textContent).toBe('')
@@ -3433,6 +3433,18 @@ describe('PlanWorkspace editor remount', () => {
     expect(host.querySelector('.rmrow')?.textContent).toContain('140深蹲')
   })
 
+  it('071 S25 brings the plan percentages along when the big card reads a newer number', async () => {
+    api.getStudentOnboarding.mockResolvedValue({ squat_1rm_kg: '125', bench_1rm_kg: '75', deadlift_1rm_kg: null })
+    api.getExerciseStatsOverview.mockResolvedValue({ one_rm: { squat: '125', bench: '75', deadlift: null } })
+    await openAlerts()
+    await act(async () => { clickNav(host, '总览'); await settle() })
+    api.getStudentOnboarding.mockResolvedValue({ squat_1rm_kg: '140', bench_1rm_kg: '75', deadlift_1rm_kg: null })
+    await act(async () => { host.querySelector<HTMLElement>('[data-wall-id=student]')!.click(); await settle() })
+    await act(async () => { clickNav(host, '计划工作台'); await settle() })
+    expect(api.captureEditorProps.mock.lastCall![0].exerciseStatsOverview?.one_rm)
+      .toEqual({ squat: '140', bench: '75', deadlift: null })
+  })
+
   it('071 loads a student who was bound while the page was open when the big card opens', async () => {
     await openAlerts()
     await act(async () => { clickNav(host, '总览'); await settle() })
@@ -3465,9 +3477,10 @@ describe('PlanWorkspace editor remount', () => {
     expect(api.getStudentOnboarding.mock.calls).toEqual([['student']])
     expect(api.getExerciseStatsOverview.mock.calls).toEqual([['student']])
     expect(suggestionButtons().map(b => b.getAttribute('aria-disabled') === 'true')).toEqual([false, false])
+    api.getStudentOnboarding.mockResolvedValue({ squat_1rm_kg: '130' })
     await act(async () => { finish(); finishOverview(); await settle() })
     await act(async () => { clickNav(host, '总览'); await settle() })
-    act(() => host.querySelector<HTMLElement>('[data-wall-id=student]')!.click())
+    await act(async () => { host.querySelector<HTMLElement>('[data-wall-id=student]')!.click(); await settle() })
     expect(host.querySelector('.rmrow')?.textContent).toContain('130深蹲')
   })
 

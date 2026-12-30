@@ -740,7 +740,10 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       ...(overview && !isFailedRosterDatum(overview) && { overview: { ...overview, one_rm: { ...overview.one_rm, [lift]: kg } } }),
     })
     noteOneRmWrite(id)
-    // A manual edit also answers the suggestion for that lift.
+    // A manual edit also answers the suggestion for that lift. Take the card
+    // away now: the refresh may be dropped, and the server would refuse it.
+    const answered = previousCards.current.find(card => card.kind === 'one_rm' && card.studentId === id && card.suggestion.lift === lift)
+    if (answered?.kind === 'one_rm') suggestions.retire(answered)
     void refreshAlerts(true)
   }, showSuggestionNotice)
   // An athlete unbound while a number was being typed: nothing to save to.
@@ -1139,6 +1142,8 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const refreshStudentsAfterAccept = async (request: CoachBindRequest) => {
     vip.refresh()
     setAccepted(request)
+    // A number typed during an earlier bond must not be saved into this one.
+    releaseOneRm(request.student_id)
     const previousIds = new Set(activeStudents.map((student) => student.id))
     const version = ++rosterVersion.current
     const [next] = await Promise.all([
@@ -2125,7 +2130,15 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         invitation={loadOverviewInvitation} requests={{ requests: bindRequests ?? [], onRequestsChanged:applyBindRequests,onAccepted:refreshStudentsAfterAccept }}
         onReadProfile={id => {
           // Superseding a read in flight would leave the editor without the stance it waits for.
-          if (!latestProfileRead.current.has(id)) void fetchRosterProfile(id)
+          if (latestProfileRead.current.has(id)) return
+          void fetchRosterProfile(id).then(profile => {
+            // Percentages in the plan are worked out from the overview's copy of the same three numbers.
+            const overview = rosterDataByStudentRef.current[id]?.overview
+            if (!profile || !overview || isFailedRosterDatum(overview)) return
+            updateRosterData(id, { overview: { ...overview, one_rm: {
+              squat: profile.squat_1rm_kg ?? null, bench: profile.bench_1rm_kg ?? null, deadlift: profile.deadlift_1rm_kg ?? null,
+            } } })
+          })
         }}
         exerciseName={alertActions.exerciseName}
         open={async (id,day)=>{ if(await openStudentEditor(id,false,day) && day)setDayIntent({token:intentSequence.current,planDayId:day}) }}

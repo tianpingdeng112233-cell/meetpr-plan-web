@@ -76,5 +76,8 @@ export function useOneRmSuggestions(
     } else void refresh()
   }
 
-  return { resolved, status, decide }
+  /** The coach answered this card some other way: by typing the number. */
+  const retire = (card: SuggestionCard) => setResolved(previous => new Set(previous).add(suggestionVersion(card)))
+
+  return { resolved, status, decide, retire }
 }

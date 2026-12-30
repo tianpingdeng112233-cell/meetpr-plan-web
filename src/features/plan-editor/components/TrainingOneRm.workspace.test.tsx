@@ -150,6 +150,50 @@ describe('training 1RM editing', () => {
       expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/meet-results'))).toHaveLength(1)
     })
 
+    it('071 P18 takes the suggestion away as soon as a typed number is saved, without waiting for the refresh', async () => {
+      pending = true
+      await start()
+      const original = fetchMock.getMockImplementation()!
+      const stalled: (() => void)[] = []
+      fetchMock.mockImplementation(async (url, init) => String(url).includes('/overview-alerts')
+        ? new Promise(resolve => { stalled.push(() => resolve(original(url, init))) }) : original(url, init))
+      write.mockResolvedValueOnce(Response.json({}))
+      const input = edit('深蹲240')
+      change(input, '255')
+      expect(button('采用 245')).toBeDefined()
+      await act(async () => button('保存')!.click())
+      expect(button('深蹲255')).toBeDefined()
+      expect(stalled.length).toBeGreaterThan(0)
+      expect(button('采用 245')).toBeUndefined()
+      await act(async () => stalled.forEach(finish => finish()))
+    })
+
+    it('071 S16 drops an unsaved number when the athlete is accepted again', async () => {
+      await start()
+      const original = fetchMock.getMockImplementation()!
+      fetchMock.mockImplementation(async (url, init) => {
+        const path = String(url).split('?')[0]
+        if (path.endsWith('/coach/bind-requests')) return Response.json({ bind_requests: [{ id: 'request', student_id: student.id,
+          display_name: student.display_name, status: 'pending', submitted_at: '2026-12-30T00:00:00Z', expired_at: '2027-01-06T00:00:00Z',
+          onboarding: { completed: true, upload_count: 0, deadlift_style: null } }] })
+        return original(url, init)
+      })
+      change(edit('深蹲240'), '251')
+      const nav = (label: string) => act(async () => {
+        [...host.querySelectorAll<HTMLButtonElement>('.coach-nav-item')].find(b => b.textContent?.includes(label))!.click()
+      })
+      await nav('总览')
+      await act(async () => { window.dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange')) })
+      const accept = document.querySelector<HTMLButtonElement>('.request-actions button.accept')!
+      expect(accept).toBeTruthy()
+      await act(async () => accept.click())
+      await nav('计划工作台')
+      if (!document.querySelector('.training-rm')) toggle()
+      expect(document.querySelector('.training-rm input')).toBeNull()
+      expect(button('深蹲240')).toBeDefined()
+      expect(write).not.toHaveBeenCalled()
+    })
+
     it('071 S14 preserves the open draft while the overview refreshes after a conflict', async () => {
       pending = true
       await start()
