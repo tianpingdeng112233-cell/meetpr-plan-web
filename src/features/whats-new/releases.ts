@@ -16,7 +16,7 @@ interface Entry extends Release {
 
 export const releases:Entry[] = [{
   key:'coach_web_training_one_rm',
-  released:'2026-12-30T11:30:00+08:00',
+  released:'2026-12-30T19:00:00+08:00',
   applies: context => context.hasStudents,
   async load() {
     const content = await import('./content')
