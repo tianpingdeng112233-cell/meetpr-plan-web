@@ -89,7 +89,9 @@ const catalogEntry = (e: ExerciseResponse) => ({ name: displayExerciseName(e.nam
 const catalogOf = (exercises: ExerciseResponse[]): Catalog => new Map(exercises.map(e => [e.id, catalogEntry(e)]))
 const LAST_PLAN_PREFIX = 'mpw.lastPlan.'
 const BIND_REQUESTS_KEY = 'bind-requests'
+// The first plan is what opens by default, so freshly imported history must not lead.
 const sortedPlans = (list: PlanResponse[]) => [...list].sort((a, b) => (
+  Number(!!a.imported_history) - Number(!!b.imported_history) ||
   new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
 ))
 
@@ -2008,6 +2010,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         exerciseName={alertActions.exerciseName}
         open={async (id,day)=>{ if(await openStudentEditor(id,false,day) && day)setDayIntent({token:intentSequence.current,planDayId:day}) }}
         newPlan={(id,endDate)=>void openReminder(id,{kind:'plan_ending',endDate})}
+        openPlan={(id,planId)=>void openStudentEditor(id,false,undefined,planId)}
         beforeUnbind={async()=>await confirmWorkspaceLeave()}
         onChanged={patch=>{
           ++rosterVersion.current
