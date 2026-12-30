@@ -1,6 +1,6 @@
 import { api } from './client'
 import type {
-  CoachStudent, StudentOnboardingProfile, PlanResponse, PlanWithChildren, PlanStatus,
+  DaySkip, CoachStudent, StudentOnboardingProfile, PlanResponse, PlanWithChildren, PlanStatus,
   CreatePlanBody, CreatePlanExerciseBody, CreatePlanSetBody,
   BatchPlanDaysBody, PlanExerciseResponse, PlanSetResponse,
   ShiftPlanResponse, PlanHandoffResponse,
@@ -21,6 +21,9 @@ export const getStudentPlanHandoff = (studentId: string) =>
   api.get<PlanHandoffResponse>(`/students/${studentId}/plan-handoff`)
 
 export const getPlan = (planId: string) => api.get<PlanWithChildren>(`/plans/${planId}?include_rest_days=true`)
+
+export const decideDaySkip = (dayId: string, requestId: string, decision: 'approve' | 'decline') =>
+  api.post<{ skip: DaySkip }>(`/plans/days/${dayId}/skip-decision`, { request_id: requestId, decision }, { retryRateLimit: false })
 
 export interface GroupBlock { name: string; start_date: string; end_date: string; plan_weeks: number; anchor_weekday: number }
 export const createPlanGroup = (body: { trainee_id: string; name: string; plans: GroupBlock[] }) =>

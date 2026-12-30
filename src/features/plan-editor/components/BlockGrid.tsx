@@ -1,3 +1,4 @@
+import { DaySkipContext } from '../../daySkips'
 import { WarmupSummary } from './DayWarmups'
 import { ReferenceContext, highlightReferences } from './ReferenceGrid'
 import { needsTarget, type RowLocations } from '../references'
@@ -16,7 +17,7 @@ import { marqueeSelection, type GridSelectionItem, orderRowsForDisplay, planDayK
 import './block-grid.css'
 import { createPortal } from 'react-dom'
 import { VideoBadge } from './VideoMarker'
-import { ShiftBadge } from './DayColumn'
+import { ShiftBadge, type DaySkipView } from './DayColumn'
 import { useEditorEvent } from '../useEditorEvent'
 import type { StudentVideo } from '../../../api/types'
 import { firstGroupVideo, type VideoGroup, type FeedbackEntry } from '../feedbackModel'
@@ -46,6 +47,7 @@ interface Props {
   playback?: PlanPlayback | null
   feedbackDayMarker?: (day: DayCol) => ReactNode
   highlightedDayId?: string | null
+  centerDayToken?: number
   onHoverDay?: (id: string | null) => void
   layout: BlockLayout
   onLayout: (layout: BlockLayout) => void
@@ -69,7 +71,7 @@ interface Props {
   readOnly: boolean
   rowTier: (row: ExerciseRow) => 'main' | 'aux'
   renderShiftAction?: (week: Week, day: DayCol) => ReactNode
-  renderDay: (week: Week, day: DayCol, dx: number, dayNumber: number) => ReactNode
+  renderDay: (week: Week, day: DayCol, dx: number, dayNumber: number, skipView?: DaySkipView) => ReactNode
   onConfirmWeekImport?: (weekNumber: number) => void
   renderCapacity: (week: Week, previous?: Week) => ReactNode
   onOpen: (week: Week, day: DayCol, event: React.MouseEvent) => void
@@ -87,6 +89,35 @@ interface Props {
   canCopyWeekToNext: (week: Week) => boolean
   onCopyWeekToNext: (wnum: number) => void
   onContext: (event: React.MouseEvent, week: Week, day: DayCol) => void
+}
+
+function daySkipView(day: DayCol, props: Props, skips: React.ContextType<typeof DaySkipContext>) {
+  const id = day.serverDayId
+  if (!id || !skips) return
+  const skip = skips.byDay.get(id)
+  if (!skip || skip.status === 'declined') return
+  const progress = props.dayProgress?.get(id)
+  if (day.completedAt || (progress && progress.kind !== 'untrained') || props.studentAddedByDay?.get(id)?.length
+    || day.rows.some(row => row.hasLogs || props.actualsForRow?.(row)?.length)) return
+
+  const copy = S.workspace.trainingAlerts
+  const pending = skip.status === 'pending'
+  const busy = skips.busy.has(id)
+  return {
+    status: skip.status,
+    badge: pending
+      ? <span className="day-progress skip-pending">{copy.pendingSkip}</span>
+      : <span className="day-progress untrained">{copy.skipped}</span>,
+    panel: pending && <>
+      <div className="skip-reason"><b>{copy.reasonFrom(skips.studentName)}</b>{skip.reason}</div>
+      {!props.readOnly && <div className="skip-actions"
+        onMouseDown={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()}
+        onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
+        <button type="button" disabled={busy} onClick={() => skips.decide(id, 'decline')}>{copy.decline}</button>
+        <button type="button" disabled={busy} onClick={() => skips.decide(id, 'approve')}>{copy.approve}</button>
+      </div>}
+    </>,
+  }
 }
 
 const DayProgressBadge = memo(function DayProgressBadge({ progress }: { progress: DayProgress }) {
@@ -309,6 +340,7 @@ export function BlockGrid(props: Props) {
       return { before, after, dates: blockInsertDates(week, props.startDate!, before?.day?.dow ?? null, after?.day?.dow ?? null) }
     }).filter(gap => gap.dates.length > 0)
   }), [grid, props.startDate, props.readOnly])
+  const skips = useContext(DaySkipContext)
   const byDay = props.layout === 'by-day'
   const view = useMemo(() => projectBlockGrid(grid, props.layout), [grid, props.layout])
   const alignedRow = (dx: number) => {
@@ -468,10 +500,19 @@ export function BlockGrid(props: Props) {
   }, [props.highlightedVideo])
 
   useEffect(() => {
-    if (props.playback || !props.highlightedDayId) return
-    const target = [...(ref.current?.querySelectorAll<HTMLElement>('[data-block-day-id]') ?? [])].find(el => el.dataset.blockDayId === props.highlightedDayId)
-    target?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }, [props.highlightedDayId])
+    if (!props.highlightedDayId) return
+    const scroll = (block: 'center' | 'nearest') => {
+      const target = [...(ref.current?.querySelectorAll<HTMLElement>('[data-block-day-id]') ?? [])].find(el => el.dataset.blockDayId === props.highlightedDayId)
+      target?.scrollIntoView?.({ block, inline: 'nearest' })
+    }
+    if (props.centerDayToken == null) {
+      if (!props.playback) scroll('nearest')
+      return
+    }
+    // Wait for the edit card to close and the target cell to include its decision buttons.
+    const frame = requestAnimationFrame(() => scroll('center'))
+    return () => cancelAnimationFrame(frame)
+  }, [props.highlightedDayId, props.centerDayToken])
   const startFill = (event: React.MouseEvent, source: BlockAddress) => {
     if (event.button !== 0 || (props.readOnly && !props.crossCycleFill)) return
     event.preventDefault(); event.stopPropagation()
@@ -702,6 +743,7 @@ export function BlockGrid(props: Props) {
           const resting = !!props.showRestDays && !!day && isRestDay(day)
           const rows = day && !resting ? day.rows : []
           const progress = day?.serverDayId && props.dayProgress?.get(day.serverDayId)
+          const skip = day && !resting ? daySkipView(day, props, skips) : undefined
           const selectedCount = rows.filter(row => props.selectedRows.has(row.id)).length
           const cut = day && props.cut?.find(item => item.wnum === week.num && item.dow === day.dow)
           const selected = focused && (!selectedCount || (!props.highlightDays && !props.cut))
@@ -711,7 +753,7 @@ export function BlockGrid(props: Props) {
           return <div key={cell.dx} className={`block-cell${playing ? ' video-day-selected' : ''}${day?.serverDayId && props.highlightedDayId === day.serverDayId ? ' day-feedback-highlight' : ''}${!day ? ' is-blank' : ''}${resting ? ' is-rest' : ''}${selected ? ' is-selected' : ''}${whole ? ' daysel' : ''}${cut && !cut.rowIds ? ' daycut ants' : ''}${editing ? ' is-editing' : ''}${preview ? ' fill-preview' : ''}`}
             onMouseEnter={() => props.onHoverDay?.(day?.serverDayId ?? null)} onMouseLeave={() => props.onHoverDay?.(null)}
             data-template-selected={rows.length > 0 && !!props.templateRange && week.num >= props.templateRange[0] && week.num <= props.templateRange[1] || undefined}
-            data-calendar-date={calendarDate}
+            data-skip={skip?.status} data-calendar-date={calendarDate}
             data-block-day-id={day?.serverDayId ?? undefined} data-block-week={week.num} data-dx={cell.dx} data-dow={day?.dow} tabIndex={day ? 0 : -1}
             aria-label={cell.dayNumber ? `W${week.num} D${cell.dayNumber}` : `W${week.num} ${DOW_LABELS[grid.columns[cell.dx].weekday]}`}
             style={{ gridColumn: editing ? (editColumns ? `${editColumns.start + 2} / ${editColumns.end + 2}` : '1 / -1') : position.column + 2,
@@ -720,11 +762,11 @@ export function BlockGrid(props: Props) {
             onClick={event => { if (day) props.onOpen(week, day, event) }}
             onContextMenu={event => { if (day) props.onContext(event, week, day) }}
             onKeyDown={event => { if (day && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) { event.preventDefault(); const bounds = event.currentTarget.getBoundingClientRect(); props.onContext({ preventDefault() {}, clientX: bounds.left + 16, clientY: bounds.top + 24 } as React.MouseEvent, week, day); return }; if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); event.stopPropagation(); event.currentTarget.click() } }}>
-            {editing && day ? props.renderDay(week, day, cell.dx, cell.dayNumber ?? cells.filter(c => (!props.templateMode || c.dayNumber) && c.day && c.day.dow < day.dow).length + 1) : <>
+            {editing && day ? props.renderDay(week, day, cell.dx, cell.dayNumber ?? cells.filter(c => (!props.templateMode || c.dayNumber) && c.day && c.day.dow < day.dow).length + 1, skip) : <>
               <div className="block-date">
                 <span>{cell.dayNumber ? props.templateMode ? `D${cell.dayNumber}` : `D${cell.dayNumber} · ${day?.dateLabel}` : day?.dateLabel}</span>
                 {day?.shiftBadge && <ShiftBadge day={day} compact />}
-                {progress && <DayProgressBadge progress={progress} />}
+                {skip?.badge ?? (progress && <DayProgressBadge progress={progress} />)}
                 {day && props.feedbackDayMarker?.(day)}
               </div>
               {day && props.renderShiftAction?.(week, day)}
@@ -748,6 +790,7 @@ export function BlockGrid(props: Props) {
                 data-student-added={added.exerciseId} onMouseDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}>
                 <span>{props.exerciseName?.(added.exerciseId) ?? added.exerciseId} <small>{S.block.added}</small></span><div className="block-brick-summary"><code>{actualShorthand(null, added.sets)}</code><span className="block-brick-status"><span>✓</span>{props.addedVideoMarker?.(day.serverDayId, added.exerciseId)}</span></div>
               </div>)}
+              {skip?.panel}
             </>}
             {selected && !whole && !props.templateMode && (!props.readOnly || props.crossCycleFill) && <button type="button" className="block-fill-handle" aria-label={S.editor.blockFillHint} title={S.editor.blockFillHint}
               onMouseDown={event => startFill(event, cell)} onClick={event => event.stopPropagation()} />}

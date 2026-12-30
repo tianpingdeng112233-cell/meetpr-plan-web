@@ -1127,6 +1127,11 @@ const hantWorkspace = {
         completed: (time: string) => `${time} \u5B8C\u6210`, scheduled: "\u4ECA\u65E5\u672A\u7DF4", rest: "\u4F11\u606F\u65E5",
     },
     trainingAlerts: {
+        skipChanged: "\u9019\u689D\u7533\u8ACB\u5DF2\u7D93\u8B8A\u4E86",
+        approvedSkip: (name: string) => `\u5DF2\u540C\u610F\uFF0C${name}\u6703\u6536\u5230\u901A\u77E5`, declinedSkip: (name: string) => `\u5DF2\u544A\u8A34${name}`,
+        pendingSkip: "\u7533\u8ACB\u8DF3\u904E", skipped: "\u5DF2\u8DF3\u904E", approve: "\u540C\u610F\u8DF3\u904E", decline: "\u4E0D\u540C\u610F",
+        reasonFrom: (name: string) => `${name}\uFF1A`,
+        skipTitle: "\u7533\u8ACB\u8DF3\u904E\u4E00\u5929", viewDay: "\u6AA2\u8996\u9019\u5929", exercises: (n: number) => `\u7B49 ${n} \u500B\u52D5\u4F5C`,
         label: "\u8A13\u7DF4\u63D0\u9192", view: "\u6AA2\u8996", locate: "\u5B9A\u4F4D", planNext: "\u53BB\u6392\u4E0B\u9031",
         rpe: (n: number) => `RPE \u8D85\u4E86 ${n} \u7D44`, failed: (n: number) => `\u6709 ${n} \u7D44\u6C92\u5B8C\u6210`,
         remaining: (n: number) => `\u8AB2\u8868\u9084\u5269 ${n} \u5929`, endsToday: "\u8AB2\u8868\u4ECA\u5929\u7D50\u675F", ended: (n: number) => `\u8AB2\u8868\u5DF2\u7D50\u675F ${n} \u5929`,

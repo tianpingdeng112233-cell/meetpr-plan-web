@@ -3,7 +3,7 @@ import { w } from '../../i18n/strings-wall'
 import type { MeetPrompt } from '../../api/overviewAlerts'
 import type { CoachBindRequest } from '../../api/types'
 import type { RosterDataByStudent } from './rosterOverview'
-import type { CoachStudent, PlanResponse, PlanWithChildren } from '../../api/types'
+import type { CoachStudent, DaySkip, PlanResponse, PlanWithChildren } from '../../api/types'
 import { isoDate, planDayDate } from '../plan-editor/mapping'
 
 export const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86400000
@@ -49,9 +49,12 @@ export function trainingDays(plan: PlanWithChildren) {
       date: day.shifted_to_date ?? isoDate(planDayDate(plan.start_date, day.week_number, day.day_of_week - 1)),
     }))
 }
-export function weekCells(plan: PlanWithChildren, today: string) {
+export function weekCells(plan: PlanWithChildren, today: string, skips?: ReadonlyMap<string, DaySkip>) {
   const monday = Date.parse(today) - ((new Date(today).getUTCDay() + 6) % 7) * 86400000
-  const days = trainingDays(plan)
+  // The workspace can have newer decisions than the cached plan. Keep original D numbers in trainingDays.
+  const days = trainingDays(plan).filter(({ day }) =>
+    (skips ? skips.get(day.id) : day.skip)?.status !== 'approved',
+  )
   return Array.from({ length: 7 }, (_, i) => {
     const date = new Date(monday + i * 86400000).toISOString().slice(0, 10)
     const day = days.find((d) => d.date === date)?.day

@@ -3938,7 +3938,7 @@ textarea {
 .training-alert-card, .training-alert-banner {
   --alert-color: var(--bad); --alert-stripe: #d9534f;
 }
-.training-alert-card[data-kind="plan_ending"], .training-alert-banner[data-kind="plan_ending"] {
+.training-alert-card[data-kind="skip"], .training-alert-card[data-kind="plan_ending"], .training-alert-banner[data-kind="plan_ending"] {
   --alert-color: var(--warn); --alert-stripe: #d98a1f;
 }
 .training-alert-card {
@@ -3946,7 +3946,13 @@ textarea {
   border: 1px solid #f6cfcb; border-radius: 10px; background: #fef4f3; color: var(--ink);
   box-shadow: 0 14px 32px -10px rgb(17 24 39 / 22%), 0 2px 6px rgb(17 24 39 / 6%); pointer-events: auto;
 }
-.training-alert-card[data-kind="plan_ending"] { background: #fff9eb; border-color: #f3dfaa; }
+.training-alert-card[data-kind="skip"] .training-alert-action { margin-top: 8px; min-height: 28px; padding-inline: 12px; }
+.training-alert-card[data-kind="skip"] .training-alert-details { overflow-wrap: anywhere; }
+.skip-reason {
+  margin-top: 5px; padding: 7px 9px; border-radius: 9px; border: 1px solid #f3dfaa; background: #fff9eb;
+  color: var(--ink); font-size: 13px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere;
+}
+.training-alert-card[data-kind="skip"], .training-alert-card[data-kind="plan_ending"] { background: #fff9eb; border-color: #f3dfaa; }
 .training-alert-avatar {
   display: grid; place-items: center; flex: 0 0 32px; height: 32px; border-radius: 7px;
   color: #4b5563; background: #fff; font-size: 14px; font-weight: 600;
@@ -3970,6 +3976,8 @@ textarea {
   display: block; padding: 3px 10px; margin: 8px 0 0 auto; border: 1px solid var(--ink); border-radius: 6px;
   color: white; background: var(--ink); font: inherit; font-size: 12px; line-height: 1.5; cursor: pointer;
 }
+.chat-bubble .training-alert-action { margin-left: 0; min-height: 28px; padding-inline: 12px; }
+.training-alert-action:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .training-alert-action:hover { background: var(--ink-press); }
 .training-alert-card .training-alert-action { border: 0; margin-top: 6px; padding: 2px 10px; }
 .training-alert-card[data-kind="vip"] { padding-left: 16px; }

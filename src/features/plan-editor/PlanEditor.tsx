@@ -151,6 +151,7 @@ export interface PlanDayIntent {
   setIndex?: number
   openShift?: boolean
   incompleteAlert?: boolean
+  highlightOnly?: boolean
 }
 export interface ExerciseNoteHandle {
   hover: (target: ChatExerciseRefV1 | null) => void
@@ -1402,6 +1403,12 @@ export function PlanEditor(props: PlanEditorProps) {
     if (props.todayIntent) setEditingDay(null)
   }, [props.todayIntent])
 
+  const [dayFlash, setDayFlash] = useState<PlanDayIntent | null>(null)
+  useEffect(() => {
+    if (!dayFlash) return
+    const timer = window.setTimeout(() => setDayFlash(null), 1500)
+    return () => window.clearTimeout(timer)
+  }, [dayFlash])
   const handledDayIntent = useRef<number | null>(null)
   useEffect(() => {
     const intent = props.dayIntent
@@ -1410,6 +1417,12 @@ export function PlanEditor(props: PlanEditorProps) {
     const day = week?.days.find(day => day.serverDayId === intent.planDayId)
     if (!week || !day) return
     handledDayIntent.current = intent.token
+    if (intent.highlightOnly) {
+      setEditingDay(null)
+      setVisibleWeek(week.num)
+      setDayFlash(intent)
+      return
+    }
     if (intent.openShift) {
       setShiftTarget({ dayId: intent.planDayId, anchor: () => weeksRef.current?.querySelector('.block-cell.is-editing .block-edit-head') })
     }
@@ -2433,6 +2446,7 @@ export function PlanEditor(props: PlanEditorProps) {
     const saveShortcut = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && !e.altKey && !e.shiftKey
     if (props.embedded ? !props.embedded.active || saveShortcut : previousActive && !saveShortcut) return false
     const target = e.target instanceof HTMLElement ? e.target : null
+    if (target?.closest('.skip-actions')) return false
     if (target?.closest('.warmup-day') && !e.ctrlKey && !e.metaKey && e.key !== 'Escape') return false
     if (target?.closest('[data-target-control]') && e.key !== 'Tab' && e.key !== 'Escape') return false
     if (target?.closest('.tempo-panel, .tempo-box') && (e.metaKey || e.ctrlKey) && ['z','y'].includes(e.key.toLowerCase()) && !readOnly) {
@@ -3817,7 +3831,8 @@ export function PlanEditor(props: PlanEditorProps) {
               rowTier={rowTier} onClose={closeBlockEditor} onReorderRow={reorderRow} onRowDragState={setRowDragState}
               dayProgress={dayProgress} actualsForRow={actualsForRow} studentAddedByDay={visibleAddedByDay}
               exerciseName={id => { const names = props.exerciseIndex?.namesById(id); return names ? fmt.exerciseName(names) : id }}
-              feedbackDayMarker={feedbackDayMarker} highlightedDayId={feedback ? hoveredFeedbackDay ?? feedback.dayId : null}
+              feedbackDayMarker={feedbackDayMarker} highlightedDayId={dayFlash?.planDayId ?? (feedback ? hoveredFeedbackDay ?? feedback.dayId : null)}
+              centerDayToken={dayFlash?.token}
               onHoverDay={id => { if (feedback) setHoveredFeedbackDay(id) }}
               addedVideoMarker={addedVideoMarker}
               videoGroups={videoFeedback.rows} onOpenVideo={openFeedbackVideo} highlightedVideo={highlightedVideo} highlightedExerciseId={noteHighlight} flashingExerciseId={noteFlash}
@@ -3882,13 +3897,13 @@ export function PlanEditor(props: PlanEditorProps) {
                   event.stopPropagation()
                   setShiftTarget({ dayId: day.serverDayId!, anchor: event.currentTarget })
                 }}><ShiftArrow /></button>}
-              renderDay={(wk, day, dx, dayNumber) => (
+              renderDay={(wk, day, dx, dayNumber, skipView) => (
                       <TempoContext.Provider value={tempoEditor}>
                       <DayColumn templateMode={props.templateMode}
                         warmupBaseline={prescribedWeeks.find(w => w.num === wk.num)?.days.find(d => d.dow === day.dow)?.warmupOverrides}
                         onWarmupChange={warmupOverrides => patchSelDay(d => ({ ...d, warmupOverrides }))}
                         editingWeights={editingWeights} onWeightChoice={chooseEmptyWeight}
-                        feedbackMarker={feedbackDayMarker(day)}
+                        feedbackMarker={feedbackDayMarker(day)} skipView={skipView}
                         key={day.dow}
                         weekNumber={wk.num}
                         blockView={{ dx: dayNumber - 1, date: planStartDate ? coachDateForDay(planStartDate, wk.num, day) : '',
