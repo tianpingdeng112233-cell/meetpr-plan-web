@@ -50,6 +50,7 @@ export interface MessagesPageProps {
   timeline?: TimelineSupplement[]
   renderComposer?: (conversation: ChatConversation | null, disabled: boolean) => React.ReactNode
 
+  skipLinks?: ReadonlyMap<string, () => void>
   floating?: boolean
   renderVideoCapsule?: (message: ChatMessage) => React.ReactNode
   me: AuthUser
@@ -82,6 +83,7 @@ const newerCursor = (left: ChatReadCursor | null, right: ChatReadCursor | null) 
 
 export default function MessagesPage({
   floating = false,
+  skipLinks,
   visible = true,
   timeline,
   renderComposer,
@@ -292,6 +294,7 @@ export default function MessagesPage({
                     unavailable={isExerciseUnavailable?.(parsed.exerciseRef)}
                     onOpen={target => onOpenPlan(active.other_party.id, target)} />
                 }}
+                skipLinks={skipLinks}
                 renderVideoCapsule={renderVideoCapsule}
                 timeline={timeline}
                 renderComposer={renderComposer}
@@ -410,6 +413,7 @@ function ConversationThread({
   visible,
   timeline,
   renderComposer,
+  skipLinks,
   renderExerciseCard,
   renderVideoCapsule,
   compact,
@@ -431,6 +435,7 @@ function ConversationThread({
   visible: boolean
   timeline?: TimelineSupplement[]
   renderComposer?: MessagesPageProps['renderComposer']
+  skipLinks?: MessagesPageProps['skipLinks']
   renderExerciseCard: (message: ChatMessage) => React.ReactNode
   compact?: boolean
   renderVideoCapsule?: (message: ChatMessage) => React.ReactNode
@@ -799,6 +804,7 @@ function ConversationThread({
         <div className="chat-day-label">{group.label}</div>
         {group.messages.map((message) => 'content' in message ? <div key={message.id}>{message.content}</div> : <ChatBubble
           key={message.id}
+          onViewDay={skipLinks?.get(message.id)}
           exerciseCard={renderExerciseCard(message)}
           videoCapsule={standalone.cover(message) ?? renderVideoCapsule?.(message)}
           message={message}
@@ -960,7 +966,8 @@ function ChatComposer({ conversationId, initialDraft, disabled, onDraftChange, c
   </form>
 }
 
-function ChatBubble({ exerciseCard, videoCapsule, message, sentAt, mine, senderLabel, receipt, imageUnavailable, onImageError, onPlayVideo }: {
+function ChatBubble({ onViewDay, exerciseCard, videoCapsule, message, sentAt, mine, senderLabel, receipt, imageUnavailable, onImageError, onPlayVideo }: {
+  onViewDay?: () => void
   exerciseCard?: React.ReactNode
   videoCapsule?: React.ReactNode
   message: ChatMessage
@@ -980,6 +987,8 @@ function ChatBubble({ exerciseCard, videoCapsule, message, sentAt, mine, senderL
     </div>
     <div className={`chat-bubble${mine && !message.removed ? ' mine' : ''}${hasSetRef || exerciseCard ? ' set-ref-bubble' : ''}`}>
       {message.removed ? <RemovedContent/> : exerciseCard || videoCapsule || renderMessageBody(message, onImageError, imageUnavailable, onPlayVideo, sentAt)}
+      {!mine && !message.removed && message.kind === 'text' && onViewDay &&
+        <button type="button" className="training-alert-action" onClick={onViewDay}>{S.workspace.trainingAlerts.viewDay}</button>}
     </div>
     {/* No set-ref guard needed: a receipt only ever attaches to a message this
         coach sent, and §3 lets only the student send a set card (a coach who

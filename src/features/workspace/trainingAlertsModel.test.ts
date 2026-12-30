@@ -18,7 +18,7 @@ it('groups active students by type, puts newer alerts first', () => {
   const cards = deriveTrainingAlerts(data, active, today)
   expect(cards.map(c => c.title)).toEqual(['计划还剩 3 天', '有 1 组没完成', 'RPE 超了 2 组', '有 1 组没完成'])
   const card = cards.find(c => c.kind === 'rpe_over')
-  expect(card?.kind !== 'plan_ending' && card?.items[0].date).toBe('2026-12-08')
+  expect(card && 'items' in card && card.items[0].date).toBe('2026-12-08')
   expect(cards.map(c => c.alertKey)).toEqual([
     'ending:p:3', 'set:a:incomplete:2026-12-08:row:2', 'set:a:rpe_over:2026-12-08:row:2', 'set:b:incomplete:2026-12-08:row:2',
   ])
@@ -54,4 +54,20 @@ it('orders a backdated log by the latest event time supplied for that student', 
     { ...group('b', [failed]), latest_at: '2026-12-09T09:00:00Z' },
   ] }, active, today)
   expect(cards.map(c => [c.studentId, c.at])).toEqual([['a', '2026-12-10T10:00:00Z'], ['b', '2026-12-09T09:00:00Z']])
+})
+
+it('070 W1/W2 keeps one card per pending request, including two from the same student', () => {
+  const request = { request_id: 'req', message_id: null, student_id: 'a', plan_id: 'p', plan_day_id: 'day',
+    week_number: 3, day_number: 2, date: '2026-12-23', reason: '出差', requested_at: '2026-12-23T12:00:00Z',
+    first_exercise_id: 'bench', exercise_count: 3 }
+  const previous = deriveTrainingAlerts(data, active, today)
+  expect(previous.some(c => c.kind === 'skip')).toBe(false)
+  const cards = deriveTrainingAlerts({ ...data, skip_requests: [request,
+    { ...request, request_id: 'new', plan_day_id: 'other', requested_at: '2026-12-24T12:00:00Z' },
+  ] }, active, today, previous)
+  expect(cards.slice(0, 2)).toMatchObject([
+    { kind: 'skip', alertKey: 'skip:new', title: '申请跳过一天' },
+    { kind: 'skip', alertKey: 'skip:req', request },
+  ])
+  expect(cards.slice(2)).toEqual(previous)
 })

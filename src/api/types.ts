@@ -483,7 +483,15 @@ export interface PlanExerciseResponse {
   notes: string | null
   sets: PlanSetResponse[]
 }
+export interface DaySkip {
+  id: string
+  status: 'pending' | 'approved' | 'declined'
+  reason: string
+  requested_at: string
+  decided_at: string | null
+}
 export interface PlanDayResponse {
+  skip?: DaySkip | null
   warmup_overrides?: WarmupOverrides | null
   warmup_frozen?: boolean
   warmup?: { keys: string[]; done_at: string | null } | null

@@ -15,6 +15,7 @@ export interface CardProps {
   student: CoachStudent
   status: ReturnType<typeof priority>
   plan?: PlanWithChildren | null
+  cells?: ReturnType<typeof weekCells>
   today: string
   meet?: string | null
   termAnchor?: HTMLElement | null
@@ -151,6 +152,7 @@ export function WallCard({
   status,
   plan,
   today,
+  cells = plan ? weekCells(plan, today) : [],
   meet,
   expanded,
   onExpand,
@@ -203,7 +205,6 @@ export function WallCard({
     rail = S.workspace.studentRail
   const name = student.alias || student.display_name
   const term = student.service_until
-  const cells = plan ? weekCells(plan, today) : []
   const summary = weeklySummary(plan ? cells.map((c) => c.state) : null)
   const days = plan ? trainingDays(plan) : []
 
