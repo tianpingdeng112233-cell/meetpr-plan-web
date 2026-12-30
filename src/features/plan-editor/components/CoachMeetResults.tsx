@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { ApiException } from '../../../api/client'
 import { getCoachMeetResults, resolveOneRmPrompt, type CoachMeetResults, type PromptAction, type TrainingOneRm } from '../../../api/meetResults'
 import { fmt, S } from '../../../i18n/strings'
@@ -18,42 +18,50 @@ const MeetResultsContext = createContext<MeetContextValue | null>(null)
 const unavailable = (error: unknown) => error instanceof ApiException && error.status === 404
 
 /** Shared by the current and previous cycle's history rails for this student. */
-export function CoachMeetResultsProvider({ studentId, children, onAdopted, busy = false, reload = 0, onSaving }: {
+export function CoachMeetResultsProvider({ studentId, children, onAdopted, reload = 0 }: {
   studentId?: string
   children: ReactNode
   onAdopted: (studentId: string, values: TrainingOneRm | null) => void
-  /** A training 1RM typed in the profile is being saved: hold the prompt until it lands. */
-  busy?: boolean
-  /** Bump after the training 1RM changed elsewhere: the prompt compares against it. */
+  /** Bump after this athlete's training 1RM changed elsewhere: the prompt compares against it. */
   reload?: number
-  onSaving?: (saving: boolean) => void
 }) {
   const [data, setData] = useState<CoachMeetResults | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveFailed, setSaveFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  // While the list is being read again its prompt may be out of date: hold it.
+  const [loading, setLoading] = useState(false)
+  // Counts the answers given here. A read that began before one must not put
+  // the answered prompt back.
+  const answers = useRef(0)
   useEffect(() => {
     if (!studentId) return
     let current = true
+    const answered = answers.current
+    const fresh = () => current && answers.current === answered
     setLoadFailed(false)
-    getCoachMeetResults(studentId).then(results => { if (current) setData(results) })
+    setLoading(true)
+    getCoachMeetResults(studentId).then(results => { if (fresh()) setData(results) })
       .catch(error => {
-        if (current) { setData(null); setLoadFailed(!unavailable(error)) }
+        if (fresh()) { setData(null); setLoadFailed(!unavailable(error)) }
+      })
+      .finally(() => {
+        if (!current) return
+        setLoading(false)
+        // Answered meanwhile: this result is out of date either way. Read once more.
+        if (answers.current !== answered) setAttempt(n => n + 1)
       })
     return () => { current = false }
   }, [studentId, attempt, reload])
-  useEffect(() => {
-    onSaving?.(saving)
-    return () => { if (saving) onSaving?.(false) }
-  }, [saving, onSaving])
 
   const resolve = async (action: PromptAction) => {
-    if (!studentId || !data?.one_rm_prompt || saving || busy) return
+    if (!studentId || !data?.one_rm_prompt || saving || loading) return
     setSaving(true)
     setSaveFailed(false)
     try {
       const result = await resolveOneRmPrompt(studentId, data.one_rm_prompt.meet_result_id, action)
+      answers.current++
       if (action.action === 'adopt') onAdopted(studentId, result.one_rm)
       setData({ ...data, one_rm_prompt: null })
     } catch (error) {
@@ -64,7 +72,7 @@ export function CoachMeetResultsProvider({ studentId, children, onAdopted, busy 
     }
   }
   return <MeetResultsContext.Provider value={studentId ? {
-    data, loadFailed, retry: () => setAttempt(n => n + 1), saving: saving || busy, saveFailed, resolve,
+    data, loadFailed, retry: () => setAttempt(n => n + 1), saving: saving || loading, saveFailed, resolve,
   } : null}>{children}</MeetResultsContext.Provider>
 }
 
@@ -99,7 +107,10 @@ export function OneRmPrompt() {
   const context = useContext(MeetResultsContext)
   const prompt = context?.data?.one_rm_prompt
   if (!context?.data?.items.length || !prompt?.lifts.length) return null
-  return <PromptForm key={prompt.meet_result_id} prompt={prompt} context={context} />
+  // Remount when the lifts on offer change (the coach typed a training 1RM
+  // meanwhile), so a lift that just became eligible starts from its meet result.
+  const offered = prompt.lifts.map(({ lift, meet_kg }) => `${lift}:${meet_kg}`).join()
+  return <PromptForm key={`${prompt.meet_result_id}|${offered}`} prompt={prompt} context={context} />
 }
 
 function PromptForm({ prompt, context }: { prompt: MeetPrompt; context: MeetContextValue }) {

@@ -2,7 +2,7 @@ import {wallDate} from '../../../i18n/strings-wall'
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { CoachStudent, ExerciseStatsOverview, StudentOnboardingProfile } from '../../../api/types'
-import { TrainingOneRmContext } from './TrainingOneRmRow'
+import { frontLayerOpen, TrainingOneRmContext } from './TrainingOneRmRow'
 import { metricCells, Profile } from './ContextRail'
 import { useGlobalKeyboardHandler } from '../../workspace/globalKeyboard'
 import { S } from '../../../i18n/strings'
@@ -64,9 +64,7 @@ export function StudentProfileCard({ student, studentName, profile, overview, di
     const items = [trigger.current, ...(card.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)') ?? [])]
       .filter((item): item is HTMLElement => !!item)
     const index = items.findIndex(item => item === active)
-    // Judged by what is open, not by where focus is: focus falls back to the
-    // page or the avatar while those layers are still up.
-    if (document.querySelector('dialog[open], [aria-modal="true"], [role="menu"]')) return false
+    if (frontLayerOpen()) return false
     // Shortcuts such as the command palette belong to the app.
     if (event.ctrlKey || event.metaKey || event.altKey) return false
     // Escape closes only the card; the open day card stays (higher than the editor's handlers).

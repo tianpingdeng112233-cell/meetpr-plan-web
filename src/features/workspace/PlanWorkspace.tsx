@@ -36,7 +36,7 @@ import { markVideoViewed } from '../../api/markers'
 import type { FeedbackSession, EditorFeedbackHandle } from '../plan-editor/feedbackSession'
 import { saveBlockWeekdays } from './blockPlanSettings'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { LiftFamily, PlanHandoffResponse, AuthUser, ChatConversation, ChatReadState, CoachBindRequest, CoachStudent, ExerciseResponse, ExerciseStatsOverview, PlanResponse, PlanWithChildren, StudentOnboardingProfile, StudentVideo } from '../../api/types'
+import type { PlanHandoffResponse, AuthUser, ChatConversation, ChatReadState, CoachBindRequest, CoachStudent, ExerciseResponse, ExerciseStatsOverview, PlanResponse, PlanWithChildren, StudentOnboardingProfile, StudentVideo } from '../../api/types'
 import {
   getStudentPlanHandoff, getStudentPlans, getPlan, publishPlan, createPlan, createPlanGroup, type GroupBlock, batchDays, patchPlan, getStudentOnboarding,
   markImportedHistory, deletePlan,
@@ -441,14 +441,15 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   const rosterOverviewRequests = useRef(new Map<string, {
     version: number
     promise: Promise<ExerciseStatsOverview>
-    savedBefore: number
+    writes: number
   }>())
-  // Spec 069: training 1RMs the coach saved in the profile card, each stamped
-  // with a rising counter. A profile or overview read that started before a
-  // save finished is merged with it instead of putting the old number back.
-  const savedOneRm = useRef({ count: 0, byStudent: new Map<string, Partial<Record<LiftFamily, { kg: string; at: number }>>>() })
-  const savedOneRmSince = useCallback((id: string, since: number) => Object.entries(savedOneRm.current.byStudent.get(id) ?? {})
-    .filter(([, saved]) => saved.at > since).map(([lift, saved]) => [lift as LiftFamily, saved.kg] as const), [])
+  // Spec 069: counted per athlete whenever a training 1RM write is known to
+  // have finished (a number typed in the profile card, a meet result adopted).
+  // A profile or overview read that was in flight across such a write may hold
+  // the older number, so it is read again instead of applied: what the page
+  // shows always comes from a read that began after the last known write.
+  const oneRmWrites = useRef(new Map<string, number>())
+  const profileReadsInFlight = useRef(new Map<string, number>())
   const bindRequestVersions = useRef(createKeyedRequestVersions())
   const plansByStudentRef = useRef<Record<string, PlanResponse[]>>({})
   const rosterDataByStudentRef = useRef<RosterDataByStudent>({})
@@ -607,11 +608,11 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     }
   }, [])
 
-  const fetchRosterOverview = useCallback(async (
+  const fetchRosterOverview = useCallback(async function read(
     id: string,
     canApply: () => boolean = () => true,
     force = false,
-  ) => {
+  ): Promise<void> {
     const cached = rosterDataByStudentRef.current[id]?.overview
     if (!force && cached !== undefined) return
     const key = `overview:${id}`
@@ -619,7 +620,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     if (!request) {
       const version = rosterDataRequestVersions.current.issue(key)
       const promise = getExerciseStatsOverview(id)
-      request = { version, promise, savedBefore: savedOneRm.current.count }
+      request = { version, promise, writes: oneRmWrites.current.get(id) ?? 0 }
       rosterOverviewRequests.current.set(id, request)
       const clearRequest = () => {
         if (rosterOverviewRequests.current.get(id) === request) {
@@ -628,46 +629,79 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       }
       void promise.then(clearRequest, clearRequest)
     }
+    const stale = () => (oneRmWrites.current.get(id) ?? 0) !== request.writes
     try {
       const overview = await request.promise
       if (!canApply() || !rosterDataRequestVersions.current.isLatest(key, request.version)) return
-      const saved = savedOneRmSince(id, request.savedBefore)
-      updateRosterData(id, { overview: saved.length ? { ...overview, one_rm: { ...overview.one_rm, ...Object.fromEntries(saved) } } : overview })
+      if (stale()) return read(id, canApply, true)
+      updateRosterData(id, { overview })
     } catch {
       if (!canApply() || !rosterDataRequestVersions.current.isLatest(key, request.version)) return
+      if (stale()) return read(id, canApply, true)
       updateRosterData(id, { overview: FAILED_ROSTER_DATUM })
     }
-  }, [updateRosterData, savedOneRmSince])
-
-  const refreshRosterOverview = useCallback((id: string) => {
-    updateRosterData(id, { overview: undefined })
-    void fetchRosterOverview(id, () => true, true)
-  }, [fetchRosterOverview, updateRosterData])
+  }, [updateRosterData])
 
   // Tracking tab reuses the roster overview cache — one GET per student, ever (rate-limit budget).
   const ensureTrackingOverview = useCallback((id: string) => {
     void fetchRosterOverview(id, () => true, isFailedRosterDatum(rosterDataByStudentRef.current[id]?.overview))
   }, [fetchRosterOverview])
 
-  // Spec 069: the coach edits a training 1RM in the profile card. The PUT
-  // confirms only its own lift, so patch the cached profile and overview in
-  // place. Reads still in flight are not cancelled (the editor waits on them
-  // for the athlete's stance); they are merged with this save when they land.
-  const [meetReloads, setMeetReloads] = useState(0)
+  const fetchRosterProfile = useCallback(async (
+    id: string,
+    canApply: () => boolean = () => true,
+  ): Promise<StudentOnboardingProfile | null | undefined> => {
+    const key = `profile:${id}`
+    const inFlight = profileReadsInFlight.current
+    inFlight.set(id, (inFlight.get(id) ?? 0) + 1)
+    try {
+      for (;;) {
+        const version = rosterDataRequestVersions.current.issue(key)
+        const writes = oneRmWrites.current.get(id) ?? 0
+        const superseded = () => !canApply() || !rosterDataRequestVersions.current.isLatest(key, version)
+        try {
+          const profile = await getStudentOnboarding(id)
+          if (superseded()) return undefined
+          // A training 1RM write finished while this was in flight: read again.
+          if ((oneRmWrites.current.get(id) ?? 0) !== writes) continue
+          updateRosterData(id, { profile, profileError: false })
+          return profile
+        } catch {
+          if (superseded()) return undefined
+          if ((oneRmWrites.current.get(id) ?? 0) !== writes) continue
+          updateRosterData(id, { profile: undefined, profileError: true })
+          return undefined
+        }
+      }
+    } finally {
+      inFlight.set(id, (inFlight.get(id) ?? 1) - 1)
+    }
+  }, [updateRosterData])
+
+  /** A training 1RM write for this athlete finished: bring the cached profile and overview back in line with the server. */
+  const noteOneRmWrite = useCallback((id: string) => {
+    oneRmWrites.current.set(id, (oneRmWrites.current.get(id) ?? 0) + 1)
+    // A read already in flight notices the new count and repeats itself.
+    // Starting a second one would supersede it, and its caller (the editor
+    // loading this athlete) would be left without the profile it waits for.
+    if (!profileReadsInFlight.current.get(id)) void fetchRosterProfile(id)
+    if (!rosterOverviewRequests.current.has(id) && rosterDataByStudentRef.current[id]?.overview !== undefined)
+      void fetchRosterOverview(id, () => true, true)
+  }, [fetchRosterOverview, fetchRosterProfile])
+
+  // Spec 069: the coach edits a training 1RM in the profile card. Show the
+  // saved number at once, then read the athlete again (see oneRmWrites).
+  const [meetReloads, setMeetReloads] = useState<Record<string, number>>({})
   const oneRm = useTrainingOneRm((id, lift, kg) => {
-    const saved = savedOneRm.current
-    saved.byStudent.set(id, { ...saved.byStudent.get(id), [lift]: { kg, at: ++saved.count } })
     const { profile, overview } = rosterDataByStudentRef.current[id] ?? {}
     updateRosterData(id, {
       ...(profile && { profile: { ...profile, [`${lift}_1rm_kg`]: kg } }),
       ...(overview && !isFailedRosterDatum(overview) && { overview: { ...overview, one_rm: { ...overview.one_rm, [lift]: kg } } }),
     })
+    noteOneRmWrite(id)
     // The "adopt this meet result?" prompt is computed against the training 1RM.
-    setMeetReloads(n => n + 1)
+    setMeetReloads(counts => ({ ...counts, [id]: (counts[id] ?? 0) + 1 }))
   })
-  // One writer at a time per athlete: adopting a meet result and saving a
-  // typed number each return the value they wrote, so they must not overlap.
-  const [adoptingMeet, setAdoptingMeet] = useState(false)
   // An athlete unbound while a number was being typed: nothing to save to.
   const { drafts: oneRmDrafts, release: releaseOneRm } = oneRm
   useEffect(() => {
@@ -675,28 +709,6 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   }, [students, oneRmDrafts, releaseOneRm])
   const [profileRequest, setProfileRequest] = useState<{ studentId: string; token: number }>()
   const clearProfileRequest = useCallback(() => setProfileRequest(undefined), [])
-
-  const fetchRosterProfile = useCallback(async (
-    id: string,
-    canApply: () => boolean = () => true,
-  ): Promise<StudentOnboardingProfile | null | undefined> => {
-    const key = `profile:${id}`
-    const version = rosterDataRequestVersions.current.issue(key)
-    const savedBefore = savedOneRm.current.count
-    try {
-      const read = await getStudentOnboarding(id)
-      if (!canApply() || !rosterDataRequestVersions.current.isLatest(key, version)) return undefined
-      const saved = savedOneRmSince(id, savedBefore)
-      const profile = read && saved.length
-        ? { ...read, ...Object.fromEntries(saved.map(([lift, kg]) => [`${lift}_1rm_kg`, kg])) } : read
-      updateRosterData(id, { profile, profileError: false })
-      return profile
-    } catch {
-      if (!canApply() || !rosterDataRequestVersions.current.isLatest(key, version)) return undefined
-      updateRosterData(id, { profile: undefined, profileError: true })
-      return undefined
-    }
-  }, [updateRosterData, savedOneRmSince])
 
   const fetchRosterWeekTonnage = useCallback(async (
     id: string,
@@ -1716,7 +1728,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     }} /></>
 
   return (
-    <TrainingOneRmProvider value={{ ...oneRm, busy: adoptingMeet, openProfile: profileRequest, onProfileOpened: clearProfileRequest }}>
+    <TrainingOneRmProvider value={{ ...oneRm, openProfile: profileRequest, onProfileOpened: clearProfileRequest }}>
     <BatchContext.Provider value={batch}><CoachShell
       reminderNavigation={reminderNavigation}
       alertBell={<TrainingAlertToasts coachId={me.id} {...alertProps} cards={delivery.visible} batch={delivery.batch}
@@ -1764,16 +1776,12 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         </div>
       )}
     {view === 'editor' && !showEditorPreview && <div ref={editorShellRef} style={{ position: 'relative', height: '100%' }}>
-      <CoachMeetResultsProvider key={studentId} studentId={studentEnded ? undefined : studentId}
-        busy={oneRm.drafts[studentId]?.status === 'saving'} reload={meetReloads} onSaving={setAdoptingMeet} onAdopted={(id, values) => {
+      <CoachMeetResultsProvider key={studentId} studentId={studentEnded ? undefined : studentId} reload={meetReloads[studentId] ?? 0} onAdopted={(id, values) => {
+        // Show what was adopted at once, then read the athlete again: this
+        // response may be older than a number the coach typed meanwhile.
         const profile = rosterDataByStudentRef.current[id]?.profile
-        if (values && profile) {
-          rosterDataRequestVersions.current.invalidate(`profile:${id}`)
-          updateRosterData(id, { profile: { ...profile, ...values } })
-        } else {
-          void fetchRosterProfile(id)
-        }
-        refreshRosterOverview(id)
+        if (values && profile) updateRosterData(id, { profile: { ...profile, ...values } })
+        noteOneRmWrite(id)
       }}>
       <PlanEditor
         key={planId || `empty-${studentId}`}

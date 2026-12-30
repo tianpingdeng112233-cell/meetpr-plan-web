@@ -80,18 +80,27 @@ describe('training 1RM editing', () => {
     // What GET …/meet-results answers, and the pending "adopt this result?" write.
     let meets: object = { items: [], one_rm_prompt: null }
     const adopt = vi.fn<() => Promise<Response>>()
-    const meetReads = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/meet-results')).length
     const start = async (initial = profile, students = [student], unreadStudent?: typeof student) => {
-      read.mockImplementation(async () => Response.json(initial))
+      // The fake server: reads answer with what the writes below left behind.
+      let server: object = initial
+      read.mockImplementation(async () => Response.json(server))
       sessionStorage.setItem('meetpr.workspace.coach', JSON.stringify({ login: null, view: 'editor', studentId: student.id }))
       vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn(), length: 0 })
       vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
       vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
       fetchMock.mockImplementation(async (url, init) => {
         const path = String(url).split('?')[0]
-        if (path.endsWith('/one-rm-prompt')) return adopt()
+        if (path.endsWith('/one-rm-prompt')) {
+          const response = await adopt()
+          if (response.ok) server = { ...server, ...(await response.clone().json()).one_rm }
+          return response
+        }
         if (path.endsWith('/meet-results')) return Response.json(meets)
-        if (path.endsWith('/one-rm')) return write()
+        if (path.endsWith('/one-rm')) {
+          const response = await write()
+          if (response.ok) server = { ...server, ...JSON.parse(String(init?.body)) }
+          return response
+        }
         if (path.endsWith('/conversations') && unreadStudent) return Response.json({ conversations: [{
           id: 'chat', other_party: unreadStudent, unread_count: 1, last_message: null, last_message_at: null,
           my_last_read: null, other_last_read: null,
@@ -166,33 +175,78 @@ describe('training 1RM editing', () => {
       expect(isReloadBlocked()).toBe(false)
     })
 
-    it('lets a typed number and an adopted meet result take turns, and refreshes the prompt after a save', async () => {
-      meets = { items: [meet], one_rm_prompt: {
-        meet_result_id: meet.id, meet_date: meet.meet_date, name: meet.name,
-        lifts: [{ lift: 'squat', current_one_rm_kg: '240.00', meet_kg: '245.00' }],
-      } }
+    it('reads the meet prompt again after a save, holds it meanwhile, and keeps both writes', async () => {
+      const prompt = (lifts: object[]) => ({ items: [meet], one_rm_prompt: {
+        meet_result_id: meet.id, meet_date: meet.meet_date, name: meet.name, lifts,
+      } })
+      const squat = { lift: 'squat', current_one_rm_kg: '240.00', meet_kg: '245.00' }
+      meets = prompt([squat])
       await start(profile)
       const adoptButton = () => button('采纳')!
       expect(adoptButton().disabled).toBe(false)
-      // Saving a typed number holds the prompt.
+      // Lowering bench makes the same meet's bench result eligible too.
+      let finishMeets!: (response: Response) => void
+      const input = edit('卧推100')
+      change(input, '90')
+      const defaultFetch = fetchMock.getMockImplementation()!
+      fetchMock.mockImplementation(async (url, init) => String(url).endsWith('/meet-results')
+        ? new Promise<Response>(resolve => { finishMeets = resolve }) : defaultFetch(url, init))
+      write.mockResolvedValueOnce(Response.json({ ...profile, bench_1rm_kg: '90' }))
+      await press(input, 'Enter')
+      expect(button('卧推90')).toBeDefined()
+      // The prompt on screen was computed against the old number: not actionable until re-read.
+      expect(adoptButton().disabled).toBe(true)
+      fetchMock.mockImplementation(defaultFetch)
+      await act(async () => finishMeets(Response.json(prompt([squat, { lift: 'bench', current_one_rm_kg: '90.00', meet_kg: '100.00' }]))))
+      expect(adoptButton().disabled).toBe(false)
+      // The lift that just became eligible starts from its meet result.
+      expect([...document.querySelectorAll<HTMLInputElement>('.rail-one-rm-prompt input')].map(el => el.value)).toEqual(['245', '100'])
+      adopt.mockResolvedValueOnce(Response.json({ one_rm: { squat_1rm_kg: '245', bench_1rm_kg: '100', deadlift_1rm_kg: '270' } }))
+      await act(async () => adoptButton().click())
+      expect(button('深蹲245')).toBeDefined()
+      expect(button('卧推100')).toBeDefined()
+    })
+
+    it('shows what the server holds when an older response arrives after a newer write', async () => {
+      await start(profile)
+      // The typed 105 reached the server first; its response is slow.
       const finishSave = delayResponse(write)
       const input = edit('卧推100')
       change(input, '105')
       await press(input, 'Enter')
-      expect(adoptButton().disabled).toBe(true)
-      const before = meetReads()
+      // Meanwhile the number was changed again elsewhere (a meet result adopted on the overview, say).
+      read.mockImplementation(async () => Response.json({ ...profile, bench_1rm_kg: '110' }))
       await finishSave(Response.json({ ...profile, bench_1rm_kg: '105' }))
-      expect(adoptButton().disabled).toBe(false)
-      // The prompt is computed against the training 1RM: read it again.
-      expect(meetReads()).toBe(before + 1)
-      // Adopting a meet result holds the cells.
-      let finishAdopt!: (response: Response) => void
-      adopt.mockReturnValueOnce(new Promise<Response>(resolve => { finishAdopt = resolve }))
-      await act(async () => adoptButton().click())
-      expect(button('卧推105')?.disabled).toBe(true)
-      await act(async () => finishAdopt(Response.json({ one_rm: { squat_1rm_kg: '245', bench_1rm_kg: '105', deadlift_1rm_kg: '270' } })))
-      expect(button('深蹲245')?.disabled).toBe(false)
-      expect(button('卧推105')?.disabled).toBe(false)
+      expect(button('卧推110')).toBeDefined()
+    })
+
+    it('ignores Enter and Escape with a modifier key, and does not take focus or keys under a modal', async () => {
+      await start(profile)
+      const finishSave = delayResponse(write)
+      const input = edit('卧推100')
+      change(input, '105')
+      const key = (init: KeyboardEventInit) => act(async () => {
+        document.querySelector('.training-rm input')!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }))
+      })
+      await key({ key: 'Enter', ctrlKey: true })
+      expect(write).not.toHaveBeenCalled()
+      await key({ key: 'Escape', altKey: true })
+      expect(document.querySelector<HTMLInputElement>('.training-rm input')?.value).toBe('105')
+      // A modal opens while the save is in flight, then the save fails.
+      await press(input, 'Enter')
+      const modal = document.createElement('div')
+      modal.setAttribute('aria-modal', 'true')
+      const field = document.createElement('input')
+      modal.append(field)
+      document.body.append(modal)
+      act(() => field.focus())
+      act(() => field.blur())
+      await finishSave(Response.json({ error: 'UNAVAILABLE' }, { status: 503 }))
+      expect(document.activeElement).toBe(document.body)
+      await key({ key: 'Escape' })
+      modal.remove()
+      expect(document.querySelector<HTMLInputElement>('.training-rm input')?.value).toBe('105')
+      expect(document.querySelector('.training-rm [role=alert]')).not.toBeNull()
     })
 
     it('leaves Escape to an open menu or modal even when focus has left it', async () => {

@@ -13,6 +13,12 @@ interface Draft {
   status: 'editing' | 'saving' | 'failed'
 }
 
+/**
+ * A menu or modal is open in front of the page. Judged by what is open, not by
+ * where focus is: focus falls back to the page while those layers are still up.
+ */
+export const frontLayerOpen = () => !!document.querySelector('dialog[open], [aria-modal="true"], [role="menu"]')
+
 const validWeight = (value: string) =>
   /^\d+(?:\.\d{1,2})?$/.test(value) && Number(value) > 0 && Number(value) <= 600
 
@@ -56,11 +62,12 @@ export function useTrainingOneRm(onSaved: (id: string, lift: LiftFamily, kg: str
   }
   async function save(id: string) {
     const draft = latest.current[id]
-    if (!draft || draft.status === 'saving' || !validWeight(draft.value)) return
+    if (!draft || draft.status === 'saving') return
     const { lift, value } = draft
     // Nothing typed: saving would only write back a number that may have
     // changed underneath meanwhile (a meet result adopted below, say).
-    if (Number(value) === Number(draft.from)) return replace(id)
+    if (value.trim() === draft.from.trim() || (validWeight(value) && Number(value) === Number(draft.from))) return replace(id)
+    if (!validWeight(value)) return
     replace(id, { ...draft, status: 'saving' })
     try {
       const result = await setStudentOneRm(id, lift, String(Number(value)))
@@ -83,8 +90,6 @@ export function useTrainingOneRm(onSaved: (id: string, lift: LiftFamily, kg: str
 }
 
 export const TrainingOneRmContext = createContext<ReturnType<typeof useTrainingOneRm> & {
-  /** Another write to this athlete's training 1RM is in flight (a meet result being adopted). */
-  busy?: boolean
   /** Opens the top-bar profile card of this student; a new token opens it again. */
   openProfile?: { studentId: string; token: number }
   /** The card took the request: forget it, so a remount does not open it again. */
@@ -108,7 +113,8 @@ export function TrainingOneRmRow({ profile, studentId }: {
     const before = previous.current
     previous.current = draft
     const active = document.activeElement
-    const restoreFocus = active === document.body || row.current?.contains(active)
+    // Never pull focus out from under a menu or modal opened meanwhile.
+    const restoreFocus = !frontLayerOpen() && (active === document.body || row.current?.contains(active))
     if (before && !draft) {
       if (restoreFocus) buttons.current[before.lift]?.focus()
       if (before.status === 'saving') setFlash(before.lift)
@@ -120,12 +126,14 @@ export function TrainingOneRmRow({ profile, studentId }: {
     <dt className="training-rm-label">{label}</dt>
     <dd ref={row} className="training-rm" onKeyDown={event => {
       if (!draft || !studentId || saving || event.nativeEvent.isComposing) return
+      // Shortcuts are the app's, and with a menu or modal in front the keys are theirs.
+      if (event.ctrlKey || event.metaKey || event.altKey || frontLayerOpen()) return
       if (event.key === 'Escape') {
         event.preventDefault()
         workspace?.cancel(studentId)
       } else if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
         event.preventDefault()
-        if (!workspace?.busy) void workspace?.save(studentId)
+        void workspace?.save(studentId)
       }
     }}>
       <div className="training-rm-cells">
@@ -139,7 +147,7 @@ export function TrainingOneRmRow({ profile, studentId }: {
           </label>
           return <button type="button" key={lift} ref={el => { buttons.current[lift] = el }}
             className={`training-rm-cell${flash === lift ? ' flash' : ''}`}
-            onAnimationEnd={() => setFlash(null)} disabled={!workspace || !studentId || !profile || saving || workspace.busy}
+            onAnimationEnd={() => setFlash(null)} disabled={!workspace || !studentId || !profile || saving}
             onClick={() => studentId && workspace?.edit(studentId, lift, current == null ? '' : trainingKg(current))}>
             <small>{name}</small><b>{trainingKg(current)}</b>
           </button>
@@ -148,7 +156,7 @@ export function TrainingOneRmRow({ profile, studentId }: {
       {draft?.status === 'failed' && <p role="alert">{S.stats.oneRmFailed}</p>}
       {draft && studentId && workspace && <div className="training-rm-actions">
         <button type="button" disabled={saving} onClick={() => workspace.cancel(studentId)}>{S.common.cancel}</button>
-        <button type="button" disabled={saving || workspace.busy || !validWeight(draft.value)} onClick={() => void workspace.save(studentId)}>{S.common.save}</button>
+        <button type="button" disabled={saving || !validWeight(draft.value)} onClick={() => void workspace.save(studentId)}>{S.common.save}</button>
       </div>}
     </dd>
   </>
