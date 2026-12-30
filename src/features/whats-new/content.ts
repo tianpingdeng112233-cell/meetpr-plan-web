@@ -9,6 +9,7 @@ import save from './shots/save.webp'
 import oneRmWorkspace from './shots/onerm-workspace.webp'
 import oneRmCard from './shots/onerm-card.webp'
 import oneRmEdit from './shots/onerm-edit.webp'
+import oneRmAdopt from './shots/onerm-adopt.webp'
 import importOverview from './shots/import-overview.webp'
 import importFiles from './shots/import-files.webp'
 import importDone from './shots/import-done.webp'
@@ -63,6 +64,7 @@ const oneRm = [
   {image:oneRmWorkspace, target:{x:284,y:52,width:87,height:36}, menu:nav, camera:{x:-6,y:0,scale:1.17}},
   {image:oneRmCard, target:{x:366,y:233,width:76,height:44}, camera:profileCard},
   {image:oneRmEdit, target:{x:553,y:284,width:54,height:28}, camera:profileCard},
+  {image:oneRmAdopt, target:{x:1338,y:116,width:75,height:28}, camera:{x:1020,y:0,scale:1.5}},
 ]
 
 export function trainingOneRm() {
