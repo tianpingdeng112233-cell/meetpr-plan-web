@@ -1,5 +1,9 @@
 import { api } from './client'
-import type { CoachBindRequest, CoachFeedbackPayload, CoachFeedbackResponse, CoachStudent, ExerciseStatsDetail, ExerciseStatsOverview, InviteCode, StudentSetLog, StudentVideo } from './types'
+import type { CoachBindRequest, CoachFeedbackPayload, CoachFeedbackResponse, CoachStudent, ExerciseStatsDetail, ExerciseStatsOverview, LiftFamily, InviteCode, StudentSetLog, StudentVideo } from './types'
+import type { TrainingOneRm } from './meetResults'
+
+export const setStudentOneRm = (studentId: string, lift: LiftFamily, kg: string) =>
+  api.put<TrainingOneRm>(`/coach/students/${studentId}/one-rm`, { [`${lift}_1rm_kg`]: kg })
 
 export const getExerciseStatsOverview = (studentId: string) =>
   api.get<ExerciseStatsOverview>(`/coach/students/${studentId}/exercise-stats`)

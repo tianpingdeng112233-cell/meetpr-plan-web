@@ -1,4 +1,4 @@
-import type { AlertState, OverviewAlerts, SkipRequest, TrainingAlert } from '../../api/overviewAlerts'
+import type { AlertState, OneRmSuggestion, OverviewAlerts, SkipRequest, TrainingAlert } from '../../api/overviewAlerts'
 import { S } from '../../i18n/strings'
 import { shiftISODate } from '../plan-editor/mapping'
 
@@ -12,12 +12,22 @@ interface Card {
 }
 export type SetAlertCard = Card & { kind: SetAlert['type']; items: SetAlert[] }
 export type SkipCard = Card & { kind: 'skip'; request: SkipRequest }
-export type TrainingAlertCard = SkipCard | SetAlertCard | (Card & { kind: 'plan_ending'; dismissKey: string; endDate: string })
+export type SuggestionCard = Card & { kind: 'one_rm'; suggestion: OneRmSuggestion }
+export type TrainingAlertCard = SuggestionCard | SkipCard | SetAlertCard | (Card & { kind: 'plan_ending'; dismissKey: string; endDate: string })
+
+// These cards stay in the bell until the underlying request is resolved.
+export const requiresDecision = (card: TrainingAlertCard) => card.kind === 'skip' || card.kind === 'one_rm'
 
 export function deriveTrainingAlerts(data: OverviewAlerts, active: ReadonlySet<string>, today: string, previous: TrainingAlertCard[] = []): TrainingAlertCard[] {
   const copy = S.workspace.trainingAlerts
   const cards: TrainingAlertCard[] = []
   const prior = new Map(previous.map(card => [card.studentId + ':' + card.kind, card]))
+  for (const suggestion of data.one_rm_suggestions ?? []) {
+    const { student_id, lift, source_id, kg, at } = suggestion
+    if (!active.has(student_id)) continue
+    cards.push({ kind: 'one_rm', alertKey: `onerm:${student_id}:${lift}:${source_id}:${kg}`,
+      studentId: student_id, title: copy.suggestionTitle, at, suggestion })
+  }
   for (const request of data.skip_requests ?? []) {
     if (!active.has(request.student_id)) continue
     cards.push({ kind: 'skip', alertKey: 'skip:' + request.request_id, request,

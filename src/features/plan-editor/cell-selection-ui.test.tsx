@@ -292,8 +292,14 @@ describe('plan editor cell selection UI', () => {
     expect(document.activeElement).toBe(input(first.id, 'weight', 0))
   })
 
-  it('continues from a disabled reps selection after ArrowDown without landing on the intensity dropdown', async () => {
+  it.each([false, true])('continues from a disabled reps selection after ArrowDown (pending 1RM suggestion: %s)', async pending => {
     open([keyboardWeek()])
+    if (pending) {
+      const bell = document.createElement('button')
+      bell.className = 'training-alert-bell'
+      bell.dataset.hasSuggestions = 'true'
+      host.append(bell)
+    }
     act(() => host.querySelector<HTMLButtonElement>('[data-rowid="squat-second"] .reps-failure-toggle')!.click())
     act(() => input('squat-first', 'reps').focus())
     await press('ArrowDown')

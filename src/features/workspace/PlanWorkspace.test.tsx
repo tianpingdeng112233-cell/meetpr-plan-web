@@ -88,7 +88,9 @@ vi.mock('../../api/pendingRevision', () => ({ getPendingRevision: api.getPending
 
 vi.mock('../../api/client', async importOriginal => ({ ...await importOriginal<typeof import('../../api/client')>(), request: api.meRequest }))
 vi.mock('../../api/onboarding', () => ({ getPublicInvite: api.publicInvite }))
-vi.mock('../../api/overviewAlerts', () => ({ getAlertStates: api.getAlertStates, postAlertStates: api.postAlertStates, getOverviewAlerts: api.getOverviewAlerts, markPlanViewed: api.markPlanViewed }))
+vi.mock('../../api/overviewAlerts', async importOriginal => ({
+  ...await importOriginal<typeof import('../../api/overviewAlerts')>(),
+  getAlertStates: api.getAlertStates, postAlertStates: api.postAlertStates, getOverviewAlerts: api.getOverviewAlerts, markPlanViewed: api.markPlanViewed }))
 vi.mock('../../api/invite', async importOriginal => ({ ...await importOriginal<typeof import('../../api/invite')>(), getInviteCodes: api.getInviteCodes }))
 vi.mock('../../api/plans', async importOriginal => ({
   decideDaySkip: (await importOriginal<typeof import('../../api/plans')>()).decideDaySkip,
@@ -2350,7 +2352,7 @@ describe('PlanWorkspace editor remount', () => {
     vi.setSystemTime(new Date('2027-01-02T00:00:00Z'))
     const writes:string[] = []
     vi.spyOn(globalThis,'fetch').mockImplementation(async (url,init) => {
-      if (url === '/api/me/intros') return Response.json({seen:[],registered_at:'2020-01-01T00:00:00Z'})
+      if (url === '/api/me/intros') return Response.json({seen:['coach_web_training_one_rm'],registered_at:'2020-01-01T00:00:00Z'})
       if (init?.method === 'PUT') writes.push(String(url))
       return url === '/api/coach/plan-templates' ? Response.json([]) : new Response(null,{status:404})
     })
@@ -2384,7 +2386,7 @@ describe('PlanWorkspace editor remount', () => {
     api.getPlan.mockImplementation(async id => id === 'plan2' ? otherPlan : plan(''))
     const writes:string[] = []
     vi.spyOn(globalThis,'fetch').mockImplementation(async (url,init) => {
-      if (url === '/api/me/intros') return Response.json({seen:[],registered_at:'2020-01-01T00:00:00Z'})
+      if (url === '/api/me/intros') return Response.json({seen:['coach_web_training_one_rm'],registered_at:'2020-01-01T00:00:00Z'})
       if (init?.method === 'PUT') { writes.push(String(url)); return new Response(null,{status:204}) }
       if (url === '/api/coach/plan-templates') return Response.json(hasTemplates
         ? [{id:'t',name:'方案',weeks_count:1,training_days:[[true,false,false,false,false,false,false]]}] : [])
@@ -2408,6 +2410,38 @@ describe('PlanWorkspace editor remount', () => {
       expect([...host.querySelectorAll('button')].find(b => b.textContent === '从这份计划存为模板…')?.disabled).toBe(false)
     }
     expect(host.querySelector('dialog[aria-label="新功能"]')).toBeNull()
+  })
+
+  it('069 introduces training 1RM editing and opens the profile card from "try it"', async () => {
+    api.realEditor = true
+    history.replaceState(null,'','/coach')
+    vi.useFakeTimers({toFake:['Date']})
+    vi.setSystemTime(new Date(2027,0,2))
+    api.getPlan.mockResolvedValue(plan(''))
+    const writes:string[] = []
+    vi.spyOn(globalThis,'fetch').mockImplementation(async (url,init) => {
+      // The other intros were already seen: only the new one is in play.
+      if (url === '/api/me/intros') return Response.json({seen:['coach_web_block_template','coach_web_batch_import'],registered_at:'2020-01-01T00:00:00Z'})
+      if (init?.method === 'PUT') { writes.push(String(url)); return new Response(null,{status:204}) }
+      return url === '/api/coach/plan-templates' ? Response.json([]) : new Response(null,{status:404})
+    })
+    await act(async () => root.render(<PlanWorkspace onLogout={vi.fn()} me={me}/>))
+    await act(async () => vi.dynamicImportSettled())
+    const intro = host.querySelector<HTMLElement>('dialog[aria-label="新功能"]')
+    expect(intro?.textContent).toContain('点训练 1RM 里的数字')
+    await act(async () => clickButton(intro!,'去试试'))
+    await act(async () => vi.dynamicImportSettled())
+    expect(writes).toEqual(['/api/me/intros/coach_web_training_one_rm'])
+    expect(host.querySelector('dialog[aria-label="新功能"]')).toBeNull()
+    expect(document.querySelector('.student-profile-card')).not.toBeNull()
+    // Keyboard starts on the name, so Tab walks into the card.
+    expect(document.activeElement).toBe(host.querySelector('[data-student-profile-trigger]'))
+    // The request is spent: closing the card and coming back does not reopen it.
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})) })
+    expect(document.querySelector('.student-profile-card')).toBeNull()
+    await act(async () => { clickNav(host,'总览'); await settle() })
+    await act(async () => { clickNav(host,'计划工作台'); await settle() })
+    expect(document.querySelector('.student-profile-card')).toBeNull()
   })
 
   it.each(['edit','tour','payment','results','recovery','new','none','offline'])('068 defers on %s without acknowledging or interrupting later', async reason => {
@@ -3058,6 +3092,566 @@ describe('PlanWorkspace editor remount', () => {
     week_number: 1, day_number: 1, date: '2026-01-05', requested_at: '2026-12-23T12:00:00Z',
     reason: '出差', first_exercise_id: 'exercise', exercise_count: 1 }
   const skipAlerts = { generated_at: '', plan_ending: [], training: [], skip_requests: [skipRequest] }
+
+  const suggestion = { student_id: 'student', lift: 'squat', current_kg: '125.00', kg: '130.00', source: 'training',
+    source_id: 'log', source_date: '2026-12-27', at: '2026-12-27T10:48:00Z', seen_through: '2026-12-27T11:00:00Z' }
+  const suggested = { ...skipAlerts, skip_requests: [], one_rm_suggestions: [suggestion] }
+  const suggestionButtons = () => [...document.querySelectorAll<HTMLButtonElement>('.training-alert-card[data-kind=one_rm] button')]
+  const pollAlerts = async () => act(async () => { document.dispatchEvent(new Event('visibilitychange')); await settle() })
+  function suggestionHttp() {
+    api.getOverviewAlerts.mockResolvedValue(suggested)
+    const send = vi.fn<(_init?: RequestInit) => Promise<Response>>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) =>
+      url === '/api/coach/students/student/one-rm-suggestions/squat' ? send(init) : Response.json({ items: [] }))
+    return send
+  }
+
+  it('071 S4 keeps the five-second deadline for skip and ordinary cards after ignoring a suggestion', async () => {
+    vi.useFakeTimers()
+    const send = suggestionHttp()
+    send.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    api.getOverviewAlerts.mockResolvedValue({ ...skipAlerts, plan_ending: [endingAlert], one_rm_suggestions: [suggestion] })
+    await openAlerts()
+    act(() => vi.advanceTimersByTime(4000))
+    await act(async () => { suggestionButtons()[0].click(); await settle() })
+    expect(alertList().querySelectorAll('article')).toHaveLength(2)
+    act(() => vi.advanceTimersByTime(1000))
+    expect(alertList()).toBeNull()
+    expect(bell().textContent).toBe('2')
+  })
+
+  it('071 keeps a failed suggestion visible past the deadline until manually collapsed', async () => {
+    vi.useFakeTimers()
+    const send = suggestionHttp()
+    send.mockRejectedValueOnce(new Error('offline'))
+    await openAlerts()
+    act(() => vi.advanceTimersByTime(4200))
+    await act(async () => { suggestionButtons()[1].click(); await settle() })
+    act(() => vi.advanceTimersByTime(12000))
+    expect(alertList()?.querySelector('[role=alert]')?.textContent).toBe('没保存上，再试一次')
+    act(() => bell().click())
+    act(() => bell().click())
+    expect(alertList()).toBeNull()
+  })
+
+  it('071 S12 keeps a busy suggestion and its error across a hidden tab while folding other cards', async () => {
+    const send = suggestionHttp()
+    let fail!: () => void
+    send.mockImplementationOnce(() => new Promise((_, reject) => { fail = () => reject(new Error('offline')) }))
+    api.getOverviewAlerts.mockResolvedValue({ ...skipAlerts, plan_ending: [endingAlert], one_rm_suggestions: [suggestion] })
+    await openAlerts()
+    act(() => suggestionButtons()[1].click())
+    let finish!: () => void
+    api.getAlertStates.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ states: [] }) }))
+    await pollAlerts()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); finish(); await settle() })
+    expect(suggestionButtons()).toHaveLength(2)
+    expect(alertList().querySelectorAll('article')).toHaveLength(1)
+    await act(async () => { fail(); await settle() })
+    visibility.mockRestore()
+    await pollAlerts()
+    expect(alertList()?.querySelector('[role=alert]')?.textContent).toBe('没保存上，再试一次')
+    expect(bell().textContent).toBe('3')
+  })
+
+  it('071 P6 retains only busy and failed suggestions when shown state is unavailable', async () => {
+    const send = suggestionHttp()
+    let fail!: () => void
+    send.mockImplementationOnce(() => new Promise((_, reject) => { fail = () => reject(new Error('offline')) }))
+    api.getOverviewAlerts.mockResolvedValue({ ...skipAlerts, plan_ending: [endingAlert], one_rm_suggestions: [suggestion] })
+    await openAlerts()
+    act(() => suggestionButtons()[0].click())
+    api.getAlertStates.mockRejectedValue(new Error('offline'))
+    await pollAlerts()
+    expect(suggestionButtons().map(b => b.getAttribute('aria-disabled') === 'true')).toEqual([true, true])
+    expect(alertList().querySelectorAll('article')).toHaveLength(1)
+    await act(async () => { fail(); await settle() })
+    await pollAlerts()
+    expect(alertList()?.querySelector('[role=alert]')?.textContent).toBe('没保存上，再试一次')
+    expect(bell().textContent).toBe('3')
+  })
+
+  it('071 S13 leaves body Tab to the browser only until a brick is selected', async () => {
+    api.realEditor = true
+    suggestionHttp()
+    await openAlerts()
+    act(() => bell().click())
+    act(() => bell().click())
+    const tab = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+    expect(tab()).toBe(true)
+    act(() => host.querySelector<HTMLElement>('.block-brick')!.click())
+    act(() => { expect(tab()).toBe(false) })
+  })
+
+  it.each(['bell', 'stack'])('071 S7 protects the selected brick from shortcuts on the %s', async target => {
+    api.realEditor = true
+    suggestionHttp()
+    await openAlerts()
+    const brick = host.querySelector<HTMLElement>('.block-brick')!
+    act(() => brick.click())
+    expect(brick.classList.contains('row-sel')).toBe(true)
+    act(() => bell().click())
+    const control = target === 'bell' ? bell() : suggestionButtons()[0]
+    act(() => control.focus())
+    const keys = ['Delete', 'Backspace']
+    if (target === 'stack') keys.push('ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'c', 'v', 'x', 'z')
+    for (const key of keys) {
+      const event = new KeyboardEvent('keydown', { key, ctrlKey: key.length === 1, bubbles: true, cancelable: true })
+      act(() => { control.dispatchEvent(event) })
+      expect(host.querySelector('.block-brick.row-sel'), key).toBe(brick)
+      expect(event.defaultPrevented, key).toBe(false)
+      expect(document.activeElement).toBe(control)
+    }
+  })
+
+  it('071 S7 keeps keyboard focus on a failed action and protects the selected brick', async () => {
+    api.realEditor = true
+    const send = suggestionHttp()
+    let fail!: () => void
+    send.mockImplementationOnce(() => new Promise((_, reject) => { fail = () => reject(new Error('offline')) }))
+    await openAlerts()
+    const brick = host.querySelector<HTMLElement>('.block-brick')!
+    act(() => brick.click())
+    const [ignore, adopt] = suggestionButtons()
+    act(() => { adopt.focus(); adopt.click() })
+    for (const button of [ignore, adopt]) {
+      expect(button.disabled).toBe(false)
+      expect(button.getAttribute('aria-disabled')).toBe('true')
+      act(() => button.click())
+    }
+    expect(send).toHaveBeenCalledOnce()
+    await act(async () => { fail(); await settle() })
+    expect(document.activeElement).toBe(adopt)
+    act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true })) })
+    expect(host.querySelector('.block-brick.row-sel')).toBe(brick)
+  })
+
+  it('071 S9 skips both busy buttons when handing off keyboard focus', async () => {
+    const send = suggestionHttp()
+    let finish!: () => void
+    send.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(new Response(null, { status: 204 })) }))
+    api.getOverviewAlerts.mockResolvedValue({ ...suggested, one_rm_suggestions: [suggestion, { ...suggestion, lift: 'bench' }] })
+    await openAlerts()
+    const [busy, , ignore] = suggestionButtons()
+    act(() => busy.click())
+    await act(async () => { ignore.focus(); ignore.click(); await settle() })
+    expect(document.activeElement).toBe(bell())
+    await act(async () => { finish(); await settle() })
+  })
+
+  it.each([0, 1])('071 S9 moves focus to the next action then the bell only for keyboard clicks (detail %i)', async detail => {
+    const send = suggestionHttp()
+    send.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    api.getOverviewAlerts.mockResolvedValue({ ...suggested, plan_ending: [endingAlert] })
+    await openAlerts()
+    act(() => bell().click())
+    const activate = async (button: HTMLButtonElement) => act(async () => {
+      button.focus()
+      button.dispatchEvent(new MouseEvent('click', { detail, bubbles: true }))
+      await settle()
+    })
+    await activate(suggestionButtons()[0])
+    const next = alertList().querySelector<HTMLButtonElement>('.training-alert-action')!
+    expect(document.activeElement === next).toBe(detail === 0)
+    await activate(alertList().querySelector<HTMLButtonElement>('.training-alert-close')!)
+    expect(document.activeElement === bell()).toBe(detail === 0)
+  })
+
+  it('071 S9 returns focus to the bell after the last automatic suggestion unmounts', async () => {
+    const send = suggestionHttp()
+    send.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    await openAlerts()
+    await act(async () => {
+      const ignore = suggestionButtons()[0]
+      ignore.focus()
+      ignore.click()
+      await settle()
+    })
+    expect(alertList()).toBeNull()
+    expect(document.activeElement === bell()).toBe(true)
+  })
+
+  it('071 preserves shown suggestions and skip through clear and reload without replaying other alerts', async () => {
+    const meet = { ...suggestion, source: 'meet', source_id: 'cup', lift: 'bench' }
+    api.getOverviewAlerts.mockResolvedValue({ ...skipAlerts, plan_ending: [endingAlert], one_rm_suggestions: [suggestion, meet],
+      training: [{ student_id: 'student', latest_at: suggestion.at, items: [{ type: 'rpe_over', actual_rpe: '9',
+        target_rpe: '8', date: skipRequest.date, plan_day_id: 'd', plan_exercise_id: 'row', exercise_id: 'exercise', set_index: 0 }] }] })
+    api.getAlertStates.mockResolvedValue({ states: [{ key: 'ending:p:3', shown_at: suggestion.at }] })
+    await openAlerts()
+    expect(bell().textContent).toBe('5')
+    expect(alertList().querySelectorAll('article')).toHaveLength(4)
+    expect(alertList().querySelector('[data-kind=plan_ending]')).toBeNull()
+    const keys = ['onerm:student:squat:log:130.00','onerm:student:bench:cup:130.00']
+    expect(api.postAlertStates).toHaveBeenCalledWith('shown', expect.arrayContaining(keys))
+    act(() => bell().click())
+    expect(alertList().querySelectorAll('article')).toHaveLength(5)
+    await act(async () => { clickButton(alertList(), '全部清除'); await settle() })
+    expect(alertList()).toBeNull()
+    expect(bell().textContent).toBe('3')
+    expect(api.postAlertStates).toHaveBeenCalledWith('dismissed', ['ending:p:3'])
+    act(() => root.render(null))
+    api.getOverviewAlerts.mockResolvedValue({ ...skipAlerts, one_rm_suggestions: [suggestion, meet] })
+    api.getAlertStates.mockResolvedValue({ states: [...keys, 'skip:req'].map(key => ({ key, shown_at: suggestion.at })) })
+    await openAlerts()
+    expect(alertList()).toBeNull()
+    act(() => bell().click())
+    expect(suggestionButtons()).toHaveLength(4)
+  })
+
+  it.each(['adopt','ignore'])('071 %s sends the exact contract once, survives a page switch and an older poll', async action => {
+    const send = suggestionHttp()
+    let finish!: (response: Response) => void
+    send.mockImplementation(() => new Promise(resolve => { finish = resolve }))
+    const initial = { squat_1rm_kg: '125.00', bench_1rm_kg: '75', deadlift_1rm_kg: '150' }
+    api.getStudentOnboarding.mockResolvedValue(initial)
+    await openAlerts()
+    const button = suggestionButtons()[action === 'adopt' ? 1 : 0]
+    expect(button).toBeTruthy()
+    act(() => { button.click(); button.click() })
+    expect(send).toHaveBeenCalledOnce()
+    expect(send.mock.calls[0][0]?.method).toBe('POST')
+    expect(JSON.parse(String(send.mock.calls[0][0]?.body))).toEqual({ action, kg: '130.00', seen_through: suggestion.seen_through })
+    await act(async () => { clickNav(host, '总览'); await settle() })
+    act(() => host.querySelector<HTMLElement>('[data-wall-id=student]')!.click())
+    await pollAlerts()
+    expect(suggestionButtons().map(b => b.getAttribute('aria-disabled') === 'true')).toEqual([true,true])
+    let release!: () => void
+    api.getOverviewAlerts.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve(suggested) }))
+    await pollAlerts()
+    const updated = { ...initial, squat_1rm_kg: '130.00', updated_at: suggestion.seen_through }
+    api.getStudentOnboarding.mockClear().mockResolvedValue(updated)
+    api.getExerciseStatsOverview.mockClear()
+    await act(async () => {
+      finish(action === 'adopt' ? Response.json(updated) : new Response(null, { status: 204 }))
+      await settle()
+    })
+    expect(bell().textContent).toBe('')
+    if (action === 'adopt') {
+      expect(host.textContent).toContain('已采用 · 学员 深蹲 130')
+      expect(host.querySelector('.rmrow .flash')?.textContent).toBe('130深蹲')
+      expect(api.getStudentOnboarding).toHaveBeenCalledWith('student')
+      expect(api.getExerciseStatsOverview).toHaveBeenCalledWith('student')
+    } else {
+      expect(host.querySelector('.coach-toast')).toBeNull()
+      expect(host.querySelector('.rmrow')?.textContent).toContain('125深蹲')
+      expect(api.getStudentOnboarding).not.toHaveBeenCalled()
+    }
+    await act(async () => { release(); await settle() })
+    expect(bell().textContent).toBe('')
+    api.getOverviewAlerts.mockResolvedValue({ ...suggested, one_rm_suggestions: [{ ...suggestion, kg: '140.00' }] })
+    await pollAlerts()
+    expect(suggestionButtons()[1].textContent).toBe('采用 140')
+  })
+
+  it.each(['adopt', 'ignore'])('071 keeps the wall open for %s and reads the server state on remount', async action => {
+    const send = suggestionHttp()
+    let answered = false
+    const weight = () => answered && action === 'adopt' ? '130.00' : '125.00'
+    api.getStudentOnboarding.mockImplementation(async () => ({ squat_1rm_kg: weight() }))
+    api.getOverviewAlerts.mockImplementation(async () => answered ? { ...suggested, one_rm_suggestions: [] } : suggested)
+    send.mockImplementation(async () => {
+      answered = true
+      return action === 'ignore' ? new Response(null, { status: 204 }) : Response.json({ squat_1rm_kg: weight() })
+    })
+    await openAlerts()
+    await act(async () => { clickNav(host, '总览'); await settle() })
+    const expand = () => act(async () => { host.querySelector<HTMLElement>('[data-wall-id=student]')!.click(); await settle() })
+    await expand()
+    const button = suggestionButtons()[action === 'adopt' ? 1 : 0]
+    act(() => button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
+    await act(async () => { button.click(); await settle() })
+    const expected = action === 'adopt' ? '130深蹲' : '125深蹲'
+    expect(host.querySelector('.rmrow')?.textContent).toContain(expected)
+    act(() => root.render(null))
+    await openAlerts()
+    if (!host.querySelector('.overview-wall')) await act(async () => { clickNav(host, '总览'); await settle() })
+    await expand()
+    expect(host.querySelector('.rmrow')?.textContent).toContain(expected)
+    expect(host.querySelector('.rmrow .flash')).toBeNull()
+    expect(bell().textContent).toBe('')
+    expect(send).toHaveBeenCalledOnce()
+  })
+
+  it('071 retires the same candidate when a lighter record advanced seen_through during the write', async () => {
+    const send = suggestionHttp()
+    let finish!: (response: Response) => void
+    send.mockImplementation(() => new Promise(resolve => { finish = resolve }))
+    await openAlerts()
+    act(() => suggestionButtons()[1].click())
+    const later = { ...suggestion, seen_through: '2026-12-27T12:00:00Z' }
+    api.getOverviewAlerts.mockResolvedValue({ ...suggested, one_rm_suggestions: [later] })
+    await pollAlerts()
+    expect(suggestionButtons().every(b => b.getAttribute('aria-disabled') === 'true')).toBe(true)
+    api.getOverviewAlerts.mockRejectedValueOnce(new Error('offline'))
+    await act(async () => { finish(Response.json({ squat_1rm_kg: '130.00' })); await settle() })
+    expect(bell().textContent).toBe('')
+    // A genuinely newer candidate may have the same source and weight.
+    api.getOverviewAlerts.mockResolvedValue({ ...suggested, one_rm_suggestions: [{ ...later, at: later.seen_through }] })
+    await pollAlerts()
+    expect(bell().textContent).toBe('1')
+  })
+
+  // A real response always parses into a new array.
+  const newSnapshot = () => ({ ...suggested, one_rm_suggestions: [...suggested.one_rm_suggestions] })
+  const locked = () => suggestionButtons().map(b => b.getAttribute('aria-disabled') === 'true')
+
+  it.each([[0, 1], [1, 0]])('071 S15 keeps a 409 locked until a newer snapshot is shown (reply order %i, %i)', async (first, second) => {
+    const send = suggestionHttp()
+    send.mockResolvedValueOnce(Response.json({ error: 'ONE_RM_SUGGESTION_CHANGED' }, { status: 409 }))
+    await openAlerts()
+    const replies: (() => void)[] = []
+    api.getOverviewAlerts.mockImplementation(() => new Promise(resolve => { replies.push(() => resolve(newSnapshot())) }))
+    await act(async () => { suggestionButtons()[1].click(); await settle() })
+    await pollAlerts()
+    expect(replies).toHaveLength(2)
+    expect(locked()).toEqual([true, true])
+    await act(async () => { suggestionButtons()[1].click(); await settle() })
+    expect(send).toHaveBeenCalledTimes(1)
+    // Reply 0 was superseded by the poll, so only reply 1 may unlock.
+    await act(async () => { replies[first](); await settle() })
+    expect(locked()).toEqual(first === 1 ? [false, false] : [true, true])
+    await act(async () => { replies[second](); await settle() })
+    expect(locked()).toEqual([false, false])
+  })
+
+  it('071 reads the athlete again on every opening of the big card, showing the cached numbers meanwhile', async () => {
+    const students = ['student', 'other'].map(id => ({ id, display_name: id, status: 'active' }))
+    api.refreshCoachStudents.mockResolvedValue(students)
+    api.getStudentPlans.mockResolvedValue([])
+    api.getStudentOnboarding.mockResolvedValue({ squat_1rm_kg: '125' })
+    await openAlerts()
+    await act(async () => { clickNav(host, '总览'); await settle() })
+    let release!: () => void
+    api.getStudentOnboarding.mockClear().mockImplementationOnce(() => new Promise(resolve => {
+      release = () => resolve({ squat_1rm_kg: '140' })
+    }))
+    await act(async () => { host.querySelector<HTMLElement>('[data-wall-id=other]')!.click(); await settle() })
+    expect(api.getStudentOnboarding.mock.calls).toEqual([['other']])
+    expect(host.querySelector('.rmrow')?.textContent).toContain('125深蹲')
+    await act(async () => { release(); await settle() })
+    expect(host.querySelector('.rmrow')?.textContent).toContain('140深蹲')
+  })
+
+  it('071 S25 brings the plan percentages along when the big card reads a newer number', async () => {
+    api.getStudentOnboarding.mockResolvedValue({ squat_1rm_kg: '125', bench_1rm_kg: '75', deadlift_1rm_kg: null })
+    api.getExerciseStatsOverview.mockResolvedValue({ one_rm: { squat: '125', bench: '75', deadlift: null } })
+    await openAlerts()
+    await act(async () => { clickNav(host, '总览'); await settle() })
+    api.getStudentOnboarding.mockResolvedValue({ squat_1rm_kg: '140', bench_1rm_kg: '75', deadlift_1rm_kg: null })
+    await act(async () => { host.querySelector<HTMLElement>('[data-wall-id=student]')!.click(); await settle() })
+    await act(async () => { clickNav(host, '计划工作台'); await settle() })
+    expect(api.captureEditorProps.mock.lastCall![0].exerciseStatsOverview?.one_rm)
+      .toEqual({ squat: '140', bench: '75', deadlift: null })
+  })
+
+  it('071 loads a student who was bound while the page was open when the big card opens', async () => {
+    await openAlerts()
+    await act(async () => { clickNav(host, '总览'); await settle() })
+    api.refreshCoachStudents.mockResolvedValue(['student', 'new'].map(id => ({ id, display_name: id, status: 'active' })))
+    await act(async () => { window.dispatchEvent(new Event('focus')); await settle() })
+    api.getStudentOnboarding.mockClear().mockResolvedValue({ squat_1rm_kg: '140' })
+    await act(async () => { host.querySelector<HTMLElement>('[data-wall-id=new]')!.click(); await settle() })
+    expect(api.getStudentOnboarding.mock.calls).toEqual([['new']])
+    expect(host.querySelector('.rmrow')?.textContent).toContain('140深蹲')
+  })
+
+  it('071 S14 unlocks after the 409 alert refresh while profile and overview are pending', async () => {
+    const send = suggestionHttp()
+    send.mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(Response.json({ error: 'ONE_RM_SUGGESTION_CHANGED' }, { status: 409 }))
+    api.getStudentOnboarding.mockResolvedValue({ squat_1rm_kg: '125' })
+    await openAlerts()
+    await act(async () => { suggestionButtons()[1].click(); await settle() })
+    let finish!: () => void
+    api.getStudentOnboarding.mockClear().mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ squat_1rm_kg: '130' })
+    }))
+    let finishOverview!: () => void
+    api.getExerciseStatsOverview.mockClear().mockImplementationOnce(() => new Promise(resolve => {
+      finishOverview = () => resolve(null)
+    }))
+    api.getOverviewAlerts.mockClear().mockResolvedValue(newSnapshot())
+    await act(async () => { suggestionButtons()[1].click(); await settle() })
+    expect(api.getOverviewAlerts).toHaveBeenCalledWith(true)
+    expect(api.getStudentOnboarding.mock.calls).toEqual([['student']])
+    expect(api.getExerciseStatsOverview.mock.calls).toEqual([['student']])
+    expect(suggestionButtons().map(b => b.getAttribute('aria-disabled') === 'true')).toEqual([false, false])
+    api.getStudentOnboarding.mockResolvedValue({ squat_1rm_kg: '130' })
+    await act(async () => { finish(); finishOverview(); await settle() })
+    await act(async () => { clickNav(host, '总览'); await settle() })
+    await act(async () => { host.querySelector<HTMLElement>('[data-wall-id=student]')!.click(); await settle() })
+    expect(host.querySelector('.rmrow')?.textContent).toContain('130深蹲')
+  })
+
+  it('071 S3 unlocks the same suggestion when the 409 refresh returns it', async () => {
+    const send = suggestionHttp()
+    send.mockResolvedValueOnce(Response.json({ error: 'ONE_RM_SUGGESTION_CHANGED' }, { status: 409 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    await openAlerts()
+    let finish!: () => void
+    api.getOverviewAlerts.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(newSnapshot()) }))
+    await act(async () => { suggestionButtons()[0].click(); await settle() })
+    expect(suggestionButtons().map(b => b.getAttribute('aria-disabled') === 'true')).toEqual([true, true])
+    await act(async () => { finish(); await settle() })
+    expect(suggestionButtons().map(b => b.getAttribute('aria-disabled') === 'true')).toEqual([false, false])
+    await act(async () => { suggestionButtons()[0].click(); await settle() })
+    await pollAlerts()
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(bell().textContent).toBe('')
+  })
+
+  it('071 retries by hand after network loss or 403 and refreshes changed suggestions on 409', async () => {
+    const send = suggestionHttp()
+    send.mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(Response.json({ error: 'AUTHORIZATION_FORBIDDEN' }, { status: 403 }))
+      .mockResolvedValueOnce(Response.json({ error: 'ONE_RM_SUGGESTION_CHANGED' }, { status: 409 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    await openAlerts()
+    for (const n of [1,2]) {
+      await act(async () => { suggestionButtons()[0].click(); await settle() })
+      expect(send).toHaveBeenCalledTimes(n)
+      expect(alertList().querySelector('[role=alert]')?.textContent).toBe('没保存上，再试一次')
+      expect(suggestionButtons().map(b => b.getAttribute('aria-disabled') === 'true')).toEqual([false,false])
+    }
+    api.getOverviewAlerts.mockResolvedValue({ ...suggested, one_rm_suggestions: [{ ...suggestion, kg: '135.00' }] })
+    await act(async () => { suggestionButtons()[1].click(); await settle() })
+    expect(host.textContent).toContain('这条提醒已经变了')
+    expect(suggestionButtons()[1].textContent).toBe('采用 135')
+    await act(async () => { suggestionButtons()[0].click(); await settle() })
+    expect(bell().textContent).toBe('')
+  })
+
+  it('071 keeps the lock across portal replacement, collapse and student switch without blocking another lift', async () => {
+    vi.useFakeTimers()
+    api.realEditor = true
+    const send = suggestionHttp()
+    let finish!: (response: Response) => void
+    send.mockImplementation(() => new Promise(resolve => { finish = resolve }))
+    api.refreshCoachStudents.mockResolvedValue(['student','other'].map(id => ({ id, display_name: id, status: 'active' })))
+    api.getStudentPlans.mockResolvedValue([])
+    api.getStudentOnboarding.mockImplementation(async (id: string) => ({ squat_1rm_kg: id === 'student' ? '125' : '85' }))
+    api.getOverviewAlerts.mockResolvedValue({ ...suggested, one_rm_suggestions: [
+      suggestion, { ...suggestion, lift: 'bench' }, { ...suggestion, student_id: 'other' },
+    ] })
+    await openAlerts()
+    act(() => suggestionButtons()[1].click())
+    expect(suggestionButtons().map(b => b.getAttribute('aria-disabled') === 'true')).toEqual([true,true,false,false,false,false])
+    await act(async () => { vi.advanceTimersByTime(6000); await settle() })
+    expect(suggestionButtons().map(b => b.getAttribute('aria-disabled') === 'true')).toEqual([true,true])
+    expect(bell().textContent).toBe('3')
+    const dialog = document.createElement('dialog')
+    document.body.append(dialog)
+    onTestFinished(() => dialog.remove())
+    await act(async () => { dialog.open = true; await settle() })
+    expect(dialog.querySelectorAll('button[aria-disabled="true"]')).toHaveLength(2)
+    await act(async () => { dialog.open = false; await settle() })
+    act(() => bell().click())
+    act(() => bell().click())
+    expect(alertList()).toBeNull()
+    await act(async () => host.querySelector('aside.student-rail')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
+    await act(async () => {
+      const other = [...host.querySelectorAll<HTMLButtonElement>('.student-rail-row')].find(b => b.querySelector('b')?.textContent === 'other')!
+      other.click()
+      await settle()
+    })
+    act(() => bell().click())
+    expect(suggestionButtons().map(b => b.getAttribute('aria-disabled') === 'true')).toEqual([true,true,false,false,false,false])
+    api.getStudentOnboarding.mockClear()
+    await act(async () => { finish(Response.json({ squat_1rm_kg: '130.00' })); await settle() })
+    expect(api.getStudentOnboarding.mock.calls).toEqual([['student']])
+    expect(bell().textContent).toBe('2')
+    act(() => host.querySelector<HTMLButtonElement>('[data-student-profile-trigger]')!.click())
+    expect(document.querySelector('.training-rm')?.textContent).toContain('深蹲85')
+  })
+
+  it('071 S5 preserves updated overview references on failed re-read and reports an initial failure', async () => {
+    const send = suggestionHttp()
+    api.getExerciseStatsOverview.mockRejectedValueOnce(new Error('offline'))
+    await openAlerts()
+    expect(api.captureEditorProps.mock.lastCall![0].exerciseStatsOverview).toBeNull()
+    act(() => root.render(null))
+    const one_rm = { squat: '125', bench: '75', deadlift: '150' }
+    api.getExerciseStatsOverview.mockResolvedValueOnce({ one_rm })
+    await openAlerts()
+    api.getExerciseStatsOverview.mockRejectedValueOnce(new Error('offline'))
+    send.mockResolvedValueOnce(Response.json({ squat_1rm_kg: '130.00' }))
+    await act(async () => { suggestionButtons()[1].click(); await settle() })
+    expect(api.captureEditorProps.mock.lastCall![0].exerciseStatsOverview?.one_rm)
+      .toEqual({ ...one_rm, squat: '130.00' })
+  })
+
+  it('071 P4 replaces retry with loading during the post-adopt read and allows retry after failure', async () => {
+    const send = suggestionHttp()
+    api.getStudentOnboarding.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'))
+    await openAlerts()
+    await act(async () => { clickNav(host, '总览'); await settle() })
+    // Opening the card reads once more; that fails too.
+    await act(async () => { host.querySelector<HTMLElement>('[data-wall-id=student]')!.click(); await settle() })
+    const row = () => host.querySelector<HTMLElement>('.rmrow')!
+    expect(row().textContent).toContain('没读到')
+    let fail!: () => void
+    api.getStudentOnboarding.mockImplementationOnce(() => new Promise((_, reject) => { fail = () => reject(new Error('offline')) }))
+    send.mockResolvedValueOnce(Response.json({ squat_1rm_kg: '130.00' }))
+    await act(async () => { suggestionButtons()[1].click(); await settle() })
+    expect(row().querySelector('[aria-busy=true]')).toBeTruthy()
+    expect(row().querySelector('button')).toBeNull()
+    await act(async () => { fail(); await settle() })
+    api.getStudentOnboarding.mockResolvedValueOnce({ squat_1rm_kg: '130' })
+    await act(async () => { clickButton(row(), '重试'); await settle() })
+    expect(row().textContent).toContain('130深蹲')
+    expect(api.getStudentOnboarding).toHaveBeenCalledTimes(4)
+  })
+
+  it('071 uses the existing profile, tells a failed read from a missing profile and handles an authoritative 404', async () => {
+    api.getStudentOnboarding.mockRejectedValueOnce(new ApiException(404, 'OTHER'))
+      .mockRejectedValueOnce(new ApiException(404, 'OTHER'))
+      .mockRejectedValueOnce(new ApiException(404, 'ONBOARDING_NOT_FOUND'))
+    await openAlerts()
+    await act(async () => { clickNav(host, '总览'); await settle() })
+    await act(async () => { host.querySelector<HTMLElement>('[data-wall-id=student]')!.click(); await settle() })
+    expect(host.querySelector('.rmrow')?.textContent).toContain('没读到')
+    expect(api.getStudentOnboarding).toHaveBeenCalledTimes(2)
+    await act(async () => { clickButton(host.querySelector('.rmrow')!, '重试'); await settle() })
+    expect(host.querySelector('.rmrow')?.textContent).toBe('训练 1RM—深蹲—卧推—硬拉')
+    expect(api.getStudentOnboarding.mock.calls).toEqual([['student'], ['student'], ['student']])
+  })
+
+  it.each([
+    ['en', 'Training 1RM can be updated', "Today's training", 'Use 130', 'Ignore', 'Updated · 学员 Squat 130'],
+    ['zh-Hant', '訓練 1RM 可更新', '今天訓練', '採用 130', '忽略', '已採用 · 学员 深蹲 130'],
+  ] as const)('071 uses the localized controls and allows native Tab / Enter in the real editor (%s)', async (lang, title, from, adopt, ignore, receipt) => {
+    setLocale(lang)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 27, 12))
+    api.realEditor = true
+    const send = suggestionHttp()
+    send.mockResolvedValueOnce(Response.json({ squat_1rm_kg: '130.00' }))
+    await openAlerts()
+    expect(host.querySelector('.training-alert-banners')).toBeNull()
+    expect(alertList().textContent).toContain(title)
+    expect(alertList().textContent).toContain(from)
+    expect(suggestionButtons().map(b => b.textContent)).toEqual([ignore, adopt])
+    const key = (el: HTMLElement, key: string) => el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    act(() => bell().click())
+    act(() => bell().click())
+    expect(alertList()).toBeNull()
+    const search = host.querySelector<HTMLButtonElement>('.coach-search-shell')!
+    act(() => search.focus())
+    expect(key(search, 'Tab')).toBe(true)
+    act(() => bell().focus())
+    expect(key(bell(), 'Enter')).toBe(true)
+    act(() => bell().click())
+    const buttons = suggestionButtons()
+    act(() => { key(bell(), 'Tab') })
+    expect(document.activeElement).toBe(buttons[0])
+    expect(key(buttons[0], 'Tab')).toBe(true)
+    act(() => buttons[1].focus())
+    expect(key(buttons[1], 'Enter')).toBe(true)
+    await act(async () => { buttons[1].click(); await settle() })
+    expect(host.textContent).toContain(receipt)
+    expect(host.querySelector('.block-edit-head')).toBeNull()
+  })
 
   it('070 W3 keeps pending requests after close, RPE acknowledgement, clear and reload', async () => {
     api.getOverviewAlerts.mockResolvedValue({ ...skipAlerts, skip_requests: [skipRequest,

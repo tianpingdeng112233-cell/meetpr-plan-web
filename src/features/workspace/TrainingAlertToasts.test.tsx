@@ -15,8 +15,9 @@ const orange: TrainingAlertCard = { alertKey: 'ending:p:0', studentId: 'b', kind
 const batch = [red, orange, { ...red, alertKey: 'c', studentId: 'c' }]
 const advance = (ms: number) => act(() => { vi.advanceTimersByTime(ms) })
 
-function show(cards: TrainingAlertCard[]) {
+function show(cards: TrainingAlertCard[], now?: Date) {
   vi.useFakeTimers()
+  if (now) vi.setSystemTime(now)
   const host = document.createElement('div')
   const root = createRoot(host)
   onTestFinished(() => { act(() => root.unmount()); vi.useRealTimers() })
@@ -193,6 +194,17 @@ it.each([
   expect(stack()).toBeNull()
 })
 
+it.each(['VIP', 'student'])('071 S4 keeps the original deadline when the %s card disappears', removed => {
+  const { render, onCollapse, stack } = reminderBell()
+  render({}, [red])
+  advance(4000)
+  if (removed === 'VIP') act(() => stack()!.querySelector<HTMLButtonElement>('[data-kind=vip] button')!.click())
+  else render()
+  expect(stack()?.querySelectorAll('article')).toHaveLength(1)
+  advance(1000)
+  expect(onCollapse).toHaveBeenCalledOnce()
+})
+
 it('waits five seconds, restarting on new arrivals but not ordinary renders', () => {
   const { render, onCollapse } = show([red])
   advance(4000)
@@ -293,4 +305,30 @@ it.each([[3, ' · 深蹲等 3 个动作'], [1, ' · 深蹲'], [0, '']] as const)
   expect(stack.querySelector('.training-alert-action')?.textContent).toBe('查看这天')
   advance(5000)
   expect(onCollapse).toHaveBeenCalledOnce()
+})
+
+it('071 shows both sources, two accessible buttons, no close and collapses without dismissing', () => {
+  const suggestion = { student_id: '林可', lift: 'squat', current_kg: '125.00', kg: '130.50', source: 'training',
+    source_id: 'log', source_date: '2026-12-27', at: '2026-12-27T12:00:00Z', seen_through: '2026-12-27T12:30:00Z' } as const
+  const card = { kind: 'one_rm', studentId: '林可', alertKey: 'train', at: suggestion.at, title: '训练 1RM 可更新', suggestion } as const
+  const { stack, bell, onDismiss, onCollapse } = show([card, { ...card, alertKey: 'cup',
+    suggestion: { ...suggestion, source: 'meet', source_date: '2026-12-28' } }], new Date(2026, 11, 30, 12))
+  expect(stack.textContent).toContain('12/27 训练')
+  expect(stack.textContent).toContain('12/28 比赛')
+  const first = stack.querySelector('article')!
+  expect(first.textContent).toMatch(/深蹲\s*125\s*→\s*130.5/)
+  const buttons = [...first.querySelectorAll('button')]
+  expect(buttons.map(b => b.textContent)).toEqual(['忽略', '采用 130.5'])
+  for (const button of buttons) {
+    expect(button.tabIndex).toBe(0)
+    expect(button.getAttribute('aria-label')).toContain('林可')
+    expect(button.getAttribute('aria-label')).toContain('深蹲')
+  }
+  advance(5000)
+  expect(onCollapse).toHaveBeenCalledOnce()
+  act(() => bell.click())
+  act(() => stack.querySelector<HTMLButtonElement>('.training-alert-tools button')!.click())
+  expect(onCollapse).toHaveBeenCalledTimes(2)
+  expect(onDismiss).not.toHaveBeenCalled()
+  expect(bell.textContent).toBe('2')
 })

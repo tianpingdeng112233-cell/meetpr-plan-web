@@ -35,7 +35,7 @@ const invitation = vi.fn(async () => ({ code: null, email: null, name: 'Coach' }
 >['invitation']
 const guard = vi.fn(async () => true)
 const newPlan = vi.fn(), openPlan = vi.fn()
-function Harness({ count = 3, incoming = [request], plans = {} }: { count?: number; incoming?: CoachBindRequest[]; plans?: Record<string, PlanResponse[]> }) {
+function Harness({ count = 3, incoming = [request], plans = {}, data, retry }: { data?: ComponentProps<typeof OverviewWall>['data']; retry?: (id: string) => void; count?: number; incoming?: CoachBindRequest[]; plans?: Record<string, PlanResponse[]> }) {
   const [students, setStudents] = useState<CoachStudent[]>([
     ...['A', 'B', 'C','E','F'].slice(0, count).map(makeStudent),
     { ...makeStudent('Z'), bond_status: 'ended', ended_at: today },
@@ -48,7 +48,8 @@ function Harness({ count = 3, incoming = [request], plans = {} }: { count?: numb
       students={students.map((s) =>
         s.id === 'A' && s.service_until === undefined ? { ...s, service_until: today } : s,
       )}
-      data={{ A: { profile: { ...profile, competition_date: today } }, B: { profile }, C: { profile } }}
+      onReadProfile={retry}
+      data={data ?? { A: { profile: { ...profile, competition_date: today } }, B: { profile }, C: { profile } }}
       plans={{ ...Object.fromEntries(students.map((s) => [s.id, []])), ...plans }}
       acceptedId={accepted}
       invitation={invitation}
@@ -338,43 +339,6 @@ it('shows Wednesday’s three sets including the one finished on Saturday, witho
   expect(coach.getStudentSetLogs).toHaveBeenCalledWith('A', '2026-12-06', '2026-12-13')
 })
 
-import * as alerts from '../../api/overviewAlerts'
-import * as results from '../../api/meetResults'
-it.each(['adopt', 'dismiss'])('resolves the selected meet result with %s', async (action) => {
-  vi.spyOn(alerts, 'getOverviewAlerts').mockResolvedValue({
-    generated_at: '',
-    training: [],
-    plan_ending: [],
-    meet_prompts: [{ student_id: 'B', meet_result_id: 'm', meet_date: today, name: 'Meet' }],
-  })
-  const get = vi.spyOn(results, 'getCoachMeetResults').mockResolvedValue({
-    items: [],
-    one_rm_prompt: {
-      meet_result_id: 'm',
-      meet_date: today,
-      name: 'Meet',
-      lifts: [
-        { lift: 'bench', meet_kg: '90', current_one_rm_kg: '80' },
-        { lift: 'squat', meet_kg: '95', current_one_rm_kg: '100' },
-      ],
-    },
-  })
-  const resolve = vi.spyOn(results, 'resolveOneRmPrompt').mockResolvedValue({ one_rm: null })
-  await act(async () => root.render(<Harness />))
-  expect(get).not.toHaveBeenCalled()
-  await click(btn('更新 1RM'))
-  expect(get).toHaveBeenCalledWith('B')
-  const checks = [...host.querySelectorAll<HTMLInputElement>('.meet-prompt input')]
-  expect(checks.map((c) => c.checked)).toEqual([true, false])
-  if (action === 'adopt') await click(checks[1])
-  await click(btn(action === 'adopt' ? '更新' : '不更新'))
-  expect(resolve).toHaveBeenCalledWith(
-    'B',
-    'm',
-    action === 'adopt' ? { action, one_rm: { bench_1rm_kg: '90', squat_1rm_kg: '95' } } : { action },
-  )
-  expect(btn('更新 1RM')).toBeNull()
-})
 it('persists category order across remounts', async () => {
   installLocalStorageMock()
   await act(async () => root.render(<Harness />))
@@ -570,4 +534,63 @@ it.each([null, 'TESTCODE'])('keeps preview import in the action row with invitat
   expect(button.closest('.overview-invitation-actions')).toBeTruthy()
   if (code) expect(button.previousElementSibling?.textContent).toContain('复制邀请消息')
   else expect(button.parentElement?.previousElementSibling?.tagName).toBe('P')
+})
+
+it('071 keeps legacy category order and displays only the expanded card’s cached, noninteractive weights', async () => {
+  installLocalStorageMock()
+  localStorage.setItem('meetpr:overview-todo-order', JSON.stringify(['missing','result','term','request','schedule']))
+  const profile = { squat_1rm_kg: '262.25', bench_1rm_kg: null, deadlift_1rm_kg: '302.50' } as StudentOnboardingProfile
+  await act(async () => root.render(<Harness data={{ A: { profile }, B: { profile: null } }} />))
+  expect([...host.querySelectorAll<HTMLElement>('[data-category]')].map(c => c.dataset.category)).toEqual(['missing','term','request','schedule'])
+  expect(host.textContent).not.toContain('训练 1RM')
+  await click(host.querySelector('[data-wall-id=A]'))
+  const row = host.querySelector('.detail .rmrow')!
+  expect(row.textContent).toBe('训练 1RM262.25深蹲—卧推302.5硬拉')
+  expect(row.nextElementSibling?.matches('footer.cf')).toBe(true)
+  expect(row.querySelector('button,input,a,[tabindex],[role=button]')).toBeNull()
+  await click(row.querySelector('b'))
+  expect(row.isConnected).toBe(true)
+  await click(host.querySelector('[data-wall-id=B]'))
+  expect(host.querySelector('.rmrow')?.textContent).toBe('训练 1RM—深蹲—卧推—硬拉')
+})
+
+it('071 separates loading from failure and retries only this profile', async () => {
+  const retry = vi.fn()
+  await act(async () => root.render(<Harness data={{}} retry={retry} />))
+  await click(host.querySelector('[data-wall-id=A]'))
+  expect(host.querySelectorAll('.rmrow .sk')).toHaveLength(3)
+  await act(async () => root.render(<Harness data={{ A: { profileError: true } }} retry={retry} />))
+  expect(host.querySelector('.rmrow')?.textContent).toContain('没读到')
+  await click(btn('重试', host.querySelector('.rmrow')!))
+  expect(retry).toHaveBeenCalledWith('A')
+  await act(async () => root.render(<Harness data={{ A: { profile: null } }} retry={retry} />))
+  expect(host.querySelector('.rmrow')?.textContent).toContain('—深蹲')
+})
+
+// The remaining three design states (adoption, loading, failure) need transitions.
+it.each([
+  ['陈屿', '2027-01-31', '全国赛备赛', '185', '120', '220', '全国赛备赛'],
+  ['许诺', '2027-01-03', '力量积累', '160', '105', '190', '计划还剩 4 天'],
+  ['林可', '2026-12-28', '力量积累', '125', '75', '150', '计划已结束 2 天'],
+  ['苏晴', '', '', '95', '52.5', '115', '还没排计划'],
+  ['顾晨', '2027-01-31', '基础期', null, null, null, '基础期'],
+  ['唐蔚', '2027-01-31', '基础期', '82.5', null, '105', '基础期'],
+  ['沈一舟', '2027-01-31', '减量周', '210', '140', '250', '距比赛 10 天'],
+  ['周正', '2027-01-31', '力量积累', '172.5', '112.5', '205', '服务已过期 24 天'],
+  ['欧阳慕容', '2027-01-31', '全国锦标赛冲刺专项强化期', '262.25', '182.75', '302.25', '全国锦标赛冲刺专项强化期'],
+] as const)('071 keeps the read-only row alongside the existing details for %s', async (name, end, title, squat, bench, deadlift, detail) => {
+  const date = '2026-12-30'
+  const term = name === '周正' ? '2026-12-06' : title ? '2027-01-31' : null
+  const plan = title ? { name: title, status: 'published', start_date: '2026-11-23', end_date: end,
+    plan_weeks: 8, days: [] } as unknown as PlanWithChildren : null
+  const profile = { squat_1rm_kg: squat, bench_1rm_kg: bench, deadlift_1rm_kg: deadlift } as StudentOnboardingProfile
+  await act(async () => root.render(
+    <WallCard student={{ ...makeStudent(name), service_until: term }} today={date} plan={plan}
+      status={priority(plan ? [plan] : [], term, date)} profile={profile} meet={name === '沈一舟' ? '2027-01-09' : null}
+      accepted={false} onChanged={vi.fn()} beforeUnbind={guard} open={vi.fn()} newPlan={vi.fn()} exerciseName={id => id} />,
+  ))
+  await click(host.querySelector('.mini-body'))
+  expect(host.querySelector('.detail')?.textContent).toContain(detail)
+  expect([...host.querySelectorAll('.rmrow b')].map(b => b.textContent)).toEqual([squat ?? '—', bench ?? '—', deadlift ?? '—'])
+  expect(host.querySelectorAll('.rmrow + footer .term')).toHaveLength(1)
 })
