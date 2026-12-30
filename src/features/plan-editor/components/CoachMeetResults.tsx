@@ -18,10 +18,12 @@ const MeetResultsContext = createContext<MeetContextValue | null>(null)
 const unavailable = (error: unknown) => error instanceof ApiException && error.status === 404
 
 /** Shared by the current and previous cycle's history rails for this student. */
-export function CoachMeetResultsProvider({ studentId, children, onAdopted, reload = 0 }: {
+export function CoachMeetResultsProvider({ studentId, children, onAdopted, reload = 0, busy = false }: {
   studentId?: string
   children: ReactNode
   onAdopted: (studentId: string, values: TrainingOneRm | null) => void
+  /** A training 1RM typed in the profile is on its way to the server: the prompt is about to change. */
+  busy?: boolean
   /** Bump after this athlete's training 1RM changed elsewhere: the prompt compares against it. */
   reload?: number
 }) {
@@ -41,6 +43,7 @@ export function CoachMeetResultsProvider({ studentId, children, onAdopted, reloa
     const answered = answers.current
     const fresh = () => current && answers.current === answered
     setLoadFailed(false)
+    setSaveFailed(false)
     setLoading(true)
     getCoachMeetResults(studentId).then(results => { if (fresh()) setData(results) })
       .catch(error => {
@@ -56,7 +59,7 @@ export function CoachMeetResultsProvider({ studentId, children, onAdopted, reloa
   }, [studentId, attempt, reload])
 
   const resolve = async (action: PromptAction) => {
-    if (!studentId || !data?.one_rm_prompt || saving || loading) return
+    if (!studentId || !data?.one_rm_prompt || saving || loading || busy) return
     setSaving(true)
     setSaveFailed(false)
     try {
@@ -72,7 +75,7 @@ export function CoachMeetResultsProvider({ studentId, children, onAdopted, reloa
     }
   }
   return <MeetResultsContext.Provider value={studentId ? {
-    data, loadFailed, retry: () => setAttempt(n => n + 1), saving: saving || loading, saveFailed, resolve,
+    data, loadFailed, retry: () => setAttempt(n => n + 1), saving: saving || loading || busy, saveFailed, resolve,
   } : null}>{children}</MeetResultsContext.Provider>
 }
 
@@ -107,10 +110,7 @@ export function OneRmPrompt() {
   const context = useContext(MeetResultsContext)
   const prompt = context?.data?.one_rm_prompt
   if (!context?.data?.items.length || !prompt?.lifts.length) return null
-  // Remount when the lifts on offer change (the coach typed a training 1RM
-  // meanwhile), so a lift that just became eligible starts from its meet result.
-  const offered = prompt.lifts.map(({ lift, meet_kg }) => `${lift}:${meet_kg}`).join()
-  return <PromptForm key={`${prompt.meet_result_id}|${offered}`} prompt={prompt} context={context} />
+  return <PromptForm key={prompt.meet_result_id} prompt={prompt} context={context} />
 }
 
 function PromptForm({ prompt, context }: { prompt: MeetPrompt; context: MeetContextValue }) {
@@ -120,6 +120,14 @@ function PromptForm({ prompt, context }: { prompt: MeetPrompt; context: MeetCont
   const [values, setValues] = useState(() => Object.fromEntries(
     prompt.lifts.map(({ lift, meet_kg }) => [lift, String(Number(meet_kg))]),
   ))
+  // The lifts on offer can change under an open form (the coach typed a
+  // training 1RM meanwhile). A lift that just became eligible starts from its
+  // meet result; what the coach already typed for the others stays.
+  const offered = prompt.lifts.map(({ lift, meet_kg }) => `${lift}:${meet_kg}`).join()
+  useEffect(() => {
+    setValues(current => Object.fromEntries(prompt.lifts.map(({ lift, meet_kg }) => [lift, current[lift] ?? String(Number(meet_kg))])))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offered])
   const valid = prompt.lifts.every(({ lift }) => Number.isFinite(Number(values[lift])) && Number(values[lift]) > 0)
   const adopt = () => {
     if (!valid) return

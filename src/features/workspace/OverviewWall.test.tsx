@@ -34,7 +34,7 @@ const invitation = vi.fn(async () => ({ code: null, email: null, name: 'Coach' }
   typeof OverviewWall
 >['invitation']
 const guard = vi.fn(async () => true)
-const newPlan = vi.fn(), openPlan = vi.fn()
+const newPlan = vi.fn(), openPlan = vi.fn(), oneRmAnswered = vi.fn()
 function Harness({ count = 3, incoming = [request], plans = {} }: { count?: number; incoming?: CoachBindRequest[]; plans?: Record<string, PlanResponse[]> }) {
   const [students, setStudents] = useState<CoachStudent[]>([
     ...['A', 'B', 'C','E','F'].slice(0, count).map(makeStudent),
@@ -51,6 +51,7 @@ function Harness({ count = 3, incoming = [request], plans = {} }: { count?: numb
       data={{ A: { profile: { ...profile, competition_date: today } }, B: { profile }, C: { profile } }}
       plans={{ ...Object.fromEntries(students.map((s) => [s.id, []])), ...plans }}
       acceptedId={accepted}
+      onOneRmAnswered={oneRmAnswered}
       invitation={invitation}
       requests={{
         requests,
@@ -351,6 +352,8 @@ it.each(['adopt', 'dismiss'])('resolves the selected meet result with %s', async
     action === 'adopt' ? { action, one_rm: { bench_1rm_kg: '90', squat_1rm_kg: '95' } } : { action },
   )
   expect(btn('更新 1RM')).toBeNull()
+  // Spec 069: the workspace re-reads this athlete, whose training 1RM may have changed.
+  expect(oneRmAnswered).toHaveBeenLastCalledWith('B')
 })
 it('persists category order across remounts', async () => {
   installLocalStorageMock()

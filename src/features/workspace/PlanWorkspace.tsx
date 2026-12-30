@@ -449,7 +449,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
   // the older number, so it is read again instead of applied: what the page
   // shows always comes from a read that began after the last known write.
   const oneRmWrites = useRef(new Map<string, number>())
-  const profileReadsInFlight = useRef(new Map<string, number>())
+  const latestProfileRead = useRef(new Map<string, object>())
   const bindRequestVersions = useRef(createKeyedRequestVersions())
   const plansByStudentRef = useRef<Record<string, PlanResponse[]>>({})
   const rosterDataByStudentRef = useRef<RosterDataByStudent>({})
@@ -652,8 +652,13 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
     canApply: () => boolean = () => true,
   ): Promise<StudentOnboardingProfile | null | undefined> => {
     const key = `profile:${id}`
-    const inFlight = profileReadsInFlight.current
-    inFlight.set(id, (inFlight.get(id) ?? 0) + 1)
+    // Only the newest read counts as "in flight": an older one that a newer
+    // read has superseded will return without applying or repeating anything.
+    const mine = {}
+    latestProfileRead.current.set(id, mine)
+    // The answer in hand when a write made us read again. If the repeat fails,
+    // it is still better than nothing: the editor waits on it for the stance.
+    let earlier: { profile: StudentOnboardingProfile | null } | undefined
     try {
       for (;;) {
         const version = rosterDataRequestVersions.current.issue(key)
@@ -663,28 +668,36 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
           const profile = await getStudentOnboarding(id)
           if (superseded()) return undefined
           // A training 1RM write finished while this was in flight: read again.
-          if ((oneRmWrites.current.get(id) ?? 0) !== writes) continue
+          if ((oneRmWrites.current.get(id) ?? 0) !== writes) { earlier = { profile }; continue }
           updateRosterData(id, { profile, profileError: false })
           return profile
         } catch {
           if (superseded()) return undefined
           if ((oneRmWrites.current.get(id) ?? 0) !== writes) continue
+          // Keep a profile we already have rather than blank the card over a
+          // failed re-read. Its numbers may be one write behind until the next read.
+          const kept = earlier ?? (Object.hasOwn(rosterDataByStudentRef.current[id] ?? {}, 'profile') && rosterDataByStudentRef.current[id]?.profile !== undefined
+            ? { profile: rosterDataByStudentRef.current[id]?.profile ?? null } : undefined)
+          if (kept) {
+            updateRosterData(id, { profile: kept.profile, profileError: false })
+            return kept.profile
+          }
           updateRosterData(id, { profile: undefined, profileError: true })
           return undefined
         }
       }
     } finally {
-      inFlight.set(id, (inFlight.get(id) ?? 1) - 1)
+      if (latestProfileRead.current.get(id) === mine) latestProfileRead.current.delete(id)
     }
   }, [updateRosterData])
 
   /** A training 1RM write for this athlete finished: bring the cached profile and overview back in line with the server. */
   const noteOneRmWrite = useCallback((id: string) => {
     oneRmWrites.current.set(id, (oneRmWrites.current.get(id) ?? 0) + 1)
-    // A read already in flight notices the new count and repeats itself.
-    // Starting a second one would supersede it, and its caller (the editor
+    // The newest read, if still in flight, notices the new count and repeats
+    // itself. Starting another would supersede it, and its caller (the editor
     // loading this athlete) would be left without the profile it waits for.
-    if (!profileReadsInFlight.current.get(id)) void fetchRosterProfile(id)
+    if (!latestProfileRead.current.has(id)) void fetchRosterProfile(id)
     if (!rosterOverviewRequests.current.has(id) && rosterDataByStudentRef.current[id]?.overview !== undefined)
       void fetchRosterOverview(id, () => true, true)
   }, [fetchRosterOverview, fetchRosterProfile])
@@ -1776,7 +1789,8 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
         </div>
       )}
     {view === 'editor' && !showEditorPreview && <div ref={editorShellRef} style={{ position: 'relative', height: '100%' }}>
-      <CoachMeetResultsProvider key={studentId} studentId={studentEnded ? undefined : studentId} reload={meetReloads[studentId] ?? 0} onAdopted={(id, values) => {
+      <CoachMeetResultsProvider key={studentId} studentId={studentEnded ? undefined : studentId} reload={meetReloads[studentId] ?? 0}
+        busy={oneRm.drafts[studentId]?.status === 'saving'} onAdopted={(id, values) => {
         // Show what was adopted at once, then read the athlete again: this
         // response may be older than a number the coach typed meanwhile.
         const profile = rosterDataByStudentRef.current[id]?.profile
@@ -2063,6 +2077,7 @@ export function PlanWorkspace({ onLogout, me, tourPending }: Props) {
       <OverviewWall students={students} plans={plansByStudent} data={rosterDataByStudent} acceptedId={accepted?.student_id} acceptedRequestId={accepted?.id}
         invitation={loadOverviewInvitation} requests={{ requests: bindRequests ?? [], onRequestsChanged:applyBindRequests,onAccepted:refreshStudentsAfterAccept }}
         exerciseName={alertActions.exerciseName}
+        onOneRmAnswered={noteOneRmWrite}
         open={async (id,day)=>{ if(await openStudentEditor(id,false,day) && day)setDayIntent({token:intentSequence.current,planDayId:day}) }}
         newPlan={(id,endDate)=>void openReminder(id,{kind:'plan_ending',endDate})}
         openPlan={(id,planId)=>void openStudentEditor(id,false,undefined,planId)}

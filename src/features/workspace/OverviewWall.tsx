@@ -36,6 +36,8 @@ type Props = Pick<CardProps, 'open' | 'newPlan' | 'exerciseName' | 'onChanged' |
   acceptedRequestId?: string
   invitation: React.ComponentProps<typeof OverviewInvite>['loadInvitation']
   requests: React.ComponentProps<typeof RequestsPanel>
+  /** A meet-result prompt was answered here: this athlete's training 1RM may have changed. */
+  onOneRmAnswered?: (studentId: string) => void
 }
 export function OverviewWall({
   students,
@@ -45,6 +47,7 @@ export function OverviewWall({
   acceptedRequestId,
   invitation,
   requests,
+  onOneRmAnswered,
   ...actions
 }: Props) {
   const [filter, setFilter] = useState(''),
@@ -444,6 +447,7 @@ export function OverviewWall({
               current?.prompt.meet_result_id === dialog.prompt.meet_result_id ? null : current,
             )
             setToast(message)
+            onOneRmAnswered?.(dialog.prompt.student_id)
           }}
         />
       )}

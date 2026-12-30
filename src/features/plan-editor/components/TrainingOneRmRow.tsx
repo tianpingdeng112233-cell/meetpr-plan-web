@@ -148,15 +148,16 @@ export function TrainingOneRmRow({ profile, studentId }: {
           return <button type="button" key={lift} ref={el => { buttons.current[lift] = el }}
             className={`training-rm-cell${flash === lift ? ' flash' : ''}`}
             onAnimationEnd={() => setFlash(null)} disabled={!workspace || !studentId || !profile || saving}
-            onClick={() => studentId && workspace?.edit(studentId, lift, current == null ? '' : trainingKg(current))}>
+            onClick={() => studentId && !frontLayerOpen() && workspace?.edit(studentId, lift, current == null ? '' : trainingKg(current))}>
             <small>{name}</small><b>{trainingKg(current)}</b>
           </button>
         })}
       </div>
       {draft?.status === 'failed' && <p role="alert">{S.stats.oneRmFailed}</p>}
       {draft && studentId && workspace && <div className="training-rm-actions">
-        <button type="button" disabled={saving} onClick={() => workspace.cancel(studentId)}>{S.common.cancel}</button>
-        <button type="button" disabled={saving || !validWeight(draft.value)} onClick={() => void workspace.save(studentId)}>{S.common.save}</button>
+        {/* Reachable by Shift+Tab from a modal without a focus trap: its keys must not act here. */}
+        <button type="button" disabled={saving} onClick={() => !frontLayerOpen() && workspace.cancel(studentId)}>{S.common.cancel}</button>
+        <button type="button" disabled={saving || !validWeight(draft.value)} onClick={() => !frontLayerOpen() && void workspace.save(studentId)}>{S.common.save}</button>
       </div>}
     </dd>
   </>

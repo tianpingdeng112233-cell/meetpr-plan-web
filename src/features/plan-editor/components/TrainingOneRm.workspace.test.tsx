@@ -184,6 +184,9 @@ describe('training 1RM editing', () => {
       await start(profile)
       const adoptButton = () => button('采纳')!
       expect(adoptButton().disabled).toBe(false)
+      // The coach means to adopt a slightly lower squat than the meet result.
+      const promptInputs = () => [...document.querySelectorAll<HTMLInputElement>('.rail-one-rm-prompt input')]
+      change(promptInputs()[0], '243')
       // Lowering bench makes the same meet's bench result eligible too.
       let finishMeets!: (response: Response) => void
       const input = edit('卧推100')
@@ -191,19 +194,24 @@ describe('training 1RM editing', () => {
       const defaultFetch = fetchMock.getMockImplementation()!
       fetchMock.mockImplementation(async (url, init) => String(url).endsWith('/meet-results')
         ? new Promise<Response>(resolve => { finishMeets = resolve }) : defaultFetch(url, init))
-      write.mockResolvedValueOnce(Response.json({ ...profile, bench_1rm_kg: '90' }))
+      // While the typed number is on its way the prompt is about to change: not actionable.
+      const finishSave = delayResponse(write)
       await press(input, 'Enter')
+      expect(adoptButton().disabled).toBe(true)
+      await finishSave(Response.json({ ...profile, bench_1rm_kg: '90' }))
       expect(button('卧推90')).toBeDefined()
       // The prompt on screen was computed against the old number: not actionable until re-read.
       expect(adoptButton().disabled).toBe(true)
       fetchMock.mockImplementation(defaultFetch)
       await act(async () => finishMeets(Response.json(prompt([squat, { lift: 'bench', current_one_rm_kg: '90.00', meet_kg: '100.00' }]))))
       expect(adoptButton().disabled).toBe(false)
-      // The lift that just became eligible starts from its meet result.
-      expect([...document.querySelectorAll<HTMLInputElement>('.rail-one-rm-prompt input')].map(el => el.value)).toEqual(['245', '100'])
-      adopt.mockResolvedValueOnce(Response.json({ one_rm: { squat_1rm_kg: '245', bench_1rm_kg: '100', deadlift_1rm_kg: '270' } }))
+      // The lift that just became eligible starts from its meet result; the typed 243 stays.
+      expect(promptInputs().map(el => el.value)).toEqual(['243', '100'])
+      adopt.mockResolvedValueOnce(Response.json({ one_rm: { squat_1rm_kg: '243', bench_1rm_kg: '100', deadlift_1rm_kg: '270' } }))
       await act(async () => adoptButton().click())
-      expect(button('深蹲245')).toBeDefined()
+      expect(JSON.parse(String(fetchMock.mock.calls.find(([url]) => String(url).endsWith('/one-rm-prompt'))?.[1]?.body)))
+        .toEqual({ action: 'adopt', one_rm: { squat_1rm_kg: '243', bench_1rm_kg: '100' } })
+      expect(button('深蹲243')).toBeDefined()
       expect(button('卧推100')).toBeDefined()
     })
 
@@ -218,6 +226,17 @@ describe('training 1RM editing', () => {
       read.mockImplementation(async () => Response.json({ ...profile, bench_1rm_kg: '110' }))
       await finishSave(Response.json({ ...profile, bench_1rm_kg: '105' }))
       expect(button('卧推110')).toBeDefined()
+    })
+
+    it('keeps the profile on screen when the read after a save fails', async () => {
+      await start(profile)
+      const input = edit('卧推100')
+      change(input, '105')
+      write.mockResolvedValueOnce(Response.json({ ...profile, bench_1rm_kg: '105' }))
+      read.mockResolvedValueOnce(Response.json({ error: 'UNAVAILABLE' }, { status: 503 }))
+      await press(input, 'Enter')
+      expect(button('卧推105')).toBeDefined()
+      expect(button('深蹲240')?.disabled).toBe(false)
     })
 
     it('ignores Enter and Escape with a modifier key, and does not take focus or keys under a modal', async () => {
@@ -244,6 +263,11 @@ describe('training 1RM editing', () => {
       await finishSave(Response.json({ error: 'UNAVAILABLE' }, { status: 503 }))
       expect(document.activeElement).toBe(document.body)
       await key({ key: 'Escape' })
+      // Shift+Tab out of a modal without a focus trap can land on these buttons.
+      const writes = write.mock.calls.length
+      act(() => button('保存')!.click())
+      act(() => button('取消')!.click())
+      expect(write).toHaveBeenCalledTimes(writes)
       modal.remove()
       expect(document.querySelector<HTMLInputElement>('.training-rm input')?.value).toBe('105')
       expect(document.querySelector('.training-rm [role=alert]')).not.toBeNull()
