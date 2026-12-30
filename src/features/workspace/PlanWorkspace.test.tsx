@@ -2349,7 +2349,7 @@ describe('PlanWorkspace editor remount', () => {
     vi.setSystemTime(new Date('2027-01-02T00:00:00Z'))
     const writes:string[] = []
     vi.spyOn(globalThis,'fetch').mockImplementation(async (url,init) => {
-      if (url === '/api/me/intros') return Response.json({seen:[],registered_at:'2020-01-01T00:00:00Z'})
+      if (url === '/api/me/intros') return Response.json({seen:['coach_web_training_one_rm'],registered_at:'2020-01-01T00:00:00Z'})
       if (init?.method === 'PUT') writes.push(String(url))
       return url === '/api/coach/plan-templates' ? Response.json([]) : new Response(null,{status:404})
     })
@@ -2383,7 +2383,7 @@ describe('PlanWorkspace editor remount', () => {
     api.getPlan.mockImplementation(async id => id === 'plan2' ? otherPlan : plan(''))
     const writes:string[] = []
     vi.spyOn(globalThis,'fetch').mockImplementation(async (url,init) => {
-      if (url === '/api/me/intros') return Response.json({seen:[],registered_at:'2020-01-01T00:00:00Z'})
+      if (url === '/api/me/intros') return Response.json({seen:['coach_web_training_one_rm'],registered_at:'2020-01-01T00:00:00Z'})
       if (init?.method === 'PUT') { writes.push(String(url)); return new Response(null,{status:204}) }
       if (url === '/api/coach/plan-templates') return Response.json(hasTemplates
         ? [{id:'t',name:'方案',weeks_count:1,training_days:[[true,false,false,false,false,false,false]]}] : [])
@@ -2407,6 +2407,38 @@ describe('PlanWorkspace editor remount', () => {
       expect([...host.querySelectorAll('button')].find(b => b.textContent === '从这份计划存为模板…')?.disabled).toBe(false)
     }
     expect(host.querySelector('dialog[aria-label="新功能"]')).toBeNull()
+  })
+
+  it('069 introduces training 1RM editing and opens the profile card from "try it"', async () => {
+    api.realEditor = true
+    history.replaceState(null,'','/coach')
+    vi.useFakeTimers({toFake:['Date']})
+    vi.setSystemTime(new Date(2027,0,2))
+    api.getPlan.mockResolvedValue(plan(''))
+    const writes:string[] = []
+    vi.spyOn(globalThis,'fetch').mockImplementation(async (url,init) => {
+      // The other intros were already seen: only the new one is in play.
+      if (url === '/api/me/intros') return Response.json({seen:['coach_web_block_template','coach_web_batch_import'],registered_at:'2020-01-01T00:00:00Z'})
+      if (init?.method === 'PUT') { writes.push(String(url)); return new Response(null,{status:204}) }
+      return url === '/api/coach/plan-templates' ? Response.json([]) : new Response(null,{status:404})
+    })
+    await act(async () => root.render(<PlanWorkspace onLogout={vi.fn()} me={me}/>))
+    await act(async () => vi.dynamicImportSettled())
+    const intro = host.querySelector<HTMLElement>('dialog[aria-label="新功能"]')
+    expect(intro?.textContent).toContain('点训练 1RM 里的数字')
+    await act(async () => clickButton(intro!,'去试试'))
+    await act(async () => vi.dynamicImportSettled())
+    expect(writes).toEqual(['/api/me/intros/coach_web_training_one_rm'])
+    expect(host.querySelector('dialog[aria-label="新功能"]')).toBeNull()
+    expect(document.querySelector('.student-profile-card')).not.toBeNull()
+    // Keyboard starts on the name, so Tab walks into the card.
+    expect(document.activeElement).toBe(host.querySelector('[data-student-profile-trigger]'))
+    // The request is spent: closing the card and coming back does not reopen it.
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})) })
+    expect(document.querySelector('.student-profile-card')).toBeNull()
+    await act(async () => { clickNav(host,'总览'); await settle() })
+    await act(async () => { clickNav(host,'计划工作台'); await settle() })
+    expect(document.querySelector('.student-profile-card')).toBeNull()
   })
 
   it.each(['edit','tour','payment','results','recovery','new','none','offline'])('068 defers on %s without acknowledging or interrupting later', async reason => {

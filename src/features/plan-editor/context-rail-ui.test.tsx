@@ -115,7 +115,7 @@ describe('retained day-header context view', () => {
 
     const inline = context.querySelector<HTMLElement>('.dayhead-profile-inline')!
     expect(inline.textContent).toContain('吕子豪')
-    expect(inline.textContent).toContain('S 240 / B 100 / D 270')
+    expect(inline.textContent).toContain('深蹲240卧推100硬拉270')
     expect(inline.textContent).toContain('7 年 · 每周 3 天')
     expect(inline.textContent).toContain('暂不备赛')
 
@@ -130,7 +130,7 @@ describe('retained day-header context view', () => {
 
     const context = host.querySelector<HTMLElement>('[data-dayhead-context]')!
     expect(context.dataset.contextState).toBe('student')
-    expect(context.querySelector('.dayhead-profile-inline')?.textContent).toContain('S 240 / B 100 / D 270')
+    expect(context.querySelector('.dayhead-profile-inline')?.textContent).toContain('深蹲240卧推100硬拉270')
     expect(api.getExerciseStats).not.toHaveBeenCalled()
   })
 

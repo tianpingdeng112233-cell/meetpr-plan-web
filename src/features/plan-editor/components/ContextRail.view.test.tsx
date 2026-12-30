@@ -47,14 +47,14 @@ describe('context rail view at day level', () => {
     expect(band.textContent).toContain('221.5')
     expect(band.textContent).toContain('深蹲 e1RM')
     expect(band.textContent).toContain('硬拉 e1RM')
-    // Untrained family reads a dash instead of the self-reported number.
+    // Untrained family reads a dash instead of the training 1RM.
     expect(band.textContent).toContain('—')
     expect(band.textContent).not.toContain('100')
 
     // The profile row names the training baseline.
     const body = host.querySelector('.rail-body')!
-    expect([...body.querySelectorAll('dt')].map(term => term.textContent)).toContain('1RM')
-    expect(body.textContent).toContain('S 240 / B 100 / D 270')
+    expect([...body.querySelectorAll('dt')].map(term => term.textContent)).toContain('训练 1RM')
+    expect(body.textContent).toContain('深蹲240卧推100硬拉270')
 
     act(() => root.unmount())
   })
@@ -225,7 +225,7 @@ describe('coach history rail meet results', () => {
       meetPath + '/pull/one-rm-prompt', 'POST',
       { action: 'adopt', one_rm: { squat_1rm_kg: '242.5', deadlift_1rm_kg: '275' } },
     ])
-    expect(document.body.textContent).toContain('S 242.5 / B 100 / D 275')
+    expect(document.body.textContent).toContain('深蹲242.5卧推100硬拉275')
     expect(button('采纳')).toBeUndefined()
     expect(document.body.textContent).toContain(meet.name)
   })
@@ -251,7 +251,7 @@ describe('coach history rail meet results', () => {
       meetPath + '/pull/one-rm-prompt', 'POST', { action: 'dismiss' },
     ])
     expect(button('忽略')).toBeUndefined()
-    expect(document.body.textContent).toContain('S 240 / B 100 / D 270')
+    expect(document.body.textContent).toContain('深蹲240卧推100硬拉270')
     act(() => root.render(null))
     fetchMock.mockResolvedValueOnce(Response.json({ ...mixedResults, one_rm_prompt: null }))
     await showRail()
@@ -266,7 +266,7 @@ describe('coach history rail meet results', () => {
     expect(document.body.textContent).not.toContain('比赛成绩')
     expect(button('采纳')).toBeUndefined()
     expect(document.body.querySelector('[role="alert"]')).toBeNull()
-    expect(document.body.textContent).toContain('S 240 / B 100 / D 270')
+    expect(document.body.textContent).toContain('深蹲240卧推100硬拉270')
   })
 
   it('keeps the prompt after a failed adoption and hides the section if the write endpoint is unavailable', async () => {
@@ -275,7 +275,7 @@ describe('coach history rail meet results', () => {
     fetchMock.mockResolvedValueOnce(Response.json({}, { status: 500 }))
     await act(async () => button('采纳')!.click())
     expect(document.body.querySelector('[role="alert"]')?.textContent).toContain('处理失败')
-    expect(document.body.textContent).toContain('S 240 / B 100 / D 270')
+    expect(document.body.textContent).toContain('深蹲240卧推100硬拉270')
     fetchMock.mockResolvedValueOnce(Response.json({}, { status: 404 }))
     await act(async () => button('采纳')!.click())
     expect(document.body.textContent).not.toContain('比赛成绩')

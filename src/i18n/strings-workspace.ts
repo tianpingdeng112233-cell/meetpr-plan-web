@@ -8,6 +8,8 @@ export const zhWorkspace = {
     save:['打开**计划工作台**','点右边的**模板**，再点**＋ 新建模板**，把这份计划存成模板','以后点**周期** → **＋ 新建周期**','在**用模板**下面，点它就行'],
     importTitle:'旧表格，\n一次全导进来',
     importSteps:['打开**总览**','点右边的**↑ 导入计划**','选**批量**，把所有表格一起拖进来，每张会自动对上学员','点**开始导入**；没读懂的会问你，答一下就行'],
+    oneRmTitle:'训练 1RM，\n现在可以直接改',
+    oneRm:['打开**计划工作台**，点上面的**学员**','点**训练 1RM** 里的数字','改好点**保存**，学员端马上生效'],
   },
   blocks: {
     changed:'计划已变更，已停止写入。请在周期菜单核对草稿。',
@@ -171,6 +173,8 @@ export const enWorkspace = {
     save:['Open **Plan workspace**','Click **Templates** on the right, then **＋ New template** to save this plan','Next time, click **Block** → **+ New block**','Select it under **Use template**'],
     importTitle:'Import all your\nspreadsheets at once',
     importSteps:['Open **Overview**','Click **↑ Import plans** on the right','Choose **Batch** and drop in every spreadsheet. Each one is matched to an athlete','Click **Start import**. If anything is unclear, you will be asked'],
+    oneRmTitle:'Training 1RM:\nedit it right here',
+    oneRm:['Open **Plan workspace** and click **Student** at the top','Click a number under **Training 1RM**','Edit it and click **Save**. The student\u2019s app updates right away'],
   },
   blocks: {
     changed:'The plan changed. Saving stopped. Check the drafts in the block menu.',

@@ -18,10 +18,15 @@ const MeetResultsContext = createContext<MeetContextValue | null>(null)
 const unavailable = (error: unknown) => error instanceof ApiException && error.status === 404
 
 /** Shared by the current and previous cycle's history rails for this student. */
-export function CoachMeetResultsProvider({ studentId, children, onAdopted }: {
+export function CoachMeetResultsProvider({ studentId, children, onAdopted, busy = false, reload = 0, onSaving }: {
   studentId?: string
   children: ReactNode
   onAdopted: (studentId: string, values: TrainingOneRm | null) => void
+  /** A training 1RM typed in the profile is being saved: hold the prompt until it lands. */
+  busy?: boolean
+  /** Bump after the training 1RM changed elsewhere: the prompt compares against it. */
+  reload?: number
+  onSaving?: (saving: boolean) => void
 }) {
   const [data, setData] = useState<CoachMeetResults | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
@@ -37,10 +42,14 @@ export function CoachMeetResultsProvider({ studentId, children, onAdopted }: {
         if (current) { setData(null); setLoadFailed(!unavailable(error)) }
       })
     return () => { current = false }
-  }, [studentId, attempt])
+  }, [studentId, attempt, reload])
+  useEffect(() => {
+    onSaving?.(saving)
+    return () => { if (saving) onSaving?.(false) }
+  }, [saving, onSaving])
 
   const resolve = async (action: PromptAction) => {
-    if (!studentId || !data?.one_rm_prompt || saving) return
+    if (!studentId || !data?.one_rm_prompt || saving || busy) return
     setSaving(true)
     setSaveFailed(false)
     try {
@@ -55,7 +64,7 @@ export function CoachMeetResultsProvider({ studentId, children, onAdopted }: {
     }
   }
   return <MeetResultsContext.Provider value={studentId ? {
-    data, loadFailed, retry: () => setAttempt(n => n + 1), saving, saveFailed, resolve,
+    data, loadFailed, retry: () => setAttempt(n => n + 1), saving: saving || busy, saveFailed, resolve,
   } : null}>{children}</MeetResultsContext.Provider>
 }
 

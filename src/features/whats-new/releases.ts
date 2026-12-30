@@ -4,6 +4,7 @@ import type { Release } from './selection'
 export interface WorkspaceActions {
   tryBlockTemplate: (hasTemplates:boolean) => void
   tryBatchImport: () => void
+  tryOneRm: () => void
 }
 
 interface Entry extends Release {
@@ -14,6 +15,14 @@ interface Entry extends Release {
 }
 
 export const releases:Entry[] = [{
+  key:'coach_web_training_one_rm',
+  released:'2026-12-30T11:30:00+08:00',
+  applies: context => context.hasStudents,
+  async load() {
+    const content = await import('./content')
+    return {key:this.key,...content.trainingOneRm(),go:actions => actions.tryOneRm()}
+  },
+}, {
   key:'coach_web_batch_import',
   released:'2026-12-30T00:25:00+08:00',
   applies: context => context.canImport(),

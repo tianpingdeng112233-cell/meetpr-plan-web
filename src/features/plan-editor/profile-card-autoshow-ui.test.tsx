@@ -164,7 +164,7 @@ it('042 §1 opens the profile card from the student name and closes it by toggle
     const opened = card()!
     expect(opened.getAttribute('role')).toBe('dialog')
     expect(opened.textContent).toContain('林一')
-    expect(opened.textContent).toContain('S 150 / B 105 / D 190')
+    expect(opened.textContent).toContain('深蹲150卧推105硬拉190')
     expect(opened.textContent).toContain('148.5')
     for (const label of ['修改学员备注','设置服务期','解绑']) expect(cardButton(label)).toBeUndefined()
     await click(trigger())

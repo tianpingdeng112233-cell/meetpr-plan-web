@@ -25,6 +25,8 @@ export const relativeDays = (value: string | null | undefined) => {
   if (d === 1) return S.workspace.yesterday
   return S.workspace.daysAgo(d)
 }
+// Training baselines can have two decimal places. Keep both without trailing zeroes.
+export const trainingKg = (value: string | null | undefined) => value == null ? '—' : String(Number(value))
 export const kg = (value: string | null | undefined) => value == null ? '—' : Number(value).toLocaleString(resolveLocale() !== 'en' ? 'zh-CN' : 'en-US', { maximumFractionDigits: 1 })
 export const profileLine = (p: { gender?: string | null; birth_date?: string | null; height_cm?: string | null; weight_kg?: string | null; training_years?: number | null }) => {
   const age = p.birth_date ? Math.max(0, new Date().getFullYear() - fmt.parseDate(p.birth_date).getFullYear()) : null
