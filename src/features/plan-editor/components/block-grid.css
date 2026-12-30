@@ -578,6 +578,7 @@
 .day-progress.skip-pending { color: var(--ink); background: #fef3c7; }
 .block-cell[data-skip="approved"]:not(.is-selected,.is-editing,.day-feedback-highlight) { background: var(--page-bg); box-shadow: none; }
 .block-cell[data-skip="approved"] .block-brick { opacity: .45; }
+.block-edit-head > .day-progress { align-self: center; margin: 0 auto 0 4px; }
 .edit-skip { margin: 8px 14px; }
 .skip-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 7px; margin-top: auto; padding-top: 8px; }
 .skip-actions button {
