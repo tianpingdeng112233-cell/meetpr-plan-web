@@ -13,6 +13,10 @@ import oneRmAdopt from './shots/onerm-adopt.webp'
 import importOverview from './shots/import-overview.webp'
 import importFiles from './shots/import-files.webp'
 import importDone from './shots/import-done.webp'
+import skipBell from './shots/skip-bell.webp'
+import skipCard from './shots/skip-card.webp'
+import skipDay from './shots/skip-day.webp'
+import skipDone from './shots/skip-done.webp'
 
 // 1440 × 900 logical pixels. Camera x/y locate the top-left of the
 // 630 × 520 viewport before zoom. Leave room around the left menu ring.
@@ -71,4 +75,18 @@ export function trainingOneRm() {
   const copy = S.workspace.whatsNew
   const steps:Step[] = oneRm.map((frame,i) => ({...frame,text:copy.oneRm[i]}))
   return {title:copy.oneRmTitle,steps}
+}
+
+const alerts = {x:890,y:-3,scale:1.15}
+const skip = [
+  {image:skipBell, target:{x:1355,y:7,width:32,height:30}, camera:alerts},
+  {image:skipCard, target:{x:1336,y:152,width:82,height:38}, camera:alerts},
+  {image:skipDay, target:{x:730,y:565,width:156,height:38}, camera:{x:612,y:346,scale:1.75},
+    result:{image:skipDone,camera:{x:440,y:358,scale:1}}},
+]
+
+export function daySkip() {
+  const copy = S.workspace.whatsNew
+  const steps:Step[] = skip.map((frame,i) => ({...frame,text:copy.skipSteps[i]}))
+  return {title:copy.skipTitle,steps}
 }

@@ -3,13 +3,15 @@ import { countUnit } from './plural'
 
 export const zhWorkspace = {
   whatsNew: {
-    label:'新功能', tryIt:'去试试', previous:'上一条新功能', next:'下一条新功能', blockTitle:'新建周期，\n直接用模板',
+    label:'新功能', tryIt:'去试试', gotIt:'知道了', previous:'上一条新功能', next:'下一条新功能', blockTitle:'新建周期，\n直接用模板',
     use:['打开**计划工作台**，点上面的**周期**','点**＋ 新建周期**','在**用模板**下面，点一个模板','点**创建周期**，整份计划就排好了'],
     save:['打开**计划工作台**','点右边的**模板**，再点**＋ 新建模板**，把这份计划存成模板','以后点**周期** → **＋ 新建周期**','在**用模板**下面，点它就行'],
     importTitle:'旧表格，\n一次全导进来',
     importSteps:['打开**总览**','点右边的**↑ 导入计划**','选**批量**，把所有表格一起拖进来，每张会自动对上学员','点**开始导入**；没读懂的会问你，答一下就行'],
     oneRmTitle:'训练 1RM，\n现在可以直接改',
     oneRm:['打开**计划工作台**，点上面的**学员**','点**训练 1RM** 里的数字','改好点**保存**，学员端马上生效','学员练得更重，右上角点**采用**'],
+    skipTitle:'学员可以申请\n跳过训练日',
+    skipSteps:['学员申请后，右上角的**铃铛**会提醒你','点**查看这天**，直接翻到那天的计划','看完原因，点**同意跳过**或**不同意**'],
   },
   blocks: {
     changed:'计划已变更，已停止写入。请在周期菜单核对草稿。',
@@ -178,13 +180,15 @@ export const zhWorkspace = {
 
 export const enWorkspace = {
   whatsNew: {
-    label:'What’s new', tryIt:'Try it', previous:'Previous feature', next:'Next feature', blockTitle:'Start a new block\nfrom a template',
+    label:'What’s new', tryIt:'Try it', gotIt:'Got it', previous:'Previous feature', next:'Next feature', blockTitle:'Start a new block\nfrom a template',
     use:['Open **Plan workspace** and click **Block** at the top','Click **+ New block**','Pick a template under **Use template**','Click **Create block** to fill the plan'],
     save:['Open **Plan workspace**','Click **Templates** on the right, then **＋ New template** to save this plan','Next time, click **Block** → **+ New block**','Select it under **Use template**'],
     importTitle:'Import all your\nspreadsheets at once',
     importSteps:['Open **Overview**','Click **↑ Import plans** on the right','Choose **Batch** and drop in every spreadsheet. Each one is matched to an athlete','Click **Start import**. If anything is unclear, you will be asked'],
     oneRmTitle:'Training 1RM:\nedit it right here',
     oneRm:['Open **Plan workspace** and click **Student** at the top','Click a number under **Training 1RM**','Edit it and click **Save**. The student\u2019s app updates right away','When a student lifts heavier, click **Use** at the top right'],
+    skipTitle:'Athletes can ask\nto skip a day',
+    skipSteps:['The **bell** at the top right alerts you when an athlete asks to skip a day','Click **View day** to open that day’s plan','Read the reason, then click **Approve skip** or **Decline**'],
   },
   blocks: {
     changed:'The plan changed. Saving stopped. Check the drafts in the block menu.',
