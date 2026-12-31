@@ -10,7 +10,7 @@ export interface Step extends Frame {
   menu?:Rect
   result?:Frame
 }
-export interface Intro { key:string; title:string; steps:Step[]; go:() => void }
+export interface Intro { key:string; title:string; steps:Step[]; go?:() => void }
 
 function Demo({step, result}: {step:Step; result:boolean}) {
   const frame = result && step.result || step
@@ -100,7 +100,7 @@ export function WhatsNew({items,onClose}: {items:Intro[]; onClose:() => void}) {
           </button>
         </li>)}</ol>
         <footer>
-          <button onClick={() => { onClose(); item.go() }}>{copy.tryIt}</button>
+          <button onClick={() => { onClose(); item.go?.() }}>{item.go ? copy.tryIt : copy.gotIt}</button>
           {items.length > 1 && <div className="intro-pages">
             <button aria-label={copy.previous} disabled={index === 0} onClick={() => turnPage(-1)}>‹</button>
             <span>{index+1} / {items.length}</span>

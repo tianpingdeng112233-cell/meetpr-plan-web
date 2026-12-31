@@ -109,6 +109,20 @@ it('hides both arrows and the counter for a single feature', () => {
   expect(host.querySelector('footer')?.textContent).toBe('去试试')
 })
 
+it('switches the button when paging and only closes a feature without an action', () => {
+  const notice = {key:'notice',title:'通知',steps:feature.steps}
+  act(() => root.render(<WhatsNew items={[notice,feature]} onClose={close} />))
+  const button = () => host.querySelector('footer button')?.textContent
+  expect(button()).toBe('知道了')
+  click('›')
+  expect(button()).toBe('去试试')
+  click('‹')
+  expect(button()).toBe('知道了')
+  click('知道了')
+  expect(close).toHaveBeenCalledOnce()
+  expect(go).not.toHaveBeenCalled()
+})
+
 it('renders screenshots at their logical size in the demo viewport', () => {
   render()
   const image = host.querySelector<SVGImageElement>('svg image')!

@@ -8,6 +8,7 @@ import { warmupTemplates } from '../../api/warmups'
 import { planTemplates } from '../../api/planTemplates'
 import * as importDialog from '../plan-editor/import/ImportPlanDialog'
 import { setLocale } from '../../i18n/strings'
+import { releases } from '../whats-new/releases'
 import { blockKey, openBlockDay } from '../plan-editor/blockGridTestUtils'
 import { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -2353,7 +2354,7 @@ describe('PlanWorkspace editor remount', () => {
     vi.setSystemTime(new Date('2027-01-02T00:00:00Z'))
     const writes:string[] = []
     vi.spyOn(globalThis,'fetch').mockImplementation(async (url,init) => {
-      if (url === '/api/me/intros') return Response.json({seen:['coach_web_training_one_rm'],registered_at:'2020-01-01T00:00:00Z'})
+      if (url === '/api/me/intros') return Response.json({seen:['coach_web_training_one_rm','coach_web_day_skip'],registered_at:'2020-01-01T00:00:00Z'})
       if (init?.method === 'PUT') writes.push(String(url))
       return url === '/api/coach/plan-templates' ? Response.json([]) : new Response(null,{status:404})
     })
@@ -2387,7 +2388,7 @@ describe('PlanWorkspace editor remount', () => {
     api.getPlan.mockImplementation(async id => id === 'plan2' ? otherPlan : plan(''))
     const writes:string[] = []
     vi.spyOn(globalThis,'fetch').mockImplementation(async (url,init) => {
-      if (url === '/api/me/intros') return Response.json({seen:['coach_web_training_one_rm'],registered_at:'2020-01-01T00:00:00Z'})
+      if (url === '/api/me/intros') return Response.json({seen:['coach_web_training_one_rm','coach_web_day_skip'],registered_at:'2020-01-01T00:00:00Z'})
       if (init?.method === 'PUT') { writes.push(String(url)); return new Response(null,{status:204}) }
       if (url === '/api/coach/plan-templates') return Response.json(hasTemplates
         ? [{id:'t',name:'方案',weeks_count:1,training_days:[[true,false,false,false,false,false,false]]}] : [])
@@ -2413,6 +2414,41 @@ describe('PlanWorkspace editor remount', () => {
     expect(host.querySelector('dialog[aria-label="新功能"]')).toBeNull()
   })
 
+  it.each(['before launch','no students','at launch'])('070 W11 shows and acknowledges the day skip intro once: %s', async scenario => {
+    history.replaceState(null,'','/coach')
+    vi.useFakeTimers({toFake:['Date']})
+    const launch = Date.parse(releases.find(entry => entry.key === 'coach_web_day_skip')!.released)
+    vi.setSystemTime(scenario === 'before launch' ? launch - 1 : launch)
+    if (scenario === 'no students') api.refreshCoachStudents.mockResolvedValue([])
+    api.getStudentPlans.mockResolvedValue([])
+    const seen = ['coach_web_block_template','coach_web_batch_import','coach_web_training_one_rm']
+    const writes:string[] = []
+    vi.spyOn(globalThis,'fetch').mockImplementation(async (url,init) => {
+      if (url === '/api/me/intros') return Response.json({seen,registered_at:'2020-01-01T00:00:00Z'})
+      if (init?.method === 'PUT') {
+        writes.push(String(url))
+        seen.push(String(url).split('/').pop()!)
+        return new Response(null,{status:204})
+      }
+      return new Response(null,{status:404})
+    })
+    const open = async () => {
+      await act(async () => root.render(<PlanWorkspace me={me} onLogout={vi.fn()} />))
+      await act(async () => vi.dynamicImportSettled())
+      return host.querySelector<HTMLElement>('dialog[aria-label="新功能"]')
+    }
+    const intro = await open()
+    expect(writes).toEqual([])
+    if (scenario !== 'at launch') { expect(intro).toBeNull(); return }
+    expect(intro?.textContent).toContain('跳过训练日')
+    await act(async () => clickButton(intro!,'知道了'))
+    expect(host.querySelector('dialog[aria-label="新功能"]')).toBeNull()
+    expect(writes).toEqual(['/api/me/intros/coach_web_day_skip'])
+    act(() => root.render(null))
+    expect(await open()).toBeNull()
+    expect(writes).toHaveLength(1)
+  })
+
   it('069 introduces training 1RM editing and opens the profile card from "try it"', async () => {
     api.realEditor = true
     history.replaceState(null,'','/coach')
@@ -2422,7 +2458,7 @@ describe('PlanWorkspace editor remount', () => {
     const writes:string[] = []
     vi.spyOn(globalThis,'fetch').mockImplementation(async (url,init) => {
       // The other intros were already seen: only the new one is in play.
-      if (url === '/api/me/intros') return Response.json({seen:['coach_web_block_template','coach_web_batch_import'],registered_at:'2020-01-01T00:00:00Z'})
+      if (url === '/api/me/intros') return Response.json({seen:['coach_web_block_template','coach_web_batch_import','coach_web_day_skip'],registered_at:'2020-01-01T00:00:00Z'})
       if (init?.method === 'PUT') { writes.push(String(url)); return new Response(null,{status:204}) }
       return url === '/api/coach/plan-templates' ? Response.json([]) : new Response(null,{status:404})
     })
