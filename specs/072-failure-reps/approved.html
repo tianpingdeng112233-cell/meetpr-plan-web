@@ -1,0 +1,215 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>力竭 · 可点稿</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,900&family=IBM+Plex+Mono:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light}
+.app{--bg:#F5F6F8;--card:#fff;--txt:#111827;--sec:#4B5563;--mut:#5C6371;--line:#E5E7EB;--ghost:#D1D5DB;--g5:#D97706;--gt:#9A4A06;--day:#FEF3C7;--dayt:#7A4E0E;--act:#F2E4D7;--ok:#15803D;--okbg:#DDEBE3;--okln:#A5CBB3;--okin:#fff;--veil:rgba(0,0,0,.42);--b1:#FEF3C7;--b1t:#7A4E0E;--b1l:#F2D68F;--b2:#111827;--b2t:#fff}
+.app.dark{--bg:#0A0A0C;--card:#141416;--txt:#EDEDED;--sec:#C8C8CC;--mut:#8A8A90;--line:#262629;--ghost:#3E3E44;--g5:#F5A623;--gt:#F5A623;--day:#EDEDED;--dayt:#0A0A0C;--act:#2A2013;--ok:#5E9E78;--okbg:#16241B;--okln:#2F4A39;--okin:#FFFFFF;--veil:rgba(0,0,0,.62);--b1:#2A2013;--b1t:#FFD98A;--b1l:#5A4522;--b2:#FFB800;--b2t:#141414}
+*{box-sizing:border-box;min-width:0}
+
+body{margin:0;background:#DADDE2;color:#111827;font:14px/1.4 "IBM Plex Sans","PingFang SC",-apple-system,sans-serif;display:flex;flex-direction:column;-webkit-font-smoothing:antialiased;}
+button,select{font:inherit;color:inherit}button{border:0;background:none;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible,select:focus-visible{outline:2px solid #2563EB;outline-offset:2px}
+.bar{flex:none;display:flex;gap:8px;align-items:center;justify-content:center;padding:calc(8px + env(safe-area-inset-top)) 10px 8px;background:#fff;border-bottom:1px solid #D1D5DB}
+.bar select,.bar button{height:44px;border:1px solid #D1D5DB;border-radius:10px;background:#fff;padding:0 7px;font-size:16px}.bar select:nth-child(2){flex:none}
+.bar select:first-child{flex:0 1 230px}.bar button{flex:none;font-size:14px;font-weight:600}
+.app{position:relative;flex:1;min-height:0;width:100%;max-width:430px;margin:0 auto;background:var(--bg);color:var(--txt);display:flex;flex-direction:column;overflow:hidden}
+@media(min-width:700px) and (min-height:800px){.app{flex:0 0 auto;height:min(844px,calc(100vh - 100px));width:390px;margin:20px auto;border-radius:40px;box-shadow:0 0 0 8px #16181d}}
+.hd{padding:20px 20px 0;flex:none}.hd div{display:flex;align-items:center;gap:9px}
+h1{margin:0;font:900 32px/1.1 Archivo,sans-serif;font-stretch:112%;letter-spacing:-.5px}
+.pill{border-radius:99px;background:rgba(217,119,6,.14);color:var(--gt);font-size:12px;font-weight:600;padding:4px 10px}
+.hd p{margin:4px 0 0;font-size:13px;color:var(--sec)}
+.strip{display:flex;padding-top:16px;flex:none}.strip>button{width:36px;font-size:24px;padding-top:18px}.strip>button:disabled{color:var(--ghost)}
+.days{flex:1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.d{display:flex;flex-direction:column;align-items:center;gap:9px;font-size:11px;color:var(--mut);padding-bottom:6px;cursor:default}
+.c{position:relative;width:33px;height:33px;border-radius:50%;display:grid;place-items:center;font:500 14px "IBM Plex Mono",Menlo,monospace;color:var(--mut)}
+.tr{cursor:pointer}.tr .c{background:var(--day);color:var(--dayt);font-weight:600}
+.sel{color:var(--gt);font-weight:700}.sel .c{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--g5)}
+.tk{position:absolute;right:-3px;bottom:-3px;width:16px;height:16px;border-radius:50%;background:var(--ok);display:grid;place-items:center;color:var(--okin)}
+h2{margin:0;padding:18px 20px 10px;font-size:16px;font-weight:600;flex:none}
+.dock{flex:none;padding:11px 18px;border-top:1px solid var(--line)}
+.big{width:100%;height:52px;border-radius:99px;font-size:16px;font-weight:600}.big:active{transform:scale(.97)}
+.acc{background:var(--b2);color:var(--b2t);height:50px}
+.done{height:52px;border-radius:99px;background:var(--okbg);display:flex;align-items:center;overflow:hidden}
+.done button{height:52px}.done button:first-child{flex:1;display:flex;align-items:center;gap:9px;padding:0 10px 0 16px;white-space:nowrap}
+.done b{font-size:15px;font-weight:600;flex:1;text-align:left}.done small{font-size:13px;color:var(--sec)}
+.done i{width:1px;height:22px;background:var(--okln)}.done button:last-child{padding:0 20px 0 16px;font-weight:600}
+.dot{width:20px;height:20px;border-radius:50%;background:var(--ok);color:var(--okin);display:grid;place-items:center;flex:none}
+.tab{flex:none;height:calc(64px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);padding-top:9px;text-align:center;font-size:11px;color:var(--mut)}
+.tab svg{display:block;margin:0 auto 2px}.tab div:first-child{color:var(--gt);font-weight:600}
+svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+.veil{position:absolute;inset:0;background:var(--veil);display:grid;place-items:center;padding:0 28px;z-index:5;animation:f .18s}
+.pop{position:relative;width:100%;max-width:340px;background:var(--card);border-radius:24px;padding:24px 20px 20px;display:flex;flex-direction:column;gap:18px;animation:p .22s ease-out}
+.pop h3{margin:0;font-size:19px;font-weight:600;line-height:1.3;padding-right:34px}.pop p{margin:5px 0 0;font-size:14px;color:var(--sec)}.pop p.n{margin:0;line-height:1.5}
+.x{position:absolute;right:6px;top:6px;width:44px;height:44px;display:grid;place-items:center;color:var(--mut)}
+.ws{background:var(--bg);border-radius:16px;padding:14px 10px 15px 16px;display:grid;gap:16px}
+.w{display:grid;grid-template-columns:40px repeat(4,minmax(0,1fr));align-items:end}.w>b{font:900 17px/33px Archivo,sans-serif;font-stretch:112%}
+.w .d{padding:0;gap:6px;cursor:default}
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(156px + env(safe-area-inset-bottom));height:36px;padding:0 16px;border-radius:99px;background:#111827;color:#fff;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;white-space:nowrap;z-index:4;animation:f .18s}
+.dark .toast{background:#EDEDED;color:#141414}
+.two{display:grid;grid-template-columns:1fr 1.35fr;gap:10px}.two .big{height:50px}.no{border:1.5px solid var(--ghost)}
+.rem{display:flex;align-items:center;gap:10px;min-height:44px;margin:-8px 0 -6px;font-size:14px;color:var(--sec);text-align:left}.rem i{width:22px;height:22px;border-radius:7px;border:1.5px solid var(--mut);display:grid;place-items:center;flex:none}.rem[aria-checked=true] i{background:var(--b2);border-color:var(--b2);color:var(--b2t)}
+.rw{position:absolute;inset:0;z-index:6;background:radial-gradient(70% 35% at 50% 100%,rgba(217,119,6,.2),rgba(217,119,6,.06) 48%,transparent 72%),var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 28px;text-align:center;animation:f .2s;overflow-y:auto}
+.rw>*{flex:none;animation:up .46s ease-out both}.med{filter:drop-shadow(0 0 22px rgba(217,119,6,.45));animation:st .4s ease-out both!important}
+.rw h3{margin:22px 0 0;font:700 26px/1.2 "IBM Plex Sans","PingFang SC",sans-serif;animation-delay:.14s}.rc{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:12px;color:var(--sec);animation-delay:.24s}.rc i{width:22px;height:22px;border-radius:50%;border:1px solid rgba(217,119,6,.4);background:var(--line);display:grid;place-items:center;font:700 10px/1 sans-serif;color:var(--gt)}
+.st{display:grid;grid-template-columns:1fr 1px 1fr;width:100%;max-width:300px;margin-top:30px;animation-delay:.34s}.st>i{background:var(--line)}.st b{font:900 34px/1.2 Archivo,sans-serif;font-stretch:112%;color:var(--gt)}.st u{text-decoration:none;font-size:15px;font-weight:600;color:#B8935A}.st small{display:block;margin-top:6px;font-size:11px;color:var(--mut)}
+.mt{margin:18px 0 0;font-size:12px;color:var(--mut);animation-delay:.6s}.rw .big{width:auto;height:48px;padding:0 24px;margin-top:34px;animation-delay:.82s}.fn{min-width:48px;height:48px;margin-top:8px;font-size:13px;color:var(--mut);animation-delay:.82s}
+.au{position:absolute;bottom:32px;font-size:12px;color:var(--mut)}
+@keyframes up{from{opacity:0;transform:translateY(18px)}}@keyframes st{from{opacity:0;transform:scale(1.8)}}
+@keyframes f{from{opacity:0}}@keyframes p{from{transform:scale(.95)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}.big:active{transform:none}}
+
+/* 训练列表重做 */
+.app{--base:#FBF8F1;--camb:#EEF0F3;--camt:#374151;--tipt:#1F2937;--tipb:#5C3610;--tipbt:#FFFFFF;--fill:linear-gradient(90deg,#FFE6B0,#FFD27C);--run:linear-gradient(180deg,#FFD066,#F7AE2B);--trk:#FDEFC4;--gl:#D97706;--gt2:#8A3F05;--bad:#C0343A;--box:#F5F6F8;--sh:0 1px 2px rgba(17,24,39,.05),0 4px 14px -8px rgba(17,24,39,.18)}
+.app.dark{--base:#17120A;--camb:#26262A;--camt:#D6D6DA;--tipt:#DADADD;--tipb:#7A4E1A;--tipbt:#FFF4E0;--fill:linear-gradient(90deg,#3F2D0F,#6A4A14);--run:linear-gradient(180deg,#FFD98A,#F5A623);--trk:#332813;--gl:#F5A623;--gt2:#FFD98A;--box:#0A0A0C;--sh:none}
+.exs{flex:1;overflow-y:auto;padding:2px 16px 96px;scrollbar-width:none}.exs::-webkit-scrollbar{display:none}
+.e{position:relative}.sb{background:var(--ghost);overflow:hidden}.sb i{position:absolute;left:0;right:0;top:0;background:var(--run);transition:height .35s ease-out}.R .sb i{border-radius:99px}.e.ok .sb i{background:var(--ok)}
+.R .e{padding:0 0 22px 17px}.R .sb{position:absolute;left:0;top:4px;bottom:20px;width:4px;border-radius:99px}.R .e.on .sb{background:var(--trk)}
+.eh{display:flex;align-items:flex-start}.en{flex:1;text-align:left;min-height:44px;padding:7px 0 4px}.en b{font-size:18px;font-weight:700;line-height:1.3}.en small{font:500 12px "IBM Plex Mono",Menlo,monospace;color:var(--mut);margin-left:8px}.on .en small{color:var(--gt)}.en svg{margin-left:6px;color:var(--mut);vertical-align:-2px}
+.en p{margin:5px 0 0;display:grid;grid-template-columns:56px 96px 1fr;font-size:13px}.en em,.row em{font-style:normal;color:var(--gt)}.ok .en b{color:var(--sec)}
+.ck{position:static;flex:none;width:48px;height:44px;display:grid;place-items:center}
+.ck span,.sc span{width:28px;height:28px;border-radius:50%;border:1.5px solid var(--sec);display:grid;place-items:center;color:#fff}.ok .ck span,.sc.s1 span{background:var(--ok);border-color:var(--ok)}.sc.s2 span{background:var(--bad);border-color:var(--bad)}
+.kc{white-space:nowrap}
+.nt{margin:4px 10px 4px 0;font-size:15px;line-height:1.6;color:var(--tipt)}.nt b{display:inline-block;margin-right:8px;padding:0 6px;border-radius:5px;background:var(--tipb);color:var(--tipbt);font-size:11px;font-weight:600;line-height:18px;vertical-align:1.5px}.ln{display:flex;justify-content:space-between;align-items:center}.ln button{min-height:44px;min-width:44px;font-size:13px;font-weight:600;color:var(--gt);display:flex;align-items:center;justify-content:flex-start}.ln button:last-child:not(:first-child){justify-content:center}
+.rows{border-radius:12px}.R .rows{background:var(--card);box-shadow:var(--sh)}
+.row{display:grid;grid-template-columns:48px 1fr 50px 62px 56px;align-items:center;min-height:54px;font-size:15px}.row+.row{border-top:1px solid var(--line)}.row b{font-weight:600}.row u{text-decoration:none;font-size:12px;color:var(--mut)}.row em{font-size:13px}
+.sc{width:48px;height:48px;display:grid;place-items:center}.sc span{font:600 13px "IBM Plex Mono",Menlo,monospace;color:var(--sec)}.sc.s1 span,.sc.s2 span{color:#fff}.cam{height:52px;display:grid;place-items:center;color:var(--camt)}.cam span{width:40px;height:40px;border-radius:50%;background:var(--camb);display:grid;place-items:center}.cam:active span{transform:scale(.92)}
+.row.bx3{min-height:72px}.f{display:block;margin-right:7px}.f small{display:block;font-size:11px;line-height:16px;color:var(--mut);white-space:nowrap}.f small.g{color:var(--gt);font-weight:600}.f span{display:flex;align-items:center;height:34px;border:1px solid var(--ghost);border-radius:9px;background:var(--box);padding:0 9px;font-size:15px;font-weight:600;white-space:nowrap}.f span.h{font-size:13px;font-weight:400;color:var(--mut)}
+.add{width:100%;min-height:48px;font-size:14px;color:var(--gt);font-weight:600}
+@property --p{syntax:"<percentage>";inherits:false;initial-value:0%}
+.go{position:relative;overflow:hidden;background:var(--base);color:var(--gt2);border:0;box-shadow:0 1px 2px rgba(17,24,39,.10),0 6px 14px -6px rgba(17,24,39,.20)}.dark .go{box-shadow:0 4px 14px -4px rgba(245,166,35,.3)}
+.go::after{content:"";position:absolute;inset:0;border-radius:99px;box-shadow:inset 0 0 0 1.5px var(--gl);pointer-events:none}
+.go>i{position:absolute;inset:0;background:var(--fill);--m:linear-gradient(90deg,#000 calc(var(--p) - 18px),rgba(0,0,0,.86) calc(var(--p) - 9px),rgba(0,0,0,.5) var(--p),rgba(0,0,0,.14) calc(var(--p) + 9px),transparent calc(var(--p) + 18px));-webkit-mask:var(--m);mask:var(--m);transition:--p .4s ease-out}.go>i[data-p="0"]{opacity:0}
+.go>span{position:relative;display:flex;align-items:center;justify-content:center;gap:8px;height:100%}.go small{position:absolute;right:18px;font:600 13px "IBM Plex Mono",Menlo,monospace}
+.ring{position:absolute;right:16px;bottom:calc(152px + env(safe-area-inset-bottom));width:62px;height:62px;border-radius:50%;background:var(--card);border:1.5px solid var(--g5);box-shadow:var(--sh);display:grid;place-content:center;justify-items:center;font:600 13px/1.2 "IBM Plex Mono",Menlo,monospace;z-index:3}.ring svg{color:var(--g5)}
+.dark .rows .row+.row{border-color:#222226}
+@media(max-width:380px){.row{grid-template-columns:44px 1fr 46px 56px 52px}.f{margin-right:5px}.f span{padding:0 7px}.f span.h{font-size:12px;padding:0 6px}}
+@media(prefers-reduced-motion:reduce){.sb i,.go>i{transition:none}}
+
+body{display:block;overflow:auto;background:#E4E6EA;min-height:100vh}
+.bar{position:sticky;top:0;z-index:20;gap:12px;flex-wrap:wrap}
+.seg{display:flex;background:#EEF0F3;border-radius:12px;padding:3px}.seg button{height:38px;border:0;border-radius:9px;background:none;padding:0 14px;font-size:14px;font-weight:600;color:#4B5563}
+.seg button[aria-pressed=true]{background:#fff;color:#111827;box-shadow:0 1px 3px rgba(17,24,39,.18)}
+.stage{display:flex;justify-content:center;gap:44px;padding:22px 16px 40px;flex-wrap:wrap}
+.ph h4{margin:0 0 12px;text-align:center;font-size:15px;font-weight:600;color:#374151}
+.ph .app{flex:none;width:390px;max-width:calc(100vw - 32px);height:720px;margin:0;border-radius:40px;box-shadow:0 0 0 8px #16181d}
+.ph.and .app{border-radius:26px}
+.hd{padding-top:24px}.exs{padding-bottom:24px}h2{padding-top:16px}
+.row{transition:background .15s}.row.ed{background:rgba(217,119,6,.10)}
+.row .t{grid-column:2/-1;margin:-6px 0 9px;font-size:12px;color:var(--sec)}
+.row b.bw+u{margin-left:6px;font-size:14px;color:var(--txt);font-weight:600}.row b.bw+u i{font-style:normal;font-size:12px;color:var(--mut);font-weight:400;margin-left:3px}
+.row em.g{color:var(--sec)}.row em small{display:block;font-size:10px;color:var(--mut);line-height:12px}
+.row button.v{display:block;width:100%;min-height:48px;text-align:left}
+.eds{grid-column:2/5;display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:8px;padding:8px 8px 9px 0}
+.eds small{display:block;font-size:11px;color:var(--sec);line-height:18px;white-space:nowrap}
+.eds button{width:100%;height:38px;border:1.5px solid var(--line);border-radius:8px;background:var(--card);text-align:left;padding:0 9px;font-size:16px;font-weight:600;white-space:nowrap}
+.eds button.f0{border-color:var(--g5);box-shadow:0 0 0 2px rgba(217,119,6,.18)}.eds .ph0{color:var(--mut);font-weight:400}
+.pad{position:absolute;left:0;right:0;bottom:0;background:var(--card);border-radius:22px 22px 0 0;box-shadow:0 -8px 26px rgba(17,24,39,.14);padding:14px 16px 20px;z-index:4;animation:up .2s ease-out}
+.pad p{margin:0 0 10px;font-size:12px;color:var(--sec)}.kb{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.kb button{height:46px;border-radius:12px;background:var(--box);font:700 20px "IBM Plex Mono",Menlo,monospace}.kb .fn{margin:0;min-width:0;height:46px;font:600 12px "IBM Plex Sans","PingFang SC",sans-serif;color:var(--txt);background:var(--camb)}
+.kb button:disabled{opacity:.28}
+
+.plus{display:inline-block;margin-left:8px;padding:0 11px;height:28px;line-height:26px;border:1px solid var(--g5);border-radius:99px;color:var(--gt);font-size:13px;font-weight:600;vertical-align:middle;white-space:nowrap}.row button.v:active .plus{background:rgba(217,119,6,.14)}
+.lk{display:block;min-height:40px;line-height:40px;font-size:14px;font-weight:600;color:var(--gt)}.en p span{white-space:nowrap}
+.hide{position:absolute;right:16px;top:-50px;width:48px;height:42px;border-radius:12px;background:var(--card);box-shadow:var(--sh);display:grid;place-items:center;color:var(--sec)}
+@media(max-width:860px){.stage{gap:28px}.bar{justify-content:flex-start}}
+
+/* ---- 力竭 ---- */
+.stage{align-items:flex-start;gap:40px}
+.ph .app{height:780px}
+.row.fa{grid-template-columns:48px 1fr 78px 60px 56px}
+.cap{display:inline-block;height:18px;line-height:18px;padding:0 6px;border-radius:99px;background:rgba(217,119,6,.14);color:var(--gt);font-size:11px;font-weight:600;white-space:nowrap;vertical-align:1px}
+.dark .cap{background:rgba(245,166,35,.18)}
+.row .rp{display:flex;align-items:center;gap:4px;white-space:nowrap}.row .rp{gap:3px}.row .rp b{display:inline-block;width:24px;text-align:center}
+.bx{display:grid;place-items:center;flex:none;width:24px;height:28px;border:1.5px solid var(--g5);border-radius:7px;background:var(--card,#fff)}.bx.now{box-shadow:0 0 0 2px rgba(217,119,6,.18)}.bx.off{border-color:var(--mut);opacity:.55}
+.crt{display:inline-block;width:2px;height:15px;border-radius:1px;background:var(--g5);animation:crt 1.1s steps(1) infinite}.eds .crt{height:20px;vertical-align:middle}@keyframes crt{50%{opacity:0}}@media(prefers-reduced-motion:reduce){.crt{animation:none}}.row .rp u{margin-right:-1px}
+.en p.sm{grid-template-columns:56px 96px 1fr;align-items:center}.en p .cap{padding:0 5px}
+.eds small .cap{height:15px;line-height:15px;padding:0 5px;font-size:10px;margin-left:4px;vertical-align:0}
+.qt{display:flex;align-items:baseline;gap:8px;margin:0 0 10px;font-size:12px;color:var(--sec)}.qt b{font-size:14px;color:var(--txt);margin-right:auto}
+.qk{display:flex;gap:4px;margin-bottom:12px}.qk button{flex:1;height:42px;border-radius:10px;background:var(--box);font:500 12px "IBM Plex Mono",Menlo,monospace}.qk button.on{background:var(--g5);color:#fff}
+.kb button{height:48px}.kb .fn{height:48px}.kb .fin{background:var(--ok);color:#fff;font-size:14px}
+.pad{padding-bottom:22px}
+@media(max-width:380px){.row .rp{gap:2px}.row.fa{grid-template-columns:44px 1fr 74px 54px 50px}.row .plus{padding:0 8px;margin-left:5px}}
+.upd{position:absolute;inset:0;z-index:9;background:rgba(0,0,0,.42);display:grid;place-items:center}
+.upd .cd{width:334px;max-width:calc(100% - 24px);background:var(--card);border-radius:24px;padding:16px 20px 20px;text-align:center}
+.upd small{display:block;font-size:13px;font-weight:600;color:var(--gt);margin-bottom:8px}.upd h3{margin:0 0 12px;font:700 17px/23px "IBM Plex Sans","PingFang SC",sans-serif}
+.upd .sg{position:relative;height:337px;border-radius:14px;overflow:hidden;background:var(--bg);text-align:left;pointer-events:none}.upd .sg::after{content:"";position:absolute;inset:0;border:1px solid var(--line);border-radius:14px}
+.upd .in{position:absolute;left:0;top:0;width:393px;height:450px;transform-origin:0 0;transform:scale(.7481)}.upd .ct{padding:18px 16px;transition:transform .3s}.upd .in.k .ct{transform:translateY(-56px)}
+.upd .ct h5{margin:0 0 14px;font:600 20px/24px "IBM Plex Sans","PingFang SC",sans-serif}.upd .ct h5 i{font:500 14px "IBM Plex Mono",monospace;color:var(--gt);margin-left:8px}
+.upd .pad{animation:none;transform:translateY(105%);transition:transform .3s;padding-bottom:16px}.upd .in.k .pad{transform:none}.upd .hide{display:none}
+.upd .tap{position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;background:rgba(217,119,6,.35);z-index:6;opacity:0;transition:opacity .15s}.upd .tap.on{opacity:1}
+.upd p{margin:12px 0 16px;font-size:15px;line-height:23.25px;color:var(--sec)}.upd .go{width:100%;min-height:50px;border-radius:99px;background:var(--b2);color:var(--b2t);font:700 17px "IBM Plex Sans","PingFang SC",sans-serif}
+/* ---- 教练网页 ---- */
+.web{--ink:#17395C;--wtxt:#0E1726;--wmut:#6B7686;--wfaint:#98A0AC;--wl2:#EDEFF2;--wbd:#D6DAE0;width:760px;max-width:calc(100vw - 32px);color:var(--wtxt);font:13px/1.4 "IBM Plex Sans","PingFang SC",sans-serif}
+.web .card{background:#fff;border:1.5px solid var(--ink);border-radius:14px;box-shadow:0 24px 48px -20px rgb(17 24 39/30%);padding-bottom:8px;overflow-x:auto}
+.web .ch{height:42px;border-bottom:1px solid var(--wl2);display:flex;align-items:center;gap:9px;padding:0 14px}.web .ch strong{font-size:15px}.web .ch span{color:var(--wmut)}.web .ch i{margin-left:auto;font-style:normal;font-size:12px;color:var(--wmut)}
+.web .tier{display:flex;gap:6px;align-items:center;padding:9px 14px 3px;font-weight:600;font-size:12px}.web .tier::before{content:"";width:3px;height:11px;border-radius:2px;background:#c4c8cf}.web .tier.m::before{background:var(--ink)}
+.wr{display:grid;grid-template-columns:20px 196px 1fr;column-gap:8px;margin:3px 8px;padding:8px;border:1px solid var(--wl2);border-radius:10px;background:#FAFBFC;min-width:640px}
+.wr .ix{color:var(--wfaint);font:11px/26px "IBM Plex Mono",monospace;text-align:center;margin-top:12px}.wr .nm{margin-top:12px;font-weight:600;line-height:26px}
+.wr .sr{display:flex;align-items:center;gap:4px;height:26px;color:var(--wmut);font-size:11px;margin-top:3px}
+.wi{display:inline-grid;place-items:center;height:26px;border:1px solid var(--wbd);border-radius:6px;background:#fff;font:500 12.5px "IBM Plex Mono","PingFang SC",monospace;color:var(--wtxt)}
+.tg{height:20px;line-height:18px;border:1px solid var(--ink);border-radius:99px;background:var(--ink);color:#fff;font-size:10px;padding:0 7px}
+.st2{display:grid;grid-template-columns:144px repeat(3,minmax(72px,max-content));gap:3px 5px;align-items:center;justify-content:start}
+.st2 .n{color:var(--wfaint);text-align:center;font:10px/11px "IBM Plex Mono",monospace;height:11px}
+.sl{width:98px;height:26px;border:1px solid var(--wbd);border-radius:6px;background:#fff;font:500 11.5px/24px "IBM Plex Sans","PingFang SC",sans-serif;padding:0 7px;color:var(--wtxt)}.sl.none{color:var(--wfaint)}
+.st2 .tag{text-align:right;padding-right:4px;color:var(--wfaint);font-size:10px}
+.chip{justify-self:stretch;text-align:center;padding:2px 6px;border-radius:5px;font-size:11px;font-weight:600;line-height:16px;white-space:nowrap;color:var(--wmut);background:#F6F7F9}.chip.ok{color:#A15C00;background:#FFF8E8}.chip.bad{color:#B3261E;background:#FDECEA}.chip.nil{background:none}
+</style></head><body>
+<div class="bar"><div class="seg"><button data-g="sc" data-v="todo">没练</button><button data-g="sc" data-v="edit">刚打勾</button><button data-g="sc" data-v="done">练完</button><button data-g="sc" data-v="pop">更新弹窗</button></div><div class="seg"><button data-g="dark">深色</button></div></div>
+<div class="stage"><div class="ph"><h4>学员 App</h4><main class="app R" id="app"></main></div><div class="web"><h4 style="margin:0 0 12px;text-align:center;font-size:15px;font-weight:600;color:#374151">教练网页</h4><div id="web"></div></div></div>
+<script>
+const $=q=>document.querySelector(q),svg=(p,s=20,w=1.8)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" stroke-width="${w}" aria-hidden="true">${p}</svg>`;
+const tick=(s,w)=>svg('<path d="M5 12.5 10 17 19 7"/>',s,w),X='<path d="M6 6l12 12M18 6 6 18"/>',CAM='<rect x="3" y="6.5" width="12.5" height="11" rx="2.5"/><path d="m15.5 11 5.5-3.2v8.4L15.5 13"/>',DN='<path d="m7 10 5 5 5-5"/>',UP='<path d="m7 14 5-5 5 5"/>';
+const CAP='<span class="cap">力竭</span>';
+const set=(w,r='',e='',st=0)=>({w,r,e,st});
+const fresh=()=>[{n:'暂停卧推',w:'82.5',r:'5',t:'7',s:[0,1,2].map(()=>set('82.5','5','7',1))},{n:'引体向上',bw:1,fa:1,s:[0,1,2].map(()=>set(''))},{n:'腿屈伸',fa:1,w:'45',s:[0,1,2].map(()=>set('45'))}];
+let S,look={dark:false,sc:'todo'};
+const CRT='<i class="crt"></i>';
+const load=k=>{S={ex:fresh(),open:1,ed:null};const[,u,v]=S.ex.map(e=>e.s);
+  if(k=='edit'){u[0].r='12';u[0].st=u[1].st=1;S.ed={i:1,j:1,f:'r',first:1}}
+ if(k=='done'){u[0].r='12';u[1].r='10';u.concat(v).forEach(x=>x.st=1)}
+ look.sc=k;draw()};
+const weight=(e,x)=>!e.bw?`<b>${x.w||'—'}</b> <u>kg</u>`:`<b class="bw">自重</b>${x.w?`<u>+${x.w}<i>kg</i></u>`:x.st?'':'<span class="plus">＋ kg</span>'}`;
+function head(e){const runs=[];e.s.forEach(x=>{const k=x.r+'|'+x.w+'|'+x.e,l=runs.at(-1);l&&l.k==k?l.c++:runs.push({k,x,c:1})});
+ return runs.map(({x,c})=>`<p class="sm"><span>${c}×${x.r||CAP}</span><span>${e.bw?'自重'+(x.w?'+'+x.w:''):x.w||'—'}</span><em>RPE ${x.e||'—'}</em></p>`).join('')}
+function row(e,x,i,j){
+ const c=`<button class="sc s${x.st}" data-a="st" data-i="${i}" data-j="${j}" aria-label="${e.n}第 ${j+1} 组"><span>${x.st==1?tick(16,2.8):x.st==2?svg(X,15,2.8):j+1}</span></button>`,cam=`<span class="cam"><span>${svg(CAM,22)}</span></span>`;
+ const at=f=>`data-a="ed" data-i="${i}" data-j="${j}" data-f="${f}"`;
+ if(S.ed&&S.ed.i==i&&S.ed.j==j){const b=(f,l,v,ph)=>`<div><small>${l}</small><button class="${S.ed.f==f?'f0':''}" ${at(f)}>${v||(f=='r'&&e.fa?(S.ed.f==f?CRT:'&nbsp;'):`<span class="ph0">${ph}</span>`)}</button></div>`;
+  return `<div class="row ed">${c}<div class="eds">${b('w',e.bw?'额外负重 kg':'重量 kg',x.w,e.bw?'自重':'—')}${b('r','次数'+(e.fa?CAP:''),x.r,'—')}${b('e','RPE',x.e,'—')}</div>${cam}</div>`}
+ const now=!x.st&&!S.ed&&e.s.findIndex(y=>!y.st)==j,r=e.fa?`<span class="rp"><u>×</u>${x.r?`<b>${x.r}</b>`:`<i class="bx${x.st?' off':now?' now':''}">${now?CRT:''}</i>`}${CAP}</span>`:`<u>×</u> <b>${x.r}</b>`;
+ return `<div class="row${e.fa?' fa':''}">${c}<button class="v" ${at('w')}>${weight(e,x)}</button><button class="v" ${at('r')} aria-label="第 ${j+1} 组次数${x.r?' '+x.r:e.fa?'，力竭，待填':''}">${r}</button><button class="v" ${at('e')}><em class="g">RPE ${x.e||'—'}</em></button>${cam}</div>`}
+function pad(){if(!S.ed)return '';const e=S.ex[S.ed.i],x=e.s[S.ed.j],f=S.ed.f,F={3:['add','加一组'],6:['up','一键改<br>向上'],9:['down','一键改<br>向下'],'⌫':['fin','✓ 完成']};
+ return `<div class="pad"><button class="hide" data-a="hide" aria-label="收起键盘">${svg('<rect x="3" y="5" width="18" height="10" rx="2"/><path d="M7 9h.01M11 9h.01M15 9h.01M8 12h8M9.5 18.5 12 21l2.5-2.5"/>',22,1.6)}</button><div class="qt"><b>RPE</b><span>${e.n} · 第 ${S.ed.j+1} 组</span></div><div class="qk">${[6,6.5,7,7.5,8,8.5,9,9.5,10].map(v=>`<button class="${x.e==v?'on':''}" data-a="pick" data-k="${v}">${v}</button>`).join('')}</div><div class="kb">${[1,2,3,4,5,6,7,8,9,'.',0,'⌫'].map(k=>`<button data-a="key" data-k="${k}" ${k=='.'&&f=='r'?'disabled':''}>${k}</button>${F[k]?`<button class="fn${F[k][0]=='fin'?' fin':''}" data-a="${F[k][0]}">${F[k][1]}</button>`:''}`).join('')}</div></div>`}
+function web(){const rows=S.ex.map((e,i)=>{const any=e.s.some(x=>x.st);
+  const chip=x=>{if(!x||!x.st)return '<span class="chip nil"></span>';const l=e.bw?'自重'+(x.w?'+'+x.w:''):x.w;return `<span class="chip ${x.st==2?'bad':e.bw?'':x.w==e.w?'ok':'bad'}">${l}×${x.r||'力竭'}${x.e?'@'+x.e:''}${x.st==2?' 失败':''}</span>`};
+  const n=e.s.length,g=`style="grid-template-columns:144px repeat(${n},minmax(64px,max-content))"`;
+  return `<div class="wr"><span class="ix">${i+1}</span><div><div class="nm">${e.n}</div><div class="sr"><span class="wi" style="width:32px">${n}</span>组×<span class="wi" style="width:46px">${e.fa?'力竭':e.r}</span>次${e.fa?'<span class="tg">力竭</span>':''}</div></div><div class="st2" ${g}><span></span>${e.s.map((_,j)=>`<span class="n">${j+1}</span>`).join('')}<span class="sl ${e.t?'':'none'}">${e.t?'RPE':'不设强度'}</span>${e.t?`<span class="wi">${e.t}</span>`:'<span></span>'}${'<span></span>'.repeat(n-1)}<span class="sl">${e.bw?'自重':'重量'}</span>${e.bw?'<span></span>':`<span class="wi">${e.w}</span>`}${'<span></span>'.repeat(n-1)}${any?`<span class="tag">实际</span>${e.s.map(chip).join('')}`:''}</div></div>`});
+ $('#web').innerHTML=`<div class="card"><div class="ch"><strong>W4 · D1</strong><span>周五 1/1</span><i>Esc 收起</i></div><div class="tier m">主项及变式</div>${rows[0]}<div class="tier">辅助项</div>${rows.slice(1).join('')}</div>`}
+function draw(){const a=$('#app'),y=a.querySelector('.exs')?.scrollTop||0,had=!!a.querySelector('.pad');a.className='app R'+(look.dark?' dark':'');
+ a.innerHTML=`<div class="hd"><div><h1>W4</h1><span class="pill">整个周期 ›</span></div></div><h2>今天 · ${S.ex.length} 个动作</h2><div class="exs" style="${S.ed?'padding-bottom:360px':''}">${S.ex.map((e,i)=>{const k=e.s.filter(x=>x.st).length,ok=k==e.s.length,op=S.open==i;
+  return `<section class="e${ok?' ok':op?' on':''}"><div class="sb"><i style="height:${k/e.s.length*100}%"></i></div><div class="eh"><button class="en" data-a="open" data-i="${i}" aria-expanded="${op}"><b>${e.n}</b><small>${k}/${e.s.length}</small> <span style="color:var(--mut);vertical-align:-4px">${svg(op?UP:DN,18)}</span>${op?'':head(e)}</button><button class="ck" data-a="all" data-i="${i}" aria-label="${e.n}全部打勾"><span style="${ok?'':'color:var(--sec)'}">${ok?tick(16,2.4):''}</span></button></div>${op?`<div class="lk">＋ 加热身组</div><div class="rows">${e.s.map((x,j)=>row(e,x,i,j)).join('')}</div><button class="lk" data-a="more" data-i="${i}">＋ 加一组</button>`:''}</section>`}).join('')}</div>${pad()}${look.sc=='pop'?UPD():''}`;last='';
+ const xs=a.querySelector('.exs'),ed=a.querySelector('.row.ed'),pd=a.querySelector('.pad');xs.scrollTop=y;if(had&&pd)pd.style.animation='none';if(ed&&pd){const t=ed.getBoundingClientRect().bottom+62-pd.getBoundingClientRect().top;if(t>0)xs.scrollTop=y+t}web();
+ document.querySelectorAll('[data-g]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.g=='dark'?look.dark:look.sc==b.dataset.v))}
+const DUR=6000,CALM=.66;let t0=0;
+function demo(p){const keep=S,x=set(''),k=p>=.24&&p<.78;if(p>=.2)x.st=1;if(p>=.42)x.r='1';if(p>=.52)x.r='12';
+ S={ex:[{n:'引体向上',bw:1,fa:1,s:[x,set(''),set('')]}],open:0,ed:k?{i:0,j:0,f:'r'}:null};
+ const rows=S.ex[0].s.map((y,j)=>row(S.ex[0],y,0,j)).join(''),sv=S.ed;S.ed={i:0,j:0,f:'r'};const pd=pad();S=keep;
+ const tp=p>=.14&&p<.22?[36,80]:p>=.39&&p<.45?[62,272]:p>=.49&&p<.55?[154,272]:p>=.72&&p<.78?[346,408]:null;
+ return {k,html:`<div class="ct"><h5>引体向上<i>${x.st}/3</i></h5><div class="rows">${rows}</div></div>${pd}`,tp}}
+let last='';
+function tick2(t){const u=$('.upd .in');if(u){const red=matchMedia('(prefers-reduced-motion:reduce)').matches,d=demo(red?CALM:((t-t0)%DUR)/DUR);
+  const box=u.querySelector('.hold');if(last!=d.html){const c=box.querySelector('.ct');if(!c)box.innerHTML=d.html;else{const n=document.createElement('div');n.innerHTML=d.html;c.innerHTML=n.querySelector('.ct').innerHTML}last=d.html}
+  u.classList.toggle('k',d.k);const tp=u.querySelector('.tap');tp.classList.toggle('on',!!d.tp);if(d.tp){tp.style.left=d.tp[0]+'px';tp.style.top=d.tp[1]+'px'}}
+ requestAnimationFrame(tick2)}
+const UPD=()=>`<div class="upd"><div class="cd" role="dialog" aria-modal="true" aria-label="这次更新"><small>这次更新</small><h3>力竭组，做完再填次数</h3><div class="sg" aria-hidden="true"><div class="in"><div class="hold"></div><div class="tap"></div></div></div><p>打勾后弹出键盘，填做了几次<br>不填就记成「力竭」</p><button class="go" data-a="ok">知道了</button></div></div>`;
+const cur=()=>S.ex[S.ed.i].s[S.ed.j],fill=up=>{const f=S.ed.f,v=cur()[f];S.ex[S.ed.i].s.forEach((y,j)=>{if(up?j<S.ed.j:j>S.ed.j)y[f]=v})};
+const more=i=>{const s=S.ex[i].s,l=s.at(-1);if(s.length<6)s.push(set(l.w,S.ex[i].fa?'':l.r))};
+const act={ok(){look.sc='todo'},open(d){S.open=S.open==d.i?-1:+d.i;S.ed=null},st(d){const x=S.ex[d.i].s[d.j];x.st=(x.st+1)%3;S.ed=null;if(S.ex[d.i].fa&&!x.r&&x.st)S.ed={i:+d.i,j:+d.j,f:'r',first:1}},
+ all(d){const s=S.ex[d.i].s,ok=s.every(x=>x.st);s.forEach(x=>x.st=ok?0:x.st||1);S.ed=null},
+ ed(d){S.ed={i:+d.i,j:+d.j,f:d.f,first:1}},hide(){S.ed=null},more(d){more(d.i)},add(){more(S.ed.i)},up(){fill(1)},down(){fill(0)},fin(){cur().st=cur().st||1;S.ed=null},
+ pick(d){const x=cur();x.e=x.e==d.k?'':d.k},
+ key(d){const x=cur(),f=S.ed.f,k=d.k;let v=String(x[f]);if(k=='⌫')v=v.slice(0,-1);else{if(S.ed.first)v='';if(k=='.'&&(v.includes('.')||!v))return;v=(v+k).slice(0,f=='r'?2:5);if(f=='r')v=v.replace(/^0+/,'');if(f=='e'&&+v>10)return}S.ed.first=0;x[f]=v}};
+document.addEventListener('click',ev=>{const g=ev.target.closest('[data-g]');if(g){if(g.dataset.g=='dark'){look.dark=!look.dark;return draw()}return load(g.dataset.v)}
+ const b=ev.target.closest('[data-a]');if(b&&!b.disabled){act[b.dataset.a](b.dataset);draw()}});
+load(new URLSearchParams(location.search).get('s')||'todo');requestAnimationFrame(t=>{t0=t;tick2(t)});
+</script></body></html>
