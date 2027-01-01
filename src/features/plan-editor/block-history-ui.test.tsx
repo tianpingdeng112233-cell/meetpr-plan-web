@@ -479,3 +479,32 @@ it('042 §4.3 shows a system-filled set as the plan value in the 041 dashed styl
   expect(cells[1].classList.contains('off')).toBe(false)
   expect(cells[1].getAttribute('title')).toBe('系统补齐')
 })
+
+it('072 uses the plan for history, extras and playback without flagging reps as changed', async () => {
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+  stubStats({ recent_sessions: [], recent_bricks: [{
+    date: '2026-11-25', plan_exercise_id: 'leg', prescribed: { sets: 3, reps: 1 },
+    planned_sets: [1, 2, 3].map(n => planned(n, { set_type: 'failed', target_reps: 1, target_value: '45' })),
+    sets: [logged(0, '45', 0), logged(1, '45', 1, { has_video: true, video_id: 'clip' }), logged(2, '45', 12),
+      logged(5, '45', 1, { failed: true, completed: false })],
+  }] })
+  const rail = await openHistory('exercise')
+  expect(rail.querySelector('.history-entry-title')?.textContent).toBe('11/25 · 3×力竭')
+  expect(Array.from(rail.querySelectorAll('.history-grid'), grid => grid.querySelectorAll('.history-actual').length))
+    .toEqual([2, 2])
+  expect(rowText(rail, 'history-actual')).toEqual(['45×力竭@7', '45×力竭@7', '45×12@7', '45×力竭 失败'])
+  expect(rail.querySelector('.history-actual.off')).toBeNull()
+  await click(rail.querySelector('.history-video button')!)
+  expect(host.querySelector('[role="dialog"]')?.textContent).toContain('45×力竭 @7')
+})
+
+it('072 honors optional history flags without guessing from a single rep', async () => {
+  stubStats({ recent_sessions: [], filtered_sessions: [
+    { ...session, prescribed: { sets: 1, reps: 1, to_failure: true }, sets: [logged(0, '45', 1, { to_failure: true })] },
+    { ...session, date: '2026-10-15', prescribed: { sets: 1, reps: 1 }, sets: [logged(0, '45', 1)] },
+  ] })
+  const rail = await openHistory('filtered')
+  expect(rowText(rail, 'history-entry-title')).toEqual(['10/16 · 1×力竭', '10/15 · 1×1'])
+  expect(rowText(rail, 'history-actual')).toEqual(['45×力竭@7', '45×1@7'])
+})

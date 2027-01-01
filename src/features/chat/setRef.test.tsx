@@ -112,7 +112,7 @@ describe('set_ref v1 shared golden fixtures', () => {
       setRef.source === 'logged' ? '学员记录的一组' : '学员今天的计划',
     )
     const line = host.querySelector('.set-ref-line')!
-    const reps = `${setRef.reps ?? '-'}${setRef.reps_max === null ? '' : `-${setRef.reps_max}`}`
+    const reps = `${setRef.reps ?? '力竭'}${setRef.reps_max === null ? '' : `-${setRef.reps_max}`}`
     expect(line.textContent).toBe(
       `${setRef.weight_kg ?? '—'}kg×${reps}${setRef.rpe === null ? '' : `@RPE ${setRef.rpe}`}`,
     )

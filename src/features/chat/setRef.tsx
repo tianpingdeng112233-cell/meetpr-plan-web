@@ -1,5 +1,6 @@
 import type { ChatMessage, ChatSetRefV1, StudentVideo } from '../../api/types'
 import { fmt, S } from '../../i18n/strings'
+import { formatActualReps } from '../plan-editor/actualReps'
 import { stableSetRefFirstLine } from '../../i18n/stable-zh'
 
 const nullableString = (value: unknown): value is string | null =>
@@ -94,6 +95,11 @@ export function isChatSetRefV1(value: unknown): value is ChatSetRefV1 {
         && candidate.set_log_id === null)
 }
 
+/** References are snapshots. Only null carries the failure meaning, even for old videos. */
+export function setRefReps(ref: ChatSetRefV1) {
+  return ref.reps === null ? S.editor.failureReps : formatActualReps(ref, false)
+}
+
 export function setRefFirstLine(setRef: ChatSetRefV1): string {
   return stableSetRefFirstLine(setRef)
 }
@@ -127,9 +133,7 @@ export function SetRefCard({
 }) {
   const { setRef, note } = parsed
   const sourceLabel = setRef.source === 'logged' ? S.chat.setRefLogged : S.chat.setRefPlanned
-  const reps = setRef.reps === null
-    ? '-'
-    : `${setRef.reps}${setRef.reps_max === null ? '' : `-${setRef.reps_max}`}`
+  const reps = `${setRefReps(setRef)}${setRef.reps_max === null ? '' : `-${setRef.reps_max}`}`
   return <section
     className={`set-ref-card set-ref-card-${setRef.source}`}
     aria-label={setRef.source === 'logged' ? S.chat.trainingShare : S.chat.trainingPlan}

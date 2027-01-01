@@ -1,7 +1,7 @@
 import { ReplyBoxFrame } from './ReplyBoxFrame'
 import { RemovedContent } from './RemovedContent'
 import MessagesPage, { type MessagesPageProps } from './MessagesPage'
-import { findChatVideo, parseSetRefMessage } from './setRef'
+import { findChatVideo, parseSetRefMessage, setRefReps } from './setRef'
 import type { FeedbackEntry } from '../plan-editor/feedbackModel'
 import { fmt, S, resolveLocale } from '../../i18n/strings'
 import type { CoachFeedbackResponse } from '../../api/types'
@@ -67,7 +67,7 @@ export function EditorChat({ communicationVisible = true, entries, active, feedb
         const name = fmt.exerciseName({ name: video?.exercise_name ?? ref.exercise_name, name_en: video ? video.name_en : undefined })
         return <button type="button" className="chat-video-capsule" onClick={() => messages.onPlayVideo?.(messages.selectedStudentId, target)}>
           <span className="chat-video-thumbnail" aria-hidden="true">▶</span>
-          <span className="chat-video-caption"><b>{position}{name}</b><small>{S.video.setNumber(ref.set_number)} · {ref.weight_kg ?? '—'}×{ref.reps ?? '—'}{ref.rpe ? ` @${ref.rpe}` : ''}</small></span>
+          <span className="chat-video-caption"><b>{position}{name}</b><small>{S.video.setNumber(ref.set_number)} · {ref.weight_kg ?? '—'}×{setRefReps(ref)}{ref.rpe ? ` @${ref.rpe}` : ''}</small></span>
           {video?.viewed_at === null && <em>{S.chat.unwatchedVideo}</em>}
         </button>
 }} />

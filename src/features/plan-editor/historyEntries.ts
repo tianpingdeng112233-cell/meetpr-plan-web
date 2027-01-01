@@ -1,6 +1,7 @@
 import type { ExerciseHistoryBrick, ExerciseHistorySession, ExerciseHistorySet, ExerciseStatsDetail, PlanSetResponse } from '../../api/types'
 import { S } from '../../i18n/strings'
-import { actualBodyweight } from './actualShorthand'
+import { failedAttemptLabel, formatActualReps } from './actualReps'
+import { actualBodyweight, actualToFailure } from './actualShorthand'
 import { actualWeightTone, filledSetPrescription, splitActualSets, type ActualSet } from './actuals'
 import { mapExercise } from './mapping'
 import type { ExerciseRow } from './types'
@@ -23,7 +24,7 @@ export interface HistoryColumn {
   extra: string | null
   actual: ExerciseHistorySet | null
   weight: string
-  /** Rendered only when the reps differ from the plan or there is no plan to compare. */
+  /** Always show reps for sets to failure, even when the recorded value matches the placeholder. */
   reps: string | null
   effort: string | null
   state: 'done' | 'missed' | 'failed' | 'filled'
@@ -63,25 +64,35 @@ function actualCells(set: ExerciseHistorySet | null, row: ExerciseRow | null, ta
   // Spec 041 / 042 §4.3: a system-filled set shows the plan it stands in for, in the dashed style, never red.
   if (set.filled_by && row && !extra) {
     const { load, effort } = filledSetPrescription(row, actualSet(set))
-    return { weight: load, reps: null, effort: effort === '—' ? null : effort, state: 'filled' as const, off: false }
+    return { weight: load, reps: set.to_failure ? S.editor.failureReps : null, effort: effort === '—' ? null : effort, state: 'filled' as const, off: false }
   }
   const repsOff = !!target && !extra && !repsWithin(target, set.reps)
-  const showReps = !target || extra || set.reps !== target.target_reps
+  const showReps = set.to_failure || !target || extra || set.reps !== target.target_reps
   const weightOff = !!row && !extra && actualWeightTone(row, set.set_index, actualSet(set)) === 'off'
   return {
     weight: actualBodyweight(row, set) ?? String(num(set.weight_kg) ?? '—'),
-    reps: showReps ? String(set.reps) : null,
-    effort: set.failed ? S.common.failure : set.actual_rir != null ? `RIR ${set.actual_rir}` : set.rpe != null && num(set.rpe) != null ? `@${num(set.rpe)}` : null,
+    reps: showReps ? formatActualReps(set) : null,
+    effort: set.failed ? failedAttemptLabel(set.to_failure) : set.actual_rir != null ? `RIR ${set.actual_rir}` : set.rpe != null && num(set.rpe) != null ? `@${num(set.rpe)}` : null,
     state: set.failed ? 'failed' as const : !set.completed ? 'missed' as const : 'done' as const,
     off: set.completed && !set.failed && (weightOff || repsOff),
   }
 }
 
-function brickEntry(brick: Pick<ExerciseHistoryBrick, 'date' | 'plan_exercise_id' | 'planned_sets' | 'sets'> & { prescribed?: { sets: number; reps: number | null } | null }, exerciseId: string): HistoryEntry {
+function prescriptionTitle(summary: ExerciseHistoryBrick['prescribed'] | undefined, count: number, planned: PlanSetResponse[] = []) {
+  if (planned.length ? planned.every(set => set.set_type === 'failed') : summary?.to_failure) {
+    return `${summary?.sets ?? planned.length}×${S.editor.failureReps}`
+  }
+  if (summary?.reps == null || planned.some(set => set.set_type === 'failed')) return S.common.countSets(summary?.sets ?? count)
+  return `${summary.sets}×${summary.reps}`
+}
+
+function brickEntry(brick: Omit<ExerciseHistoryBrick, 'prescribed'> & { prescribed?: ExerciseHistoryBrick['prescribed'] }, exerciseId: string): HistoryEntry {
   const planned = [...brick.planned_sets].sort((a, b) => a.set_number - b.set_number)
   const row = planRow(brick.plan_exercise_id, exerciseId, planned)
   const { prescribed, extra } = splitActualSets(brick.sets.map(actualSet), planned.length)
-  const byIndex = new Map(brick.sets.map(set => [set.set_index, set]))
+  const byIndex = new Map(brick.sets.map(set => [set.set_index, {
+    ...set, to_failure: actualToFailure(row, set),
+  }]))
   const columns: HistoryColumn[] = []
   if (row) {
     planned.forEach((target, index) => {
@@ -98,8 +109,7 @@ function brickEntry(brick: Pick<ExerciseHistoryBrick, 'date' | 'plan_exercise_id
       columns.push({ plan: '', extra: null, actual: set, ...actualCells(set, null, undefined, false) })
     }
   }
-  const sets = brick.prescribed
-  const title = sets ? sets.reps == null ? S.common.countSets(sets.sets) : `${sets.sets}×${sets.reps}` : S.common.countSets(brick.sets.length)
+  const title = prescriptionTitle(brick.prescribed, brick.sets.length, planned)
   return { date: brick.date, title, hasPlanRow: true, columns, sets: brick.sets }
 }
 
@@ -108,7 +118,7 @@ function legacyEntry(session: ExerciseHistorySession): HistoryEntry {
   const sets = [...session.sets].sort((a, b) => a.set_index - b.set_index)
   return {
     date: session.date,
-    title: session.prescribed ? `${session.prescribed.sets}×${session.prescribed.reps}` : S.common.countSets(sets.length),
+    title: prescriptionTitle(session.prescribed, sets.length),
     hasPlanRow: false,
     columns: sets.map(set => ({ plan: '', extra: null, actual: set, ...actualCells(set, null, undefined, false) })),
     sets,
@@ -126,8 +136,8 @@ export function historyEntries(detail: ExerciseStatsDetail, filter: { exerciseId
   return { degraded, entries: detail.recent_sessions.slice(0, 5).map(legacyEntry) }
 }
 
-export function historySegments<T>(columns: T[]): T[][] {
+export function historySegments<T>(columns: T[], size = HISTORY_SEGMENT): T[][] {
   const segments: T[][] = []
-  for (let start = 0; start < Math.max(columns.length, 1); start += HISTORY_SEGMENT) segments.push(columns.slice(start, start + HISTORY_SEGMENT))
+  for (let start = 0; start < Math.max(columns.length, 1); start += size) segments.push(columns.slice(start, start + size))
   return segments
 }

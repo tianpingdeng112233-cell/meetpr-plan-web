@@ -4,7 +4,8 @@ import { createRoot } from 'react-dom/client'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { VipProvider } from '../vip/VipWorkspace'
 import { VideoQueue, videoDate } from './VideoQueue'
-import type { FeedbackEntry } from '../plan-editor/feedbackModel'
+import { blockWeeks } from '../plan-editor/blockGridTestUtils'
+import { deriveVideoFeedback, type FeedbackEntry } from '../plan-editor/feedbackModel'
 
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -54,4 +55,22 @@ it.each([true, false])('shows locks only when billing is enabled (%s), expands o
     expect(host.querySelectorAll('[data-feedback-video]')).toHaveLength(1)
     expect(host.querySelector('[data-feedback-video="v8"]')).not.toBeNull()
   } finally { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals() }
+})
+
+it('072 formats video reps from the linked plan first and from video metadata outside the plan', () => {
+  const weeks = blockWeeks([[0]])
+  Object.assign(weeks[0].days[0].rows[0], { serverRowId: 'pe', reps: '力竭' })
+  const clip = { filename: '', set_log_id: null, content_type: 'video/mp4', size_bytes: 1,
+    created_at: '2026-11-09', logged_at: null, weight_kg: '45', set_index: 1, reps: 1 }
+  const { entries } = deriveVideoFeedback(weeks, [
+    { ...clip, id: 'extra', plan_exercise_id: 'pe', to_failure: false },
+    { ...clip, id: 'past', plan_exercise_id: 'past', to_failure: true },
+  ])
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  try {
+    act(() => root.render(<VideoQueue entries={entries} onOpen={vi.fn()} />))
+    expect(Array.from(host.querySelectorAll('[data-feedback-video] span > small'), el => el.textContent))
+      .toEqual(['45 kg × 力竭', '45 kg × 力竭'])
+  } finally { act(() => root.unmount()) }
 })

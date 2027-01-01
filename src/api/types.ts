@@ -71,6 +71,7 @@ export interface StudentOnboardingProfile {
 }
 
 export interface TopSet {
+  to_failure?: boolean
   weight_kg: string
   reps: number
   intensity: string | null
@@ -145,6 +146,7 @@ export interface RepDistributionBucket {
 }
 /** One row of GET /students/:id/sets — a student-logged (or coach-assumed) set. */
 export interface StudentSetLog {
+  to_failure?: boolean
   id: string
   student_id: string
   plan_exercise_id: string | null
@@ -166,6 +168,7 @@ export interface StudentSetLog {
 }
 
 export interface ExerciseHistorySet {
+  to_failure?: boolean
   set_index: number
   weight_kg: string | null
   reps: number
@@ -181,7 +184,7 @@ export interface ExerciseHistorySet {
 }
 export interface ExerciseHistorySession {
   date: string
-  prescribed?: { sets: number; reps: number }
+  prescribed?: { sets: number; reps: number; to_failure?: boolean }
   /** backend spec 080: present on filtered_sessions from servers with recent_bricks. */
   plan_exercise_id?: string
   planned_sets?: PlanSetResponse[]
@@ -192,7 +195,7 @@ export interface ExerciseHistoryBrick {
   date: string
   plan_exercise_id: string
   /** reps is null when the sets prescribe different reps; null overall without plan_sets. */
-  prescribed: { sets: number; reps: number | null } | null
+  prescribed: { sets: number; reps: number | null; to_failure?: boolean } | null
   planned_sets: PlanSetResponse[]
   sets: ExerciseHistorySet[]
 }
@@ -223,6 +226,7 @@ export interface CoachBindRequest {
   onboarding: BindRequestOnboarding
 }
 export interface StudentVideo {
+  to_failure?: boolean
   video_locked?: boolean
   id: string
   set_log_id: string | null

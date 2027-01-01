@@ -154,3 +154,13 @@ it('locks the card date and row dragging for a day logged only by an athlete-add
   expect(extra.querySelector('[data-actuals="combined"] .actual-chip')?.textContent).toBe('200×3')
   expect(host.querySelector('.exrow')!.compareDocumentPosition(extra) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
+
+it('072 respects the planned set type in split lines and labels extra failed attempts', () => {
+  const row = { ...prescription, opaqueSets: prescription.opaqueSets!.map((set, i) =>
+    i < 3 ? set : { ...set, set_type: 'failed' as const, target_reps: 1 }) }
+  act(() => root.render(<DayColumn {...props} day={{ ...props.day, rows: [row] }} actualsForRow={() => [
+    actual(2, { reps: 1 }), actual(3, { reps: 0 }), actual(4, { reps: 1, failed: true }),
+  ]} />))
+  expect(Array.from(host.querySelectorAll('[data-actuals="weight"] .actual-chip'), chip => chip.textContent))
+    .toEqual(['200×1', '200×力竭', '200×力竭 失败'])
+})

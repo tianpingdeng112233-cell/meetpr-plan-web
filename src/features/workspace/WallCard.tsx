@@ -9,6 +9,7 @@ import { isSuggestionTarget, useTrainingOneRmFlash } from '../plan-editor/compon
 import { trainingKg } from './WorkspaceCommon'
 import type { RosterDataEntry } from './rosterOverview'
 import { ServiceTermDateInput } from './ServiceTermDateInput'
+import { plannedSetAt } from '../plan-editor/actualShorthand'
 import { shorthand } from '../plan-editor/prescriptionShorthand'
 import { mapExercise, shiftISODate } from '../plan-editor/mapping'
 import { groupActualsByExercise, RPE_TOLERANCE, visibleActuals } from '../plan-editor/actuals'
@@ -102,11 +103,12 @@ function DayDetail({
         <button onClick={() => retry((n) => n + 1)}>{S.common.retry}</button>
       ) : null}
       {exercises.map(({ ex, actual }) => {
+        const planRow = mapExercise(ex, new Map())
         const rpes = actual
           .flatMap((row) => {
             const value = row.rpe ?? row.coach_rpe
             if (value == null) return []
-            const set = ex.sets.find((s) => s.set_number === row.set_index + 1)
+            const set = plannedSetAt(planRow, row.set_index)
             const target =
               set?.rpe_high ?? set?.target_rpe ?? (set?.intensity_mode === 'rpe' ? set.target_value : null)
             return [
@@ -123,7 +125,7 @@ function DayDetail({
           <div className={'ex ' + (ex.is_main_lift ? '' : 'aux')} key={ex.id}>
             <div className="l1">
               <b>{exerciseName(ex.exercise_id)}</b>
-              <span>{shorthand(mapExercise(ex, new Map()))}</span>
+              <span>{shorthand(planRow)}</span>
             </div>
             {!!actual.length && state !== 'plan' && (
               <div className="l2">

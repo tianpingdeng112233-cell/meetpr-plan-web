@@ -21,7 +21,8 @@ import {
   rowWeightBoxes, rowWeightRange,
 } from '../intensityModel'
 import { actualIntensityChip, actualRpe, filledSetPrescription, actualWeightTone, formatActualWeight, splitActualSets, type ActualSet } from '../actuals'
-import { actualBodyweight } from '../actualShorthand'
+import { failedAttemptLabel } from '../actualReps'
+import { actualToFailure, plannedSetAt } from '../actualShorthand'
 import type { LoadMode, RowIntensity } from '../types'
 
 const stop = (event: React.MouseEvent) => event.stopPropagation()
@@ -94,11 +95,6 @@ function intensityPlaceholder(intensity: RowIntensity): string {
   }
 }
 
-function actualWeightReps(row: ExerciseRow | undefined, set: ActualSet) {
-  const load = actualBodyweight(row, set)
-  return load == null ? formatActualWeight(set) : `${load}×${set.reps}`
-}
-
 /** SPEC-038 §3.2: 学员实际完成 chips,渲染在目标格正下方。
  * tone-off = 偏差红,tone-ok = 达标黄,力竭强制红,未完成灰。 */
 export function ActualLine({ row, actuals, kind, e1rm = null, highlightedSetIndex }: {
@@ -111,36 +107,37 @@ export function ActualLine({ row, actuals, kind, e1rm = null, highlightedSetInde
   // opaqueSets is the original server prescription, not the editable grid count.
   // Legacy rows without provenance are locked once logged and retain that count.
   const { prescribed, extra } = splitActualSets(actuals, row ? row.opaqueSets?.length ?? row.boxes.length : 0)
-  const renderChip = (set: ActualSet, added: boolean, position: number) => {
+  const renderChip = (set: ActualSet, added: boolean) => {
     if (set.filled_by && row && !added) {
       const { load, reps, effort } = filledSetPrescription(row, set)
       return <span key={set.set_index} className={`actual-chip system-filled${set.set_index === highlightedSetIndex ? ' overview-set-highlight' : ''}`}
         title={S.editor.systemFilled}>{kind === 'weight' ? `${load}×${reps}` : effort}</span>
     }
+    const failure = failedAttemptLabel(actualToFailure(row, set))
     const rpe = actualRpe(set)
     const chip = kind === 'weight'
-      ? { text: actualWeightReps(row, set), tone: row && !added ? actualWeightTone(row, set.set_index, set) : 'added' }
-      : row && !added ? actualIntensityChip(row, position, set, e1rm)
+      ? { text: formatActualWeight(set, row), tone: row && !added ? actualWeightTone(row, set.set_index, set) : 'added' }
+      : row && !added ? actualIntensityChip(row, set.set_index, set, e1rm)
         : { text: rpe == null ? '–' : `@${rpe}`, tone: 'added' }
     const tone = set.failed ? 'off' : !set.completed ? 'missed' : chip.tone
     return (
       <span key={set.set_index} className={`actual-chip tone-${tone}${set.set_index === highlightedSetIndex ? ' overview-set-highlight' : ''}`}
-        title={kind === 'weight' ? set.failed ? S.common.failure : set.completed ? undefined : S.common.notCompleted : undefined}>
-        {chip.text}{kind === 'weight' && set.failed ? ` ${S.common.failure}` : ''}
+        title={kind === 'weight' ? set.failed ? failure : set.completed ? undefined : S.common.notCompleted : undefined}>
+        {chip.text}{kind === 'weight' && set.failed ? ` ${failure}` : ''}
       </span>
     )
   }
   return (
     <span className="actual-line" data-actuals={kind} title={kind === 'intensity' ? S.editor.actualRpe : S.editor.actualWeightReps}>
       <span className="actual-tag">{S.editor.actual}</span>
-      {prescribed.map((set, position) => renderChip(set, false, position))}
+      {prescribed.map(set => renderChip(set, false))}
       {extra.map((set, position) => row && position === 0 ? (
         <span key={set.set_index} className="actual-added-first"
           style={{ display: 'inline-flex', flex: 'none', flexWrap: 'nowrap', whiteSpace: 'nowrap', alignItems: 'center', gap: 3 }}>
           <span className="actual-tag">{S.editor.addedByAthlete}</span>
-          {renderChip(set, true, position)}
+          {renderChip(set, true)}
         </span>
-      ) : renderChip(set, true, position))}
+      ) : renderChip(set, true))}
     </span>
   )
 }
@@ -602,27 +599,31 @@ function effortSuffix(text: string) {
   return /^[—–]$/.test(text) ? '' : '@' + text.replace(/^@|^RIR /, '')
 }
 
-function ActualCell({ row, set, weightReps, e1rm, highlighted }: {
-  row?: ExerciseRow; set: ActualSet; weightReps: string; e1rm?: number | null; highlighted: boolean
+function ActualCell({ row: source, added, set, e1rm, highlighted }: {
+  row?: ExerciseRow; added: boolean; set: ActualSet; e1rm?: number | null; highlighted: boolean
 }) {
+  const row = added ? undefined : source
+  const toFailure = actualToFailure(source, set)
   const highlight = highlighted ? ' overview-set-highlight' : ''
   if (row && set.filled_by) {
     const { load, reps, effort } = filledSetPrescription(row, set)
-    return <span className={`actual-chip system-filled${highlight}`} title={S.editor.systemFilled}>
+    return <span data-actual-to-failure={toFailure || undefined} className={`actual-chip system-filled${highlight}`} title={S.editor.systemFilled}>
       {load === '—' ? '' : load}×{reps}{effortSuffix(effort)}
     </span>
   }
+  const weightReps = formatActualWeight(set, source)
+  const failure = failedAttemptLabel(toFailure)
   const effort = row ? actualIntensityChip(row, set.set_index, { ...set, coach_rpe: null }, e1rm ?? null)
     : { text: String(set.actual_rir ?? (set.rpe == null ? '—' : Number(set.rpe))), tone: 'added' }
   const weight = row ? actualWeightTone(row, set.set_index, set) : 'added'
-  const target = row?.opaqueSets?.find(item => item.set_number === set.set_index + 1)
-  const minimumReps = target ? target.set_type === 'failed' ? null : target.target_reps : row && parseTargetReps(row.reps)
+  const target = plannedSetAt(row, set.set_index)
+  const minimumReps = toFailure ? null : target?.target_reps ?? (row && parseTargetReps(row.reps))
   const short = minimumReps != null && set.reps < minimumReps
   const tone = set.failed ? 'off' : !set.completed ? 'missed' : short ? 'off'
     : effort.tone === 'off' || weight === 'na' ? effort.tone : weight
-  return <span className={`actual-chip tone-${tone}${highlight}`}
-    title={set.failed ? S.common.failure : set.completed ? undefined : S.common.notCompleted}>
-    {weightReps.replace(/^—/, '')}{effortSuffix(effort.text)}{set.failed && ` ${S.common.failure}`}
+  return <span data-actual-to-failure={toFailure || undefined} className={`actual-chip tone-${tone}${highlight}`}
+    title={set.failed ? failure : set.completed ? undefined : S.common.notCompleted}>
+    {weightReps.replace(/^—/, '')}{effortSuffix(effort.text)}{set.failed && ` ${failure}`}
   </span>
 }
 
@@ -672,7 +673,7 @@ export function SetTable({ segment: segmentIndex = 0, setOffset = 0, showActuals
             const index = start + offset
             const added = index >= prescribed
             const set = added ? extraSlots[index - prescribed] : logged.find(item => item.set_index === index)
-            return set ? <ActualCell key={index} row={added ? undefined : row} set={set} weightReps={actualWeightReps(row, set)} e1rm={e1rm}
+            return set ? <ActualCell key={index} row={row} added={added} set={set} e1rm={e1rm}
               highlighted={set.set_index === highlightedSetIndex} /> : <span key={index} />
           })}
         </div>}

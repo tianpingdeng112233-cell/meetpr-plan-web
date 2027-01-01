@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type CSSPro
 import { getExerciseStats, type ExerciseHistoryFilter } from '../../../api/coach'
 import type { ExerciseHistorySet, ExerciseStatsDetail, ExerciseStatsOverview, StudentOnboardingProfile } from '../../../api/types'
 import type { DayCol, ExerciseRow } from '../types'
+import { failedAttemptLabel, formatActualReps } from '../actualReps'
+import { STABLE_ZH } from '../../../i18n/stable-zh'
 import { rowWeightBoxes } from '../intensityModel'
 import { getBoundRowInputIssue } from '../inputGuard'
 import { MeetResultsList } from './CoachMeetResults'
@@ -170,12 +172,13 @@ interface MetricCell { value: string; label: string; tone?: 'accent' }
 export function recentSessionSummary(detail: ExerciseStatsDetail | null): string | null {
   const session = detail?.recent_sessions[0]
   if (!session || session.sets.length === 0) return null
-  const reps = session.sets.map((set) => set.reps).filter((value) => Number.isFinite(value))
+  const reps = session.sets.filter(set => Number.isFinite(set.reps)).map(set => formatActualReps(set))
   const weights = session.sets.map((set) => Number(set.weight_kg)).filter((value) => Number.isFinite(value) && value > 0)
   const rpes = session.sets.map((set) => Number(set.rpe)).filter((value) => Number.isFinite(value) && value > 0)
   const repLabel = reps.length > 0 && reps.every((value) => value === reps[0])
-    ? String(reps[0])
-    : reps.length > 0 ? `${Math.min(...reps)}–${Math.max(...reps)}` : '—'
+    ? reps[0]
+    : reps.includes(S.editor.failureReps) ? reps.join('/')
+    : reps.length > 0 ? `${Math.min(...reps.map(Number))}–${Math.max(...reps.map(Number))}` : '—'
   const loadLabel = weights.length > 0 ? ` @ ${kg(String(Math.max(...weights)))}kg` : session.sets.some(set => set.weight_kg === null) ? ' · —' : ''
   const rpeLabel = rpes.length > 0 ? ` / RPE ${Math.max(...rpes)}` : ''
   return `${shortDate(session.date)} · ${session.sets.length}×${repLabel}${loadLabel}${rpeLabel}`
@@ -290,8 +293,8 @@ export function DayHeaderContext({ studentId, readOnly, studentName, row, profil
             {last.sets.map((set, index) => (
               <div className="dayhead-panel-line" key={set.set_index}>
                 <span>{index + 1}</span>
-                <b>{kg(set.weight_kg)}×{set.reps}</b>
-                <em>{set.actual_rir != null ? `RIR ${set.actual_rir}` : set.rpe ? `@${Number(set.rpe)}` : '—'}{set.failed ? S.stats.context.failureSuffix : set.completed ? ' ✓' : ''}</em>
+                <b>{kg(set.weight_kg)}×{formatActualReps(set)}</b>
+                <em>{set.actual_rir != null ? `RIR ${set.actual_rir}` : set.rpe ? `@${Number(set.rpe)}` : '—'}{set.failed ? ` ${failedAttemptLabel(set.to_failure)}` : set.completed ? ' ✓' : ''}</em>
               </div>
             ))}
           </div>
@@ -423,7 +426,7 @@ export function ContextRailView({
           <>
             <div className="rail-row-chip">
               <b>{row ? fmt.exerciseName({ name: row.name, name_en: row.nameEn, custom: row.custom }) : ''}</b>
-              <span>{S.stats.context.setsReps(sets || '—', reps || '—')}</span>
+              <span>{row?.reps === STABLE_ZH.failureReps ? `${sets || '—'}×${S.editor.failureReps}` : S.stats.context.setsReps(sets || '—', reps || '—')}</span>
             </div>
             {loading && <div className="empty-state">{S.stats.context.loadingProfile}</div>}
             {detail && detail.recent_sessions.length === 0 && (
@@ -528,9 +531,9 @@ function Sessions({ sessions }: { sessions: ExerciseStatsDetail['recent_sessions
           {s.sets.map((set) => (
             <div className="set-line" key={set.set_index}>
               <span>{set.set_index}</span>
-              <b>{kg(set.weight_kg)}kg × {set.reps}</b>
+              <b>{kg(set.weight_kg)}kg × {formatActualReps(set)}</b>
               <span>{set.actual_rir != null ? `RIR ${set.actual_rir}` : set.rpe ? `@${Number(set.rpe)}` : '—'}</span>
-              <em className={set.failed ? 'failed' : ''}>{set.failed ? S.common.failure : set.completed ? '✓' : '—'}</em>
+              <em className={set.failed ? 'failed' : ''}>{set.failed ? failedAttemptLabel(set.to_failure) : set.completed ? '✓' : '—'}</em>
             </div>
           ))}
         </section>

@@ -1,3 +1,4 @@
+import { failedAttemptLabel, formatActualReps } from '../plan-editor/actualReps'
 import { normalizeTraditionalInput } from '../../i18n/stable-zh'
 import { useEffect, useMemo, useState } from 'react'
 import { getExerciseStats, getExerciseStatsOverview } from '../../api/coach'
@@ -23,7 +24,7 @@ export function RmStrip({ detail, weight }: { detail: ExerciseStatsDetail; weigh
   return <div className="rm-strip"><span><b>{detail.e1rm ? kg(detail.e1rm.value) : '—'}</b><small>{S.stats.board.e1rmBackend}</small></span><span><b>{kg(detail.one_rm_reference)}</b><small>{S.stats.board.registered1rm}</small></span>{percent != null && weight != null && <span><b className="red">{percent}%</b><small>{S.stats.board.weightRatioE1rm(weight)}</small></span>}</div>
 }
 export function SessionDetail({ detail, limit = 6 }: { detail: ExerciseStatsDetail; limit?: number }) {
-  return <div className="sessions">{detail.recent_sessions.slice(0, limit).map((s) => <section className="session" key={s.date}><header><b>{shortDate(s.date)}</b><span>{S.common.countSets(s.sets.length)}</span></header>{s.sets.map((set) => <div className="set-line" key={set.set_index}><span>{set.set_index}</span><b>{kg(set.weight_kg)}kg × {set.reps}</b><span>{set.rpe ? `@${Number(set.rpe)}` : '—'}</span>{set.assumed && <i>{S.stats.context.importedShort}</i>}{set.has_video && <button title={S.stats.board.playSetVideo}>▶</button>}<em className={set.failed ? 'failed' : ''}>{set.failed ? S.common.failure : set.completed ? '✓' : '—'}</em></div>)}</section>)}</div>
+  return <div className="sessions">{detail.recent_sessions.slice(0, limit).map((s) => <section className="session" key={s.date}><header><b>{shortDate(s.date)}</b><span>{S.common.countSets(s.sets.length)}</span></header>{s.sets.map((set) => <div className="set-line" key={set.set_index}><span>{set.set_index}</span><b>{kg(set.weight_kg)}kg × {formatActualReps(set)}</b><span>{set.rpe ? `@${Number(set.rpe)}` : '—'}</span>{set.assumed && <i>{S.stats.context.importedShort}</i>}{set.has_video && <button title={S.stats.board.playSetVideo}>▶</button>}<em className={set.failed ? 'failed' : ''}>{set.failed ? failedAttemptLabel(set.to_failure) : set.completed ? '✓' : '—'}</em></div>)}</section>)}</div>
 }
 
 // ── 单人档案（下钻态，原 StudentBoard 主体不变）───────────────────
