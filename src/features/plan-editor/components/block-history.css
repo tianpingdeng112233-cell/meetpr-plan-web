@@ -22,6 +22,8 @@
 .history-session.same-day { background:#fafbfc; margin:0 -12px; padding-left:12px; padding-right:12px; }
 .history-entry-title { color:#5c6371; margin-bottom:7px; }
 .history-grid { display:grid; grid-template-columns:30px repeat(var(--n), minmax(0, 64px)); gap:4px; align-items:center; }
+.history-grid[data-wide] { grid-template-columns:30px repeat(var(--n), minmax(max-content, 112px)); overflow-x:auto; }
+.history-grid[data-wide] .history-actual { font-family:var(--font-sans); }
 .history-grid + .history-grid { margin-top:8px; }
 .history-k { font:11px var(--font-sans); color:#6b7280; }
 .history-plan { background:#f5f6f8; border-radius:4px; text-align:center; padding:3px 0; color:#374151; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }

@@ -1,7 +1,8 @@
 import { isBlockTrainingDay } from './blockGridModel'
 import { recommendedDateForDay } from './mapping'
 import type { CoachFeedbackResponse, StudentSetLog, StudentVideo } from '../../api/types'
-import type { Week } from './types'
+import { rowToFailure } from './actualShorthand'
+import type { ExerciseRow, Week } from './types'
 
 export interface VideoGroup { total: number; pending: number; videos: StudentVideo[] }
 export interface FeedbackEntry {
@@ -22,7 +23,7 @@ export function deriveVideoFeedback(weeks: Week[], videos: readonly StudentVideo
   const rows = new Map<string, VideoGroup>()
   const studentAdded = new Map<string, Map<string, VideoGroup>>()
   if (!videos.length) return { rows, studentAdded, entries: [] as FeedbackEntry[] }
-  const positions = new Map<string, Omit<FeedbackEntry, 'video'>>()
+  const positions = new Map<string, { row: ExerciseRow; position: Omit<FeedbackEntry, 'video'> }>()
   const dayPositions = new Map<string, { week: number; day: number; order: number }>()
   const rowOrder = new Map<string, number>()
   let order = 0
@@ -32,7 +33,9 @@ export function deriveVideoFeedback(weeks: Week[], videos: readonly StudentVideo
       : a.dow - b.dow)
     days.forEach((day, index) => {
       for (const row of day.rows) {
-        if (row.serverRowId) positions.set(row.serverRowId, { inPlan: true, week: week.num, day: index + 1, rowId: row.id, dayId: day.serverDayId ?? undefined })
+        if (row.serverRowId) positions.set(row.serverRowId, { row, position: {
+          inPlan: true, week: week.num, day: index + 1, rowId: row.id, dayId: day.serverDayId ?? undefined,
+        } })
         rowOrder.set(row.id, order++)
       }
       if (day.serverDayId) dayPositions.set(day.serverDayId, { week: week.num, day: index + 1, order: order++ })
@@ -40,9 +43,13 @@ export function deriveVideoFeedback(weeks: Week[], videos: readonly StudentVideo
   }
   const logById = new Map(logs.map(log => [log.id, log]))
   const entries: FeedbackEntry[] = videos.map(video => {
-    const position = video.plan_exercise_id ? positions.get(video.plan_exercise_id) : undefined
-    if (position) return { ...position, video }
+    const match = video.plan_exercise_id ? positions.get(video.plan_exercise_id) : undefined
     const log = video.set_log_id ? logById.get(video.set_log_id) : undefined
+    if (match) {
+      const index = video.set_index ?? log?.set_index
+      const toFailure = index == null ? undefined : rowToFailure(match.row, index)
+      return { ...match.position, video: toFailure == null || toFailure === video.to_failure ? video : { ...video, to_failure: toFailure } }
+    }
     const day = log?.adhoc && log.plan_day_id ? dayPositions.get(log.plan_day_id) : undefined
     return day && log ? { video, inPlan: true, week: day.week, day: day.day, dayId: log.plan_day_id!, addedExerciseId: log.exercise_id } : { video, inPlan: false }
   })

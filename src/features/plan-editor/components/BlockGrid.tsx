@@ -6,7 +6,8 @@ import { rowSetCount } from '../weeklySummary'
 import { tempoDisplay, tempoText } from '../tempo'
 import { shorthand } from '../prescriptionShorthand'
 import { activeImportDoubts } from '../import/doubts'
-import { actualShorthand, actualShorthandParts } from '../actualShorthand'
+import { formatActualReps } from '../actualReps'
+import { actualShorthand, actualShorthandParts, actualToFailure } from '../actualShorthand'
 import { actualWeightTone, filledSetPrescription, splitActualSets, type ActualSet, type StudentAddedExercise } from '../actuals'
 import { Fragment, memo, useContext, useMemo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { blockFillTargets, projectBlockGrid, DAY_CARD_INSET, DAY_CARD_MAX_HEIGHT, DAY_CARD_WIDTH, byDayCardFit, isBlockOccupiedDay, dayCardLeft, blockEditColumns, buildBlockGrid, blockTargetDay, blockInsertDates, type DayProgress, type BlockLayout, type BlockAddress } from '../blockGridModel'
@@ -135,15 +136,17 @@ function wrapActualLoad(weight: string) {
 }
 
 function FilledShorthand({ row, sets }: { row: ExerciseRow; sets: ActualSet[] }) {
+  const count = row.opaqueSets?.length ?? rowSetCount(row)
+  const filled = (set: ActualSet) => set.filled_by && set.set_index < count
   const values = sets.map(set => {
-    if (set.filled_by) return filledSetPrescription(row, set)
-    return { load: actualShorthandParts(row, [set]).weight ?? '—', reps: String(set.reps),
+    if (filled(set)) return filledSetPrescription(row, set)
+    return { load: actualShorthandParts(row, [set]).weight ?? '—', reps: formatActualReps(set, actualToFailure(row, set)),
       effort: set.rpe == null ? '—' : `@${Number(set.rpe)}` }
   })
   const compact = (parts: string[]) => new Set(parts).size === 1 ? parts[0] : parts.join('/')
   const effort = compact(values.map(value => value.effort))
   return <>{sets.length}×{compact(values.map(value => value.reps))}{effort !== '—' && ` ${effort}`} · {sets.map((set, i) =>
-    <Fragment key={set.set_index}>{i > 0 && '/'}{set.filled_by
+    <Fragment key={set.set_index}>{i > 0 && '/'}{filled(set)
       ? <span className="system-filled" title={S.editor.systemFilled}>{values[i].load}</span>
       : <span className={set.completed && actualWeightTone(row, set.set_index, set) === 'off' ? 'actual-weight-off' : undefined}>{values[i].load}</span>}
     </Fragment>)}</>
@@ -218,12 +221,12 @@ function BrickContent({ locations, row, weekNumber, day, actuals, readOnly, drag
   const showCheck = row.hasLogs && actuals?.length !== 0
   const recorded = useMemo(() => {
     if (!actuals?.length) return null
+    const { prescribed } = splitActualSets(actuals, row.opaqueSets?.length ?? rowSetCount(row))
     return {
       summary: actualShorthand(row, actuals),
       parts: actualShorthandParts(row, actuals),
-      filled: actuals.some(set => set.filled_by),
-      weightOff: splitActualSets(actuals, row.opaqueSets?.length ?? rowSetCount(row))
-        .prescribed.some(set => set.completed && actualWeightTone(row, set.set_index, set) === 'off'),
+      filled: prescribed.some(set => set.filled_by),
+      weightOff: prescribed.some(set => set.completed && actualWeightTone(row, set.set_index, set) === 'off'),
     }
   }, [row, actuals])
   const detail = row.tempo && tempoText(row.tempo)

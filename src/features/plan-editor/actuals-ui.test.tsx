@@ -98,6 +98,44 @@ describe('plan editor actual-set chips (SPEC-038)', () => {
 
   })
 
+  it.each(['kg', 'bodyweight'] as const)('072 shows each %s attempt in the read-only grid, including extras', async mode => {
+    const source = week()
+    const weight_kg = mode === 'kg' ? '45' : null
+    const load = weight_kg ?? '自重'
+    source.days[0].rows[0] = { ...row(), reps: '力竭', mode, intensity: null,
+      boxes: [0, 1, 2].map(() => ({ val: weight_kg ?? '', empty: !weight_kg })) }
+    api.getStudentSetLogs.mockResolvedValue([0, 1, 12, 1].map((reps, set_index) =>
+      log({ set_index, reps, weight_kg, rpe: null, failed: set_index === 3, completed: set_index !== 3 })))
+    await act(async () => root.render(<PlanEditor initialWeeks={[source]} weeksCount={1} studentId="student-1"
+      studentName="学员" planName="计划" readOnly planStartDate="2026-07-27" />))
+    expect(host.querySelector('.block-brick-summary code')?.textContent).toContain('4×力竭/力竭/12/力竭')
+    const card = openBlockDay(host)
+    const chips = [...card.querySelectorAll('[data-actuals="combined"] .actual-chip')]
+    expect(chips.map(chip => chip.textContent)).toEqual(['力竭', '力竭', '12', '力竭 失败'].map(reps => `${load}×${reps}`))
+    expect(chips.map(chip => chip.classList.contains('tone-off'))).toEqual([false, false, false, true])
+  })
+
+  it('072 only applies system fills inside the ordered plan, even when an extra matches a set number', async () => {
+    const source = week()
+    const target = { target_reps_max: null, rest_seconds: null, coach_note: null, load_mode: 'fixed_weight' } as const
+    source.days[0].rows[0] = { ...row(), boxes: row().boxes.slice(0, 2), reps: '力竭', opaqueSets: [
+      { ...target, set_number: 2, set_type: 'failed', target_reps: 1, target_weight: '45' },
+      { ...target, set_number: 4, set_type: 'amrap', target_reps: 8, target_weight: '50' },
+    ] }
+    api.getStudentSetLogs.mockResolvedValue([
+      log({ set_index: 1, filled_by: 'hold', weight_kg: null, rpe: null }),
+      log({ set_index: 3, filled_by: 'hold', weight_kg: '55', reps: 3, rpe: null }),
+    ])
+    await act(async () => root.render(<PlanEditor initialWeeks={[source]} weeksCount={1} studentId="student-1"
+      studentName="学员" planName="计划" planStartDate="2026-07-27" />))
+    const summary = host.querySelector('.block-brick-summary code')!
+    expect(summary.textContent).toBe('2×8+/3 · 50/55')
+    expect(summary.querySelectorAll('.system-filled')).toHaveLength(1)
+    const chips = openBlockDay(host).querySelectorAll('[data-actuals="combined"] .actual-chip')
+    expect([...chips].map(chip => chip.textContent)).toEqual(['50×8+', '55×3'])
+    expect(chips[1].classList.contains('tone-added')).toBe(true)
+  })
+
   async function renderBodyweight(logs: StudentSetLog[]) {
     const source = week()
     source.days[0].rows[0] = { ...row(), name: '引体向上', mode: 'bodyweight', weightMode: 'uniform',

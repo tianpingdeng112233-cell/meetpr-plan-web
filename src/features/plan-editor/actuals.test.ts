@@ -230,3 +230,48 @@ it('compares the logged set with its own two ranges and shows both for system fi
   const pct = { ...r, intensity: { mode: 'pct' as const, value: '80', high: '' } }
   expect(actualIntensityChip(pct, 1, actual, 300).tone).toBe('na')
 })
+
+it('072 renders only 0 and 1 as missing reps on sets to failure', () => {
+  const values = [0, 1, 12].map(reps => set({ reps, weight_kg: '45.00', to_failure: true }))
+  expect(values.map(value => formatActualWeight(value))).toEqual(['45×力竭', '45×力竭', '45×12'])
+  expect(formatActualWeight(set({ reps: 1 }))).toBe('90×1')
+  expect(formatActualWeight(set({ reps: 0, to_failure: false }))).toBe('90×0')
+})
+
+it('072 shows the system-filled prescription of the matching segment without a server snapshot', () => {
+  const boxes = [{ val: '45', empty: false }]
+  const source = row({ boxes, reps: '5', backoffs: [{ mode: 'kg', boxes, reps: '力竭' }] })
+  expect(filledSetPrescription(source, set({ set_index: 1, filled_by: 'hold', reps: 1 })).reps).toBe('力竭')
+})
+
+describe('072 sparse plan numbers', () => {
+  const exercise = { id: 'pe-1', exercise_id: 'squat', sort_order: 0, is_main_lift: true, notes: null, target: null }
+  const base = { target_reps: 1, target_reps_max: null, rest_seconds: null, coach_note: null }
+  const first = { ...base, set_number: 2, load_mode: 'fixed_weight', target_weight: '45' } as const
+
+  it('matches ordinary 45 kg and bodyweight to failure by ordered position', () => {
+    const source = mapExercise({ ...exercise, sets: [
+      { ...base, set_number: 4, set_type: 'failed', load_mode: 'bodyweight', target_rpe: '8' },
+      { ...first, set_type: 'working' },
+    ] }, new Map())
+    const ordinary = set({ weight_kg: '45', reps: 1, rpe: null })
+    const bodyweight = set({ set_index: 1, weight_kg: null, reps: 1, rpe: '8' })
+    expect(formatActualWeight(ordinary, source)).toBe('45×1')
+    expect(formatActualWeight(bodyweight, source)).toBe('自重×力竭')
+    expect(actualWeightTone(source, 0, ordinary)).toBe('ok')
+    expect(actualIntensityChip(source, 1, bodyweight, null).tone).toBe('ok')
+    const extra = set({ set_index: 3, weight_kg: '10', reps: 1 })
+    expect(formatActualWeight(extra, source)).toBe('自重+10×力竭')
+    expect(actualWeightTone(source, 3, extra)).toBe('na')
+    expect(actualIntensityChip(source, 3, extra, null).tone).toBe('na')
+  })
+
+  it('fills the second set with 50×8+ after a 45 kg set to failure', () => {
+    const source = mapExercise({ ...exercise, sets: [
+      { ...first, set_type: 'failed' },
+      { ...first, set_number: 4, set_type: 'amrap', target_weight: '50', target_reps: 8 },
+    ] }, new Map())
+    expect(filledSetPrescription(source, set({ set_index: 1, filled_by: 'hold' })))
+      .toEqual({ load: '50', reps: '8+', effort: '—' })
+  })
+})

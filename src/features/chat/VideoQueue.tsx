@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { formatActualReps } from '../plan-editor/actualReps'
 import { useVip } from '../vip/context'
 import { localDate } from '../workspace/serviceTerm'
 import { LockIcon } from '../plan-editor/components/VideoMarker'
@@ -55,7 +56,7 @@ export function VideoQueue({ entries, activeId, onOpen, onHighlight }: {
             onMouseEnter={() => onHighlight?.(entry)} onMouseLeave={() => onHighlight?.(active ?? null)}
             onFocus={() => onHighlight?.(entry)} onClick={() => onOpen(entry)}>
             <i aria-hidden="true">{viewed ? '✓' : '▷'}</i><span><b>{videoName(entry)} <small>{S.video.setNumber((entry.video.set_index ?? 0) + 1)}</small></b>
-              <small>{entry.video.weight_kg ?? '—'} kg × {entry.video.reps ?? '—'}</small></span>
+              <small>{entry.video.weight_kg ?? '—'} kg × {formatActualReps(entry.video)}</small></span>
             {enforced && entry.video.video_locked
               ? <em className="vip-video-label"><LockIcon />VIP</em>
               : <em>{selected ? `${viewed ? `${S.block.viewed} · ` : ''}${S.block.replying}` : viewed ? S.block.viewed : S.block.toWatch}</em>}

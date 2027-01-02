@@ -563,3 +563,14 @@ it('opens the macOS sharing extensions list from the hint in the current tab', a
   await click('去开启')
   expect(destination).toBe('x-apple.systempreferences:com.apple.ExtensionsPreferences?extensionPointIdentifier=com.apple.share-services')
 })
+
+it('072 refreshes a cached export when a single is identified as a set to failure', async () => {
+  consent()
+  deps.isWindows.mockReturnValue(true)
+  await render({ ...video, reps: 1 })
+  await click('转发')
+  await render({ ...video, reps: 1, to_failure: true })
+  await click('转发')
+  expect(deps.download.mock.calls.map(([file]) => file.name.split('-').at(-1))).toEqual(['162.5x1.mp4', '162.5x力竭.mp4'])
+  expect(deps.compose.mock.calls[1][1]).toMatchObject({ reps: 1, to_failure: true })
+})

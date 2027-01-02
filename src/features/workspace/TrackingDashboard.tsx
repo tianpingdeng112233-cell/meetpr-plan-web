@@ -1,3 +1,4 @@
+import { formatActualReps } from '../plan-editor/actualReps'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { CoachStudent, ExerciseStatsOverview, LiftFamily, TrackingDaily } from '../../api/types'
@@ -230,7 +231,7 @@ function FamilyChart({ summary, family, card, title }: {
     } else if (card === 'intensity' && top?.intensity != null) {
       const value = Number(top.intensity)
       const display = `${decimal(value)}%`
-      const tip = `${labels[slot]}${marker(top.backfilled)} · ${Number(top.weight_kg)} kg × ${top.reps} · ${display}`
+      const tip = `${labels[slot]}${marker(top.backfilled)} · ${Number(top.weight_kg)} kg × ${formatActualReps(top)} · ${display}`
       points.push({ value, slot, x, backfilled: top.backfilled, display, tip })
     }
   })

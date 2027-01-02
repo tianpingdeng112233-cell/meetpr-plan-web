@@ -1,9 +1,11 @@
+import { actualBodyweight, actualSegment, actualToFailure, plannedSetAt, rowToFailure } from './actualShorthand'
+import { formatActualReps } from './actualReps'
 import { S } from '../../i18n/strings'
 import { STABLE_ZH } from '../../i18n/stable-zh'
 import { rangeAt } from './ranges'
 import { intensityFromSet, weightBounds } from './mapping'
 import type { StudentSetLog } from '../../api/types'
-import type { ExerciseRow, Week } from './types'
+import type { ExerciseRow, OpaqueSetSpec, RowIntensity, Week } from './types'
 import { rowWeightRange, displayedWeightMode, rowIntensity, rowIntensityBoxes, rowWeightBoxes } from './intensityModel'
 import { isLegacyBodyweightSet } from './legacyBodyweight'
 import { rowSetCount } from './weeklySummary'
@@ -13,7 +15,7 @@ export const RPE_TOLERANCE = 1
 export const PCT_TOLERANCE_PP = 5
 
 export type ActualSet = Pick<StudentSetLog,
-  'set_index' | 'weight_kg' | 'reps' | 'rpe' | 'actual_rir' | 'coach_rpe' | 'completed' | 'failed' | 'assumed' | 'filled_by'> & {
+  'set_index' | 'weight_kg' | 'reps' | 'to_failure' | 'rpe' | 'actual_rir' | 'coach_rpe' | 'completed' | 'failed' | 'assumed' | 'filled_by'> & {
   /** Zero-based column among extra sets, including any earlier cancellations. */
   extraColumn?: number
 }
@@ -53,8 +55,8 @@ export function groupActualsByExercise(logs: StudentSetLog[]): Map<string, Actua
   for (const [exerciseId, sets] of latest) {
     grouped.set(exerciseId, [...sets.values()]
       .sort((a, b) => a.set_index - b.set_index)
-      .map(({ set_index, weight_kg, reps, rpe, actual_rir, coach_rpe, completed, failed, assumed, filled_by }) => (
-        { set_index, weight_kg, reps, rpe, actual_rir, coach_rpe, completed, failed, assumed, filled_by: filled_by ?? null }
+      .map(({ set_index, weight_kg, reps, to_failure, rpe, actual_rir, coach_rpe, completed, failed, assumed, filled_by }) => (
+        { set_index, weight_kg, reps, to_failure, rpe, actual_rir, coach_rpe, completed, failed, assumed, filled_by: filled_by ?? null }
       )))
   }
   return grouped
@@ -66,16 +68,24 @@ export function actualRpe(set: ActualSet): number | null {
 }
 
 /** `92.5×5` — actual load × actual reps, kg trimmed of trailing zeros. */
-export function formatActualWeight(set: ActualSet): string {
+export function formatActualWeight(set: ActualSet, row?: ExerciseRow): string {
   const weight = num(set.weight_kg)
-  return `${weight == null ? '—' : String(weight)}×${set.reps}`
+  const load = actualBodyweight(row, set) ?? weight ?? '—'
+  return `${load}×${formatActualReps(set, actualToFailure(row, set))}`
+}
+
+function plannedIntensity(target: OpaqueSetSpec): RowIntensity | null {
+  if (target.load_mode == null && target.intensity_mode === 'rpe' && !isLegacyBodyweightSet(target)) {
+    return { mode: 'rpe', value: String(num(target.target_value)), high: '' }
+  }
+  return intensityFromSet(target)
 }
 
 /** Format the individual prescription, including targets hidden by a row's uniform grid view. */
 export function filledSetPrescription(row: ExerciseRow, set: ActualSet) {
   const index = set.set_index
-  const target = row.opaqueSets?.find(item => item.set_number === index + 1)
-  const intensity = target ? intensityFromSet(target) : rowIntensity(row)
+  const target = plannedSetAt(row, index)
+  const intensity = target ? plannedIntensity(target) : rowIntensity(row)
   const value = target ? intensity?.value : rowIntensityBoxes(row)[index]?.val
   let effort = '—'
   if (intensity?.mode === 'pct' && value) effort = `${value}%`
@@ -85,7 +95,6 @@ export function filledSetPrescription(row: ExerciseRow, set: ActualSet) {
     const pair = rangeAt(intensity, index)
     effort = `@${pair.value}–${pair.high}`
   }
-  if (target && target.load_mode == null && target.intensity_mode === 'rpe' && !isLegacyBodyweightSet(target)) effort = `@${num(target.target_value)}`
 
   const bodyweight = target ? target.load_mode === 'bodyweight' || isLegacyBodyweightSet(target) : row.mode === 'bodyweight'
   const weight = target ? target.target_weight ?? (target.load_mode == null && target.intensity_mode === 'weight' ? target.target_value : null)
@@ -94,9 +103,15 @@ export function filledSetPrescription(row: ExerciseRow, set: ActualSet) {
   const bounds = range && rangeAt(range, index)
   const load = bodyweight ? S.common.bodyweight : bounds ? `${bounds.value}–${bounds.high}`
     : String(num(weight) ?? num(set.weight_kg) ?? '—')
-  const reps = target ? target.set_type === 'failed' ? S.editor.failureReps
-    : target.target_reps_max != null && target.target_reps_max > target.target_reps ? `${target.target_reps}-${target.target_reps_max}`
-    : `${target.target_reps}${target.set_type === 'amrap' ? '+' : ''}` : row.reps === STABLE_ZH.failureReps ? S.editor.failureReps : row.reps
+  let reps = row.reps
+  if (rowToFailure(row, index)) reps = S.editor.failureReps
+  else if (target) {
+    reps = target.target_reps_max != null && target.target_reps_max > target.target_reps
+      ? `${target.target_reps}-${target.target_reps_max}`
+      : `${target.target_reps}${target.set_type === 'amrap' ? '+' : ''}`
+  } else if (row.reps === STABLE_ZH.failureReps) {
+    reps = actualSegment(row, index)?.reps ?? row.reps
+  }
   return { load, reps, effort }
 }
 
@@ -108,10 +123,10 @@ const toTone = (withinTolerance: boolean): ActualTone => withinTolerance ? 'ok' 
 /** 重量:数值不同/区间外红,相等/区间内黄;自重/无目标不判。 */
 export function actualWeightTone(row: ExerciseRow, position: number, set: ActualSet): ActualTone {
   const actual = num(set.weight_kg)
-  if (actual == null) return 'na'
+  if (actual == null || position >= (row.opaqueSets?.length ?? rowSetCount(row))) return 'na'
   // Preserve each published set's target even when the grid projects only the first range/mode.
   if (row.opaqueSets) {
-    const target = row.opaqueSets.find(prescribed => prescribed.set_number === position + 1)
+    const target = plannedSetAt(row, position)
     if (!target || target.load_mode === 'bodyweight' || target.load_mode === 'free_weight'
       || isLegacyBodyweightSet(target)) return 'na'
     if (target.load_mode === 'weight_range') {
@@ -154,16 +169,24 @@ export function actualIntensityChip(
   e1rm: number | null,
 ): IntensityChip {
   if (set.actual_rir != null) return { text: `RIR ${set.actual_rir}`, tone: 'na' }
-  const intensity = row.mixedEfforts ? row.mixedEfforts[position] : rowIntensity(row)
-  const explicitLoad = row.mode === 'bodyweight' || !!rowWeightRange(row)
   const rpe = actualRpe(set)
   const rpeText = rpe == null ? '—' : `@${rpe}`
+  if (position >= (row.opaqueSets?.length ?? rowSetCount(row))) return { text: rpeText, tone: 'na' }
+  const planned = plannedSetAt(row, position)
+  const projected = row.mixedEfforts ? row.mixedEfforts[position] : rowIntensity(row)
+  const intensity = planned ? plannedIntensity(planned) : projected
+  const explicitLoad = planned ? planned.load_mode === 'bodyweight' || planned.load_mode === 'weight_range' || isLegacyBodyweightSet(planned)
+    : row.mode === 'bodyweight' || !!rowWeightRange(row)
+  const targetValue = () => {
+    if (planned || (row.mixedEfforts && intensity?.mode === 'rpe')) return num(intensity?.value)
+    const box = rowIntensityBoxes(row)[position]
+    return box && !box.empty ? num(box.val) : null
+  }
   if (intensity?.mode === 'pct') {
     const actual = num(set.weight_kg)
-    if (row.pctAnchor !== 'top_set' && !explicitLoad && e1rm != null && e1rm > 0 && actual != null) {
+    if ((planned?.pct_anchor ?? row.pctAnchor) !== 'top_set' && !explicitLoad && e1rm != null && e1rm > 0 && actual != null) {
       const actualPct = actual / e1rm * 100
-      const targetBox = rowIntensityBoxes(row)[position]
-      const target = targetBox && !targetBox.empty ? num(targetBox.val) : null
+      const target = targetValue()
       return {
         text: `${Math.round(actualPct)}%`,
         tone: target == null ? 'na' : toTone(Math.abs(actualPct - target) <= PCT_TOLERANCE_PP),
@@ -172,8 +195,7 @@ export function actualIntensityChip(
     return { text: rpeText, tone: 'na' }
   }
   if (intensity?.mode === 'rpe') {
-    const targetBox = rowIntensityBoxes(row)[position]
-    const target = row.mixedEfforts ? num(intensity.value) : targetBox && !targetBox.empty ? num(targetBox.val) : null
+    const target = targetValue()
     return {
       text: rpeText,
       tone: rpe == null || target == null ? 'na' : toTone(Math.abs(rpe - target) <= RPE_TOLERANCE),
@@ -182,7 +204,7 @@ export function actualIntensityChip(
   if (intensity?.mode === 'rpe_range') {
     const pair = rangeAt(intensity, position)
     // Preserve 038 tolerance on existing effort-only rows. Dual intervals are inclusive.
-    const tolerance = explicitLoad || intensity.perSet ? 0 : RPE_TOLERANCE
+    const tolerance = explicitLoad || projected?.perSet ? 0 : RPE_TOLERANCE
     const low = num(pair.value)
     const high = num(pair.high)
     return {

@@ -1052,7 +1052,7 @@ export function VideoWorkbench({
                       renewChatUrl={renewChatUrl} deps={forwardDeps} />
                   )}
                   {!unsupported && !active.video_locked && <ForwardControl
-                    key={JSON.stringify([studentId, active.id, active.exercise_name, active.weight_kg, active.reps, active.rpe, embedded.studentName, active.created_at])}
+                    key={JSON.stringify([studentId, active.id, active.exercise_name, active.weight_kg, active.reps, active.to_failure, active.rpe, embedded.studentName, active.created_at])}
                     video={active} url={url} renewChatUrl={renewChatUrl} student={embedded.studentName ?? ''} hidden={annotationOpen} deps={forwardDeps}
                   />}
                   {viewingAnnotation?.annotation_url && !annotationOpen && (

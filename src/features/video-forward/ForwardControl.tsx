@@ -3,6 +3,7 @@ import { createPortal, flushSync } from 'react-dom'
 import { currentUser } from '../../api/auth'
 import { getUploadUrl } from '../../api/coach'
 import type { StudentVideo } from '../../api/types'
+import { formatActualReps } from '../plan-editor/actualReps'
 import { localDate } from '../workspace/serviceTerm'
 import { S } from '../../i18n/strings'
 import { forwardBrowser, maxSourceBytes, probeForwardSupport, type ForwardDependencies } from './browser'
@@ -42,12 +43,12 @@ function recordWechatHint(key: string | null, event: 'show' | 'close') {
   return true
 }
 
-type ForwardVideo = Pick<StudentVideo, 'id' | 'created_at' | 'exercise_name' | 'weight_kg' | 'reps' | 'rpe'> & { size_bytes?: number }
+type ForwardVideo = Pick<StudentVideo, 'id' | 'created_at' | 'exercise_name' | 'weight_kg' | 'reps' | 'to_failure' | 'rpe'> & { size_bytes?: number }
 
 function fileName(video: ForwardVideo, student: string) {
   const name = video.exercise_name?.trim()
   const weight = video.weight_kg?.trim()
-  const load = weight && Number.isFinite(+weight) ? String(+weight) + (video.reps == null ? '' : 'x' + video.reps) : ''
+  const load = weight && Number.isFinite(+weight) ? String(+weight) + (video.reps == null ? '' : 'x' + formatActualReps(video)) : ''
   const hasSet = name || load || video.reps != null || video.rpe != null
   return [student || S.common.student, hasSet ? name : video.created_at.slice(0, 10), load].filter(Boolean)
     .join('-').replace(/[/\\:*?"<>|]/g, '-') + '.mp4'

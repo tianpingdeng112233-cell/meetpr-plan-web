@@ -250,6 +250,7 @@
 .block-cell .set-line .actual-chip { font-family: var(--font-sans); min-width: 0; text-align: center; padding: 2px 0; border-radius: 5px; white-space: nowrap; }
 .block-cell .set-line .tone-ok { color: var(--amber); background: var(--tag-warn-bg); }
 .block-cell .set-line .system-filled { border: 1px dashed var(--bd); text-decoration: none; }
+.block-cell .set-line .actual-chip[data-actual-to-failure] { min-width: 64px; padding-inline: 6px; }
 .block-cell .set-line .actual-chip:empty { background: transparent; border: 0; }
 /* The hidden copy wraps at the textarea width and sets the grid row height on every engine. */
 .block-cell .exrow .note-cell { display: grid; grid-template-columns: minmax(0, 1fr); position: static; align-self: stretch; }

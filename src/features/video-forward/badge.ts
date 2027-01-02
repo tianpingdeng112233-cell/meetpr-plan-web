@@ -1,7 +1,8 @@
 import type { StudentVideo } from '../../api/types'
+import { formatActualReps } from '../plan-editor/actualReps'
 import { badgeWordmark } from './wordmark'
 
-export type BadgeData = Pick<StudentVideo, 'exercise_name' | 'weight_kg' | 'reps' | 'rpe'>
+export type BadgeData = Pick<StudentVideo, 'exercise_name' | 'weight_kg' | 'reps' | 'to_failure' | 'rpe'>
 const numbers = new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: 1 })
 function numberText(value: string | number | null | undefined) {
   if (value == null || String(value).trim() === '' || !Number.isFinite(Number(value))) return null
@@ -56,7 +57,7 @@ export async function makeBadge(width: number, height: number, data: BadgeData) 
     token(weight, 38, 600, white, 0)
     token('kg', 20, 500, unit, 7)
   }
-  if (data.reps != null && Number.isFinite(data.reps)) token('× ' + data.reps, weight === null ? 38 : 29, 600, white, weight === null ? 0 : 7)
+  if (data.reps != null && Number.isFinite(data.reps)) token('× ' + formatActualReps(data), weight === null ? 38 : 29, 600, white, weight === null ? 0 : 7)
   if (rpe !== null) {
     token('RPE', 17, 500, unit, tokens.length ? 30 : 0)
     token(rpe, 24, 600, white, 6)

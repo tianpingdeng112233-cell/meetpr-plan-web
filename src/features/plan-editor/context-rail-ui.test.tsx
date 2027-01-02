@@ -3,7 +3,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ExerciseStatsDetail, StudentOnboardingProfile } from '../../api/types'
 import { PlanEditor } from './PlanEditor'
-import { DayHeaderContext } from './components/ContextRail'
+import { SessionDetail } from '../workspace/StatsViews'
+import { ContextRailView, DayHeaderContext, recentSessionSummary } from './components/ContextRail'
 import type { DayCol, ExerciseRow, Week } from './types'
 
 const api = vi.hoisted(() => ({ getExerciseStats: vi.fn() }))
@@ -103,6 +104,27 @@ describe('retained day-header context view', () => {
   async function selectRow(id = 'squat') {
     await act(async () => root.render(<DayHeaderContext studentId="student-1" studentName="吕子豪" row={contextRows.find(row => row.id === id)!} profile={profile} />))
   }
+
+  it('072 shows flagged reps in recent training, the rail and the student overview', async () => {
+    const stats = detail()
+    const session = stats.recent_sessions[0]
+    session.sets = session.sets.map((set, i) => ({ ...set, reps: [0, 1, 12][i], to_failure: true, failed: i === 1 }))
+    api.getExerciseStats.mockResolvedValue(stats)
+    await act(async () => root.render(<>
+      <DayHeaderContext studentId="student-1" studentName="学员" row={row()} profile={profile} />
+      <ContextRailView studentName="学员" day={week().days[0]} row={{ ...row(), boxes: [] }}
+        profile={profile} detail={stats} onClose={() => {}} />
+      <SessionDetail detail={stats} />
+    </>))
+    expect(recentSessionSummary(stats)).toContain('3×力竭/力竭/12')
+    expect(Array.from(host.querySelectorAll('.dayhead-panel-sets b'), el => el.textContent))
+      .toEqual(['185×力竭', '185×力竭', '185×12'])
+    for (const group of ['.rail-sessions', '.sessions']) {
+      expect(Array.from(host.querySelectorAll(group + ' .set-line b'), el => el.textContent))
+        .toEqual(['185kg × 力竭', '185kg × 力竭', '185kg × 12'])
+      expect(host.querySelector(group + ' .failed')?.textContent).toBe('失败')
+    }
+  })
 
   it('shows the full student profile inline in the day header when no row is selected', () => {
     renderEditor()

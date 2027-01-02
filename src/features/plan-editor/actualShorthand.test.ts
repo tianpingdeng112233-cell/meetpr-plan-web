@@ -36,6 +36,16 @@ it.each([
   expect(actualShorthand({ mode: 'bodyweight' }, sets)).toBe(`${loads.length}×8 @7 · ${expected}`)
 })
 
+it('072 uses the ordered plan position for sparse set numbers and extras', () => {
+  const target = { target_reps: 1, target_reps_max: null, rest_seconds: null, coach_note: null }
+  const opaqueSets = [
+    { ...target, set_number: 2, set_type: 'working' as const },
+    { ...target, set_number: 4, set_type: 'failed' as const },
+  ]
+  const sets = [0, 1, 4].map(i => set(i, 1, '45', null))
+  expect(actualShorthand({ mode: 'kg', opaqueSets }, sets)).toBe('3×1/力竭/力竭 · 45')
+})
+
 it('137 omits the weight entirely without actual sets', () => {
   expect(actualShorthandParts({ mode: 'bodyweight' }, [])).toEqual({ setsAndEffort: '—', weight: null })
 })
@@ -90,3 +100,22 @@ it('013 repair 1 omits wholly absent RPE and weight segments but preserves parti
   expect(actualShorthand(null, [set(0, 8, '', '7')])).toBe('1×8 @7')
   expect(actualShorthand({ mode: 'bodyweight' }, [set(0, 8, '0', null)])).toBe('1×8 · 自重')
 })
+
+it.each([['zh', '力竭'], ['zh-Hant', '力竭'], ['en', 'To failure']] as const)(
+  '072 compacts placeholders before joining reps and inherits the last prescription for extras in %s', (locale, label) => {
+    setLocale(locale)
+    try {
+      const boxes = [{ val: '45', empty: false }]
+      const sets = [0, 1, 0].map((reps, i) => set(i, reps, '45', null))
+      expect(actualShorthand({ mode: 'kg', boxes, reps: '力竭' }, sets)).toBe(`3×${label} · 45`)
+      expect(actualShorthand({ mode: 'kg', boxes, reps: '1', backoffs: [{ mode: 'kg', boxes, reps: '力竭' }] }, sets))
+        .toBe(`3×0/${label}/${label} · 45`)
+      const target = { target_reps: 1, target_reps_max: null, rest_seconds: null, coach_note: null }
+      const opaqueSets = [{ ...target, set_number: 1, set_type: 'amrap' as const }, { ...target, set_number: 2, set_type: 'failed' as const }]
+      expect(actualShorthand({ mode: 'kg', opaqueSets }, [{ ...sets[0], reps: 1, to_failure: true }, sets[1], set(5, 1, '45', null)]))
+        .toBe(`3×1/${label}/${label} · 45`)
+    } finally {
+      setLocale('zh')
+    }
+  },
+)

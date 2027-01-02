@@ -1,3 +1,4 @@
+import { failedAttemptLabel, formatActualReps } from '../actualReps'
 import { ChatVideoHost } from '../../chat/StandaloneVideo'
 import { CommunicationRailDivider } from '../../chat/CommunicationRailDivider'
 import { ReplyVideoLayoutProvider } from '../../chat/ReplyVideoLayout'
@@ -165,7 +166,7 @@ export function BlockHistory({ onChatAnnotationEditingChange, templates, templat
     if (enforced && blockVideo(videos?.find(v => v.id === set.video_id))) return
     if (!set.video_id) { onVideos?.(); return }
     onVideoVisibilityChange?.(true)
-    const video = videos?.find(video => video.id === set.video_id) ?? { id: set.video_id, set_log_id: null, plan_exercise_id: null, content_type: 'video/mp4', size_bytes: 0, filename: '', created_at: session.date, logged_at: session.date, exercise_name: row?.name, name_en: row?.nameEn, set_index: set.set_index, weight_kg: set.weight_kg, reps: set.reps, rpe: set.rpe }
+    const video = videos?.find(video => video.id === set.video_id) ?? { id: set.video_id, set_log_id: null, plan_exercise_id: null, content_type: 'video/mp4', size_bytes: 0, filename: '', created_at: session.date, logged_at: session.date, exercise_name: row?.name, name_en: row?.nameEn, set_index: set.set_index, weight_kg: set.weight_kg, reps: set.reps, to_failure: set.to_failure, rpe: set.rpe }
     onFeedbackChange?.({ videoId: video.id, historicalVideo: video, pinnedVideoId: video.viewed_at != null ? video.id : null, playerOpen: true, includeViewed: feedback?.includeViewed ?? false })
   }}>▶</button> : null
   const historicalVideo = feedback?.historicalVideo
@@ -213,20 +214,22 @@ export function BlockHistory({ onChatAnnotationEditingChange, templates, templat
   }, 100)
   const entryName = (entry: FeedbackEntry) => fmt.exerciseName({ name: entry.video.exercise_name || entry.video.filename || S.video.trainingVideo, name_en: entry.video.name_en })
   const entryPlace = (entry: FeedbackEntry) => entry.inPlan ? `W${entry.week} · D${entry.day}` : shortDate(videoDate(entry))
-  const title = activeEntry ? `${entryPlace(activeEntry)} · ${entryName(activeEntry)} · ${S.video.setNumber((activeVideo?.set_index ?? 0) + 1)} ${activeVideo?.weight_kg != null ? kg(activeVideo.weight_kg) : '—'}×${activeVideo?.reps ?? '—'}${activeVideo?.rpe ? ` @${Number(activeVideo.rpe)}` : ''}` : ''
+  const title = activeEntry ? `${entryPlace(activeEntry)} · ${entryName(activeEntry)} · ${S.video.setNumber((activeVideo?.set_index ?? 0) + 1)} ${activeVideo?.weight_kg != null ? kg(activeVideo.weight_kg) : '—'}×${formatActualReps(activeEntry.video)}${activeVideo?.rpe ? ` @${Number(activeVideo.rpe)}` : ''}` : ''
   const currentPlayer = feedback && activeVideo ? { video: activeVideo, title } : null
   const historyCell = (column: HistoryColumn, index: number) => {
     const set = column.actual
     return <span key={`a${index}`} className={`history-actual ${column.state}${column.off ? ' off' : ''}${column.extra ? ' added' : ''}${set && isPlaying(set) ? ' is-playing' : ''}`}
-      title={column.state === 'failed' ? S.common.failure : column.state === 'missed' ? S.common.notCompleted : column.state === 'filled' ? S.editor.systemFilled : column.extra ? S.editor.addedByAthlete : undefined}>
-      {set && <><b>{column.weight}{column.reps != null && `×${column.reps}`}</b>{column.effort && <i>{column.effort}</i>}</>}
+      title={column.state === 'failed' ? failedAttemptLabel(set?.to_failure) : column.state === 'missed' ? S.common.notCompleted : column.state === 'filled' ? S.editor.systemFilled : column.extra ? S.editor.addedByAthlete : undefined}>
+      {set && <><b>{column.weight}{column.reps != null && `×${column.reps}`}</b>{column.effort && <i>{set.to_failure && set.failed && ' '}{column.effort}</i>}</>}
     </span>
   }
   const historyEntry = (entry: HistoryEntry, index: number) => {
+    const wide = entry.columns.some(column => column.reps === S.editor.failureReps)
     const sameDay = historyItems[index - 1]?.date === entry.date || historyItems[index + 1]?.date === entry.date
     return <section className={`history-session${entry.sets.some(isPlaying) ? ' is-playing' : ''}${sameDay ? ' same-day' : ''}`} key={`${key}:${entry.date}:${index}`}>
       <div className="history-entry-title">{shortDate(entry.date)} · {entry.title}</div>
-      {historySegments(entry.columns).map((columns, segment) => <div key={segment} className="history-grid" style={{ '--n': Math.max(columns.length, 1) } as React.CSSProperties}>
+      {historySegments(entry.columns, wide ? 2 : undefined).map((columns, segment) => <div key={segment}
+        className="history-grid" data-wide={wide || undefined} style={{ '--n': Math.max(columns.length, 1) } as React.CSSProperties}>
         {entry.hasPlanRow && <><span className="history-k">{S.block.plannedRow}</span>
           {columns.map((column, i) => <span key={`p${i}`} className={column.extra ? 'history-plan extra' : column.plan ? 'history-plan' : 'history-plan empty'}>{column.extra ?? column.plan}</span>)}</>}
         <span className="history-k">{S.block.actualRow}</span>
